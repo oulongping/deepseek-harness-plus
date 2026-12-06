@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Settings adds five enterprise pages: **Account and device**, **Enterprise policy**, **Usage and allowance**, **Updates**, and **Diagnostics**. They show the signed-in account's organization, department, roles, instance, and device identity; the model and client policy including diagnostic-log upload; monthly allowance, server cost, local usage, and reporting state; the published update with its release items and release history; the private plugin market; the enterprise plugins distributed to this account; and a sanitized diagnostics export. **Plugins → Enterprise market**, the first tab, lists those plugins as installable cards and opens the page's install dialog, external specs included. The deployment policy itself is read-only; the Host re-enables installed required bundles. A private-deployment composition mounts it beside [`enterprise-auth`](../../account/enterprise-auth/README.md); official profiles never include it.
+Settings adds five enterprise pages: **Account and device**, **Enterprise policy**, **Usage and allowance**, **Updates**, and **Diagnostics**. They show the signed-in account's organization, department, roles, instance and device; model and client policy including diagnostic-log upload; monthly allowance, cost and local usage; the published update and its history; and a sanitized diagnostics export. **Plugins → Enterprise market** lists the enterprise plugins distributed to this account as installable cards and opens the install dialog. Deployment policy is read-only; the Host re-enables installed required bundles. A private-deployment composition mounts it beside [`enterprise-auth`](../../account/enterprise-auth/README.md); official profiles never include it.
 
 ## Table of Contents
 
