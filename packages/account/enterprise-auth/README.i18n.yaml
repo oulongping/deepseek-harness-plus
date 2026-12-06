@@ -1,0 +1,49 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/account/enterprise-auth/README.md
+/:
+  en: c0fbd9d088d7a32c
+  zh: 32c8560d06065238
+/deepseek-ai-dsh-enterprise-auth:
+  en: 449fadf8ef32e0b6
+  zh: a5e58d96adc0102d
+/deepseek-ai-dsh-enterprise-auth/summary:
+  en: 226e9806fbbcd0b1
+  zh: 6352d8cc99e1df49
+/deepseek-ai-dsh-enterprise-auth/table-of-contents:
+  en: b563e4ec4727d0de
+  zh: 8a2b921dfab92ece
+/deepseek-ai-dsh-enterprise-auth/use-this-package:
+  en: bbff250eba0f1b89
+  zh: 0a618f05cc88ee2b
+/deepseek-ai-dsh-enterprise-auth/use-this-package/prerequisites:
+  en: 88d1c737964ddada
+  zh: 31c01956503fbda2
+/deepseek-ai-dsh-enterprise-auth/use-this-package/configuration:
+  en: 9eb45d4663689e23
+  zh: 0a06bfba38010b11
+/deepseek-ai-dsh-enterprise-auth/use-this-package/replace-the-default-sign-in-providers:
+  en: 18912dc4e626dcea
+  zh: dee2bce4fa2984bd
+/deepseek-ai-dsh-enterprise-auth/use-this-package/observable-behavior:
+  en: 23f8250db9323cfb
+  zh: 8d7837887fff6154
+/deepseek-ai-dsh-enterprise-auth/understand-the-implementation:
+  en: 0b6751fd00b7c115
+  zh: ffaf93c34cef353b
+/deepseek-ai-dsh-enterprise-auth/further-exploration:
+  en: 4dbb968c30e75097
+  zh: 2817a3ac1903aa4c
+/deepseek-ai-dsh-enterprise-auth/dev-note:
+  en: 5de1d6304e00c58f
+  zh: a26753179727f779
+/deepseek-ai-dsh-enterprise-auth/model-experience:
+  en: b5910f869b036d05
+  zh: 0d81e4c2119983c9
+/deepseek-ai-dsh-enterprise-auth/model-experience/kv-cache-effect:
+  en: eeab9a8f5a9c2e03
+  zh: a978797b43cc968a
+/deepseek-ai-dsh-enterprise-auth/known-limitations-and-deferred-work:
+  en: 936186e21adfc93d
+  zh: 5990a2b2c68458ea

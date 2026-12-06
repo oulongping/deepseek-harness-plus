@@ -1,0 +1,56 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: dsh_auth
+      POSTGRES_USER: dsh
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-dsh}
+    ports:
+      - "${DB_PORT:-55432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dsh -d dsh_auth"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  auth-backend:
+    build: ./backend
+    restart: unless-stopped
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/dsh_auth
+      DB_USERNAME: dsh
+      DB_PASSWORD: ${DB_PASSWORD:-dsh}
+      AUTH_ISSUER: ${AUTH_ISSUER:-http://localhost:8080}
+      AUTH_ADMIN_USERNAME: ${AUTH_ADMIN_USERNAME:-admin}
+      AUTH_ADMIN_PASSWORD: ${AUTH_ADMIN_PASSWORD:-ChangeMe123!}
+      AUTH_ADMIN_EMAIL: ${AUTH_ADMIN_EMAIL:-admin@example.com}
+      DSH_OIDC_CLIENT_SECRET: ${DSH_OIDC_CLIENT_SECRET:-change-me-dsh-secret}
+      DSH_OIDC_REDIRECT_URIS: ${DSH_OIDC_REDIRECT_URIS:-http://localhost:8787/auth/callback}
+      ADMIN_OIDC_REDIRECT_URIS: ${ADMIN_OIDC_REDIRECT_URIS:-http://localhost:5173/callback,http://localhost:5173/login}
+      ADMIN_CONSOLE_ORIGINS: ${ADMIN_CONSOLE_ORIGINS:-http://localhost:5173}
+      AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  admin-web:
+    build:
+      context: ./admin-web
+      args:
+        VITE_OIDC_ISSUER: ${AUTH_ISSUER:-http://localhost:8080}
+        VITE_ADMIN_CLIENT_ID: dsh-admin
+        VITE_REDIRECT_URI: http://localhost:5173/callback
+        VITE_API_BASE_URL: ${AUTH_ISSUER:-http://localhost:8080}
+    restart: unless-stopped
+    ports:
+      - "5173:80"
+    depends_on:
+      - auth-backend
+
+volumes:
+  pgdata:

@@ -24,11 +24,14 @@ import type { DesktopRelease } from './release.ts'
 import { readDesktopRuntime } from './runtime-tree.ts'
 import { initProfile, removeLinkProjections, sanitizeProfile } from '@deepseek-ai/dsh-app-boot'
 import { PROFILE_TEMPLATES, type ProfileTemplate } from '@deepseek-ai/dsh-official-bundles'
+import { DESKTOP_PRIVATE_AUTH_BUNDLE, inspectDesktopPrivateAuthPatch } from './private-auth.ts'
 
 const PROJECT_NAME = '@deepseek-ai/dsh-desktop-runtime'
 const DSH_PACKAGE = '@deepseek-ai/dsh'
 const CORE_BUILD_PACKAGE = '@deepseek-ai/dsh-subprocess-local'
 const WEB_PROFILE = PROFILE_TEMPLATES.web as ProfileTemplate
+/** Installation-owned Desktop composition: the Web bundle followed by private sign-in. */
+const DESKTOP_PROFILE_BUNDLES = [...WEB_PROFILE.bundles, DESKTOP_PRIVATE_AUTH_BUNDLE] as const
 const WORKSPACE_SETTINGS = 'nodeLinker: hoisted\nautoInstallPeers: false\n'
 function writeJson(path: string, value: unknown): void {
   writeFileSync(path, `${JSON.stringify(value, undefined, 2)}\n`, { mode: 0o600 })
@@ -73,7 +76,7 @@ export class DesktopProjectManager {
    * @returns Backup path after the locked profile write, or undefined if the patch was absent.
    */
   async disableAllPlugins(): Promise<string | undefined> {
-    return this.withLock(() => sanitizeProfile('dsh', this.paths.profile, WEB_PROFILE.bundles))
+    return this.withLock(() => sanitizeProfile('dsh', this.paths.profile, DESKTOP_PROFILE_BUNDLES))
   }
 
   /**
@@ -138,7 +141,7 @@ export function createRuntimeProjectMetadata(projectDir: string, release: Deskto
     private: true,
     version: '0.0.0',
     dependencies: desktopCorePackageOverrides(packageSet),
-    dsh: { profile: { bundles: [...WEB_PROFILE.bundles] } },
+    dsh: { profile: { bundles: [...DESKTOP_PROFILE_BUNDLES] } },
   }
   writeJson(join(projectDir, 'package.json'), manifest)
   writeFileSync(
@@ -163,13 +166,42 @@ export function createDevelopmentProjectMetadata(projectDir: string, release: De
       [DSH_PACKAGE]: release.version,
       [DESKTOP_HOST_PACKAGE]: release.version,
     },
-    dsh: { profile: { bundles: [...WEB_PROFILE.bundles] } },
+    dsh: { profile: { bundles: [...DESKTOP_PROFILE_BUNDLES] } },
   }
   writeJson(join(projectDir, 'package.json'), manifest)
   writeFileSync(join(projectDir, 'pnpm-workspace.yaml'), workspaceFile(), { mode: 0o600 })
 }
 
+/** Add the installation-owned private sign-in bundle to a profile created by an earlier release. */
+function ensurePrivateAuthBundle(projectDir: string): void {
+  const manifestPath = join(projectDir, 'package.json')
+  if (!existsSync(manifestPath)) return
+  const value: unknown = JSON.parse(readFileSync(manifestPath, 'utf8'))
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new Error('desktop project: profile manifest is not an object')
+  }
+  const dsh = 'dsh' in value ? value.dsh : undefined
+  const profile = typeof dsh === 'object' && dsh !== null && 'profile' in dsh ? dsh.profile : undefined
+  const bundles = typeof profile === 'object' && profile !== null && 'bundles' in profile ? profile.bundles : undefined
+  if (!Array.isArray(bundles) || !bundles.every((bundle): bundle is string => typeof bundle === 'string')) {
+    throw new Error('desktop project: profile bundles are invalid')
+  }
+  if (bundles.includes(DESKTOP_PRIVATE_AUTH_BUNDLE)) return
+  // A profile that already configures enterprise-auth directly keeps its user patch.
+  const patchPath = join(projectDir, 'cordis.patch.yml')
+  if (existsSync(patchPath) && inspectDesktopPrivateAuthPatch(readFileSync(patchPath, 'utf8')).kind !== 'absent') return
+  bundles.push(DESKTOP_PRIVATE_AUTH_BUNDLE)
+  writeJson(manifestPath, value)
+}
+
+/** Options for creating the Desktop plugin profile. */
+export interface PluginProfileOptions {
+  /** Include the installation-owned private sign-in composition; defaults to true. */
+  readonly privateAuth?: boolean
+}
+
 /** Create the first external plugin profile without running a package manager. */
-export function createPluginProfile(projectDir: string): void {
-  initProfile(projectDir, WEB_PROFILE.bundles)
+export function createPluginProfile(projectDir: string, options: PluginProfileOptions = {}): void {
+  initProfile(projectDir, options.privateAuth === false ? WEB_PROFILE.bundles : DESKTOP_PROFILE_BUNDLES)
+  if (options.privateAuth !== false) ensurePrivateAuthBundle(projectDir)
 }

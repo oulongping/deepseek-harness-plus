@@ -1,0 +1,503 @@
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref } from 'vue'
+import {
+  createUser,
+  deleteUser,
+  listUsers,
+  resetPassword,
+  revokeSessions,
+  updateUser,
+  type User,
+} from '../api'
+
+const PAGE_SIZE = 20
+
+const items = ref<User[]>([])
+const total = ref(0)
+const page = ref(0)
+const query = ref('')
+const loading = ref(false)
+const error = ref('')
+const notice = ref('')
+
+const showCreate = ref(false)
+const createBusy = ref(false)
+const createError = ref('')
+const createForm = reactive({
+  username: '',
+  displayName: '',
+  email: '',
+  password: '',
+  admin: false,
+  dshInstance: '',
+  hostUrl: '',
+})
+
+const editing = ref<User | null>(null)
+const editBusy = ref(false)
+const editError = ref('')
+const editForm = reactive({
+  displayName: '',
+  email: '',
+  admin: false,
+  dshInstance: '',
+  hostUrl: '',
+  active: true,
+})
+
+const resetTarget = ref<User | null>(null)
+const resetValue = ref('')
+const resetBusy = ref(false)
+const resetError = ref('')
+
+const pageCount = computed(() => Math.max(1, Math.ceil(total.value / PAGE_SIZE)))
+
+function messageOf(failure: unknown): string {
+  return failure instanceof Error ? failure.message : String(failure)
+}
+
+async function load(): Promise<void> {
+  loading.value = true
+  error.value = ''
+  try {
+    const result = await listUsers(query.value.trim(), page.value, PAGE_SIZE)
+    items.value = result.items
+    total.value = result.total
+  } catch (failure) {
+    error.value = messageOf(failure)
+  } finally {
+    loading.value = false
+  }
+}
+
+async function search(): Promise<void> {
+  page.value = 0
+  await load()
+}
+
+async function clearSearch(): Promise<void> {
+  query.value = ''
+  await search()
+}
+
+function changePage(delta: number): void {
+  const next = page.value + delta
+  if (next < 0 || next >= pageCount.value) {
+    return
+  }
+  page.value = next
+  void load()
+}
+
+function openCreate(): void {
+  createForm.username = ''
+  createForm.displayName = ''
+  createForm.email = ''
+  createForm.password = ''
+  createForm.admin = false
+  createForm.dshInstance = ''
+  createForm.hostUrl = ''
+  createError.value = ''
+  showCreate.value = true
+}
+
+async function submitCreate(): Promise<void> {
+  createBusy.value = true
+  createError.value = ''
+  try {
+    const username = createForm.username.trim()
+    await createUser({
+      username,
+      password: createForm.password,
+      displayName: createForm.displayName.trim(),
+      email: createForm.email.trim() || null,
+      roles: createForm.admin ? ['ADMIN'] : ['USER'],
+      dshInstance: createForm.dshInstance.trim() || null,
+      hostUrl: createForm.hostUrl.trim() || null,
+    })
+    showCreate.value = false
+    notice.value = `用户 ${username.toLowerCase()} 已创建`
+    page.value = 0
+    await load()
+  } catch (failure) {
+    createError.value = messageOf(failure)
+  } finally {
+    createBusy.value = false
+  }
+}
+
+function openEdit(user: User): void {
+  editing.value = user
+  editForm.displayName = user.displayName
+  editForm.email = user.email ?? ''
+  editForm.admin = user.roles.includes('ADMIN')
+  editForm.dshInstance = user.dshInstance ?? ''
+  editForm.hostUrl = user.hostUrl ?? ''
+  editForm.active = user.status === 'ACTIVE'
+  editError.value = ''
+}
+
+async function submitEdit(): Promise<void> {
+  const target = editing.value
+  if (!target) {
+    return
+  }
+  editBusy.value = true
+  editError.value = ''
+  try {
+    await updateUser(target.id, {
+      displayName: editForm.displayName.trim(),
+      email: editForm.email.trim(),
+      roles: editForm.admin ? ['ADMIN'] : [],
+      dshInstance: editForm.dshInstance.trim(),
+      hostUrl: editForm.hostUrl.trim(),
+      status: editForm.active ? 'ACTIVE' : 'DISABLED',
+    })
+    editing.value = null
+    notice.value = `用户 ${target.username} 已更新`
+    await load()
+  } catch (failure) {
+    editError.value = messageOf(failure)
+  } finally {
+    editBusy.value = false
+  }
+}
+
+async function toggleStatus(user: User): Promise<void> {
+  const next = user.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE'
+  if (next === 'DISABLED' && !window.confirm(`确定禁用用户 ${user.username}？其刷新令牌将被撤销。`)) {
+    return
+  }
+  error.value = ''
+  try {
+    await updateUser(user.id, { status: next })
+    notice.value = next === 'DISABLED' ? `用户 ${user.username} 已禁用` : `用户 ${user.username} 已启用`
+    await load()
+  } catch (failure) {
+    error.value = messageOf(failure)
+  }
+}
+
+function openReset(user: User): void {
+  resetTarget.value = user
+  resetValue.value = ''
+  resetError.value = ''
+}
+
+async function submitReset(): Promise<void> {
+  const target = resetTarget.value
+  if (!target) {
+    return
+  }
+  resetBusy.value = true
+  resetError.value = ''
+  try {
+    await resetPassword(target.id, resetValue.value)
+    resetTarget.value = null
+    notice.value = `已重置 ${target.username} 的密码，并撤销其刷新令牌`
+  } catch (failure) {
+    resetError.value = messageOf(failure)
+  } finally {
+    resetBusy.value = false
+  }
+}
+
+async function revoke(target: User): Promise<void> {
+  if (!window.confirm(`确定撤销 ${target.username} 的全部刷新令牌与授权？`)) {
+    return
+  }
+  editError.value = ''
+  try {
+    await revokeSessions(target.id)
+    notice.value = `已撤销 ${target.username} 的刷新令牌`
+  } catch (failure) {
+    editError.value = messageOf(failure)
+  }
+}
+
+async function remove(user: User): Promise<void> {
+  if (!window.confirm(`确定删除用户 ${user.username}？该操作不可撤销。`)) {
+    return
+  }
+  error.value = ''
+  try {
+    await deleteUser(user.id)
+    notice.value = `用户 ${user.username} 已删除`
+    if (items.value.length === 1 && page.value > 0) {
+      page.value -= 1
+    }
+    await load()
+  } catch (failure) {
+    error.value = messageOf(failure)
+  }
+}
+
+onMounted(load)
+</script>
+
+<template>
+  <section>
+    <div class="page-header">
+      <div>
+        <h1>用户</h1>
+        <p>管理本地账号、角色以及每个用户绑定的 DSH 实例。</p>
+      </div>
+      <div class="page-actions">
+        <button type="button" class="btn btn-primary" @click="openCreate">新建用户</button>
+      </div>
+    </div>
+
+    <div v-if="error" class="alert alert-error" role="alert">{{ error }}</div>
+    <div v-if="notice" class="alert alert-success" role="status">{{ notice }}</div>
+
+    <div class="card">
+      <div class="toolbar">
+        <input
+          v-model="query"
+          class="search-input"
+          style="height: 34px; padding: 0 11px; border: 1px solid #d0d3d9; border-radius: 8px; width: 260px"
+          placeholder="搜索用户名或显示名"
+          @keyup.enter="search"
+        >
+        <button type="button" class="btn" @click="search">搜索</button>
+        <button type="button" class="btn btn-ghost" @click="clearSearch">清空</button>
+        <div class="toolbar-spacer"></div>
+        <span class="cell-muted">共 {{ total }} 个用户</span>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>用户</th>
+              <th>邮箱</th>
+              <th>角色</th>
+              <th>DSH 实例</th>
+              <th>状态</th>
+              <th>创建时间</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-if="loading">
+              <td colspan="7" class="empty">加载中…</td>
+            </tr>
+            <tr v-else-if="items.length === 0">
+              <td colspan="7" class="empty">暂无用户</td>
+            </tr>
+            <tr v-for="user in items" :key="user.id">
+              <td>
+                <div class="cell-strong">{{ user.username }}</div>
+                <div class="cell-muted">{{ user.displayName }}</div>
+              </td>
+              <td class="cell-muted">{{ user.email ?? '—' }}</td>
+              <td>
+                <span
+                  v-for="role in user.roles"
+                  :key="role"
+                  class="badge"
+                  :class="role === 'ADMIN' ? 'badge-info' : ''"
+                  style="margin-right: 4px"
+                >{{ role }}</span>
+              </td>
+              <td>
+                <div v-if="user.dshInstance" class="cell-mono">{{ user.dshInstance }}</div>
+                <div v-else class="cell-muted">未绑定</div>
+                <div v-if="user.hostUrl" class="cell-muted">{{ user.hostUrl }}</div>
+              </td>
+              <td>
+                <span
+                  class="badge"
+                  :class="user.status === 'ACTIVE' ? 'badge-success' : 'badge-danger'"
+                >{{ user.status === 'ACTIVE' ? '启用' : '禁用' }}</span>
+              </td>
+              <td class="cell-muted">{{ new Date(user.createdAt).toLocaleString('zh-CN') }}</td>
+              <td>
+                <div class="actions">
+                  <button type="button" class="btn-link" @click="openEdit(user)">编辑</button>
+                  <button type="button" class="btn-link" @click="openReset(user)">重置密码</button>
+                  <button type="button" class="btn-link" @click="toggleStatus(user)">
+                    {{ user.status === 'ACTIVE' ? '禁用' : '启用' }}
+                  </button>
+                  <button type="button" class="btn-link danger" @click="remove(user)">删除</button>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="pagination">
+        <span>第 {{ page + 1 }} / {{ pageCount }} 页</span>
+        <div class="pagination-actions">
+          <button type="button" class="btn btn-sm" :disabled="page === 0" @click="changePage(-1)">
+            上一页
+          </button>
+          <button
+            type="button"
+            class="btn btn-sm"
+            :disabled="page + 1 >= pageCount"
+            @click="changePage(1)"
+          >
+            下一页
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="showCreate" class="modal-backdrop" @click.self="showCreate = false">
+      <form class="modal" @submit.prevent="submitCreate">
+        <header class="modal-header">
+          <h2>新建用户</h2>
+          <button type="button" class="modal-close" aria-label="关闭" @click="showCreate = false">×</button>
+        </header>
+        <div class="modal-body">
+          <div v-if="createError" class="alert alert-error" role="alert">{{ createError }}</div>
+          <div class="form-grid">
+            <div class="field">
+              <label for="create-username">用户名</label>
+              <input id="create-username" v-model="createForm.username" required autocomplete="off">
+              <span class="hint">3-64 位字母、数字或 . _ -，将以小写保存</span>
+            </div>
+            <div class="field">
+              <label for="create-display-name">显示名</label>
+              <input id="create-display-name" v-model="createForm.displayName" required>
+            </div>
+            <div class="field">
+              <label for="create-email">邮箱</label>
+              <input id="create-email" v-model="createForm.email" type="email" autocomplete="off">
+            </div>
+            <div class="field">
+              <label for="create-password">初始密码</label>
+              <input
+                id="create-password"
+                v-model="createForm.password"
+                type="password"
+                minlength="8"
+                required
+                autocomplete="new-password"
+              >
+            </div>
+            <div class="field span-2">
+              <label for="create-instance">DSH 实例标识</label>
+              <input
+                id="create-instance"
+                v-model="createForm.dshInstance"
+                placeholder="dsh:instance-alice"
+                autocomplete="off"
+              >
+              <span class="hint">必须与 DSH Host 配置的 audience 完全一致；留空表示暂不绑定</span>
+            </div>
+            <div class="field span-2">
+              <label for="create-host">DSH Host URL</label>
+              <input
+                id="create-host"
+                v-model="createForm.hostUrl"
+                placeholder="https://dsh-alice.example.com"
+                autocomplete="off"
+              >
+            </div>
+            <label class="checkbox span-2">
+              <input v-model="createForm.admin" type="checkbox">
+              授予管理员权限（可登录本管理控制台）
+            </label>
+          </div>
+        </div>
+        <footer class="modal-footer">
+          <button type="button" class="btn" @click="showCreate = false">取消</button>
+          <button type="submit" class="btn btn-primary" :disabled="createBusy">
+            {{ createBusy ? '创建中…' : '创建用户' }}
+          </button>
+        </footer>
+      </form>
+    </div>
+
+    <div v-if="editing" class="modal-backdrop" @click.self="editing = null">
+      <form class="modal" @submit.prevent="submitEdit">
+        <header class="modal-header">
+          <h2>编辑用户 · {{ editing.username }}</h2>
+          <button type="button" class="modal-close" aria-label="关闭" @click="editing = null">×</button>
+        </header>
+        <div class="modal-body">
+          <div v-if="editError" class="alert alert-error" role="alert">{{ editError }}</div>
+          <dl class="readonly-grid">
+            <dt>主体标识</dt>
+            <dd class="cell-mono">{{ editing.id }}</dd>
+            <dt>创建时间</dt>
+            <dd>{{ new Date(editing.createdAt).toLocaleString('zh-CN') }}</dd>
+          </dl>
+          <div class="form-grid">
+            <div class="field">
+              <label for="edit-display-name">显示名</label>
+              <input id="edit-display-name" v-model="editForm.displayName" required>
+            </div>
+            <div class="field">
+              <label for="edit-email">邮箱</label>
+              <input id="edit-email" v-model="editForm.email" type="email">
+            </div>
+            <div class="field span-2">
+              <label for="edit-instance">DSH 实例标识</label>
+              <input
+                id="edit-instance"
+                v-model="editForm.dshInstance"
+                placeholder="dsh:instance-alice"
+              >
+            </div>
+            <div class="field span-2">
+              <label for="edit-host">DSH Host URL</label>
+              <input id="edit-host" v-model="editForm.hostUrl" placeholder="https://dsh-alice.example.com">
+            </div>
+            <label class="checkbox">
+              <input v-model="editForm.admin" type="checkbox">
+              管理员
+            </label>
+            <label class="checkbox">
+              <input v-model="editForm.active" type="checkbox">
+              账号启用
+            </label>
+          </div>
+        </div>
+        <footer class="modal-footer">
+          <button type="button" class="btn btn-danger" @click="revoke(editing)">撤销会话</button>
+          <div class="toolbar-spacer"></div>
+          <button type="button" class="btn" @click="editing = null">取消</button>
+          <button type="submit" class="btn btn-primary" :disabled="editBusy">
+            {{ editBusy ? '保存中…' : '保存' }}
+          </button>
+        </footer>
+      </form>
+    </div>
+
+    <div v-if="resetTarget" class="modal-backdrop" @click.self="resetTarget = null">
+      <form class="modal" @submit.prevent="submitReset">
+        <header class="modal-header">
+          <h2>重置密码 · {{ resetTarget.username }}</h2>
+          <button type="button" class="modal-close" aria-label="关闭" @click="resetTarget = null">×</button>
+        </header>
+        <div class="modal-body">
+          <div v-if="resetError" class="alert alert-error" role="alert">{{ resetError }}</div>
+          <p class="cell-muted" style="margin: 0">
+            重置密码会同时撤销该用户的所有刷新令牌与授权，已签发的访问令牌将在到期后失效。
+          </p>
+          <div class="field">
+            <label for="reset-password">新密码</label>
+            <input
+              id="reset-password"
+              v-model="resetValue"
+              type="password"
+              minlength="8"
+              required
+              autocomplete="new-password"
+            >
+          </div>
+        </div>
+        <footer class="modal-footer">
+          <button type="button" class="btn" @click="resetTarget = null">取消</button>
+          <button type="submit" class="btn btn-primary" :disabled="resetBusy">
+            {{ resetBusy ? '提交中…' : '重置密码' }}
+          </button>
+        </footer>
+      </form>
+    </div>
+  </section>
+</template>

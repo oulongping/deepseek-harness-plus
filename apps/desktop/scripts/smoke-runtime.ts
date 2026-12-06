@@ -55,7 +55,8 @@ export async function smokeDesktopRuntime(
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     writeFileSync(join(home, 'npmrc'), '')
-    createPluginProfile(profile)
+    // The runtime smoke exercises the shipped Web composition without the private sign-in layer.
+    createPluginProfile(profile, { privateAuth: false })
     const pluginName = 'desktop-runtime-smoke-plugin'
     const plugin = join(home, pluginName)
     mkdirSync(plugin, { recursive: true })

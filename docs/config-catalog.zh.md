@@ -1232,6 +1232,57 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-dingtalk -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-enterprise-auth -->
+<a id="deepseek-aidsh-enterprise-auth"></a>
+
+## `@deepseek-ai/dsh-enterprise-auth`
+
+- `inject`: `connection` · `connection.authentication` · `webServer`
+- `source`: [`packages/account/enterprise-auth/src/config.ts:10`](../packages/account/enterprise-auth/src/config.ts)
+
+```ts config-catalog
+/** Raw plugin configuration as the Loader supplies it. */
+export interface Config {
+  /** OIDC issuer identifier, for example `https://auth.example.com`. */
+  readonly issuer: string
+  /** OAuth client id registered for this DSH Host. */
+  readonly clientId: string
+  /** Confidential-client secret; omit for a public client that uses PKCE alone. */
+  readonly clientSecret?: string
+  /** Absolute callback URL registered with the issuer, for example `https://dsh-alice.example.com/auth/callback`. */
+  readonly redirectUri: string
+  /** Requested scopes; `openid` is required. */
+  readonly scopes?: string[]
+  /** Expected `dsh_instance` claim, normally `dsh:<instanceId>`. Required unless `sharedHost` is true. */
+  readonly audience?: string
+  /** Expected subject of the user bound to this Host. Required unless `sharedHost` is true. */
+  readonly expectedSubject?: string
+  /** Accept any verified subject and instance; only for a Host intentionally shared by a trusted team. */
+  readonly sharedHost?: boolean
+  /** Session cookie name; defaults to `__Host-dsh_session` over HTTPS and `dsh_session` over loopback HTTP. */
+  readonly cookieName?: string
+  /** Absolute browser-session lifetime in days. */
+  readonly cookieMaxAgeDays?: number
+  /** Lifetime of one pending authorization request in seconds. */
+  readonly stateMaxAgeSeconds?: number
+  /** Allowed clock skew when validating ID-token timestamps, in seconds. */
+  readonly clockToleranceSeconds?: number
+  /** Deadline of one discovery, JWKS, or token request in milliseconds. */
+  readonly requestTimeoutMs?: number
+  /** How long a discovery document stays cached, in milliseconds. */
+  readonly discoveryMaxAgeMs?: number
+  /** How long a JSON Web Key Set stays cached, in milliseconds. */
+  readonly jwksMaxAgeMs?: number
+  /** Permit plain HTTP for loopback development issuers and redirect URIs. */
+  readonly allowLoopbackHttp?: boolean
+  /** Credential reference that receives the current access token for the private LLM gateway. */
+  readonly inferenceCredential?: string
+  /** Absolute same-origin URL opened after local or federated logout; defaults to `/`. */
+  readonly postLogoutRedirectUri?: string
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-enterprise-auth -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-environment -->
 <a id="deepseek-aidsh-environment"></a>
 

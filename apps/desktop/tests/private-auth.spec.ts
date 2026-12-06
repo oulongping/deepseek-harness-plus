@@ -1,0 +1,142 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+  desktopPrivateAuthBundlePatch,
+  inspectDesktopPrivateAuthPatch,
+  privateAuthCookieHeader,
+  readDesktopPrivateAuth,
+  validatePrivateAuthSession,
+} from '../src/private-auth.ts'
+
+const created: string[] = []
+
+async function profileWith(patch: string | undefined): Promise<string> {
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-private-auth-'))
+  created.push(directory)
+  if (patch !== undefined) await writeFile(join(directory, 'cordis.patch.yml'), patch)
+  return directory
+}
+
+afterEach(async () => {
+  await Promise.all(created.splice(0).map(directory => rm(directory, { recursive: true, force: true })))
+})
+
+describe('readDesktopPrivateAuth', () => {
+  it('reads the fixed origin of an inserted enterprise-auth entry', async () => {
+    const profile = await profileWith(`- insert:
+    - id: enterprise-auth
+      name: '@deepseek-ai/dsh-enterprise-auth'
+      config:
+        issuer: http://localhost:8080
+        redirectUri: http://localhost:3090/auth/callback
+`)
+    await expect(readDesktopPrivateAuth(profile)).resolves.toEqual({ origin: 'http://localhost:3090' })
+  })
+
+  it('keeps official sign-in when the profile has no patch file', async () => {
+    await expect(readDesktopPrivateAuth(await profileWith(undefined))).resolves.toBeUndefined()
+  })
+
+  it('ignores a disabled entry', async () => {
+    const profile = await profileWith(`- id: enterprise-auth
+  name: '@deepseek-ai/dsh-enterprise-auth'
+  disabled: true
+  config:
+    redirectUri: http://localhost:3090/auth/callback
+`)
+    await expect(readDesktopPrivateAuth(profile)).resolves.toBeUndefined()
+  })
+
+  it('rejects a redirect URI without a fixed port', async () => {
+    const profile = await profileWith(`- insert:
+    - id: enterprise-auth
+      name: '@deepseek-ai/dsh-enterprise-auth'
+      config:
+        redirectUri: http://localhost/auth/callback
+`)
+    await expect(readDesktopPrivateAuth(profile)).rejects.toThrow('fixed port')
+  })
+
+  it('falls back to the bundled private sign-in composition', async () => {
+    const profile = await profileWith(undefined)
+    const bundle = join(profile, 'bundle.yml')
+    await writeFile(bundle, `- insert:
+    - id: enterprise-auth
+      name: '@deepseek-ai/dsh-enterprise-auth'
+      config:
+        redirectUri: http://localhost:3090/auth/callback
+`)
+    await expect(readDesktopPrivateAuth(profile, bundle)).resolves.toEqual({ origin: 'http://localhost:3090' })
+  })
+
+  it('lets an explicit profile entry keep or disable the bundled decision', async () => {
+    const bundle = join(await profileWith(undefined), 'bundle.yml')
+    await writeFile(bundle, `- insert:
+    - id: enterprise-auth
+      name: '@deepseek-ai/dsh-enterprise-auth'
+      config:
+        redirectUri: http://localhost:3090/auth/callback
+`)
+    const configured = await profileWith(`- insert:
+    - id: enterprise-auth
+      name: '@deepseek-ai/dsh-enterprise-auth'
+      config:
+        redirectUri: http://localhost:4090/auth/callback
+`)
+    await expect(readDesktopPrivateAuth(configured, bundle)).resolves.toEqual({ origin: 'http://localhost:4090' })
+    const disabled = await profileWith(`- id: enterprise-auth
+  name: '@deepseek-ai/dsh-enterprise-auth'
+  disabled: true
+`)
+    await expect(readDesktopPrivateAuth(disabled, bundle)).resolves.toBeUndefined()
+  })
+
+  it('keeps official sign-in when neither layer configures enterprise-auth', async () => {
+    await expect(readDesktopPrivateAuth(await profileWith(undefined), join(tmpdir(), 'missing-bundle.yml')))
+      .resolves.toBeUndefined()
+  })
+
+  it('finds the bundled patch inside the Desktop runtime', () => {
+    expect(desktopPrivateAuthBundlePatch('/opt/harness/dsh')).toBe(
+      '/opt/harness/dsh/node_modules/@deepseek-ai/dsh-desktop-private-auth/cordis.patch.yml',
+    )
+  })
+
+  it('reports an absent enterprise-auth entry', () => {
+    expect(inspectDesktopPrivateAuthPatch('- id: ui-theme\n  config:\n    preference: dark\n')).toEqual({ kind: 'absent' })
+  })
+})
+
+describe('privateAuthCookieHeader', () => {
+  it('joins the cookie jar entries and drops empty values', () => {
+    expect(privateAuthCookieHeader([
+      { name: 'dsh_desktop_session', value: 'session' },
+      { name: 'empty', value: '' },
+      { name: 'other', value: 'value' },
+    ])).toBe('dsh_desktop_session=session; other=value')
+  })
+
+  it('returns undefined for an empty jar', () => {
+    expect(privateAuthCookieHeader([])).toBeUndefined()
+  })
+})
+
+describe('validatePrivateAuthSession', () => {
+  it('accepts the Host current-user response', async () => {
+    const send = vi.fn(async () => new Response('{"sub":"alice"}', { status: 200 }))
+    await expect(validatePrivateAuthSession('http://localhost:3090', 'dsh_desktop_session=session', send))
+      .resolves.toBe(true)
+    expect(send).toHaveBeenCalledWith('http://localhost:3090/auth/me', expect.objectContaining({
+      headers: { cookie: 'dsh_desktop_session=session' },
+    }))
+  })
+
+  it('rejects an unauthenticated or unreachable Host', async () => {
+    await expect(validatePrivateAuthSession('http://localhost:3090', 'stale=value',
+      async () => new Response('{"error":"unauthenticated"}', { status: 401 }))).resolves.toBe(false)
+    await expect(validatePrivateAuthSession('http://localhost:3090', 'stale=value',
+      async () => { throw new Error('connect ECONNREFUSED') })).resolves.toBe(false)
+  })
+})

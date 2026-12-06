@@ -20,6 +20,21 @@ import { installOperationDiagnostics } from './operation-diagnostics.ts'
 import { DesktopAuthenticationEnd, receiveDesktopSecret } from './authentication.ts'
 import * as DesktopAuthentication from '@deepseek-ai/dsh-host-authentication-desktop'
 
+/** Fixed loopback origin whose enterprise-auth callback admits the Desktop renderer. */
+function privateAuthOrigin(value: string | undefined): string | undefined {
+  if (value === undefined || value === '') return undefined
+  const url = new URL(value)
+  if (url.protocol !== 'http:') throw new Error('desktop private auth: origin must use http on the loopback Host')
+  if (url.username !== '' || url.password !== '' || url.search !== '' || url.hash !== '' || url.pathname !== '/') {
+    throw new Error('desktop private auth: origin must not carry credentials, query, fragment, or a path')
+  }
+  if (url.hostname !== 'localhost' && !/^127\./u.test(url.hostname)) {
+    throw new Error('desktop private auth: origin must name the local machine')
+  }
+  if (url.port === '') throw new Error('desktop private auth: origin must name a fixed port')
+  return url.origin
+}
+
 async function main(): Promise<void> {
   const runId = randomUUID() as PluginOperationRunId
   const authentication = receiveDesktopSecret(process)
@@ -54,12 +69,14 @@ async function main(): Promise<void> {
   const installAnchor = join(runtimeDir, 'node_modules', '@deepseek-ai', 'dsh', 'package.json')
   const profile = loadProfileDirectory('dsh', projectDir, installAnchor)
   reportSkippedBundles('dsh', profile)
+  const privateOrigin = privateAuthOrigin(process.env.DSH_DESKTOP_PRIVATE_AUTH_ORIGIN)
+  const privatePort = privateOrigin === undefined ? undefined : new URL(privateOrigin).port
   const application = runProfile({
     environment: loadLayeredEnv('dsh'),
     profile: 'desktop',
     resolvedProfile: { profile, installAnchor },
     patchFiles: [],
-    args: ['--no-open', '--host', '127.0.0.1', '--port', '0'],
+    args: ['--no-open', '--host', '127.0.0.1', '--port', privatePort ?? '0'],
     ...(pnpm === undefined ? {} : {
       packageManager: {
         command: process.execPath,
@@ -173,7 +190,9 @@ async function main(): Promise<void> {
     headers: { cookie: `dsh-desktop-session=${secret}` },
   })
   if ('rejection' in admission) throw new Error('Desktop authentication provider did not accept its startup credential')
-  const url = `${ctx.webServer.protocol}//127.0.0.1:${String(ctx.webServer.port)}/`
+  const url = privateOrigin === undefined
+    ? `${ctx.webServer.protocol}//127.0.0.1:${String(ctx.webServer.port)}/`
+    : `${privateOrigin}/`
   const injections = ctx.webServer.collectIndexInjections(admission.peer)
   if (!canPublish()) return
   process.send?.({ type: 'ready', url, injections }, (error) => { if (error !== null) console.error(error) })

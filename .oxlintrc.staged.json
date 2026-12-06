@@ -14,6 +14,7 @@
     "website/.generated/**",
     "vendor/**",
     "native/**",
+    "auth-service/**",
     "**/*.js",
     "**/*.mjs",
     "**/*.config.ts",

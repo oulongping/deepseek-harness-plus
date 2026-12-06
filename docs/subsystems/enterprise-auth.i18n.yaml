@@ -1,0 +1,67 @@
+# Bilingual-pair consistency record for enterprise-auth.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/subsystems/enterprise-auth.md
+/enterprise-authentication:
+  en: 41e1288deb424d21
+  zh: cd88c64d9fa2d44b
+/enterprise-authentication/summary:
+  en: 2089f35fbbf8608f
+  zh: 43c4d2372c717a65
+/enterprise-authentication/table-of-contents:
+  en: 9662aaa8a787aae1
+  zh: b721282805dda5b7
+/enterprise-authentication/scope:
+  en: 2e039a53bf04575e
+  zh: a9b3dae48f0ac052
+/enterprise-authentication/deployment-topology:
+  en: ed679768391a946f
+  zh: f3644d65694d0fc6
+/enterprise-authentication/identity-service-contract:
+  en: b4fa25be266ddbf5
+  zh: 885880ccc30cb128
+/enterprise-authentication/identity-service-contract/discovery-and-endpoints:
+  en: c43c0926467abfe5
+  zh: 42457080c785cf12
+/enterprise-authentication/identity-service-contract/authorization-and-tokens:
+  en: afb345be29a7a5ff
+  zh: 7bbfc46f4549b1d5
+/enterprise-authentication/identity-service-contract/claims:
+  en: 74b0b03e42eaf721
+  zh: 25034e495e3e8691
+/enterprise-authentication/identity-service-contract/admin-api:
+  en: 518fa525dddd9951
+  zh: aa46fa4f2af62528
+/enterprise-authentication/dsh-integration:
+  en: 407df0fe28997749
+  zh: f7f28f5c344c9ff2
+/enterprise-authentication/dsh-integration/package:
+  en: c18181e1724dacb9
+  zh: 5455a5bbded710cd
+/enterprise-authentication/dsh-integration/login-flow:
+  en: 6133d0e1842571d8
+  zh: ef995d244462627b
+/enterprise-authentication/dsh-integration/configuration:
+  en: f7c02dfc289106eb
+  zh: 96e908b45307111f
+/enterprise-authentication/dsh-integration/bundle-changes:
+  en: 542f676b31f9699f
+  zh: d61a500726f57618
+/enterprise-authentication/admin-console:
+  en: 5916789102bafb50
+  zh: a1440926a0a8132f
+/enterprise-authentication/model-access:
+  en: 38c03442ccfb21eb
+  zh: a506d82e3597f511
+/enterprise-authentication/security:
+  en: 827393c69eb20bb8
+  zh: 59b3410326b48b28
+/enterprise-authentication/deployment:
+  en: 437c49baae0cab41
+  zh: 58831fe20604b80e
+/enterprise-authentication/implementation-stages:
+  en: 039f1920426fd163
+  zh: 2943e2910b870add
+/enterprise-authentication/known-limitations:
+  en: cb9727059ae8a36a
+  zh: 4169977ab133e51d

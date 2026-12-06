@@ -1,0 +1,132 @@
+/** Private OIDC sign-in declared by the Desktop profile or its bundled composition. */
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+
+/** Installation-owned bundle that carries the Desktop private sign-in composition. */
+export const DESKTOP_PRIVATE_AUTH_BUNDLE = '@deepseek-ai/dsh-desktop-private-auth'
+
+/** Origin whose enterprise-auth callback authenticates the Desktop Host. */
+export interface DesktopPrivateAuth {
+  /** Host origin, for example `http://localhost:3090`. */
+  readonly origin: string
+}
+
+/** What one Loader patch says about private sign-in. */
+export type DesktopPrivateAuthInspection =
+  | { readonly kind: 'absent' }
+  | { readonly kind: 'disabled' }
+  | { readonly kind: 'configured'; readonly origin: string }
+
+/** Cookie fields needed to build one Host request header. */
+export interface PrivateAuthCookie {
+  readonly name: string
+  readonly value: string
+}
+
+/** Entry markers of a patch file: a top-level YAML sequence of Loader patches. */
+function patchEntries(text: string): string[] {
+  return text.split(/\n(?=- )/u)
+}
+
+/**
+ * Locate the bundled private sign-in patch inside the Desktop runtime.
+ * @param runtimeDsh - materialized dsh runtime directory from the Desktop release.
+ * @returns absolute path of the bundle patch; it may be absent in an official build.
+ */
+export function desktopPrivateAuthBundlePatch(runtimeDsh: string): string {
+  return join(runtimeDsh, 'node_modules', '@deepseek-ai', 'dsh-desktop-private-auth', 'cordis.patch.yml')
+}
+
+/**
+ * Read one patch text's enterprise-auth decision.
+ * @param text - Loader patch YAML text.
+ * @returns the configured origin, an explicit disable, or no enterprise-auth entry.
+ */
+export function inspectDesktopPrivateAuthPatch(text: string): DesktopPrivateAuthInspection {
+  for (const entry of patchEntries(text)) {
+    if (!/name:\s*['"]?@deepseek-ai\/dsh-enterprise-auth['"]?\s*(?:#.*)?$/mu.test(entry)) continue
+    if (/^\s*disabled:\s*true\s*(?:#.*)?$/mu.test(entry)) return { kind: 'disabled' }
+    const redirect = /redirectUri:\s*['"]?([^'"\s#]+)['"]?\s*(?:#.*)?$/mu.exec(entry)?.[1]
+    if (redirect === undefined) continue
+    const url = new URL(redirect)
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+      throw new Error('desktop private auth: redirectUri must use http or https')
+    }
+    if (url.port === '') throw new Error('desktop private auth: redirectUri must name a fixed port')
+    return { kind: 'configured', origin: url.origin }
+  }
+  return { kind: 'absent' }
+}
+
+/** Read one patch file, treating an absent path as no patch layer. */
+async function readPatchFile(path: string): Promise<string | undefined> {
+  try {
+    return await readFile(path, 'utf8')
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    // ENOTDIR covers a packaged path whose parent entry is a file, which no bundle patch can occupy.
+    if (code === 'ENOENT' || code === 'ENOTDIR') return undefined
+    throw error
+  }
+}
+
+/**
+ * Resolve private sign-in from the user profile first, then the bundled composition.
+ * A profile entry, including an explicit disable, owns the decision; otherwise the
+ * installation-owned bundle supplies the shipped defaults.
+ * @param profileDir - Desktop profile directory owning `cordis.patch.yml`.
+ * @param bundlePatch - path of the bundled private sign-in patch, when shipped.
+ * @returns configured Host origin, or undefined when official sign-in stays in force.
+ */
+export async function readDesktopPrivateAuth(
+  profileDir: string,
+  bundlePatch?: string,
+): Promise<DesktopPrivateAuth | undefined> {
+  const profile = await readPatchFile(join(profileDir, 'cordis.patch.yml'))
+  if (profile !== undefined) {
+    const inspection = inspectDesktopPrivateAuthPatch(profile)
+    if (inspection.kind === 'configured') return { origin: inspection.origin }
+    if (inspection.kind === 'disabled') return undefined
+  }
+  if (bundlePatch === undefined) return undefined
+  const bundled = await readPatchFile(bundlePatch)
+  if (bundled === undefined) return undefined
+  const inspection = inspectDesktopPrivateAuthPatch(bundled)
+  return inspection.kind === 'configured' ? { origin: inspection.origin } : undefined
+}
+
+/**
+ * Build one Cookie header from the Electron cookie jar entries that apply to the Host origin.
+ * @param cookies - cookie jar entries read for the Host origin.
+ * @returns the header value, or undefined when the jar holds no usable cookie.
+ */
+export function privateAuthCookieHeader(cookies: readonly PrivateAuthCookie[]): string | undefined {
+  const parts = cookies.filter(cookie => cookie.value !== '').map(cookie => `${cookie.name}=${cookie.value}`)
+  return parts.length === 0 ? undefined : parts.join('; ')
+}
+
+/**
+ * Ask the Host whether one Cookie header carries a live private-auth session.
+ * @param origin - Host origin whose `/auth/me` route answers the question.
+ * @param cookie - Cookie header built from the Electron cookie jar.
+ * @param send - HTTP client for the Host request.
+ * @returns true only for a live session bound to this Host.
+ */
+export async function validatePrivateAuthSession(
+  origin: string,
+  cookie: string,
+  send: (input: string, init: RequestInit) => Promise<Response> = fetch,
+): Promise<boolean> {
+  try {
+    const response = await send(new URL('/auth/me', origin).href, {
+      headers: { cookie },
+      redirect: 'error',
+      signal: AbortSignal.timeout(5_000),
+    })
+    await response.body?.cancel()
+    return response.ok
+  } catch (_unreachableOrRejected) {
+    // A Host that has not bound its fixed port yet cannot answer; sign-in stays unverified.
+    return false
+  }
+}

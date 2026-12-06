@@ -35,6 +35,9 @@ import { DesktopPlatformView, PLATFORM_IPC, platformBounds } from './platform-vi
 import { installDesktopFileDrag } from './file-drag.ts'
 import { installDesktopDirectoryPicker } from './directory-picker.ts'
 import { installMicrophonePermissions } from './microphone-permissions.ts'
+import {
+  readDesktopPrivateAuth, privateAuthCookieHeader, validatePrivateAuthSession, desktopPrivateAuthBundlePatch,
+} from './private-auth.ts'
 import { DesktopBackendController } from './backend-controller.ts'
 import { DESKTOP_IPC, SCHEME, assertDesktopSender, type DesktopUpdateState } from './ipc.ts'
 import { readDeviceInfo } from './device-info.ts'
@@ -394,6 +397,7 @@ async function main(): Promise<void> {
     ? developmentPrimaryRuntime()
     : join(process.resourcesPath, 'runtime', 'primary-runtime')
   const activeProject = paths.profile
+  const privateAuth = await readDesktopPrivateAuth(activeProject, desktopPrivateAuthBundlePatch(resources.dsh))
   const manager = new DesktopProjectManager(paths, resources)
   // Dock and Finder launches inherit only launchd's environment; every Host shares one login-shell read.
   const loginShellRead = new AbortController()
@@ -545,7 +549,11 @@ async function main(): Promise<void> {
   const backend = new DesktopBackendController((onFailure) => {
     const host = new DesktopHostProcess(resources.node, resources.dsh, activeProject, {
       inspectPort: developmentHostInspectPort(development),
-      environment: { ...hostEnvironment, DSH_CLIENT_VERSION: desktopClientVersion() },
+      environment: {
+        ...hostEnvironment,
+        DSH_CLIENT_VERSION: desktopClientVersion(),
+        ...(privateAuth === undefined ? {} : { DSH_DESKTOP_PRIVATE_AUTH_ORIGIN: privateAuth.origin }),
+      },
       primaryRuntime,
       packageManager: resources,
       frameReceiverPath: resources.frameReceiverPath,
@@ -565,13 +573,20 @@ async function main(): Promise<void> {
     return {
       start: async () => {
         const ready = await host.start()
-        const cookie = ready.authenticationCookie
-        hostCookie = cookie
         hostUrl = ready.url
         void removeLegacyHostCookies(session.defaultSession.cookies, ready.url)
           .catch((error: unknown) => { console.error('desktop: legacy Host cookie cleanup failed', error) })
         if (ready.injections === undefined) throw new Error('Desktop Host did not provide boot injections')
         injections = ready.injections
+        if (privateAuth !== undefined) {
+          // The enterprise-auth session, not the Desktop secret, admits Host requests.
+          const cookies = await session.defaultSession.cookies.get({ url: privateAuth.origin })
+          const cookie = privateAuthCookieHeader(cookies)
+          hostCookie = cookie !== undefined && await validatePrivateAuthSession(privateAuth.origin, cookie) ? cookie : undefined
+          return
+        }
+        const cookie = ready.authenticationCookie
+        hostCookie = cookie
         welcomeBackend = connectDesktopWelcome(ready.url, cookie)
         analyticsEnabled = await welcomeBackend.analyticsEnabled().catch(() => false)
         if (!reportedLaunch) { reportedLaunch = true; void track('desktop_app_launch', {}) }
@@ -708,7 +723,8 @@ async function main(): Promise<void> {
 
   const reconcileBackend = (): Promise<void> => {
     startup ??= (async () => {
-      await navigateMain(applicationUrl)
+      // Private sign-in owns the first Host request; the workspace document loads after admission.
+      if (privateAuth === undefined) await navigateMain(applicationUrl)
       await backend.start(async () => {
         await Promise.all([manager.applyRelease(), prepareHostEnvironment()])
       })
@@ -880,7 +896,9 @@ async function main(): Promise<void> {
     return browserGuests.release(event.sender, lease)
   })
 
-  session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['ws://127.0.0.1/*', 'wss://127.0.0.1/*'] }, (details, callback) => {
+  session.defaultSession.webRequest.onBeforeSendHeaders({
+    urls: ['ws://127.0.0.1/*', 'wss://127.0.0.1/*', 'ws://localhost/*', 'wss://localhost/*'],
+  }, (details, callback) => {
     if (hostUrl === undefined || hostCookie === undefined || details.webContentsId !== mainWindow?.webContents.id) {
       callback({})
       return
@@ -927,7 +945,11 @@ async function main(): Promise<void> {
       || new URL(event.senderFrame.url).origin !== new URL(applicationUrl).origin) {
       throw new Error('desktop welcome: rejected locale request from an unowned frame')
     }
-    if (welcomeBackend === undefined) throw new Error('desktop welcome: backend unavailable')
+    if (welcomeBackend === undefined) {
+      // Private sign-in skips the welcome backend; the shell already resolved the cached language.
+      if (privateAuth !== undefined) return { languages: systemLanguages, preference: locale.id }
+      throw new Error('desktop welcome: backend unavailable')
+    }
     return { languages: systemLanguages, preference: await welcomeBackend.readLocalePreference() }
   })
   ipcMain.on(DESKTOP_IPC.localeChanged, (event, next: unknown) => {
@@ -999,6 +1021,8 @@ async function main(): Promise<void> {
   })
   ipcMain.handle(DESKTOP_IPC.onboardingApiKey, async (event) => {
     assertProductSender(event)
+    // Private sign-in owns authentication; there is no native onboarding key state to report.
+    if (privateAuth !== undefined) return false
     return (await readWelcomeState()).hasApiKey
   })
   const fromProductDocument = (event: IpcMainEvent): boolean => {
@@ -1476,8 +1500,84 @@ async function main(): Promise<void> {
     }
   }
   let openingWelcome: Promise<void> | undefined
+  const openPrivateAuthWindow = (origin: string): BrowserWindow => {
+    const window = new BrowserWindow({
+      width: 520,
+      height: 720,
+      useContentSize: true,
+      center: true,
+      resizable: true,
+      maximizable: false,
+      fullscreenable: false,
+      show: false,
+      title: locale.messages.welcomeTitle,
+      webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true },
+    })
+    let settled = false
+    const settle = async (attempt = 0): Promise<void> => {
+      if (settled || quitting || window.isDestroyed()) return
+      const cookie = privateAuthCookieHeader(await session.defaultSession.cookies.get({ url: origin }))
+      if (cookie !== undefined && await validatePrivateAuthSession(origin, cookie)) {
+        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A quit can settle during validation.
+        if (settled || quitting || window.isDestroyed()) return
+        settled = true
+        hostCookie = cookie
+        // The document loaded before sign-in cannot reconnect; navigate again with the session Cookie.
+        navigation = undefined
+        await enterWorkspace()
+        return
+      }
+      if (attempt < 5) {
+        setTimeout(() => { void settle(attempt + 1) }, 200)
+      }
+    }
+    window.webContents.on('did-navigate', (_event, url) => {
+      const destination = new URL(url)
+      if (destination.origin === origin && (destination.pathname === '/' || destination.pathname === '/index.html')) {
+        void settle()
+      }
+    })
+    window.webContents.on('did-finish-load', () => {
+      if (window.isDestroyed() || settled || quitting) return
+      const current = new URL(window.webContents.getURL())
+      // The post-callback application document is a transient step; never show it.
+      if (current.origin === origin && (current.pathname === '/' || current.pathname === '/index.html')) return
+      window.show()
+      window.focus()
+    })
+    window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    window.webContents.on('will-navigate', (event, url) => {
+      const destination = new URL(url)
+      if (destination.protocol !== 'http:' && destination.protocol !== 'https:') event.preventDefault()
+    })
+    window.loadURL(new URL('/auth/login', origin).href).catch((error: unknown) => {
+      console.error('desktop private auth: sign-in page failed to load', error)
+    })
+    return window
+  }
+  const showPrivateAuth = (): Promise<void> => {
+    if (quitting || privateAuth === undefined) return Promise.resolve()
+    if (welcomeWindow !== undefined && !welcomeWindow.isDestroyed()) {
+      welcomeWindow.show()
+      welcomeWindow.focus()
+      return Promise.resolve()
+    }
+    openingWelcome ??= Promise.resolve().then(() => {
+      const window = openPrivateAuthWindow(privateAuth.origin)
+      welcomeWindow = window
+      window.once('closed', () => {
+        if (welcomeWindow === window) welcomeWindow = undefined
+        if (enteredWorkspace || quitting || recovery.active) return
+        if (process.platform === 'darwin') mainWindow?.destroy()
+        else app.quit()
+      })
+      mainWindow?.hide()
+    }).finally(() => { openingWelcome = undefined })
+    return openingWelcome
+  }
   const showWelcome = (): Promise<void> => {
     if (quitting) return Promise.resolve()
+    if (privateAuth !== undefined) return showPrivateAuth()
     if (welcomeWindow !== undefined && !welcomeWindow.isDestroyed()) {
       if (!welcomeWindow.isVisible()) void track('auth_page_view', {})
       welcomeWindow.show()
@@ -1539,6 +1639,18 @@ async function main(): Promise<void> {
   }
   const openInitialWindow = async (): Promise<void> => {
     if (quitting || recovery.active) return
+    if (privateAuth !== undefined) {
+      if (isQuitting() || backend.state.phase !== 'ready') return
+      refreshApplicationMenu()
+      if (!enteredWorkspace && hostCookie === undefined) {
+        // A later sign-in must retain its own activation policy instead of replaying startup focus.
+        raiseAfterUpdate = false
+        await showWelcome()
+      } else {
+        await enterWorkspace()
+      }
+      return
+    }
     const state = await readWelcomeState()
     if (isQuitting() || backend.state.phase !== 'ready') return
     nativeTheme.themeSource = state.themePreference
@@ -1560,7 +1672,10 @@ async function main(): Promise<void> {
     const window = welcomeWindow ?? mainWindow
     if (window === undefined || window.isDestroyed()) {
       try { createMainWindow() } catch (error) { reportFatal(error, 'main'); return }
-      void (backend.state.phase === 'ready' ? openInitialWindow() : navigateMain(applicationUrl)).catch((error: unknown) => { reportFatal(error, 'main') })
+      void (backend.state.phase === 'ready'
+        ? openInitialWindow()
+        : privateAuth === undefined ? navigateMain(applicationUrl) : Promise.resolve())
+        .catch((error: unknown) => { reportFatal(error, 'main') })
       return
     }
     // Startup and sign-out select the visible window before activation may reveal the workspace.

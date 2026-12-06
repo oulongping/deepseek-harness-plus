@@ -194,6 +194,42 @@ describe('desktop external plugin profile', () => {
     expect(JSON.parse(readFileSync(join(manager.paths.profile, 'package.json'), 'utf8'))).toMatchObject({ dependencies: {} })
   })
 
+  it('adds the installation-owned private sign-in bundle to an existing profile', async () => {
+    const { manager } = setup()
+    const profile = manager.paths.profile
+    mkdirSync(profile, { recursive: true })
+    const manifestPath = join(profile, 'package.json')
+    writeFileSync(manifestPath, JSON.stringify({
+      name: 'dsh-profile-desktop', private: true, dependencies: {},
+      dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'] } },
+    }))
+    await manager.applyRelease()
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as { dsh: { profile: { bundles: string[] } } }
+    expect(manifest.dsh.profile.bundles).toEqual([
+      '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-desktop-private-auth',
+    ])
+  })
+
+  it('keeps a profile that still configures enterprise-auth in its user patch', async () => {
+    const { manager } = setup()
+    const profile = manager.paths.profile
+    mkdirSync(profile, { recursive: true })
+    const manifestPath = join(profile, 'package.json')
+    writeFileSync(manifestPath, JSON.stringify({
+      name: 'dsh-profile-desktop', private: true, dependencies: {},
+      dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'] } },
+    }))
+    writeFileSync(join(profile, 'cordis.patch.yml'), `- insert:
+    - id: enterprise-auth
+      name: '@deepseek-ai/dsh-enterprise-auth'
+      config:
+        redirectUri: http://localhost:3090/auth/callback
+`)
+    await manager.applyRelease()
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as { dsh: { profile: { bundles: string[] } } }
+    expect(manifest.dsh.profile.bundles).not.toContain('@deepseek-ai/dsh-desktop-private-auth')
+  })
+
   it.skipIf(process.platform !== 'win32')('reuses the profile when the launch path changes only Windows letter casing', async () => {
     const { manager } = setup()
     await manager.applyRelease()

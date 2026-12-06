@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>登录 · DeepSeek Harness</title>
+  <style>
+    :root { color-scheme: light; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #f4f5f7;
+      color: #1f2329;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    .card {
+      width: min(380px, calc(100vw - 32px));
+      padding: 32px;
+      background: #ffffff;
+      border: 1px solid #e5e6eb;
+      border-radius: 14px;
+      box-shadow: 0 12px 32px rgba(31, 35, 41, 0.08);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; margin-bottom: 24px; }
+    .mark {
+      width: 32px; height: 32px; border-radius: 8px;
+      background: #1f6feb; color: #fff;
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 700; font-size: 15px;
+    }
+    h1 { margin: 0; font-size: 20px; font-weight: 600; }
+    .subtitle { margin: 6px 0 24px; color: #646a73; font-size: 13px; }
+    label { display: block; margin: 16px 0 6px; font-size: 13px; font-weight: 500; color: #333; }
+    input {
+      width: 100%; height: 40px; padding: 0 12px;
+      border: 1px solid #d0d3d9; border-radius: 8px;
+      font-size: 14px; outline: none; transition: border-color .15s;
+    }
+    input:focus { border-color: #1f6feb; box-shadow: 0 0 0 3px rgba(31, 111, 235, .12); }
+    button {
+      width: 100%; height: 40px; margin-top: 24px;
+      border: 0; border-radius: 8px; background: #1f6feb; color: #fff;
+      font-size: 14px; font-weight: 600; cursor: pointer;
+    }
+    button:hover { background: #1a5fce; }
+    .alert { padding: 10px 12px; border-radius: 8px; font-size: 13px; margin-bottom: 8px; }
+    .alert-error { background: #fef0f0; color: #d93026; border: 1px solid #fbc4c0; }
+    .alert-info { background: #eef5ff; color: #1a5fce; border: 1px solid #c7dcff; }
+    .footer { margin-top: 24px; text-align: center; color: #8f959e; font-size: 12px; }
+  </style>
+</head>
+<body>
+<main class="card">
+  <div class="brand">
+    <div class="mark">DS</div>
+    <h1>DeepSeek Harness</h1>
+  </div>
+  <p class="subtitle">私有化部署统一认证</p>
+
+  <div th:if="${param.error}" class="alert alert-error" role="alert">
+    用户名或密码错误，或账号已被禁用。
+  </div>
+  <div th:if="${param.logout}" class="alert alert-info" role="status">
+    已安全退出登录。
+  </div>
+
+  <form th:action="@{/login}" method="post">
+    <label for="username">用户名</label>
+    <input id="username" name="username" autocomplete="username" autofocus required>
+    <label for="password">密码</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required>
+    <button type="submit">登录</button>
+  </form>
+
+  <p class="footer">账号由组织管理员统一分配</p>
+</main>
+</body>
+</html>

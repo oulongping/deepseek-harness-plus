@@ -12,7 +12,8 @@ it('retains one shared resource consumer in the Desktop Web profile', () => {
   const home = mkdtempSync(join(tmpdir(), 'dsh-desktop-profile-mcp-'))
   try {
     const profileDir = join(home, 'profiles', 'desktop')
-    createPluginProfile(profileDir)
+    // MCP ownership belongs to the Web composition; private sign-in has its own profile tests.
+    createPluginProfile(profileDir, { privateAuth: false })
     const installAnchor = fileURLToPath(new URL('../../cli/package.json', import.meta.url))
     const profile = loadProfileDirectory('dsh desktop', profileDir, installAnchor)
     const warnings: string[] = []
