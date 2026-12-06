@@ -1,6 +1,7 @@
 package com.dsh.auth.enterprise;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
 
@@ -21,4 +22,15 @@ public interface PluginCatalogRepository extends JpaRepository<PluginCatalogEntr
    * @return matching entries
    */
   List<PluginCatalogEntry> findByStatusOrderByCreatedAtDesc(PluginStatus status);
+
+  /**
+   * Finds one exact package version in one publication state.
+   *
+   * @param name package name
+   * @param version package version
+   * @param status publication state
+   * @return the matching entry, when any
+   */
+  Optional<PluginCatalogEntry> findFirstByNameAndVersionAndStatus(
+      String name, String version, PluginStatus status);
 }

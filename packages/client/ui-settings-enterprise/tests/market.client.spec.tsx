@@ -28,14 +28,17 @@ const optional: EnterprisePlugin = {
 const policy: EnterprisePolicySnapshot = {
   fetchedAt: Date.UTC(2026, 11, 6, 8, 30),
   policyVersion: 'policy-a',
-  identity: { subject: 'user-1', name: undefined, email: undefined },
+  identity: {
+    subject: 'user-1', name: undefined, email: undefined,
+    department: '', team: '', roles: [], instance: '',
+  },
   organization: 'Nebula',
   models: [],
   defaultModel: '',
   reasoningEffort: '',
   clientPolicy: {
     minVersion: '', updateChannel: '', telemetryEnabled: false,
-    allowedPlatforms: [], allowExternalEndpoints: false,
+    allowedPlatforms: [], allowExternalEndpoints: false, diagnosticsUpload: false,
   },
   update: null,
   quota: {
@@ -45,6 +48,8 @@ const policy: EnterprisePolicySnapshot = {
   allowCustomModels: false,
   pluginIndexUrl: null,
   plugins: [required, optional],
+  lastSeenAt: null,
+  updateHistory: [],
 }
 
 const readyPolicy: EnterprisePolicyState = {

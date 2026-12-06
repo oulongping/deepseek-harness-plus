@@ -10,9 +10,11 @@ import com.dsh.auth.config.AuthProperties;
 import com.dsh.auth.enterprise.EnterpriseConfig.ClientPolicy;
 import com.dsh.auth.enterprise.EnterpriseConfig.ModelEntry;
 import com.dsh.auth.enterprise.EnterpriseConfig.ModelScope;
+import com.dsh.auth.enterprise.EnterpriseConfig.PolicyGroup;
 import com.dsh.auth.enterprise.EnterpriseConfig.QuotaDefaults;
 import com.dsh.auth.enterprise.EnterpriseConfig.UpdateChannel;
 import com.dsh.auth.enterprise.EnterpriseDtos.ClientConfigResponse;
+import com.dsh.auth.enterprise.EnterpriseDtos.ClientRelease;
 import com.dsh.auth.enterprise.EnterpriseDtos.ClientRow;
 import com.dsh.auth.enterprise.EnterpriseDtos.ClientUpdate;
 import com.dsh.auth.enterprise.EnterpriseDtos.ClientsResponse;
@@ -20,19 +22,24 @@ import com.dsh.auth.enterprise.EnterpriseDtos.DailyUsage;
 import com.dsh.auth.enterprise.EnterpriseDtos.DepartmentUsage;
 import com.dsh.auth.enterprise.EnterpriseDtos.HeartbeatRequest;
 import com.dsh.auth.enterprise.EnterpriseDtos.HeartbeatResponse;
+import com.dsh.auth.enterprise.EnterpriseDtos.IdentitySettings;
 import com.dsh.auth.enterprise.EnterpriseDtos.LocalUsageRowRequest;
 import com.dsh.auth.enterprise.EnterpriseDtos.LicenseStatus;
 import com.dsh.auth.enterprise.EnterpriseDtos.ModelUsage;
+import com.dsh.auth.enterprise.EnterpriseDtos.OrgNameRequest;
 import com.dsh.auth.enterprise.EnterpriseDtos.OrgResponse;
 import com.dsh.auth.enterprise.EnterpriseDtos.OrgQuotaRow;
 import com.dsh.auth.enterprise.EnterpriseDtos.OrgQuotaUpdateRequest;
 import com.dsh.auth.enterprise.EnterpriseDtos.OrgUnit;
 import com.dsh.auth.enterprise.EnterpriseDtos.OrgUpdateRequest;
 import com.dsh.auth.enterprise.EnterpriseDtos.OverviewResponse;
+import com.dsh.auth.enterprise.EnterpriseDtos.PluginArtifactContent;
 import com.dsh.auth.enterprise.EnterpriseDtos.PluginRequest;
 import com.dsh.auth.enterprise.EnterpriseDtos.PluginResponse;
 import com.dsh.auth.enterprise.EnterpriseDtos.ProviderCredentialStatus;
 import com.dsh.auth.enterprise.EnterpriseDtos.ProviderHealth;
+import com.dsh.auth.enterprise.EnterpriseDtos.QuotaLedgerResponse;
+import com.dsh.auth.enterprise.EnterpriseDtos.QuotaLedgerRow;
 import com.dsh.auth.enterprise.EnterpriseDtos.QuotaResponse;
 import com.dsh.auth.enterprise.EnterpriseDtos.QuotaRow;
 import com.dsh.auth.enterprise.EnterpriseDtos.QuotaUpdateRequest;
@@ -40,6 +47,8 @@ import com.dsh.auth.enterprise.EnterpriseDtos.ReconciliationResponse;
 import com.dsh.auth.enterprise.EnterpriseDtos.ReconciliationRow;
 import com.dsh.auth.enterprise.EnterpriseDtos.RoleSummary;
 import com.dsh.auth.enterprise.EnterpriseDtos.RolesResponse;
+import com.dsh.auth.enterprise.EnterpriseDtos.SearchHit;
+import com.dsh.auth.enterprise.EnterpriseDtos.SearchResponse;
 import com.dsh.auth.enterprise.EnterpriseDtos.TeamSummary;
 import com.dsh.auth.enterprise.EnterpriseDtos.UpdateBatch;
 import com.dsh.auth.enterprise.EnterpriseDtos.UpdateCheck;
@@ -49,7 +58,6 @@ import com.dsh.auth.enterprise.EnterpriseDtos.UsageReportRequest;
 import com.dsh.auth.enterprise.EnterpriseDtos.UsageResponse;
 import com.dsh.auth.enterprise.EnterpriseDtos.UsageSummary;
 import com.dsh.auth.enterprise.EnterpriseDtos.WebhookTestResult;
-import com.dsh.auth.enterprise.EnterpriseDtos.UpdateReleaseRow;
 import com.dsh.auth.user.User;
 import com.dsh.auth.user.UserRepository;
 import com.dsh.auth.user.UserStatus;
@@ -60,6 +68,7 @@ import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.net.URI;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -69,8 +78,10 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.HexFormat;
@@ -84,9 +95,11 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
@@ -105,6 +118,11 @@ public class EnterpriseService {
   /** A device counts as online while its last heartbeat is younger than this window. */
   private static final Duration ONLINE_WINDOW = Duration.ofMinutes(5);
   private static final BigDecimal MILLION_TOKENS = new BigDecimal(1_000_000);
+  /** Largest plugin package a client may submit. */
+  private static final int MAX_PLUGIN_ARTIFACT_BYTES = 20 * 1024 * 1024;
+  /** npm package-name grammar accepted for client submissions. */
+  private static final Pattern PLUGIN_NAME_PATTERN =
+      Pattern.compile("^(?:@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*$");
   private static final Map<String, List<String>> ROLE_PERMISSIONS =
       Map.of(
           "ADMIN",
@@ -123,8 +141,12 @@ public class EnterpriseService {
 
   private final EnterpriseSettingRepository settings;
   private final PluginCatalogRepository plugins;
+  private final PluginArtifactRepository artifacts;
+  private final PluginArtifactStorage storage;
   private final UserQuotaRepository quotas;
   private final OrgQuotaRepository orgQuotas;
+  private final OrgDepartmentRepository orgDepartments;
+  private final OrgTeamRepository orgTeams;
   private final UpdateReleaseRepository releases;
   private final ProviderCredentialRepository providerCredentials;
   private final UsageDailyRepository usage;
@@ -143,8 +165,11 @@ public class EnterpriseService {
    *
    * @param settings policy persistence
    * @param plugins catalog persistence
+   * @param artifacts uploaded plugin package persistence
    * @param quotas quota persistence
    * @param orgQuotas department quota persistence
+   * @param orgDepartments department registry
+   * @param orgTeams team registry
    * @param releases published update release history
    * @param providerCredentials upstream provider credentials
    * @param usage usage persistence
@@ -156,12 +181,16 @@ public class EnterpriseService {
    * @param objectMapper JSON mapper
    * @param properties deployment settings
    * @param roleService role and data-scope service
+   * @param artifactStorage optional MinIO storage for uploaded plugin packages
    */
   public EnterpriseService(
       EnterpriseSettingRepository settings,
       PluginCatalogRepository plugins,
+      PluginArtifactRepository artifacts,
       UserQuotaRepository quotas,
       OrgQuotaRepository orgQuotas,
+      OrgDepartmentRepository orgDepartments,
+      OrgTeamRepository orgTeams,
       UpdateReleaseRepository releases,
       ProviderCredentialRepository providerCredentials,
       UsageDailyRepository usage,
@@ -172,11 +201,15 @@ public class EnterpriseService {
       AuditService audit,
       ObjectMapper objectMapper,
       AuthProperties properties,
-      EnterpriseRoleService roleService) {
+      EnterpriseRoleService roleService,
+      ObjectProvider<PluginArtifactStorage> artifactStorage) {
     this.settings = settings;
     this.plugins = plugins;
+    this.artifacts = artifacts;
     this.quotas = quotas;
     this.orgQuotas = orgQuotas;
+    this.orgDepartments = orgDepartments;
+    this.orgTeams = orgTeams;
     this.releases = releases;
     this.providerCredentials = providerCredentials;
     this.usage = usage;
@@ -188,6 +221,7 @@ public class EnterpriseService {
     this.objectMapper = objectMapper;
     this.properties = properties;
     this.roleService = roleService;
+    this.storage = artifactStorage.getIfAvailable();
   }
 
   /**
@@ -227,7 +261,10 @@ public class EnterpriseService {
   @Transactional
   public EnterpriseConfig saveConfig(String actor, EnterpriseConfig next) {
     EnterpriseConfig current = config();
-    EnterpriseConfig normalized = (next == null ? EnterpriseConfig.defaults() : next).normalized();
+    EnterpriseConfig normalized =
+        (next == null ? EnterpriseConfig.defaults() : next)
+            .normalized()
+            .withConfigVersion(current.configVersion() + 1);
     requireConfigPermissions(current, normalized);
     try {
       EnterpriseSetting setting =
@@ -311,7 +348,7 @@ public class EnterpriseService {
   /**
    * Reports which configured providers have a stored upstream credential.
    *
-   * @return one status per configured provider, without credential values
+   * @return one status per configured provider, with a masked hint instead of the value
    */
   @Transactional(readOnly = true)
   public List<ProviderCredentialStatus> providerCredentialStatuses() {
@@ -327,9 +364,18 @@ public class EnterpriseService {
               return new ProviderCredentialStatus(
                   provider.id(),
                   credential != null,
-                  credential == null ? null : credential.getUpdatedAt());
+                  credential == null ? null : credential.getUpdatedAt(),
+                  credential == null ? null : maskCredential(credential.getApiKey()));
             })
         .toList();
+  }
+
+  /** Mask a stored credential while keeping its length and a short prefix and suffix visible. */
+  private static String maskCredential(String value) {
+    if (value == null || value.isBlank()) return null;
+    String trimmed = value.trim();
+    if (trimmed.length() <= 8) return "********";
+    return trimmed.substring(0, 4) + "****" + trimmed.substring(trimmed.length() - 4);
   }
 
   /**
@@ -372,7 +418,8 @@ public class EnterpriseService {
         id,
         AuditOutcome.SUCCESS,
         "credential=updated");
-    return new ProviderCredentialStatus(id, true, credential.getUpdatedAt());
+    return new ProviderCredentialStatus(
+        id, true, credential.getUpdatedAt(), maskCredential(credential.getApiKey()));
   }
 
   /**
@@ -788,7 +835,9 @@ public class EnterpriseService {
             updates,
             policy.system(),
             policy.clientPolicy(),
-            policy.quotaDefaults()));
+            policy.policyGroups(),
+            policy.quotaDefaults(),
+            policy.configVersion()));
     audit.record(
         actor,
         AuditAction.ENTERPRISE_CONFIG_UPDATED,
@@ -979,7 +1028,7 @@ public class EnterpriseService {
     DataScope scope = dataScope();
     List<User> allUsers =
         users.findAllByOrderByUsernameAsc().stream().filter(user -> visible(scope, user)).toList();
-    Map<String, Map<String, List<User>>> grouped = new TreeMap<>();
+    Map<String, Map<String, long[]>> grouped = new TreeMap<>();
     long unassigned = 0;
     for (User user : allUsers) {
       String department = blankTo(user.getDepartment(), UNASSIGNED);
@@ -987,29 +1036,39 @@ public class EnterpriseService {
         unassigned++;
       }
       String team = blankTo(user.getTeam(), UNASSIGNED);
-      grouped.computeIfAbsent(department, key -> new TreeMap<>())
-          .computeIfAbsent(team, key -> new ArrayList<>())
-          .add(user);
+      long[] counts =
+          grouped
+              .computeIfAbsent(department, key -> new TreeMap<>())
+              .computeIfAbsent(team, key -> new long[2]);
+      counts[0]++;
+      if (user.getStatus() == UserStatus.ACTIVE) {
+        counts[1]++;
+      }
     }
+    orgDepartments
+        .findAllByOrderByNameAsc()
+        .forEach(department -> grouped.computeIfAbsent(department.getName(), key -> new TreeMap<>()));
+    orgQuotas
+        .findAllByOrderByDepartmentAsc()
+        .forEach(quota -> grouped.computeIfAbsent(quota.getDepartment(), key -> new TreeMap<>()));
+    orgTeams
+        .findAllByOrderByDepartmentAscNameAsc()
+        .forEach(
+            team ->
+                grouped
+                    .computeIfAbsent(team.getDepartment(), key -> new TreeMap<>())
+                    .putIfAbsent(team.getName(), new long[2]));
     List<OrgUnit> units = new ArrayList<>();
     grouped.forEach(
         (department, teams) -> {
-          long members = teams.values().stream().mapToLong(List::size).sum();
-          long active =
-              teams.values().stream()
-                  .flatMap(List::stream)
-                  .filter(user -> user.getStatus() == UserStatus.ACTIVE)
-                  .count();
+          long members = teams.values().stream().mapToLong(counts -> counts[0]).sum();
+          long active = teams.values().stream().mapToLong(counts -> counts[1]).sum();
           List<TeamSummary> teamSummaries =
               teams.entrySet().stream()
                   .map(
                       entry ->
                           new TeamSummary(
-                              entry.getKey(),
-                              entry.getValue().size(),
-                              entry.getValue().stream()
-                                  .filter(user -> user.getStatus() == UserStatus.ACTIVE)
-                                  .count()))
+                              entry.getKey(), entry.getValue()[0], entry.getValue()[1]))
                   .toList();
           units.add(new OrgUnit(department, members, active, teamSummaries));
         });
@@ -1035,8 +1094,157 @@ public class EnterpriseService {
                     user.getDepartment(),
                     user.getTeam(),
                     user.getStatus().name(),
-                    new ArrayList<>(new java.util.TreeSet<>(user.getRoles()))))
+                    new ArrayList<>(new TreeSet<>(user.getRoles())),
+                    user.getDshInstance(),
+                    user.getHostUrl(),
+                    auditLog
+                        .findFirstByActorAndActionOrderByCreatedAtDesc(
+                            user.getUsername(), AuditAction.LOGIN_SUCCESS.name())
+                        .map(AuditLog::getCreatedAt)
+                        .orElse(null)))
         .toList();
+  }
+
+  /**
+   * Searches accounts, clients, and private-market plugins visible to the signed-in administrator.
+   *
+   * @param query text matched against names, addresses, devices, and tags
+   * @return matching hits grouped by resource
+   */
+  @Transactional(readOnly = true)
+  public SearchResponse search(String query) {
+    String needle = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+    if (needle.isEmpty()) {
+      return new SearchResponse(List.of(), List.of(), List.of());
+    }
+    DataScope scope = dataScope();
+    List<SearchHit> userHits =
+        users.findAllByOrderByUsernameAsc().stream()
+            .filter(user -> visible(scope, user))
+            .filter(
+                user ->
+                    contains(user.getUsername(), needle)
+                        || contains(user.getDisplayName(), needle)
+                        || contains(user.getEmail(), needle))
+            .limit(6)
+            .map(
+                user ->
+                    new SearchHit(
+                        user.getId().toString(),
+                        user.getDisplayName(),
+                        user.getUsername(),
+                        "/users?q=" + encodeQuery(user.getUsername())))
+            .toList();
+    List<SearchHit> clientHits =
+        clients().clients().stream()
+            .filter(
+                row ->
+                    contains(row.displayName(), needle)
+                        || contains(row.username(), needle)
+                        || contains(row.deviceName(), needle)
+                        || contains(row.dshInstance(), needle))
+            .limit(6)
+            .map(
+                row ->
+                    new SearchHit(
+                        row.deviceId() == null ? row.userId().toString() : row.deviceId(),
+                        row.deviceName() == null ? row.displayName() : row.deviceName(),
+                        row.username() + " · " + row.dshInstance(),
+                        "/clients?q=" + encodeQuery(row.username())))
+            .toList();
+    List<SearchHit> pluginHits =
+        plugins().stream()
+            .filter(
+                entry ->
+                    contains(entry.name(), needle)
+                        || contains(entry.title(), needle)
+                        || contains(entry.tags(), needle))
+            .limit(6)
+            .map(
+                entry ->
+                    new SearchHit(
+                        entry.id().toString(),
+                        entry.title() == null || entry.title().isBlank() ? entry.name() : entry.title(),
+                        entry.name() + " · v" + entry.version(),
+                        "/plugins?q=" + encodeQuery(entry.title() == null ? entry.name() : entry.title())))
+            .toList();
+    return new SearchResponse(userHits, clientHits, pluginHits);
+  }
+
+  /**
+   * Lists one month of per-account usage rows behind the quota dashboard.
+   *
+   * @param month `YYYY-MM`, defaulting to the current month when absent
+   * @return ledger rows newest first with the month's totals
+   */
+  @Transactional(readOnly = true)
+  public QuotaLedgerResponse quotaLedger(String month) {
+    YearMonth target;
+    try {
+      target = month == null || month.isBlank() ? YearMonth.now(ZoneOffset.UTC) : YearMonth.parse(month);
+    } catch (java.time.format.DateTimeParseException invalid) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_MONTH", "月份格式应为 YYYY-MM");
+    }
+    LocalDate from = target.atDay(1);
+    LocalDate to = target.atEndOfMonth();
+    DataScope scope = dataScope();
+    Map<UUID, User> visibleUsers =
+        users.findAllByOrderByUsernameAsc().stream()
+            .filter(user -> visible(scope, user))
+            .collect(Collectors.toMap(User::getId, Function.identity(), (left, right) -> left));
+    List<QuotaLedgerRow> rows =
+        usage.findByUsageDateGreaterThanEqualOrderByUsageDateDesc(from).stream()
+            .filter(row -> !row.getUsageDate().isAfter(to))
+            .filter(row -> visibleUsers.containsKey(row.getUserId()))
+            .map(
+                row -> {
+                  User user = visibleUsers.get(row.getUserId());
+                  return new QuotaLedgerRow(
+                      row.getUsageDate(),
+                      user.getId(),
+                      user.getUsername(),
+                      user.getDisplayName(),
+                      row.getModel(),
+                      row.getInputTokens(),
+                      row.getOutputTokens(),
+                      row.getInputTokens() + row.getOutputTokens(),
+                      row.getRequests(),
+                      row.getCost());
+                })
+            .sorted(
+                Comparator.comparing(QuotaLedgerRow::date)
+                    .reversed()
+                    .thenComparing(QuotaLedgerRow::username))
+            .toList();
+    long totalTokens = rows.stream().mapToLong(QuotaLedgerRow::tokens).sum();
+    BigDecimal totalCost =
+        rows.stream()
+            .map(QuotaLedgerRow::cost)
+            .filter(value -> value != null)
+            .reduce(BigDecimal.ZERO, BigDecimal::add)
+            .setScale(4, RoundingMode.HALF_UP);
+    return new QuotaLedgerResponse(target.toString(), rows, totalTokens, totalCost);
+  }
+
+  private static boolean contains(String value, String needle) {
+    return value != null && value.toLowerCase(Locale.ROOT).contains(needle);
+  }
+
+  private static String encodeQuery(String value) {
+    return URLEncoder.encode(value == null ? "" : value, StandardCharsets.UTF_8);
+  }
+
+  /**
+   * Returns deployment-owned identity endpoints for read-only display in the console.
+   *
+   * @return issuer, registered callbacks, and allowed console origins
+   */
+  public IdentitySettings identitySettings() {
+    return new IdentitySettings(
+        properties.issuer(),
+        List.copyOf(properties.dshRedirectUris()),
+        List.copyOf(properties.adminClientRedirectUris()),
+        List.copyOf(properties.adminConsoleOrigins()));
   }
 
   /**
@@ -1062,12 +1270,23 @@ public class EnterpriseService {
         continue;
       }
       withDevice.add(user.getId());
-      rows.add(clientRow(user, device, policy.clientPolicy(), updateChannel(policy), currentPolicy, now));
+      PolicyGroup group = policyGroupFor(policy, user.getDepartment());
+      ClientPolicy effectivePolicy = effectivePolicy(policy.clientPolicy(), group);
+      rows.add(
+          clientRow(
+              user,
+              device,
+              effectivePolicy,
+              updateChannel(policy, effectivePolicy),
+              group == null ? "默认" : group.name(),
+              currentPolicy,
+              now));
     }
     for (User user : userById.values()) {
       if (user.getDshInstance() == null || withDevice.contains(user.getId())) {
         continue;
       }
+      PolicyGroup group = policyGroupFor(policy, user.getDepartment());
       rows.add(
           new ClientRow(
               user.getId(),
@@ -1085,6 +1304,7 @@ public class EnterpriseService {
               null,
               null,
               null,
+              group == null ? "默认" : group.name(),
               false,
               false,
               false,
@@ -1134,6 +1354,7 @@ public class EnterpriseService {
       ClientDevice device,
       ClientPolicy clientPolicy,
       UpdateChannel update,
+      String policyGroup,
       String currentPolicy,
       Instant now) {
     boolean online =
@@ -1162,6 +1383,7 @@ public class EnterpriseService {
         device.getPlatform(),
         device.getArch(),
         device.getPolicyVersion(),
+        policyGroup,
         currentPolicy.equals(device.getPolicyVersion()),
         online,
         complianceIssues.isEmpty(),
@@ -1171,10 +1393,44 @@ public class EnterpriseService {
 
   /** @param policy - normalized policy. @return the release published for the channel its client policy names. */
   private static UpdateChannel updateChannel(EnterpriseConfig policy) {
+    return updateChannel(policy, policy.clientPolicy());
+  }
+
+  private static UpdateChannel updateChannel(EnterpriseConfig policy, ClientPolicy effective) {
     return policy.updates().stream()
-        .filter(row -> row.channel().equals(policy.clientPolicy().updateChannel()))
+        .filter(row -> row.channel().equalsIgnoreCase(effective.updateChannel()))
         .findFirst()
         .orElse(policy.updates().get(0));
+  }
+
+  private static PolicyGroup policyGroupFor(EnterpriseConfig policy, String department) {
+    String value = department == null ? "" : department.trim();
+    return policy.policyGroups().stream()
+        .filter(
+            group ->
+                group.departments().stream()
+                    .anyMatch(
+                        name ->
+                            name.equalsIgnoreCase("ALL")
+                                || (!value.isEmpty() && name.equalsIgnoreCase(value))))
+        .findFirst()
+        .orElse(null);
+  }
+
+  private static ClientPolicy effectivePolicy(ClientPolicy base, PolicyGroup group) {
+    if (group == null) {
+      return base;
+    }
+    return new ClientPolicy(
+        group.minVersion() == null || group.minVersion().isBlank()
+            ? base.minVersion()
+            : group.minVersion(),
+        group.updateChannel() == null || group.updateChannel().isBlank()
+            ? base.updateChannel()
+            : group.updateChannel(),
+        group.telemetryEnabled() == null ? base.telemetryEnabled() : group.telemetryEnabled(),
+        base.allowedPlatforms(),
+        base.allowExternalEndpoints());
   }
 
   /**
@@ -1334,6 +1590,7 @@ public class EnterpriseService {
         quotas.findAll().stream()
             .collect(Collectors.toMap(UserQuota::getUserId, Function.identity(), (l, r) -> l));
     Map<UUID, UsageTotals> month = currentMonthUsageByUser();
+    Map<UUID, String> mainModels = mainModels(currentMonthUsage());
     List<QuotaRow> rows =
         users.findAllByOrderByUsernameAsc().stream()
             .filter(user -> visible(scope, user))
@@ -1343,7 +1600,8 @@ public class EnterpriseService {
                         user,
                         saved.get(user.getId()),
                         month.getOrDefault(user.getId(), UsageTotals.EMPTY),
-                        policy.quotaDefaults()))
+                        policy.quotaDefaults(),
+                        mainModels.getOrDefault(user.getId(), "")))
             .toList();
     List<OrgQuotaRow> organizations =
         scope.all()
@@ -1373,6 +1631,7 @@ public class EnterpriseService {
     if (name.isEmpty()) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DEPARTMENT", "部门不能为空");
     }
+    ensureDepartment(name);
     OrgQuota quota =
         orgQuotas
             .findById(name)
@@ -1494,11 +1753,11 @@ public class EnterpriseService {
     EnterpriseConfig policy = config();
     UsageTotals used =
         currentMonthUsageByUser().getOrDefault(userId, UsageTotals.EMPTY);
-    return quotaRow(user, quota, used, policy.quotaDefaults());
+    return quotaRow(user, quota, used, policy.quotaDefaults(), mainModelFor(user.getId()));
   }
 
   /**
-   * Assigns an account to a department and team.
+   * Assigns an account to one department and team, replacing the previous assignment.
    *
    * @param actor administrator performing the change
    * @param userId account UUID
@@ -1507,8 +1766,18 @@ public class EnterpriseService {
   @Transactional
   public void updateOrg(String actor, UUID userId, OrgUpdateRequest request) {
     User user = requireUser(userId);
-    user.setDepartment(blankToNull(request.department()));
-    user.setTeam(blankToNull(request.team()));
+    String department = optionalOrgName(request.department(), "部门名称");
+    String team = optionalOrgName(request.team(), "团队名称");
+    if (team != null && department == null) {
+      throw new ApiException(
+          HttpStatus.BAD_REQUEST, "ORG_TEAM_REQUIRES_DEPARTMENT", "指定团队前请先选择部门");
+    }
+    if (department != null) {
+      ensureDepartment(department);
+      ensureTeam(department, team);
+    }
+    user.setDepartment(department);
+    user.setTeam(team);
     users.save(user);
     audit.record(
         actor,
@@ -1517,6 +1786,339 @@ public class EnterpriseService {
         userId.toString(),
         AuditOutcome.SUCCESS,
         "department=" + user.getDepartment() + ", team=" + user.getTeam());
+  }
+
+  /**
+   * Creates a department that may not have members yet.
+   *
+   * @param actor administrator performing the change
+   * @param request department name
+   */
+  @Transactional
+  public void createDepartment(String actor, OrgNameRequest request) {
+    String name = requireCustomOrgName(request.name(), "部门名称");
+    if (departmentExists(name)) {
+      throw new ApiException(HttpStatus.CONFLICT, "ORG_DEPARTMENT_EXISTS", "部门已存在");
+    }
+    orgDepartments.save(new OrgDepartment(name, Instant.now()));
+    audit.record(
+        actor,
+        AuditAction.ORG_DEPARTMENT_CREATED,
+        "ORG",
+        name,
+        AuditOutcome.SUCCESS,
+        "name=" + name);
+  }
+
+  /**
+   * Renames a department and moves its members, teams, quota, and policy references.
+   *
+   * @param actor administrator performing the change
+   * @param currentName current department name
+   * @param request replacement name
+   */
+  @Transactional
+  public void renameDepartment(String actor, String currentName, OrgNameRequest request) {
+    String oldName = orgName(currentName, "原部门名称");
+    String newName = requireCustomOrgName(request.name(), "新部门名称");
+    requireDepartment(oldName);
+    if (oldName.equals(newName)) {
+      return;
+    }
+    if (departmentExists(newName)) {
+      throw new ApiException(HttpStatus.CONFLICT, "ORG_DEPARTMENT_EXISTS", "目标部门已存在");
+    }
+    List<User> affected =
+        users.findAll().stream().filter(user -> oldName.equals(user.getDepartment())).toList();
+    List<OrgTeam> oldTeams = orgTeams.findByDepartmentOrderByNameAsc(oldName);
+    orgDepartments.save(new OrgDepartment(newName, Instant.now()));
+    oldTeams.forEach(
+        team -> ensureTeam(newName, team.getName()));
+    affected.forEach(
+        user -> {
+          user.setDepartment(newName);
+          ensureTeam(newName, user.getTeam());
+        });
+    users.saveAll(affected);
+    orgQuotas
+        .findById(oldName)
+        .ifPresent(
+            quota -> {
+              OrgQuota moved = new OrgQuota();
+              moved.setDepartment(newName);
+              moved.setMonthlyTokens(quota.getMonthlyTokens());
+              moved.setMonthlyCost(quota.getMonthlyCost());
+              moved.setOverLimitAction(quota.getOverLimitAction());
+              moved.setDegradeModel(quota.getDegradeModel());
+              moved.setUpdatedAt(Instant.now());
+              orgQuotas.save(moved);
+              orgQuotas.delete(quota);
+            });
+    orgTeams.deleteByDepartment(oldName);
+    if (orgDepartments.existsById(oldName)) {
+      orgDepartments.deleteById(oldName);
+    }
+    renameDepartmentInPolicyGroups(actor, oldName, newName);
+    audit.record(
+        actor,
+        AuditAction.ORG_DEPARTMENT_UPDATED,
+        "ORG",
+        newName,
+        AuditOutcome.SUCCESS,
+        "from=" + oldName + ", to=" + newName);
+  }
+
+  /**
+   * Removes a department, detaches its members, and drops its quota and policy references.
+   *
+   * @param actor administrator performing the change
+   * @param name department name
+   */
+  @Transactional
+  public void deleteDepartment(String actor, String name) {
+    String department = requireCustomOrgName(name, "部门名称");
+    requireDepartment(department);
+    List<User> affected =
+        users.findAll().stream()
+            .filter(user -> department.equals(user.getDepartment()))
+            .toList();
+    affected.forEach(
+        user -> {
+          user.setDepartment(null);
+          user.setTeam(null);
+        });
+    users.saveAll(affected);
+    orgTeams.deleteByDepartment(department);
+    if (orgDepartments.existsById(department)) {
+      orgDepartments.deleteById(department);
+    }
+    if (orgQuotas.existsById(department)) {
+      orgQuotas.deleteById(department);
+    }
+    removeDepartmentFromPolicyGroups(actor, department);
+    audit.record(
+        actor,
+        AuditAction.ORG_DEPARTMENT_DELETED,
+        "ORG",
+        department,
+        AuditOutcome.SUCCESS,
+        "members=" + affected.size());
+  }
+
+  /**
+   * Creates a team inside an existing department.
+   *
+   * @param actor administrator performing the change
+   * @param department department name
+   * @param request team name
+   */
+  @Transactional
+  public void createTeam(String actor, String department, OrgNameRequest request) {
+    String parent = requireDepartment(department);
+    String name = requireCustomOrgName(request.name(), "团队名称");
+    if (teamExists(parent, name)) {
+      throw new ApiException(HttpStatus.CONFLICT, "ORG_TEAM_EXISTS", "团队已存在");
+    }
+    orgTeams.save(new OrgTeam(parent, name, Instant.now()));
+    audit.record(
+        actor,
+        AuditAction.ORG_TEAM_CREATED,
+        "ORG",
+        parent,
+        AuditOutcome.SUCCESS,
+        "team=" + name);
+  }
+
+  /**
+   * Renames a team and moves its members.
+   *
+   * @param actor administrator performing the change
+   * @param department department name
+   * @param currentName current team name
+   * @param request replacement team name
+   */
+  @Transactional
+  public void renameTeam(
+      String actor, String department, String currentName, OrgNameRequest request) {
+    String parent = requireDepartment(department);
+    String oldName = orgName(currentName, "原团队名称");
+    String newName = requireCustomOrgName(request.name(), "新团队名称");
+    requireTeam(parent, oldName);
+    if (oldName.equals(newName)) {
+      return;
+    }
+    if (teamExists(parent, newName)) {
+      throw new ApiException(HttpStatus.CONFLICT, "ORG_TEAM_EXISTS", "目标团队已存在");
+    }
+    List<User> affected =
+        users.findAll().stream()
+            .filter(
+                user ->
+                    parent.equals(user.getDepartment()) && oldName.equals(user.getTeam()))
+            .toList();
+    affected.forEach(user -> user.setTeam(newName));
+    users.saveAll(affected);
+    orgTeams.save(new OrgTeam(parent, newName, Instant.now()));
+    orgTeams.deleteById(new OrgTeamId(parent, oldName));
+    audit.record(
+        actor,
+        AuditAction.ORG_TEAM_UPDATED,
+        "ORG",
+        parent,
+        AuditOutcome.SUCCESS,
+        "from=" + oldName + ", to=" + newName);
+  }
+
+  /**
+   * Removes a team and detaches its members from that team.
+   *
+   * @param actor administrator performing the change
+   * @param department department name
+   * @param name team name
+   */
+  @Transactional
+  public void deleteTeam(String actor, String department, String name) {
+    String parent = requireDepartment(department);
+    String team = requireCustomOrgName(name, "团队名称");
+    requireTeam(parent, team);
+    List<User> affected =
+        users.findAll().stream()
+            .filter(
+                user ->
+                    parent.equals(user.getDepartment()) && team.equals(user.getTeam()))
+            .toList();
+    affected.forEach(user -> user.setTeam(null));
+    users.saveAll(affected);
+    orgTeams.deleteById(new OrgTeamId(parent, team));
+    audit.record(
+        actor,
+        AuditAction.ORG_TEAM_DELETED,
+        "ORG",
+        parent,
+        AuditOutcome.SUCCESS,
+        "team=" + team + ", members=" + affected.size());
+  }
+
+  private boolean departmentExists(String name) {
+    return orgDepartments.existsById(name)
+        || orgQuotas.existsById(name)
+        || users.findAll().stream().anyMatch(user -> name.equals(user.getDepartment()));
+  }
+
+  private boolean teamExists(String department, String name) {
+    return orgTeams.existsById(new OrgTeamId(department, name))
+        || users.findAll().stream()
+            .anyMatch(
+                user ->
+                    department.equals(user.getDepartment()) && name.equals(user.getTeam()));
+  }
+
+  private String requireDepartment(String rawName) {
+    String name = orgName(rawName, "部门名称");
+    if (!departmentExists(name)) {
+      throw new ApiException(HttpStatus.NOT_FOUND, "ORG_DEPARTMENT_NOT_FOUND", "部门不存在");
+    }
+    ensureDepartment(name);
+    return name;
+  }
+
+  private void requireTeam(String department, String rawName) {
+    String name = orgName(rawName, "团队名称");
+    if (!teamExists(department, name)) {
+      throw new ApiException(HttpStatus.NOT_FOUND, "ORG_TEAM_NOT_FOUND", "团队不存在");
+    }
+    ensureTeam(department, name);
+  }
+
+  private void ensureDepartment(String name) {
+    if (!orgDepartments.existsById(name)) {
+      orgDepartments.save(new OrgDepartment(name, Instant.now()));
+    }
+  }
+
+  private void ensureTeam(String department, String name) {
+    if (department != null
+        && name != null
+        && !orgTeams.existsById(new OrgTeamId(department, name))) {
+      orgTeams.save(new OrgTeam(department, name, Instant.now()));
+    }
+  }
+
+  private static String orgName(String raw, String label) {
+    String value = raw == null ? "" : raw.trim().replaceAll("\\s+", " ");
+    if (value.isEmpty()) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "ORG_NAME_REQUIRED", label + "不能为空");
+    }
+    if (value.length() > 120) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "ORG_NAME_TOO_LONG", label + "不能超过 120 个字符");
+    }
+    return value;
+  }
+
+  private static String optionalOrgName(String raw, String label) {
+    if (raw == null || raw.trim().isEmpty()) {
+      return null;
+    }
+    return orgName(raw, label);
+  }
+
+  private static String requireCustomOrgName(String raw, String label) {
+    String name = orgName(raw, label);
+    if (UNASSIGNED.equals(name) || "ALL".equalsIgnoreCase(name)) {
+      throw new ApiException(
+          HttpStatus.BAD_REQUEST, "ORG_NAME_RESERVED", label + "不能使用保留名称");
+    }
+    return name;
+  }
+
+  private void renameDepartmentInPolicyGroups(String actor, String oldName, String newName) {
+    EnterpriseConfig current = config();
+    boolean changed = false;
+    List<PolicyGroup> groups = new ArrayList<>();
+    for (PolicyGroup group : current.policyGroups()) {
+      if (group.departments().contains(oldName)) {
+        LinkedHashSet<String> departments = new LinkedHashSet<>();
+        for (String department : group.departments()) {
+          departments.add(oldName.equals(department) ? newName : department);
+        }
+        groups.add(
+            new PolicyGroup(
+                group.name(),
+                List.copyOf(departments),
+                group.minVersion(),
+                group.updateChannel(),
+                group.telemetryEnabled()));
+        changed = true;
+      } else {
+        groups.add(group);
+      }
+    }
+    if (changed) {
+      saveConfig(actor, current.withPolicyGroups(groups));
+    }
+  }
+
+  private void removeDepartmentFromPolicyGroups(String actor, String name) {
+    EnterpriseConfig current = config();
+    boolean changed = false;
+    List<PolicyGroup> groups = new ArrayList<>();
+    for (PolicyGroup group : current.policyGroups()) {
+      if (group.departments().contains(name)) {
+        groups.add(
+            new PolicyGroup(
+                group.name(),
+                group.departments().stream().filter(department -> !name.equals(department)).toList(),
+                group.minVersion(),
+                group.updateChannel(),
+                group.telemetryEnabled()));
+        changed = true;
+      } else {
+        groups.add(group);
+      }
+    }
+    if (changed) {
+      saveConfig(actor, current.withPolicyGroups(groups));
+    }
   }
 
   /**
@@ -1586,6 +2188,18 @@ public class EnterpriseService {
   @Transactional
   public void deletePlugin(String actor, UUID id) {
     PluginCatalogEntry entry = requirePlugin(id);
+    artifacts
+        .findByPluginId(id)
+        .map(PluginArtifact::getObjectKey)
+        .filter(key -> key != null && storage != null)
+        .ifPresent(
+            key -> {
+              try {
+                storage.delete(key);
+              } catch (PluginArtifactStorageException failure) {
+                LOG.warn("plugin delete: removing {} from MinIO failed", key, failure);
+              }
+            });
     plugins.delete(entry);
     audit.record(
         actor,
@@ -1594,6 +2208,210 @@ public class EnterpriseService {
         id.toString(),
         AuditOutcome.SUCCESS,
         "name=" + entry.getName() + ", version=" + entry.getVersion());
+  }
+
+  /**
+   * Records one plugin package a signed-in DSH client built or imported locally.
+   *
+   * @param actor account submitting the package
+   * @param name npm package name declared by the package
+   * @param title display title, defaulting to the package name
+   * @param version package version
+   * @param description package description
+   * @param filename uploaded package filename
+   * @param contentType uploaded content type
+   * @param content gzipped npm package bytes
+   * @return the pending catalog entry
+   */
+  @Transactional
+  public PluginResponse submitPlugin(
+      String actor,
+      String name,
+      String title,
+      String version,
+      String description,
+      String filename,
+      String contentType,
+      byte[] content) {
+    String packageName = name == null ? "" : name.trim();
+    if (!PLUGIN_NAME_PATTERN.matcher(packageName).matches()) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PLUGIN_NAME", "插件包名无效");
+    }
+    String packageVersion = version == null ? "" : version.trim();
+    if (packageVersion.isEmpty() || packageVersion.length() > 80) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PLUGIN_VERSION", "插件版本无效");
+    }
+    if (content == null || content.length == 0) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "PLUGIN_ARTIFACT_EMPTY", "插件包为空");
+    }
+    if (content.length > MAX_PLUGIN_ARTIFACT_BYTES) {
+      throw new ApiException(HttpStatus.PAYLOAD_TOO_LARGE, "PLUGIN_ARTIFACT_TOO_LARGE", "插件包超过 20 MB");
+    }
+    if (plugins
+        .findFirstByNameAndVersionAndStatus(packageName, packageVersion, PluginStatus.REVIEW)
+        .isPresent()) {
+      throw new ApiException(HttpStatus.CONFLICT, "PLUGIN_VERSION_IN_REVIEW", "该版本已在审核中");
+    }
+    if (plugins
+        .findFirstByNameAndVersionAndStatus(packageName, packageVersion, PluginStatus.APPROVED)
+        .isPresent()) {
+      throw new ApiException(HttpStatus.CONFLICT, "PLUGIN_VERSION_APPROVED", "该版本已发布");
+    }
+    UUID pluginId = UUID.randomUUID();
+    PluginCatalogEntry entry = new PluginCatalogEntry();
+    entry.setId(pluginId);
+    entry.setName(packageName);
+    entry.setTitle(blankTo(title, packageName));
+    entry.setVersion(packageVersion);
+    entry.setSpec(pluginArtifactUrl(pluginId));
+    entry.setDescription(blankToNull(description));
+    entry.setStatus(PluginStatus.REVIEW);
+    entry.setVisibility("ALL");
+    entry.setDistribution("OPTIONAL");
+    entry.setSubmittedBy(actor);
+    entry.setSubmittedAt(Instant.now());
+    plugins.save(entry);
+
+    artifacts.save(storeArtifact(pluginId, filename, contentType, content, actor));
+
+    audit.record(
+        actor,
+        AuditAction.PLUGIN_SUBMITTED,
+        "PLUGIN",
+        pluginId.toString(),
+        AuditOutcome.SUCCESS,
+        "name=" + packageName + ", version=" + packageVersion + ", bytes=" + content.length);
+    return pluginResponse(entry);
+  }
+
+  /**
+   * Attaches or replaces one plugin package an administrator uploads for an existing catalog entry.
+   * The entry returns to review so the new package is not distributed before approval.
+   *
+   * @param actor administrator uploading the package
+   * @param pluginId catalog entry UUID
+   * @param filename uploaded package filename
+   * @param contentType uploaded content type
+   * @param content gzipped npm package bytes
+   * @return the pending catalog entry
+   */
+  @Transactional
+  public PluginResponse uploadPluginArtifact(
+      String actor,
+      UUID pluginId,
+      String filename,
+      String contentType,
+      byte[] content) {
+    requireGzippedPackage(content);
+    PluginCatalogEntry entry = requirePlugin(pluginId);
+    artifacts
+        .findByPluginId(pluginId)
+        .ifPresent(
+            existing -> {
+              if (existing.getObjectKey() != null && storage != null) {
+                try {
+                  storage.delete(existing.getObjectKey());
+                } catch (PluginArtifactStorageException failure) {
+                  LOG.warn("plugin upload: removing {} from MinIO failed", existing.getObjectKey(), failure);
+                }
+              }
+              artifacts.delete(existing);
+            });
+    PluginArtifact artifact = storeArtifact(pluginId, filename, contentType, content, actor);
+    artifacts.save(artifact);
+    entry.setSpec(pluginArtifactUrl(pluginId));
+    entry.setStatus(PluginStatus.REVIEW);
+    plugins.save(entry);
+    audit.record(
+        actor,
+        AuditAction.PLUGIN_ARTIFACT_UPLOADED,
+        "PLUGIN",
+        pluginId.toString(),
+        AuditOutcome.SUCCESS,
+        "name=" + entry.getName() + ", version=" + entry.getVersion() + ", bytes=" + content.length);
+    return pluginResponse(entry);
+  }
+
+  private PluginArtifact storeArtifact(
+      UUID pluginId, String filename, String contentType, byte[] content, String actor) {
+    PluginArtifact artifact = new PluginArtifact();
+    artifact.setPluginId(pluginId);
+    artifact.setFilename(blankTo(filename, pluginId + ".tgz"));
+    artifact.setContentType(blankTo(contentType, "application/gzip"));
+    artifact.setSize(content.length);
+    artifact.setSha256(sha256Hex(content));
+    if (storage == null) {
+      artifact.setContent(Base64.getEncoder().encodeToString(content));
+    } else {
+      String objectKey = pluginObjectKey(pluginId, artifact.getFilename());
+      try {
+        storage.put(objectKey, content, artifact.getContentType());
+      } catch (PluginArtifactStorageException failure) {
+        LOG.warn("plugin submission: storing {} in MinIO failed", objectKey, failure);
+        throw new ApiException(
+            HttpStatus.BAD_GATEWAY, "PLUGIN_STORAGE_UNAVAILABLE", "插件包存储不可用");
+      }
+      artifact.setObjectKey(objectKey);
+    }
+    artifact.setSubmittedBy(actor);
+    artifact.setSubmittedAt(Instant.now());
+    return artifact;
+  }
+
+  private static void requireGzippedPackage(byte[] content) {
+    if (content == null || content.length == 0) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "PLUGIN_ARTIFACT_EMPTY", "插件包为空");
+    }
+    if (content.length > MAX_PLUGIN_ARTIFACT_BYTES) {
+      throw new ApiException(HttpStatus.PAYLOAD_TOO_LARGE, "PLUGIN_ARTIFACT_TOO_LARGE", "插件包超过 20 MB");
+    }
+    if (content.length < 2 || (content[0] & 0xff) != 0x1f || (content[1] & 0xff) != 0x8b) {
+      throw new ApiException(
+          HttpStatus.BAD_REQUEST, "PLUGIN_ARTIFACT_INVALID", "插件包必须是 .tgz 文件");
+    }
+  }
+
+  /**
+   * Reads one uploaded package for an approved client install or an administrator review.
+   *
+   * @param pluginId catalog entry UUID
+   * @param approvedOnly whether only an approved entry may be downloaded
+   * @return the package bytes and download metadata
+   */
+  @Transactional(readOnly = true)
+  public PluginArtifactContent pluginArtifact(UUID pluginId, boolean approvedOnly) {
+    PluginCatalogEntry entry = requirePlugin(pluginId);
+    if (approvedOnly && entry.getStatus() != PluginStatus.APPROVED) {
+      throw new ApiException(
+          HttpStatus.NOT_FOUND, "PLUGIN_ARTIFACT_NOT_FOUND", "插件包不存在");
+    }
+    PluginArtifact artifact =
+        artifacts
+            .findByPluginId(pluginId)
+            .orElseThrow(
+                () ->
+                    new ApiException(
+                        HttpStatus.NOT_FOUND, "PLUGIN_ARTIFACT_NOT_FOUND", "插件包不存在"));
+    byte[] content;
+    if (artifact.getObjectKey() != null) {
+      if (storage == null) {
+        throw new ApiException(
+            HttpStatus.SERVICE_UNAVAILABLE, "PLUGIN_STORAGE_UNAVAILABLE", "插件包存储不可用");
+      }
+      try {
+        content = storage.get(artifact.getObjectKey());
+      } catch (PluginArtifactStorageException failure) {
+        LOG.warn("plugin artifact: reading {} from MinIO failed", artifact.getObjectKey(), failure);
+        throw new ApiException(
+            HttpStatus.BAD_GATEWAY, "PLUGIN_STORAGE_UNAVAILABLE", "插件包存储不可用");
+      }
+    } else if (artifact.getContent() != null) {
+      content = Base64.getDecoder().decode(artifact.getContent());
+    } else {
+      throw new ApiException(
+          HttpStatus.NOT_FOUND, "PLUGIN_ARTIFACT_NOT_FOUND", "插件包不存在");
+    }
+    return new PluginArtifactContent(artifact.getFilename(), artifact.getContentType(), content);
   }
 
   /**
@@ -1607,6 +2425,8 @@ public class EnterpriseService {
         plugins.findByStatusOrderByCreatedAtDesc(PluginStatus.APPROVED);
     Map<String, List<PluginCatalogEntry>> byName =
         approved.stream()
+            // Uploaded tarballs install through the client policy, not the npm/Git market index.
+            .filter(entry -> artifacts.findByPluginId(entry.getId()).isEmpty())
             .collect(
                 Collectors.groupingBy(
                     PluginCatalogEntry::getName,
@@ -1751,16 +2571,30 @@ public class EnterpriseService {
   public ClientConfigResponse clientConfig(UUID userId, String deviceId) {
     User user = requireUser(userId);
     EnterpriseConfig policy = config();
+    PolicyGroup group = policyGroupFor(policy, user.getDepartment());
+    ClientPolicy effectivePolicy = effectivePolicy(policy.clientPolicy(), group);
     UsageTotals used = currentMonthUsageByUser().getOrDefault(userId, UsageTotals.EMPTY);
     EffectiveQuota quota = effectiveQuota(user, policy, used);
-    UpdateChannel channel = updateChannel(policy);
+    UpdateChannel channel = updateChannel(policy, effectivePolicy);
     ModelSelection selection = modelSelection(policy, user.getDepartment());
+    Instant lastSeenAt =
+        deviceId == null || deviceId.isBlank()
+            ? null
+            : devices.findByUserIdAndDeviceId(userId, deviceId)
+                .map(ClientDevice::getLastSeenAt)
+                .orElse(null);
+    List<ClientRelease> updateHistory =
+        releases.findAllByOrderByCreatedAtDesc().stream()
+            .filter(release -> release.getChannel().equalsIgnoreCase(channel.channel()))
+            .limit(5)
+            .map(EnterpriseService::clientRelease)
+            .toList();
     return new ClientConfigResponse(
         policy.system().orgName(),
         selection.models(),
         selection.defaultModel(),
         policy.reasoningEffort(),
-        policy.clientPolicy(),
+        effectivePolicy,
         new ClientUpdate(
             channel.channel(),
             channel.version(),
@@ -1782,7 +2616,28 @@ public class EnterpriseService {
         policy.system().allowCustomModels(),
         indexUrl(),
         policyVersion(policy),
-        clientPlugins(policy, user.getDepartment()));
+        clientPlugins(policy, user.getDepartment()),
+        user.getDepartment() == null ? "" : user.getDepartment(),
+        user.getTeam() == null ? "" : user.getTeam(),
+        List.copyOf(user.getRoles()),
+        user.getDshInstance() == null ? "" : user.getDshInstance(),
+        lastSeenAt,
+        policy.system().diagnosticsUpload(),
+        updateHistory);
+  }
+
+  /** @param release - recorded release @return its client-facing history row */
+  private static ClientRelease clientRelease(UpdateRelease release) {
+    List<String> notes =
+        release.getReleaseNotes() == null || release.getReleaseNotes().isBlank()
+            ? List.of()
+            : List.of(release.getReleaseNotes().split("\n"));
+    return new ClientRelease(
+        release.getChannel(),
+        release.getVersion(),
+        release.getPublishedAt(),
+        release.getNotes() == null ? "" : release.getNotes(),
+        notes);
   }
 
   /**
@@ -1851,7 +2706,7 @@ public class EnterpriseService {
                     blankTo(plugin.getTitle(), plugin.getName()),
                     plugin.getDescription() == null ? "" : plugin.getDescription(),
                     plugin.getVersion(),
-                    plugin.getSpec(),
+                    pluginSpec(plugin),
                     plugin.getDistribution()))
         .toList();
   }
@@ -2156,7 +3011,11 @@ public class EnterpriseService {
     entry.setName(request.name().trim());
     entry.setTitle(blankTo(request.title(), request.name().trim()));
     entry.setVersion(request.version().trim());
-    entry.setSpec(request.spec().trim());
+    String spec = request.spec().trim();
+    if (entry.getId() != null && artifacts.findByPluginId(entry.getId()).isPresent()) {
+      spec = entry.getSpec();
+    }
+    entry.setSpec(spec);
     entry.setRegistry(blankToNull(request.registry()));
     entry.setDescription(blankToNull(request.description()));
     entry.setIcon(blankToNull(request.icon()));
@@ -2203,7 +3062,7 @@ public class EnterpriseService {
         entry.getName(),
         entry.getTitle(),
         entry.getVersion(),
-        entry.getSpec(),
+        pluginSpec(entry),
         entry.getRegistry(),
         entry.getDescription(),
         entry.getIcon(),
@@ -2213,7 +3072,10 @@ public class EnterpriseService {
         entry.getStatus().name(),
         entry.getInstalls(),
         entry.getCreatedAt(),
-        entry.getUpdatedAt());
+        entry.getUpdatedAt(),
+        entry.getSubmittedBy(),
+        entry.getSubmittedAt(),
+        artifacts.findByPluginId(entry.getId()).map(PluginArtifact::getSize).orElse(null));
   }
 
   private PluginCatalogEntry requirePlugin(UUID id) {
@@ -2382,7 +3244,11 @@ public class EnterpriseService {
   }
 
   private static QuotaRow quotaRow(
-      User user, UserQuota quota, UsageTotals used, QuotaDefaults defaults) {
+      User user,
+      UserQuota quota,
+      UsageTotals used,
+      QuotaDefaults defaults,
+      String mainModel) {
     long monthlyTokens = quota == null ? defaults.monthlyTokens() : quota.getMonthlyTokens();
     BigDecimal monthlyCost =
         quota == null ? defaults.monthlyCost() : quota.getMonthlyCost();
@@ -2398,7 +3264,30 @@ public class EnterpriseService {
         used.tokens(),
         used.cost(),
         tokenPercent,
-        costPercent);
+        costPercent,
+        mainModel);
+  }
+
+  private static Map<UUID, String> mainModels(List<UsageDaily> rows) {
+    Map<UUID, Map<String, Long>> totals = new LinkedHashMap<>();
+    for (UsageDaily row : rows) {
+      totals
+          .computeIfAbsent(row.getUserId(), key -> new LinkedHashMap<>())
+          .merge(row.getModel(), (long) row.getInputTokens() + row.getOutputTokens(), Long::sum);
+    }
+    Map<UUID, String> result = new LinkedHashMap<>();
+    totals.forEach(
+        (userId, models) ->
+            models.entrySet().stream()
+                .max(Map.Entry.comparingByValue())
+                .ifPresent(entry -> result.put(userId, entry.getKey())));
+    return result;
+  }
+
+  private String mainModelFor(UUID userId) {
+    List<UsageDaily> rows =
+        currentMonthUsage().stream().filter(row -> row.getUserId().equals(userId)).toList();
+    return mainModels(rows).getOrDefault(userId, "");
   }
 
   private static BigDecimal percent(long used, long limit) {
@@ -2426,6 +3315,40 @@ public class EnterpriseService {
         ? properties.issuer().substring(0, properties.issuer().length() - 1)
         : properties.issuer();
     return base + "/api/enterprise/plugin-market/index.json";
+  }
+
+  private String pluginArtifactUrl(UUID pluginId) {
+    String base = properties.issuer().endsWith("/")
+        ? properties.issuer().substring(0, properties.issuer().length() - 1)
+        : properties.issuer();
+    return base + "/api/enterprise/plugin-artifacts/" + pluginId + "/package.tgz";
+  }
+
+  private static String pluginObjectKey(UUID pluginId, String filename) {
+    String safe = filename.replaceAll("[^A-Za-z0-9._-]", "_");
+    String name = safe.endsWith(".tgz") || safe.endsWith(".tar.gz") ? safe : safe + ".tgz";
+    return "plugins/" + pluginId + "/" + name;
+  }
+
+  /**
+   * Returns the install spec a client uses: the hosted package for an uploaded artifact, otherwise the
+   * administrator-entered spec. Stored specs of earlier uploads are normalized at read time.
+   *
+   * @param entry catalog entry
+   * @return exact install spec
+   */
+  private String pluginSpec(PluginCatalogEntry entry) {
+    return artifacts.findByPluginId(entry.getId()).isPresent()
+        ? pluginArtifactUrl(entry.getId())
+        : entry.getSpec();
+  }
+
+  private static String sha256Hex(byte[] content) {
+    try {
+      return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(content));
+    } catch (NoSuchAlgorithmException failure) {
+      throw new IllegalStateException("SHA-256 is provided by every Java platform", failure);
+    }
   }
 
   private static AuditEntryResponse auditResponse(AuditLog entry) {

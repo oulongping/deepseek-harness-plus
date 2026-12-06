@@ -30,6 +30,7 @@ const scopes = ref<ModelScope[]>([])
 const departments = ref<string[]>([])
 const credentialStatuses = ref<Record<string, ProviderCredentialStatus>>({})
 const credentialDrafts = ref<Record<string, string>>({})
+const credentialFocused = ref('')
 const health = ref<ProviderHealth[]>([])
 const checkingHealth = ref(false)
 const savingCredential = ref('')
@@ -43,6 +44,9 @@ const loading = ref(false)
 const saving = ref(false)
 const error = ref('')
 const notice = ref('')
+const editingProvider = ref<number | null>(null)
+const providerDraft = ref<ModelProvider | null>(null)
+const editingModel = ref<number | null>(null)
 
 function editable(model: ModelEntry): EditableModel {
   return { ...model, capabilities: [...model.capabilities], capabilitiesText: model.capabilities.join('、') }
@@ -86,6 +90,9 @@ function applyConfig(policy: EnterpriseConfig): void {
   allowCustomModels.value = policy.system.allowCustomModels
   telemetryEnabled.value = policy.clientPolicy.telemetryEnabled
   allowExternalEndpoints.value = policy.clientPolicy.allowExternalEndpoints
+  editingProvider.value = null
+  providerDraft.value = null
+  editingModel.value = null
 }
 
 function providerName(id: string): string {
@@ -96,8 +103,92 @@ function modelCount(providerId: string): number {
   return models.value.filter((model) => model.providerId === providerId).length
 }
 
+function providerHealth(providerId: string): ProviderHealth | undefined {
+  return health.value.find((row) => row.providerId === providerId)
+}
+
+function providerStatus(provider: ModelProvider): { label: string; tone: string } {
+  if (!provider.enabled) return { label: '已停用', tone: '' }
+  const row = providerHealth(provider.id)
+  if (row === undefined) return { label: '未探测', tone: '' }
+  return row.reachable ? { label: '连接正常', tone: 'tag-ok' } : { label: '不可达', tone: 'tag-bad' }
+}
+
+function providerLatency(providerId: string): string {
+  const row = providerHealth(providerId)
+  return row !== undefined && row.reachable ? `${row.latencyMs} ms` : '—'
+}
+
+function credentialLabel(provider: ModelProvider): string {
+  if (credentialConfigured(provider.id)) return '凭据：已保存'
+  return provider.credentialRef !== '' ? `凭据：${provider.credentialRef}` : '凭据：未配置'
+}
+
+function credentialConfigured(providerId: string): boolean {
+  return credentialStatuses.value[providerId]?.configured === true
+}
+
+function credentialDraftValue(providerId: string): string {
+  return credentialDrafts.value[providerId] ?? ''
+}
+
+function credentialUnchanged(providerId: string): boolean {
+  const status = credentialStatuses.value[providerId]
+  return status?.configured === true
+    && status.maskedKey !== null
+    && credentialDraftValue(providerId) === status.maskedKey
+}
+
+function beginCredentialEdit(providerId: string): void {
+  credentialFocused.value = providerId
+  if (credentialUnchanged(providerId)) {
+    credentialDrafts.value = { ...credentialDrafts.value, [providerId]: '' }
+  }
+}
+
+function endCredentialEdit(providerId: string): void {
+  if (credentialFocused.value === providerId) credentialFocused.value = ''
+  if (credentialDraftValue(providerId).trim() !== '') return
+  const status = credentialStatuses.value[providerId]
+  if (status?.configured === true && status.maskedKey !== null) {
+    credentialDrafts.value = { ...credentialDrafts.value, [providerId]: status.maskedKey }
+  }
+}
+
+function startProviderEdit(index: number): void {
+  const provider = providers.value[index]
+  if (provider === undefined) return
+  editingProvider.value = index
+  providerDraft.value = { ...provider }
+  credentialDrafts.value = {
+    ...credentialDrafts.value,
+    [provider.id]: credentialStatuses.value[provider.id]?.maskedKey ?? '',
+  }
+}
+
+function cancelProviderEdit(): void {
+  editingProvider.value = null
+  providerDraft.value = null
+}
+
+function finishProviderEdit(): void {
+  const index = editingProvider.value
+  const draft = providerDraft.value
+  if (index === null || draft === null) return
+  const previous = providers.value[index]
+  providers.value[index] = { ...draft }
+  if (previous !== undefined && previous.id !== draft.id) {
+    for (const model of models.value) {
+      if (model.providerId === previous.id) model.providerId = draft.id
+    }
+  }
+  editingProvider.value = null
+  providerDraft.value = null
+}
+
 function addProvider(): void {
   providers.value.push({ id: '', name: '', endpoint: '', credentialRef: '', enabled: true })
+  startProviderEdit(providers.value.length - 1)
 }
 
 function removeProvider(index: number): void {
@@ -106,22 +197,20 @@ function removeProvider(index: number): void {
   for (const model of models.value) {
     if (model.providerId === removed.id) model.providerId = ''
   }
-}
-
-function credentialConfigured(providerId: string): boolean {
-  return credentialStatuses.value[providerId]?.configured === true
+  if (editingProvider.value === index) cancelProviderEdit()
+  else if (editingProvider.value !== null && editingProvider.value > index) editingProvider.value -= 1
 }
 
 async function saveCredential(provider: ModelProvider): Promise<void> {
-  const value = (credentialDrafts.value[provider.id] ?? '').trim()
-  if (provider.id === '' || value === '') return
+  const value = credentialDraftValue(provider.id).trim()
+  if (provider.id === '' || value === '' || credentialUnchanged(provider.id)) return
   savingCredential.value = provider.id
   error.value = ''
   notice.value = ''
   try {
     const status = await saveProviderCredential(provider.id, value)
     credentialStatuses.value = { ...credentialStatuses.value, [provider.id]: status }
-    credentialDrafts.value = { ...credentialDrafts.value, [provider.id]: '' }
+    credentialDrafts.value = { ...credentialDrafts.value, [provider.id]: status.maskedKey ?? '' }
     notice.value = `${provider.name || provider.id} 的密钥已保存（仅服务端可见）`
   } catch (failure) {
     error.value = failure instanceof Error ? failure.message : String(failure)
@@ -139,8 +228,9 @@ async function clearCredential(provider: ModelProvider): Promise<void> {
     await clearProviderCredential(provider.id)
     credentialStatuses.value = {
       ...credentialStatuses.value,
-      [provider.id]: { providerId: provider.id, configured: false, updatedAt: null },
+      [provider.id]: { providerId: provider.id, configured: false, updatedAt: null, maskedKey: null },
     }
+    credentialDrafts.value = { ...credentialDrafts.value, [provider.id]: '' }
     notice.value = `${provider.name || provider.id} 的密钥已清除`
   } catch (failure) {
     error.value = failure instanceof Error ? failure.message : String(failure)
@@ -162,6 +252,15 @@ function addModel(): void {
     inputPrice: 0,
     outputPrice: 0,
   })
+  editingModel.value = models.value.length - 1
+}
+
+function startModelEdit(index: number): void {
+  editingModel.value = index
+}
+
+function finishModelEdit(): void {
+  editingModel.value = null
 }
 
 function removeModel(index: number): void {
@@ -173,6 +272,8 @@ function removeModel(index: number): void {
       if (scope.defaultModel === removed.id) scope.defaultModel = ''
     }
   }
+  if (editingModel.value === index) editingModel.value = null
+  else if (editingModel.value !== null && editingModel.value > index) editingModel.value -= 1
 }
 
 function addScope(): void {
@@ -181,6 +282,16 @@ function addScope(): void {
 
 function removeScope(index: number): void {
   scopes.value.splice(index, 1)
+}
+
+function contextLabel(value: number): string {
+  if (!(value > 0)) return '—'
+  if (value >= 1_000_000) return `${Number((value / 1_000_000).toFixed(1))}M`
+  return `${Number((value / 1000).toFixed(value % 1000 === 0 ? 0 : 1))}K`
+}
+
+function priceLabel(model: EditableModel): string {
+  return `¥${model.inputPrice} / ¥${model.outputPrice}`
 }
 
 async function save(): Promise<void> {
@@ -219,7 +330,7 @@ async function save(): Promise<void> {
       quotaDefaults: { ...config.value.quotaDefaults, degradeModel: degradeModel.value },
     })
     applyConfig(saved)
-    notice.value = '模型配置已保存'
+    notice.value = '模型配置已保存并下发，客户端将在下次心跳读取新策略'
   } catch (failure) {
     error.value = failure instanceof Error ? failure.message : String(failure)
   } finally {
@@ -247,14 +358,12 @@ onMounted(load)
     <div class="page-head">
       <div>
         <h1 class="page-title">模型配置</h1>
-        <p class="page-sub">维护供应商、模型目录与按组织下发的可见范围；客户端只看到被授权且已启用的模型。</p>
+        <p class="page-sub">供应商凭据、模型目录与下发策略。客户端只看到被授权的模型。</p>
       </div>
       <div class="page-actions">
-        <button type="button" class="btn" :disabled="loading" @click="load">
-          {{ loading ? '加载中…' : '重新加载' }}
-        </button>
+        <span v-if="config" class="tag">配置版本 v{{ config.configVersion }}</span>
         <button type="button" class="btn btn-primary" :disabled="saving || loading" @click="save">
-          {{ saving ? '保存中…' : '保存' }}
+          {{ saving ? '保存中…' : '下发模型策略' }}
         </button>
       </div>
     </div>
@@ -277,70 +386,121 @@ onMounted(load)
       </div>
 
       <div v-if="tab === 'providers'">
-        <div class="page-actions page-actions-inline">
-          <button type="button" class="btn" @click="addProvider">新增供应商</button>
-        </div>
-        <div v-if="providers.length === 0" class="card empty">还没有供应商</div>
-        <div v-else class="provider-grid">
-          <div v-for="(provider, index) in providers" :key="index" class="panel provider-card">
+        <div class="grid-3">
+          <div v-if="providers.length === 0" class="panel empty">还没有供应商</div>
+          <div v-for="(provider, index) in providers" :key="provider.id || index" class="panel provider-card">
             <div class="provider-head">
-              <div class="provider-name">
-                <input v-model="provider.name" class="table-input" placeholder="DeepSeek 私有网关" />
-                <span class="cell-muted mono">{{ provider.id || '未设置 ID' }}</span>
+              <div class="provider-name">{{ provider.name || '未命名供应商' }}</div>
+              <span class="tag" :class="providerStatus(provider).tone">{{ providerStatus(provider).label }}</span>
+            </div>
+            <div class="provider-endpoint mono">{{ provider.endpoint || '未配置接口地址' }}</div>
+            <div class="provider-metrics">
+              <div>
+                <div class="metric-label">P95 延迟</div>
+                <div class="metric-value">{{ providerLatency(provider.id) }}</div>
               </div>
-              <label class="switch-line"><input v-model="provider.enabled" type="checkbox" />启用</label>
+              <div>
+                <div class="metric-label">模型数</div>
+                <div class="metric-value">{{ modelCount(provider.id) }}</div>
+              </div>
             </div>
-            <div class="provider-field">
-              <label>供应商 ID</label>
-              <input v-model="provider.id" class="table-input mono" placeholder="deepseek" />
+            <div class="provider-foot">
+              <span class="tag">{{ credentialLabel(provider) }}</span>
+              <button type="button" class="link-btn" @click="startProviderEdit(index)">配置</button>
             </div>
-            <div class="provider-field">
-              <label>接口地址</label>
-              <input v-model="provider.endpoint" class="table-input mono" placeholder="https://llm.example.com/v1" />
-            </div>
-            <div class="provider-field">
-              <label>凭据引用</label>
-              <input v-model="provider.credentialRef" class="table-input mono" placeholder="DEEPSEEK_API_KEY" />
-            </div>
-            <div class="provider-credential">
+
+            <div v-if="editingProvider === index && providerDraft" class="provider-editor">
+              <div class="provider-field">
+                <label>供应商 ID</label>
+                <input v-model="providerDraft.id" class="table-input mono" placeholder="deepseek" />
+              </div>
+              <div class="provider-field">
+                <label>显示名称</label>
+                <input v-model="providerDraft.name" class="table-input" placeholder="DeepSeek 私有网关" />
+              </div>
+              <div class="provider-field">
+                <label>接口地址</label>
+                <input v-model="providerDraft.endpoint" class="table-input mono" placeholder="https://llm.example.com/v1" />
+              </div>
+              <div class="provider-field">
+                <label>凭据引用</label>
+                <input v-model="providerDraft.credentialRef" class="table-input mono" placeholder="DEEPSEEK_API_KEY" />
+              </div>
+              <label class="switch-line"><input v-model="providerDraft.enabled" type="checkbox" />启用该供应商</label>
+
               <div class="credential-head">
                 <span>上游 API Key</span>
-                <span class="tag" :class="credentialConfigured(provider.id) ? 'tag-ok' : 'tag-warn'">
-                  {{ credentialConfigured(provider.id) ? '已配置' : '未配置' }}
+                <span class="tag" :class="credentialConfigured(providerDraft.id) ? 'tag-ok' : 'tag-warn'">
+                  {{ credentialConfigured(providerDraft.id) ? '已配置' : '未配置' }}
                 </span>
               </div>
               <div class="credential-row">
-                <input v-model="credentialDrafts[provider.id]" type="password" class="table-input"
-                  placeholder="仅保存到服务端" autocomplete="new-password" />
+                <input v-model="credentialDrafts[providerDraft.id]"
+                  :type="credentialFocused === providerDraft.id ? 'password' : 'text'" class="table-input mono"
+                  :placeholder="credentialConfigured(providerDraft.id) ? '输入新的 API Key 以替换' : '仅保存到服务端'"
+                  autocomplete="new-password"
+                  @focus="beginCredentialEdit(providerDraft.id)"
+                  @blur="endCredentialEdit(providerDraft.id)" />
                 <button type="button" class="btn btn-sm"
-                  :disabled="savingCredential === provider.id || provider.id === '' || (credentialDrafts[provider.id] ?? '').trim() === ''"
-                  @click="saveCredential(provider)">
-                  {{ savingCredential === provider.id ? '保存中…' : '保存' }}
+                  :disabled="savingCredential === providerDraft.id || providerDraft.id === ''
+                    || credentialDraftValue(providerDraft.id).trim() === ''
+                    || credentialUnchanged(providerDraft.id)"
+                  @click="saveCredential(providerDraft)">
+                  {{ savingCredential === providerDraft.id ? '保存中…' : '保存' }}
                 </button>
-                <button v-if="credentialConfigured(provider.id)" type="button" class="btn btn-sm btn-danger"
-                  :disabled="savingCredential === provider.id" @click="clearCredential(provider)">
+                <button v-if="credentialConfigured(providerDraft.id)" type="button" class="btn btn-sm btn-danger"
+                  :disabled="savingCredential === providerDraft.id" @click="clearCredential(providerDraft)">
                   清除
                 </button>
               </div>
-              <p class="cell-muted">密钥只保存在服务端，由企业网关调用上游；不会进入策略或下发给客户端。</p>
-            </div>
-            <div class="provider-foot">
-              <span class="cell-muted">{{ modelCount(provider.id) }} 个模型</span>
-              <button type="button" class="btn btn-sm btn-danger" @click="removeProvider(index)">删除</button>
+              <p class="credential-note">密钥只保存在服务端，由企业网关调用上游；不会进入策略或下发给客户端。已保存的密钥以掩码显示，聚焦输入新值后保存可替换。</p>
+
+              <div class="provider-editor-actions">
+                <button type="button" class="btn btn-sm btn-danger" @click="removeProvider(index)">删除</button>
+                <span class="grow"></span>
+                <button type="button" class="btn btn-sm" @click="cancelProviderEdit">取消</button>
+                <button type="button" class="btn btn-sm btn-primary" @click="finishProviderEdit">完成</button>
+              </div>
             </div>
           </div>
+          <button type="button" class="panel provider-card provider-add" @click="addProvider">
+            <div class="provider-head">
+              <div class="provider-name">OpenAI 兼容端点</div>
+              <span class="tag">未配置</span>
+            </div>
+            <div class="provider-endpoint">用于接入部门自建模型</div>
+            <div class="provider-metrics">
+              <div>
+                <div class="metric-label">P95 延迟</div>
+                <div class="metric-value">—</div>
+              </div>
+              <div>
+                <div class="metric-label">模型数</div>
+                <div class="metric-value">0</div>
+              </div>
+            </div>
+            <div class="provider-foot">
+              <span class="tag">接入新供应商</span>
+              <span class="provider-add-action">配置</span>
+            </div>
+          </button>
         </div>
 
         <div class="panel mt-12">
           <div class="panel-head">
-            <div class="panel-title">健康检查</div>
+            <div>
+              <div class="panel-title">健康检查</div>
+              <div class="panel-sub">最近 24 小时</div>
+            </div>
             <button type="button" class="btn btn-sm" :disabled="checkingHealth" @click="refreshHealth">
               {{ checkingHealth ? '探测中…' : '重新探测' }}
             </button>
           </div>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>供应商</th><th>凭据</th><th>连通性</th><th>HTTP</th><th>延迟</th><th>检查时间</th></tr></thead>
+              <thead>
+                <tr><th>供应商</th><th>状态</th><th>凭据</th><th>P95 延迟</th><th>HTTP</th><th>最后检查</th></tr>
+              </thead>
               <tbody>
                 <tr v-if="health.length === 0"><td colspan="6" class="empty">还没有供应商</td></tr>
                 <tr v-for="row in health" :key="row.providerId">
@@ -349,18 +509,18 @@ onMounted(load)
                     <div class="cell-muted mono">{{ row.endpoint || '未配置地址' }}</div>
                   </td>
                   <td>
+                    <span class="tag" :class="row.reachable ? 'tag-ok' : 'tag-bad'">
+                      {{ row.reachable ? '连接正常' : '不可达' }}
+                    </span>
+                    <div v-if="row.error" class="cell-muted">{{ row.error }}</div>
+                  </td>
+                  <td>
                     <span class="tag" :class="row.credentialConfigured ? 'tag-ok' : 'tag-warn'">
                       {{ row.credentialConfigured ? '已配置' : '未配置' }}
                     </span>
                   </td>
-                  <td>
-                    <span class="tag" :class="row.reachable ? 'tag-ok' : 'tag-bad'">
-                      {{ row.reachable ? '可达' : '不可达' }}
-                    </span>
-                    <div v-if="row.error" class="cell-muted">{{ row.error }}</div>
-                  </td>
+                  <td>{{ row.reachable ? `${row.latencyMs} ms` : '—' }}</td>
                   <td>{{ row.statusCode ?? '—' }}</td>
-                  <td>{{ row.latencyMs }} ms</td>
                   <td class="cell-muted">{{ new Date(row.checkedAt).toLocaleTimeString() }}</td>
                 </tr>
               </tbody>
@@ -371,49 +531,80 @@ onMounted(load)
 
       <div v-else-if="tab === 'catalog'" class="panel">
         <div class="panel-head">
-          <div class="panel-title">授权模型</div>
+          <div>
+            <div class="panel-title">授权模型</div>
+            <div class="panel-sub">客户端模型选择器只展示这里启用的模型</div>
+          </div>
           <button type="button" class="btn btn-sm" @click="addModel">添加模型</button>
         </div>
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
-                <th>模型 ID</th>
-                <th>显示名称</th>
+                <th>模型别名</th>
                 <th>来源</th>
                 <th>能力</th>
                 <th>上下文</th>
-                <th>输入 / 输出单价</th>
-                <th>启用</th>
+                <th>价格 / 1M tokens</th>
+                <th>状态</th>
                 <th>默认</th>
-                <th></th>
+                <th>操作</th>
               </tr>
             </thead>
             <tbody>
-              <tr v-if="models.length === 0"><td colspan="9" class="empty">还没有模型</td></tr>
+              <tr v-if="models.length === 0"><td colspan="8" class="empty">还没有模型</td></tr>
               <tr v-for="(model, index) in models" :key="index">
-                <td><input v-model="model.id" class="table-input" placeholder="deepseek-flash" /></td>
-                <td><input v-model="model.name" class="table-input" placeholder="DeepSeek-V4.1" /></td>
-                <td>
-                  <select v-model="model.providerId" class="table-input">
-                    <option value="">未指定</option>
-                    <option v-for="provider in providers" :key="provider.id" :value="provider.id">
-                      {{ provider.name || provider.id }}
-                    </option>
-                  </select>
-                </td>
-                <td><input v-model="model.capabilitiesText" class="table-input" placeholder="推理、工具" /></td>
-                <td><input v-model.number="model.contextWindow" type="number" min="1" class="table-input" /></td>
-                <td class="price-cell">
-                  <input v-model.number="model.inputPrice" type="number" min="0" step="0.01" class="table-input" />
-                  <input v-model.number="model.outputPrice" type="number" min="0" step="0.01" class="table-input" />
-                </td>
-                <td><input v-model="model.enabled" type="checkbox" /></td>
-                <td>
-                  <input type="radio" name="default-model" :checked="defaultModel === model.id"
-                    @change="defaultModel = model.id" />
-                </td>
-                <td><button type="button" class="btn btn-sm btn-danger" @click="removeModel(index)">删除</button></td>
+                <template v-if="editingModel === index">
+                  <td>
+                    <input v-model="model.name" class="table-input" placeholder="DeepSeek-V4.1" />
+                    <input v-model="model.id" class="table-input mono mt-6" placeholder="deepseek-flash" />
+                  </td>
+                  <td>
+                    <select v-model="model.providerId" class="table-input">
+                      <option value="">未指定</option>
+                      <option v-for="provider in providers" :key="provider.id" :value="provider.id">
+                        {{ provider.name || provider.id }}
+                      </option>
+                    </select>
+                  </td>
+                  <td><input v-model="model.capabilitiesText" class="table-input" placeholder="推理、工具" /></td>
+                  <td><input v-model.number="model.contextWindow" type="number" min="1" class="table-input" /></td>
+                  <td class="price-cell">
+                    <input v-model.number="model.inputPrice" type="number" min="0" step="0.01" class="table-input" />
+                    <input v-model.number="model.outputPrice" type="number" min="0" step="0.01" class="table-input" />
+                  </td>
+                  <td><input v-model="model.enabled" type="checkbox" class="table-check" /></td>
+                  <td>
+                    <input type="radio" name="default-model" :checked="defaultModel === model.id"
+                      @change="defaultModel = model.id" />
+                  </td>
+                  <td>
+                    <div class="model-actions">
+                      <button type="button" class="link-btn" @click="finishModelEdit">完成</button>
+                      <button type="button" class="link-btn danger" @click="removeModel(index)">删除</button>
+                    </div>
+                  </td>
+                </template>
+                <template v-else>
+                  <td>
+                    <div class="cell-strong">{{ model.name || model.id || '未命名模型' }}</div>
+                    <div class="cell-muted mono">{{ model.id || '未设置 ID' }}</div>
+                  </td>
+                  <td>{{ providerName(model.providerId) || '未指定' }}</td>
+                  <td>{{ model.capabilitiesText || '—' }}</td>
+                  <td class="mono">{{ contextLabel(model.contextWindow) }}</td>
+                  <td>{{ priceLabel(model) }}</td>
+                  <td>
+                    <span class="tag" :class="model.enabled ? 'tag-ok' : ''">
+                      {{ model.enabled ? '启用' : '停用' }}
+                    </span>
+                  </td>
+                  <td>
+                    <span v-if="defaultModel === model.id" class="tag tag-info">默认</span>
+                    <span v-else class="cell-muted">—</span>
+                  </td>
+                  <td><button type="button" class="link-btn" @click="startModelEdit(index)">编辑</button></td>
+                </template>
               </tr>
             </tbody>
           </table>
@@ -423,7 +614,12 @@ onMounted(load)
       <div v-else class="policy-pane">
         <div class="grid-2">
           <div class="panel">
-            <div class="panel-head"><div class="panel-title">默认选择</div></div>
+            <div class="panel-head">
+              <div>
+                <div class="panel-title">默认选择</div>
+                <div class="panel-sub">新会话与降级时使用的模型</div>
+              </div>
+            </div>
             <div class="panel-body">
               <div class="form-row">
                 <label>默认模型</label>
@@ -450,23 +646,48 @@ onMounted(load)
             </div>
           </div>
           <div class="panel">
-            <div class="panel-head"><div class="panel-title">客户端自定义模型</div></div>
+            <div class="panel-head">
+              <div>
+                <div class="panel-title">客户端自定义模型</div>
+                <div class="panel-sub">本地端点使用与上报策略</div>
+              </div>
+            </div>
             <div class="panel-body">
-              <label class="switch-line locked"><input v-model="allowCustomModels" type="checkbox" />允许使用本地自定义模型</label>
-              <label class="switch-line locked"><input v-model="telemetryEnabled" type="checkbox" />强制记录并上报使用量</label>
-              <label class="switch-line"><input v-model="allowExternalEndpoints" type="checkbox" />允许自定义端点访问外网</label>
-              <p class="page-sub">默认只允许内网端点；上报开关同时控制用量上报策略。</p>
+              <label class="switch-row">
+                <span>
+                  <span class="switch-title">允许使用本地自定义模型</span>
+                  <span class="switch-sub">用户可添加 OpenAI 兼容端点</span>
+                </span>
+                <input v-model="allowCustomModels" type="checkbox" />
+              </label>
+              <label class="switch-row">
+                <span>
+                  <span class="switch-title">强制记录并上报使用量</span>
+                  <span class="switch-sub">本地调用记录同步到控制台用于对账</span>
+                </span>
+                <input v-model="telemetryEnabled" type="checkbox" />
+              </label>
+              <label class="switch-row">
+                <span>
+                  <span class="switch-title">允许自定义端点访问外网</span>
+                  <span class="switch-sub">默认只允许内网地址</span>
+                </span>
+                <input v-model="allowExternalEndpoints" type="checkbox" />
+              </label>
+              <p class="panel-hint">保存并下发后，客户端会在下次心跳读取新策略。</p>
             </div>
           </div>
         </div>
 
         <div class="panel mt-12">
           <div class="panel-head">
-            <div class="panel-title">下发范围</div>
+            <div>
+              <div class="panel-title">按部门下发范围</div>
+              <div class="panel-sub">按部门限制可见模型；范围填 ALL 表示全部组织</div>
+            </div>
             <button type="button" class="btn btn-sm" @click="addScope">新增范围</button>
           </div>
           <div class="panel-body">
-            <p class="page-sub">按部门限制可见模型；范围填 <span class="mono">ALL</span> 表示全部组织。没有匹配范围时下发全部启用模型。</p>
             <datalist id="model-scope-departments">
               <option value="ALL" />
               <option v-for="department in departments" :key="department" :value="department" />
@@ -494,7 +715,7 @@ onMounted(load)
                         </label>
                       </span>
                     </td>
-                    <td><button type="button" class="btn btn-sm btn-danger" @click="removeScope(index)">删除</button></td>
+                    <td><button type="button" class="link-btn danger" @click="removeScope(index)">删除</button></td>
                   </tr>
                 </tbody>
               </table>
@@ -509,52 +730,106 @@ onMounted(load)
 <style scoped>
 .tabs {
   display: flex;
-  gap: 6px;
-  margin-bottom: 12px;
+  gap: 2px;
+  margin-bottom: 18px;
   border-bottom: 1px solid var(--border);
-  padding-bottom: 8px;
+  overflow-x: auto;
 }
 .tab {
-  height: 30px;
-  padding: 0 12px;
-  border: 1px solid transparent;
-  border-radius: 7px;
+  height: 36px;
+  margin-bottom: -1px;
+  padding: 0 14px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
   background: transparent;
-  color: var(--text-secondary);
+  color: var(--muted);
   font-size: 12.5px;
+  font-weight: 500;
   font-family: inherit;
   cursor: pointer;
+  white-space: nowrap;
+}
+.tab:hover {
+  color: var(--text);
 }
 .tab.active {
-  border-color: var(--border);
-  background: var(--surface);
-  color: var(--text);
+  border-bottom-color: var(--primary);
+  background: transparent;
+  color: var(--primary);
   font-weight: 600;
 }
-.page-actions-inline {
-  justify-content: flex-end;
-  margin-bottom: 10px;
-}
-.provider-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-  gap: 12px;
-}
 .provider-card {
-  padding: 14px 16px;
+  padding: 16px;
+}
+.provider-add {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  border-style: dashed;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  color: var(--text);
+}
+.provider-add:hover {
+  border-color: var(--primary);
+  background: var(--primary-tint);
+}
+.provider-add-action {
+  color: var(--primary);
+  font-size: 12px;
 }
 .provider-head {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  gap: 12px;
-  margin-bottom: 10px;
+  gap: 10px;
 }
 .provider-name {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  font-size: 14px;
+  font-weight: 600;
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.provider-endpoint {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.provider-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+.metric-label {
+  color: var(--muted);
+  font-size: 11px;
+}
+.metric-value {
+  margin-top: 2px;
+  font-size: 17px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.provider-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.provider-editor {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
 }
 .provider-field {
   display: grid;
@@ -567,25 +842,14 @@ onMounted(load)
   color: var(--text-secondary);
   font-size: 12px;
 }
-.provider-foot {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-top: 10px;
-}
-.provider-credential {
-  margin-top: 4px;
-  padding-top: 10px;
-  border-top: 1px solid #f0f1f3;
-}
 .credential-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 8px;
-  margin-bottom: 6px;
-  font-size: 12px;
+  margin: 10px 0 6px;
   color: var(--text-secondary);
+  font-size: 12px;
 }
 .credential-row {
   display: flex;
@@ -595,10 +859,20 @@ onMounted(load)
 .credential-row .table-input {
   flex: 1;
 }
-.provider-credential p {
+.credential-note {
   margin: 6px 0 0;
+  color: var(--muted);
   font-size: 11px;
   line-height: 1.5;
+}
+.provider-editor-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.grow {
+  flex: 1 1 auto;
 }
 .table-input {
   width: 100%;
@@ -617,20 +891,101 @@ onMounted(load)
   border-color: var(--primary);
   box-shadow: 0 0 0 3px rgba(31, 111, 235, 0.1);
 }
+.table-input.mt-6 {
+  margin-top: 6px;
+}
+.table-check {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--primary);
+}
 .price-cell {
   display: flex;
   gap: 6px;
   min-width: 170px;
 }
-.policy-pane .switch-line {
-  padding: 8px 0;
+.model-actions {
+  display: flex;
+  gap: 10px;
+  white-space: nowrap;
+}
+.link-btn {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--primary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.link-btn:hover {
+  text-decoration: underline;
+}
+.link-btn.danger {
+  color: var(--danger);
+}
+.panel-sub {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.panel-hint {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
   border-bottom: 1px solid #f0f1f3;
 }
-.policy-pane .switch-line:last-of-type {
+.switch-row:last-of-type {
   border-bottom: 0;
 }
-.policy-pane .switch-line.locked {
+.switch-row input {
+  position: relative;
+  width: 36px;
+  height: 21px;
+  flex: 0 0 auto;
+  margin: 0;
+  border-radius: 999px;
+  background: #d3dae2;
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+  transition: background 150ms ease;
+}
+.switch-row input::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+  transition: left 150ms ease;
+}
+.switch-row input:checked {
+  background: var(--primary);
+}
+.switch-row input:checked::after {
+  left: 17px;
+}
+.switch-title {
+  display: block;
+  font-size: 12.5px;
   font-weight: 600;
+}
+.switch-sub {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 11px;
 }
 .scope-models {
   display: flex;

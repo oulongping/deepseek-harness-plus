@@ -1,6 +1,7 @@
 package com.dsh.auth.audit;
 
 import java.time.Instant;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -52,4 +53,21 @@ public interface AuditLogRepository extends JpaRepository<AuditLog, UUID> {
    * @return matching record count
    */
   long countByCreatedAtAfter(Instant after);
+
+  /**
+   * Finds the newest record for one actor and action.
+   *
+   * @param actor acting username
+   * @param action event kind
+   * @return the newest matching record, when any
+   */
+  Optional<AuditLog> findFirstByActorAndActionOrderByCreatedAtDesc(String actor, String action);
+
+  /**
+   * Deletes records created before an instant.
+   *
+   * @param cutoff first excluded instant
+   * @return number of deleted records
+   */
+  long deleteByCreatedAtBefore(Instant cutoff);
 }

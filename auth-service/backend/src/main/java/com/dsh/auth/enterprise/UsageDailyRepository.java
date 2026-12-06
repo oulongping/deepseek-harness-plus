@@ -25,4 +25,12 @@ public interface UsageDailyRepository extends JpaRepository<UsageDaily, UUID> {
    */
   List<UsageDaily> findByUserIdAndUsageDateGreaterThanEqualOrderByUsageDateDesc(
       UUID userId, LocalDate from);
+
+  /**
+   * Deletes usage rows dated before a cutoff.
+   *
+   * @param cutoff first excluded date
+   * @return number of deleted rows
+   */
+  long deleteByUsageDateBefore(LocalDate cutoff);
 }

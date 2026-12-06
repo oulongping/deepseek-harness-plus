@@ -24,6 +24,18 @@ public enum AuditAction {
   SESSIONS_REVOKED,
   /** Enterprise policy or organization settings updated. */
   ENTERPRISE_CONFIG_UPDATED,
+  /** Department created. */
+  ORG_DEPARTMENT_CREATED,
+  /** Department renamed. */
+  ORG_DEPARTMENT_UPDATED,
+  /** Department removed and its members detached. */
+  ORG_DEPARTMENT_DELETED,
+  /** Team created inside a department. */
+  ORG_TEAM_CREATED,
+  /** Team renamed. */
+  ORG_TEAM_UPDATED,
+  /** Team removed and its members detached. */
+  ORG_TEAM_DELETED,
   /** Directory data accepted from the SCIM identity provider. */
   SCIM_DIRECTORY_SYNCED,
   /** Private-market catalog entry created. */
@@ -32,6 +44,14 @@ public enum AuditAction {
   PLUGIN_CATALOG_UPDATED,
   /** Private-market catalog entry deleted. */
   PLUGIN_CATALOG_DELETED,
+  /** A DSH client submitted a locally built or imported plugin package. */
+  PLUGIN_SUBMITTED,
+  /** An administrator uploaded or replaced one plugin package. */
+  PLUGIN_ARTIFACT_UPLOADED,
   /** Per-account quota updated. */
-  QUOTA_UPDATED
+  QUOTA_UPDATED,
+  /** Audit records exported as CSV. */
+  AUDIT_EXPORTED,
+  /** Usage analysis exported as CSV. */
+  USAGE_EXPORTED
 }

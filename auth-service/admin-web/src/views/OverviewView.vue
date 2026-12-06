@@ -10,7 +10,7 @@ import {
   type Overview,
   type UsageResponse,
 } from '../api'
-import { formatCurrency, formatDate, formatNumber } from '../format'
+import { formatCurrency, formatNumber } from '../format'
 
 const data = ref<Overview | null>(null)
 const usage = ref<UsageResponse | null>(null)
@@ -18,12 +18,6 @@ const clients = ref<ClientRow[]>([])
 const quotas = ref<OrgQuotaRow[]>([])
 const loading = ref(false)
 const error = ref('')
-const copied = ref(false)
-
-const maxDayTokens = computed(() => {
-  if (!usage.value) return 1
-  return Math.max(1, ...usage.value.days.map((day) => day.inputTokens + day.outputTokens))
-})
 
 const modelShares = computed(() => {
   const models = usage.value?.models ?? []
@@ -104,9 +98,73 @@ const attention = computed<Attention[]>(() => {
   return rows.slice(0, 5)
 })
 
-function dayHeight(day: { inputTokens: number; outputTokens: number }): string {
-  return `${Math.max(2, Math.round(((day.inputTokens + day.outputTokens) / maxDayTokens.value) * 100))}%`
+const nonCompliantClients = computed(() => clients.value.filter((client) => !client.compliant).length)
+const offlineClients = computed(() => clients.value.filter((client) => !client.online).length)
+
+const pendingCount = computed(
+  () =>
+    (data.value?.pendingReviews ?? 0) +
+    nonCompliantClients.value +
+    offlineClients.value,
+)
+
+const pendingDetail = computed(
+  () =>
+    `${data.value?.pendingReviews ?? 0} 插件审核 · ${nonCompliantClients.value} 客户端不合规 · ${offlineClients.value} 离线`,
+)
+
+const trendDays = computed(() => usage.value?.days ?? [])
+const maxTrendTokens = computed(() =>
+  Math.max(1, ...trendDays.value.map((day) => day.inputTokens + day.outputTokens)),
+)
+const maxTrendRequests = computed(() =>
+  Math.max(1, ...trendDays.value.map((day) => day.requests)),
+)
+
+function trendX(index: number): number {
+  const count = trendDays.value.length
+  if (count <= 1) return 40
+  return 40 + (index / (count - 1)) * 640
 }
+
+function trendY(value: number, max: number): number {
+  return 210 - (value / max) * 170
+}
+
+const tokenLinePoints = computed(() =>
+  trendDays.value
+    .map((day, index) => `${trendX(index)},${trendY(day.inputTokens + day.outputTokens, maxTrendTokens.value)}`)
+    .join(' '),
+)
+
+const requestLinePoints = computed(() =>
+  trendDays.value
+    .map((day, index) => `${trendX(index)},${trendY(day.requests, maxTrendRequests.value)}`)
+    .join(' '),
+)
+
+const tokenAreaPoints = computed(() => {
+  if (trendDays.value.length === 0) return ''
+  const first = trendX(0)
+  const last = trendX(trendDays.value.length - 1)
+  return `${first},210 ${tokenLinePoints.value} ${last},210`
+})
+
+const donutColors = ['#24466f', '#16857a', '#c26f24', '#5b5f97', '#8ab4f8', '#b3261e']
+
+const donutBackground = computed(() => {
+  const models = modelShares.value
+  const total = models.reduce((sum, model) => sum + model.tokens, 0)
+  if (total <= 0) return '#eaeef3'
+  let cursor = 0
+  const stops = models.map((model, index) => {
+    const start = (cursor / total) * 100
+    cursor += model.tokens
+    const end = (cursor / total) * 100
+    return `${donutColors[index % donutColors.length]} ${start}% ${end}%`
+  })
+  return `conic-gradient(${stops.join(', ')})`
+})
 
 function dayLabel(value: string): string {
   return value.slice(5)
@@ -133,17 +191,41 @@ async function load(): Promise<void> {
   }
 }
 
-async function copyIndex(): Promise<void> {
+function exportReport(): void {
   if (!data.value) return
-  try {
-    await navigator.clipboard.writeText(data.value.indexUrl)
-    copied.value = true
-    setTimeout(() => {
-      copied.value = false
-    }, 1600)
-  } catch {
-    error.value = '复制失败，请手动选择地址'
-  }
+  const rows: string[][] = [
+    ['指标', '数值'],
+    ['企业成员', String(data.value.members)],
+    ['启用账号', String(data.value.activeMembers)],
+    ['禁用账号', String(data.value.disabledMembers)],
+    ['活跃客户端', String(data.value.clients)],
+    ['今日审计', String(data.value.auditToday)],
+    ['待审核插件', String(data.value.pendingReviews)],
+    ['本月 Token', String(data.value.usage.tokens)],
+    ['本月输入 Token', String(data.value.usage.inputTokens)],
+    ['本月输出 Token', String(data.value.usage.outputTokens)],
+    ['本月请求', String(data.value.usage.requests)],
+    ['本月成本', String(data.value.usage.cost)],
+    [],
+    ['模型', 'Token', '占比'],
+    ...modelShares.value.map((model) => [model.model, String(model.tokens), `${model.percent}%`]),
+    [],
+    ['客户端版本', '在线', '总数'],
+    ...versionRows.value.map((row) => [row.version, String(row.online), String(row.total)]),
+    [],
+    ['关注项', '级别', '说明'],
+    ...attention.value.map((item) => [item.title, item.label, item.detail]),
+  ]
+  const csv = rows
+    .map((row) => row.map((value) => `"${String(value).replaceAll('"', '""')}"`).join(','))
+    .join('\n')
+  const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = `overview-${new Date().toISOString().slice(0, 10)}.csv`
+  anchor.click()
+  URL.revokeObjectURL(url)
 }
 
 onMounted(load)
@@ -157,6 +239,7 @@ onMounted(load)
         <p class="page-sub">星云科技 · 私有化部署 · 数据来自本地身份服务与客户端上报</p>
       </div>
       <div class="page-actions">
+        <button type="button" class="btn" :disabled="!data" @click="exportReport">导出报表</button>
         <button type="button" class="btn" :disabled="loading" @click="load">
           {{ loading ? '刷新中…' : '刷新' }}
         </button>
@@ -167,7 +250,7 @@ onMounted(load)
     <div v-if="loading && !data" class="card empty">加载中…</div>
 
     <template v-if="data">
-      <div class="kpi-grid">
+      <div class="kpi-grid six">
         <div class="kpi-card">
           <div class="kpi-label">企业成员</div>
           <div class="kpi-value">{{ formatNumber(data.members) }}</div>
@@ -194,23 +277,13 @@ onMounted(load)
           <div class="kpi-foot">按上报用量汇总</div>
         </div>
         <div class="kpi-card">
-          <div class="kpi-label">今日审计</div>
-          <div class="kpi-value">{{ formatNumber(data.auditToday) }}</div>
-          <div class="kpi-foot">安全与管理事件</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label">待审核插件</div>
-          <div class="kpi-value">{{ formatNumber(data.pendingReviews) }}</div>
-          <div class="kpi-foot">需管理员处理后发布</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label">禁用账号</div>
-          <div class="kpi-value">{{ formatNumber(data.disabledMembers) }}</div>
-          <div class="kpi-foot">可在组织与成员中恢复</div>
+          <div class="kpi-label">待处理</div>
+          <div class="kpi-value">{{ pendingCount }}</div>
+          <div class="kpi-foot">{{ pendingDetail }}</div>
         </div>
       </div>
 
-      <div class="grid-2 mt-12">
+      <div class="grid-2-1 mt-12">
         <div class="panel">
           <div class="panel-head">
             <div class="panel-title">Token 与请求趋势</div>
@@ -220,14 +293,24 @@ onMounted(load)
             <div v-if="!usage || usage.summary.tokens === 0" class="empty-state">
               还没有客户端上报用量。
             </div>
-            <div v-else class="chart-bars">
-              <div v-for="day in usage.days" :key="day.date" class="chart-bar">
-                <div
-                  class="chart-bar-fill"
-                  :style="{ height: dayHeight(day) }"
-                  :title="`${day.date} · ${formatNumber(day.inputTokens + day.outputTokens)} tokens · ${formatNumber(day.requests)} 次请求`"
-                />
-                <span class="chart-bar-label">{{ dayLabel(day.date) }}</span>
+            <div v-else class="line-chart">
+              <div class="line-y left">
+                <span>{{ formatNumber(maxTrendTokens) }}</span>
+                <span>{{ formatNumber(Math.round(maxTrendTokens / 2)) }}</span>
+                <span>0</span>
+              </div>
+              <svg viewBox="0 0 720 230" preserveAspectRatio="none" class="line-svg" aria-hidden="true">
+                <line v-for="y in [40, 110, 180]" :key="y" x1="40" :y1="y" x2="680" :y2="y" class="grid-line" />
+                <polygon :points="tokenAreaPoints" class="area-token" />
+                <polyline :points="tokenLinePoints" class="line-token" />
+                <polyline :points="requestLinePoints" class="line-request" />
+              </svg>
+              <div class="line-x">
+                <span v-for="day in usage.days" :key="day.date">{{ dayLabel(day.date) }}</span>
+              </div>
+              <div class="chart-legend">
+                <span><i class="legend-token" />Token</span>
+                <span><i class="legend-request" />请求</span>
               </div>
             </div>
           </div>
@@ -239,13 +322,19 @@ onMounted(load)
           </div>
           <div class="panel-body">
             <div v-if="modelShares.length === 0" class="empty-state">暂无模型用量。</div>
-            <div v-else class="share-list">
-              <div v-for="model in modelShares" :key="model.model" class="share-row">
-                <div class="share-head">
-                  <span class="cell-strong">{{ model.model }}</span>
-                  <span class="cell-muted">{{ formatNumber(model.tokens) }} · {{ model.percent }}%</span>
+            <div v-else class="donut-wrap">
+              <div class="donut" :style="{ background: donutBackground }">
+                <div class="donut-hole">
+                  <strong>{{ formatNumber(data.usage.tokens) }}</strong>
+                  <span>本月 Token</span>
                 </div>
-                <div class="progress"><span :style="{ width: `${model.percent}%` }" /></div>
+              </div>
+              <div class="donut-legend">
+                <div v-for="(model, index) in modelShares" :key="model.model" class="donut-legend-row">
+                  <i :style="{ background: donutColors[index % donutColors.length] }" />
+                  <span class="grow">{{ model.model }}</span>
+                  <strong>{{ model.percent }}%</strong>
+                </div>
               </div>
             </div>
           </div>
@@ -294,98 +383,148 @@ onMounted(load)
           </div>
         </div>
       </div>
-
-      <div class="grid-2 mt-12">
-        <div class="panel">
-          <div class="panel-head">
-            <div class="panel-title">企业私有市场</div>
-            <span class="tag tag-info">只读索引</span>
-          </div>
-          <div class="panel-body">
-            <p class="page-sub">客户端在“插件 → 发现”中添加该索引，即可浏览和安装已审核插件。</p>
-            <div class="index-url">
-              <span style="flex: 1">{{ data.indexUrl }}</span>
-              <button type="button" class="btn btn-sm" @click="copyIndex">
-                {{ copied ? '已复制' : '复制' }}
-              </button>
-            </div>
-          </div>
-        </div>
-        <div class="panel">
-          <div class="panel-head">
-            <div class="panel-title">用量构成</div>
-            <span class="tag">本月</span>
-          </div>
-          <div class="panel-body">
-            <div class="list-stack">
-              <div class="list-row">
-                <div class="list-main">
-                  <div class="list-title">输入 Token</div>
-                  <div class="list-sub">对话、上下文与工具结果</div>
-                </div>
-                <strong>{{ formatNumber(data.usage.inputTokens) }}</strong>
-              </div>
-              <div class="list-row">
-                <div class="list-main">
-                  <div class="list-title">输出 Token</div>
-                  <div class="list-sub">模型生成内容</div>
-                </div>
-                <strong>{{ formatNumber(data.usage.outputTokens) }}</strong>
-              </div>
-              <div class="list-row">
-                <div class="list-main">
-                  <div class="list-title">请求次数</div>
-                  <div class="list-sub">含重试与工具轮次</div>
-                </div>
-                <strong>{{ formatNumber(data.usage.requests) }}</strong>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div class="panel mt-12">
-        <div class="panel-head">
-          <div class="panel-title">最近审计</div>
-          <RouterLink to="/audit" class="btn btn-sm">查看全部</RouterLink>
-        </div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>时间</th>
-                <th>操作人</th>
-                <th>动作</th>
-                <th>目标</th>
-                <th>结果</th>
-                <th>详情</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-if="data.recentAudit.length === 0">
-                <td colspan="6" class="empty">还没有审计记录</td>
-              </tr>
-              <tr v-for="entry in data.recentAudit" :key="entry.id">
-                <td class="cell-muted">{{ formatDate(entry.createdAt) }}</td>
-                <td class="cell-strong">{{ entry.actor }}</td>
-                <td class="cell-mono">{{ entry.action }}</td>
-                <td>{{ entry.targetType ?? '—' }}</td>
-                <td>
-                  <span class="tag" :class="entry.outcome === 'SUCCESS' ? 'tag-ok' : 'tag-bad'">
-                    {{ entry.outcome === 'SUCCESS' ? '成功' : '失败' }}
-                  </span>
-                </td>
-                <td class="cell-muted">{{ entry.detail ?? '—' }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
     </template>
   </section>
 </template>
 
 <style scoped>
+.kpi-grid.six {
+  grid-template-columns: repeat(auto-fit, minmax(168px, 1fr));
+}
+.grid-2-1 {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
+  gap: 12px;
+}
+.line-chart {
+  position: relative;
+  padding-top: 4px;
+}
+.line-svg {
+  display: block;
+  width: 100%;
+  height: 200px;
+  overflow: visible;
+}
+.grid-line {
+  stroke: var(--border);
+  stroke-width: 1;
+  stroke-dasharray: 4 4;
+}
+.area-token {
+  fill: rgba(36, 70, 111, 0.08);
+}
+.line-token {
+  fill: none;
+  stroke: var(--primary);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+.line-request {
+  fill: none;
+  stroke: #c26f24;
+  stroke-width: 2;
+  stroke-dasharray: 5 4;
+  vector-effect: non-scaling-stroke;
+}
+.line-y {
+  position: absolute;
+  top: 4px;
+  bottom: 34px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: 9.5px;
+  pointer-events: none;
+}
+.line-y.left {
+  left: 0;
+}
+.line-x {
+  display: flex;
+  justify-content: space-between;
+  padding: 0 4px 0 34px;
+  color: var(--muted);
+  font-size: 9px;
+}
+.chart-legend {
+  display: flex;
+  justify-content: flex-end;
+  gap: 16px;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.chart-legend span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.chart-legend i {
+  display: inline-block;
+  width: 14px;
+  height: 2px;
+}
+.legend-token {
+  background: var(--primary);
+}
+.legend-request {
+  background: #c26f24;
+}
+.donut-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding-top: 2px;
+}
+.donut {
+  width: 168px;
+  height: 168px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+}
+.donut-hole {
+  width: 112px;
+  height: 112px;
+  border-radius: 50%;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.donut-hole strong {
+  font-size: 20px;
+  letter-spacing: -0.02em;
+}
+.donut-hole span {
+  color: var(--muted);
+  font-size: 10.5px;
+}
+.donut-legend {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.donut-legend-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+}
+.donut-legend-row i {
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  flex: 0 0 auto;
+}
+.donut-legend-row strong {
+  font-variant-numeric: tabular-nums;
+}
 .share-list {
   display: flex;
   flex-direction: column;
@@ -419,5 +558,10 @@ onMounted(load)
 }
 .attention-main {
   min-width: 0;
+}
+@media (max-width: 900px) {
+  .grid-2-1 {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 </style>

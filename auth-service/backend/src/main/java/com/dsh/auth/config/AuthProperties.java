@@ -22,6 +22,7 @@ import org.springframework.validation.annotation.Validated;
  * @param refreshTokenTtl lifetime of a refresh token
  * @param adminAccessTokenTtl lifetime of an admin-console access token
  * @param passwordMinLength minimum local password length
+ * @param signingKeyFile optional file key imported once when the database has no signing key
  */
 @Validated
 @ConfigurationProperties(prefix = "auth")
@@ -37,7 +38,8 @@ public record AuthProperties(
     Duration accessTokenTtl,
     Duration refreshTokenTtl,
     Duration adminAccessTokenTtl,
-    int passwordMinLength) {
+    int passwordMinLength,
+    String signingKeyFile) {
 
   /** Applies defaults for optional durations and the password policy. */
   public AuthProperties {

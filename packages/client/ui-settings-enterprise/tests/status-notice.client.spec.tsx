@@ -15,14 +15,17 @@ afterEach(cleanup)
 const policy: EnterprisePolicySnapshot = {
   fetchedAt: Date.UTC(2026, 11, 6, 8, 30),
   policyVersion: 'policy-a',
-  identity: { subject: 'user-1', name: 'Alice', email: 'alice@example.com' },
+  identity: {
+    subject: 'user-1', name: 'Alice', email: 'alice@example.com',
+    department: '', team: '', roles: [], instance: '',
+  },
   organization: 'Nebula',
   models: [],
   defaultModel: 'deepseek-flash',
   reasoningEffort: 'high',
   clientPolicy: {
     minVersion: '', updateChannel: 'stable', telemetryEnabled: true,
-    allowedPlatforms: [], allowExternalEndpoints: false,
+    allowedPlatforms: [], allowExternalEndpoints: false, diagnosticsUpload: true,
   },
   update: {
     channel: 'stable', version: '0.2.4', rolloutPercent: 50, mandatory: true, paused: false,
@@ -35,6 +38,8 @@ const policy: EnterprisePolicySnapshot = {
   allowCustomModels: true,
   pluginIndexUrl: null,
   plugins: [],
+  lastSeenAt: null,
+  updateHistory: [],
 }
 
 function translate(key: keyof typeof en, params?: Record<string, string>): string {
@@ -68,7 +73,7 @@ it('shows the organization, allowance, and update, and opens the enterprise sect
   expect(screen.getByText(/250 \/ .*tokens this month/)).toBeTruthy()
   expect(ensure).toHaveBeenCalledOnce()
   fireEvent.click(screen.getByRole('button'))
-  expect(openSettings).toHaveBeenCalledExactlyOnceWith('enterprise')
+  expect(openSettings).toHaveBeenCalledExactlyOnceWith('enterprise-usage')
 })
 
 it('renders nothing before a policy snapshot exists', () => {

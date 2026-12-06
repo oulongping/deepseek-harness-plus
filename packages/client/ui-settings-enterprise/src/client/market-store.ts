@@ -55,19 +55,19 @@ export class EnterpriseMarketController {
    * @returns fulfillment after the attempt settles; the outcome is visible in {@link state}.
    */
   async refresh(): Promise<void> {
-    if (this.disposed) return
+    if (this.isDisposed()) return
     const current = this.state.getSnapshot()
     const read = ++this.read
     this.state.set({ status: current.status === 'ready' ? 'ready' : 'loading', bundles: current.bundles })
     try {
       const bundles = await this.loadBundles()
-      if (this.disposed || read !== this.read) return
+      if (this.isDisposed() || read !== this.read) return
       this.state.set({
         status: 'ready',
         bundles: Object.fromEntries(bundles.map(bundle => [bundle.name, bundle])),
       })
     } catch {
-      if (this.disposed || read !== this.read) return
+      if (this.isDisposed() || read !== this.read) return
       this.state.set({ status: 'error', bundles: this.state.getSnapshot().bundles })
     }
   }
@@ -76,5 +76,10 @@ export class EnterpriseMarketController {
   dispose(): void {
     this.disposed = true
     this.read++
+  }
+
+  /** @returns whether this store has been disposed. */
+  private isDisposed(): boolean {
+    return this.disposed
   }
 }

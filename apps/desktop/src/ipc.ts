@@ -21,6 +21,8 @@ export const DESKTOP_IPC = {
   shortcutsRecording: 'dsh-desktop:shortcuts-recording',
   boot: 'dsh-desktop:boot',
   enterWorkspace: 'dsh-desktop:enter-workspace',
+  privateAuthSignIn: 'dsh-desktop:private-auth-sign-in',
+  privateAuthSignOut: 'dsh-desktop:private-auth-sign-out',
   onboardingActive: 'dsh-desktop:onboarding-active',
   onboardingApiKey: 'dsh-desktop:onboarding-api-key',
   bootFailed: 'dsh-desktop:boot-failed',
@@ -101,6 +103,19 @@ export interface DshDesktopProductApi {
   readonly fileDrag: DesktopFileDrag
   readonly keyboard: DesktopKeyboardApi
   readonly shortcuts: DesktopShortcutsApi
+  /** Private-deployment sign-in controls; both answer whether this build owns enterprise authentication. */
+  readonly privateAuth: {
+    /**
+     * Open the deployment sign-in window.
+     * @returns whether this build uses private authentication.
+     */
+    signIn(): Promise<boolean>
+    /**
+     * End the deployment session and open sign-in again.
+     * @returns whether this build uses private authentication.
+     */
+    signOut(): Promise<boolean>
+  }
   /**
    * Local machine description for the feedback questionnaire.
    * @returns `name=value` fields separated by `; `, with no hostname, user name, or serial number.

@@ -13,6 +13,7 @@
     "src/heartbeat.ts",
     "src/plugin-sync.ts",
     "src/policy.ts",
+    "src/submission.ts",
     "src/types.ts",
     "src/usage.ts"
   ],

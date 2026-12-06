@@ -47,6 +47,7 @@ export interface TokenSet {
 
 let discoveryPromise: Promise<DiscoveryDocument> | null = null
 let refreshPromise: Promise<TokenSet | null> | null = null
+let redirectingToLogin = false
 
 /**
  * Reads and caches the issuer discovery document.
@@ -221,13 +222,21 @@ export async function logout(): Promise<void> {
 }
 
 /**
- * Navigates to the local login route, which starts a fresh authorization flow.
+ * Discards the rejected session and navigates to the local login route, which starts a fresh
+ * authorization flow once. Repeated calls while the navigation is pending are ignored.
  *
  * @param returnTo same-origin path to restore after sign-in
  */
 export function redirectToLogin(returnTo?: string): void {
+  // Parallel API calls can each observe the same expired session; one navigation wins so the
+  // browser does not restart the page repeatedly while it is leaving.
+  if (redirectingToLogin) return
+  redirectingToLogin = true
+  // The login route resumes the requested page whenever a token exists; a rejected token must
+  // be discarded or the two routes would keep redirecting to each other.
+  writeTokens(null)
   const target = safeReturnTo(returnTo ?? window.location.pathname + window.location.search)
-  window.location.assign(`/login?returnTo=${encodeURIComponent(target)}`)
+  window.location.replace(`/login?returnTo=${encodeURIComponent(target)}`)
 }
 
 async function refresh(current: TokenSet): Promise<TokenSet> {

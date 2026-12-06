@@ -131,19 +131,24 @@ Every endpoint requires `Authorization: Bearer <access_token>`; the account's ro
 | GET | `/api/admin/audit?page=&size=&query=&action=&outcome=` | Audit records with optional filters |
 | GET | `/api/admin/audit/export` | Download the newest matching audit records as CSV |
 | GET | `/api/admin/enterprise/overview` | Enterprise overview |
+| GET | `/api/admin/enterprise/identity` | Deployment-owned issuer, callbacks, and console origins |
+| GET | `/api/admin/enterprise/search?query=` | Members, clients, and plugins matching text |
 | GET | `/api/admin/enterprise/usage?days=` | Usage analysis |
 | GET | `/api/admin/enterprise/usage/export?days=` | Usage totals, daily rows, models, and departments as CSV |
 | GET | `/api/admin/enterprise/usage/reconciliation?days=` | Custom-model local-versus-reported usage |
 | GET | `/api/admin/enterprise/roles` | Roles and permissions |
 | GET | `/api/admin/enterprise/roles/definitions` | Built-in and custom roles with the permission catalog |
 | POST / PUT / DELETE | `/api/admin/enterprise/roles[/{id}]` | Create, replace, or delete a custom role |
-| GET | `/api/admin/enterprise/org` | Department and team aggregates |
+| GET | `/api/admin/enterprise/org` | Department and team aggregates, including registered empty departments |
 | GET | `/api/admin/enterprise/org/members` | Member assignments |
-| PATCH | `/api/admin/enterprise/users/{id}/org` | Update a member's department and team |
+| PATCH | `/api/admin/enterprise/users/{id}/org` | Replace a member's department and team |
+| POST / PATCH / DELETE | `/api/admin/enterprise/org/departments[/{department}]` | Create, rename, or delete departments |
+| POST / PATCH / DELETE | `/api/admin/enterprise/org/departments/{department}/teams[/{team}]` | Create, rename, or delete teams |
 | GET | `/api/admin/enterprise/scim` | SCIM token state, endpoint, and last sync |
 | POST | `/api/admin/enterprise/scim/token` | Rotate the SCIM bearer token; shown once |
 | GET | `/api/admin/enterprise/clients` | Clients and client policy |
 | GET | `/api/admin/enterprise/quotas` | Member quotas and current-month usage |
+| GET | `/api/admin/enterprise/quotas/ledger?month=` | Per-account usage rows behind the quota dashboard |
 | PUT | `/api/admin/enterprise/quotas/{userId}` | Update a member quota |
 | GET | `/api/admin/enterprise/quotas/orgs` | Department quotas and current-month usage |
 | PUT | `/api/admin/enterprise/quotas/orgs/{department}` | Update a department quota and over-limit action |
@@ -153,8 +158,10 @@ Every endpoint requires `Authorization: Bearer <access_token>`; the account's ro
 | POST | `/api/admin/enterprise/updates/{id}/rollback` | Roll a channel back to a recorded release |
 | GET / POST | `/api/admin/enterprise/plugins` | List or add private-market plugins |
 | PUT / DELETE | `/api/admin/enterprise/plugins/{id}` | Update or delete a plugin |
-| GET / PUT | `/api/admin/enterprise/config` | Providers, model catalog and scopes, updates, system, client policy, and quotas |
-| GET | `/api/admin/enterprise/providers/credentials` | Provider credential status, without values |
+| POST | `/api/admin/enterprise/plugins/{id}/artifact` | Upload or replace a plugin package for review |
+| GET | `/api/admin/enterprise/plugins/{id}/artifact` | Download a client-submitted package for review |
+| GET / PUT | `/api/admin/enterprise/config` | Providers, model catalog and scopes, updates, system, client policy and groups, and quotas |
+| GET | `/api/admin/enterprise/providers/credentials` | Provider credential status with a masked hint, never the value |
 | PUT / DELETE | `/api/admin/enterprise/providers/{id}/credential` | Store or clear one provider's upstream credential |
 | GET | `/api/admin/enterprise/providers/health` | Provider reachability, HTTP status, and latency |
 | POST | `/api/admin/enterprise/webhook/test` | Deliver a test event to the configured webhook |
@@ -170,14 +177,16 @@ The console issues a bearer token under Organization; only its SHA-256 hash is s
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/api/enterprise/config` | The current account's model allowlist, quota, release metadata, private market index URL, and policy version |
+| GET | `/api/enterprise/config` | The current account's model allowlist, quota, release metadata and channel history, organization assignment and roles, device heartbeat time, diagnostics upload, private market index URL, and policy version |
 | POST | `/api/enterprise/heartbeat` | Register the installation and acknowledge the applied policy version |
 | POST | `/api/enterprise/usage` | Report model usage; `usageDate` defaults to today |
 | POST | `/api/enterprise/local-usage` | Report local per-device, per-model counts for reconciliation |
 | GET | `/api/enterprise/plugin-market/index.json` | Private market index; token-free for the DSH plugin market |
+| POST | `/api/enterprise/plugin-submissions` | Upload one client-built or imported plugin package for review |
+| GET | `/api/enterprise/plugin-artifacts/{id}/package.tgz` | Hosted package of an approved plugin; token-free for client installation |
 | POST | `/api/enterprise/llm/**` | Server-side model gateway; the enterprise access token authenticates the request |
 
-`/api/enterprise/config`, `/api/enterprise/heartbeat`, `/api/enterprise/usage`, and `/api/enterprise/local-usage` require `Authorization: Bearer <access_token>`; the token subject determines the account. The model gateway accepts the same access token in `x-api-key`, checks the requested model against the account's scope, and forwards the request with the provider credential the console stored. Provider credentials are write-only: no policy or admin response returns their value. The gateway also enforces the effective allowance: `BLOCK` answers 429 with `QUOTA_EXHAUSTED`, `DEGRADE` rewrites the request model to the configured fallback, and `WARN` forwards the request with `x-dsh-quota-action`. `/api/enterprise/config` also accepts `x-dsh-device-id`; the deployment hashes it with the channel and version so each installation is either inside or outside the published rollout. A release carries its version, rollout percentage, pause state, publication date, required deadline, release notes, and this installation's eligibility; the console classifies each device as current, pending, or paused. Effective models and the default follow the first matching department scope, then the `ALL` scope, then every enabled model. Providers carry an endpoint and a credential reference, never the secret. The same response reports whether this month's allowance is exhausted, the configured over-limit action, and the fallback model. The private market index publishes only approved plugins and carries each version's visibility and distribution level; the client configuration carries approved plugins with `REQUIRED`, `RECOMMENDED`, or `OPTIONAL`. A heartbeat carries `deviceId`, optional device name, platform, architecture, application version, and the policy version the client applied; the console marks a device online while its last heartbeat is younger than five minutes, shows policy drift when the acknowledged version differs from the current one, and reports whether the version and platform meet the current client policy.
+`/api/enterprise/config`, `/api/enterprise/heartbeat`, `/api/enterprise/usage`, and `/api/enterprise/local-usage` require `Authorization: Bearer <access_token>`; the token subject determines the account. The model gateway accepts the same access token in `x-api-key`, checks the requested model against the account's scope, and forwards the request with the provider credential the console stored. Provider credentials are write-only: no policy or admin response returns the full value; the admin credential status carries only a masked prefix and suffix hint. The gateway also enforces the effective allowance: `BLOCK` answers 429 with `QUOTA_EXHAUSTED`, `DEGRADE` rewrites the request model to the configured fallback, and `WARN` forwards the request with `x-dsh-quota-action`. `/api/enterprise/config` also accepts `x-dsh-device-id`; the deployment hashes it with the channel and version so each installation is either inside or outside the published rollout. A release carries its version, rollout percentage, pause state, publication date, required deadline, release notes, and this installation's eligibility; the console classifies each device as current, pending, or paused. Effective models and the default follow the first matching department scope, then the `ALL` scope, then every enabled model. Providers carry an endpoint and a credential reference, never the secret. The same response reports whether this month's allowance is exhausted, the configured over-limit action, and the fallback model. It also carries the account's department, team, roles, and bound DSH instance; the last heartbeat time for `x-dsh-device-id`; the system diagnostics-upload setting; and the newest five recorded releases for the active channel. The private market index publishes only approved plugins and carries each version's visibility and distribution level; the client configuration carries approved plugins with `REQUIRED`, `RECOMMENDED`, or `OPTIONAL`. A heartbeat carries `deviceId`, optional device name, platform, architecture, application version, and the policy version the client applied; the console marks a device online while its last heartbeat is younger than five minutes, shows policy drift when the acknowledged version differs from the current one, and reports whether the version and platform meet the current client policy.
 
 ## Environment variables
 
@@ -193,28 +202,31 @@ The console issues a bearer token under Organization; only its SHA-256 hash is s
 | `ADMIN_CONSOLE_ORIGINS` | `http://localhost:5173` | Admin console CORS origins |
 | `AUTH_COOKIE_SECURE` | `false` | Set to `true` for HTTPS deployments |
 | `AUTH_ACCESS_TOKEN_TTL` / `AUTH_REFRESH_TOKEN_TTL` | `PT15M` / `PT8H` | Token lifetimes |
+| `MINIO_ENDPOINT` / `MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY` / `MINIO_BUCKET` | empty / empty / empty / `dsh-plugins` | Object storage for client-submitted plugin packages; a blank endpoint keeps them in PostgreSQL. Compose maps its MinIO root credentials into the backend. |
 
 Only explicitly configured `ADMIN_OIDC_REDIRECT_URIS` and `DSH_OIDC_REDIRECT_URIS` are registered; changes need a restart. Clients are written to the database only on first startup, and existing rows are not overwritten by environment changes.
 
 ## Security notes and known limitations
 
-- Production must replace the default administrator password, `DSH_OIDC_CLIENT_SECRET`, and the database password, and must set `AUTH_COOKIE_SECURE=true` behind TLS termination.
-- RSA signing keys are generated in-process: a restart rotates them, previously issued ID Tokens no longer verify, and the refresh flow reissues them. Production should load managed keys.
+- Production must replace the default administrator password, `DSH_OIDC_CLIENT_SECRET`, and the database password, and must set `AUTH_COOKIE_SECURE=true` behind TLS termination. When MinIO is configured, replace its root credentials and protect the endpoint with TLS and network policy.
+- RSA signing keys persist in the `auth_signing_keys` table. The first startup imports `AUTH_SIGNING_KEY_FILE` when the table is empty, so an installation moving from file storage keeps its sessions; later restarts reuse the stored key. Production should use a managed key service and protect database backups.
 - Disabling an account or resetting its password deletes that account's authorizations and invalidates refresh tokens immediately; issued JWT access tokens remain valid for their remaining lifetime.
 - Refresh tokens are opaque random values from Spring Authorization Server, currently stored as written in the `oauth2_authorization` table; protect that table with database access control and an encrypted volume. Storing only hashes requires a custom `OAuth2AuthorizationService`.
 - The management console keeps tokens in `sessionStorage` (current tab only). A same-origin BFF holding tokens is a stronger option.
 - The management console and DSH Web share one issuer browser session. When switching identities in one browser, sign out in the console first (or use a separate browser profile or private window); otherwise the other application keeps the current issuer account and the target instance binding rejects it.
 - Logout uses the issuer's RP-Initiated Logout; without a configured `end_session_endpoint` it clears local tokens only.
-- Audit records cover successful and failed sign-ins, sign-outs, account create/update/delete, disable/enable, password resets, and session revocation; passwords and tokens are never recorded.
-- Enterprise configuration lives in `enterprise_settings`; the plugin catalog, usage, client devices, custom roles, and local reconciliation rows live in `plugin_catalog`, `usage_daily`, `client_devices`, `enterprise_roles`, and `custom_model_usage`. Flyway's `V2__enterprise_console.sql` through `V8__enterprise_governance.sql` perform the migrations. Existing users, instances, and audit data are unaffected.
+- Audit records cover successful and failed sign-ins, sign-outs, account create/update/delete, disable/enable, password resets, session revocation, enterprise configuration changes, plugin submissions and artifact uploads, quota changes, and CSV exports; passwords and tokens are never recorded.
+- Daily retention jobs delete audit records older than `auditRetentionDays` and usage detail older than `usageRetentionDays`; both are configured under System settings.
+- Enterprise configuration lives in `enterprise_settings`; the plugin catalog, uploaded package metadata, usage, client devices, custom roles, and local reconciliation rows live in `plugin_catalog`, `plugin_artifacts`, `usage_daily`, `client_devices`, `enterprise_roles`, and `custom_model_usage`. Flyway's `V2__enterprise_console.sql` through `V10__plugin_artifact_object_storage.sql` perform the migrations. Existing users, instances, and audit data are unaffected.
 - SCIM bearer tokens are stored as SHA-256 hashes and shown once when rotated. Custom roles are stored in `enterprise_roles`; the management filter reads them per request, so role and permission changes do not require reissuing tokens.
 - The private market index endpoint is token-free and publishes reviewed plugins only; untrusted networks should restrict its reachability at the reverse proxy.
+- Client-submitted packages are stored in MinIO when `MINIO_ENDPOINT` is configured; otherwise their base64 bytes stay in `plugin_artifacts`. The public artifact route serves an approved entry only; pending uploads stay behind the authenticated admin route. The artifact URL uses the configured issuer, so clients must reach that host.
 
 ## Verification
 
 ```sh
 # Backend: OIDC discovery, authorization code + PKCE, ID Token claims, refresh rotation, management API, revocation
-# EnterpriseIntegrationTest covers enterprise configuration, plugin catalog, public index, usage reporting, quotas, and device heartbeats
+# EnterpriseIntegrationTest covers enterprise configuration, plugin catalog, client package submission and approval, public index, usage reporting, quotas, and device heartbeats
 cd auth-service/backend
 JAVA_HOME=$(/usr/libexec/java_home -v 21) mvn test
 

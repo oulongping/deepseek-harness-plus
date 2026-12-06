@@ -63,6 +63,16 @@ function isPlugin(value: unknown): boolean {
     && (value.distribution === 'REQUIRED' || value.distribution === 'RECOMMENDED' || value.distribution === 'OPTIONAL')
 }
 
+/** @param value - candidate release. @returns whether the record carries the fields the history renders. */
+function isRelease(value: unknown): boolean {
+  return isRecord(value)
+    && typeof value.channel === 'string'
+    && typeof value.version === 'string'
+    && (value.publishedAt === null || typeof value.publishedAt === 'string')
+    && typeof value.notes === 'string'
+    && Array.isArray(value.releaseNotes) && value.releaseNotes.every(note => typeof note === 'string')
+}
+
 /** @param value - candidate plugin state. @returns whether the record carries the fields the page renders. */
 function isPluginState(value: unknown): value is EnterprisePluginState {
   return isRecord(value)
@@ -96,6 +106,10 @@ function isSnapshot(value: unknown): value is EnterprisePolicySnapshot {
   const update = value.update
   return typeof value.fetchedAt === 'number'
     && isRecord(identity) && typeof identity.subject === 'string'
+    && typeof identity.department === 'string'
+    && typeof identity.team === 'string'
+    && Array.isArray(identity.roles) && identity.roles.every(role => typeof role === 'string')
+    && typeof identity.instance === 'string'
     && typeof value.organization === 'string'
     && Array.isArray(value.models) && value.models.every(isModel)
     && typeof value.defaultModel === 'string'
@@ -106,6 +120,7 @@ function isSnapshot(value: unknown): value is EnterprisePolicySnapshot {
     && typeof policy.telemetryEnabled === 'boolean'
     && Array.isArray(policy.allowedPlatforms) && policy.allowedPlatforms.every(platform => typeof platform === 'string')
     && typeof policy.allowExternalEndpoints === 'boolean'
+    && typeof policy.diagnosticsUpload === 'boolean'
     && (update === null || (isRecord(update)
       && typeof update.channel === 'string'
       && typeof update.version === 'string'
@@ -128,6 +143,8 @@ function isSnapshot(value: unknown): value is EnterprisePolicySnapshot {
     && typeof value.allowCustomModels === 'boolean'
     && (value.pluginIndexUrl === null || typeof value.pluginIndexUrl === 'string')
     && Array.isArray(value.plugins) && value.plugins.every(isPlugin)
+    && (value.lastSeenAt === null || typeof value.lastSeenAt === 'number')
+    && Array.isArray(value.updateHistory) && value.updateHistory.every(isRelease)
 }
 
 /** @param value - candidate compliance record. @returns whether it carries the fields the page renders. */

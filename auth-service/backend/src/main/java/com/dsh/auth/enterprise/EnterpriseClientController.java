@@ -4,20 +4,32 @@ import com.dsh.auth.enterprise.EnterpriseDtos.ClientConfigResponse;
 import com.dsh.auth.enterprise.EnterpriseDtos.HeartbeatRequest;
 import com.dsh.auth.enterprise.EnterpriseDtos.HeartbeatResponse;
 import com.dsh.auth.enterprise.EnterpriseDtos.LocalUsageRowRequest;
+import com.dsh.auth.enterprise.EnterpriseDtos.PluginArtifactContent;
+import com.dsh.auth.enterprise.EnterpriseDtos.PluginResponse;
 import com.dsh.auth.enterprise.EnterpriseDtos.UsageReportRequest;
 import com.dsh.auth.security.Actor;
+import com.dsh.auth.web.ApiException;
 import jakarta.validation.Valid;
+import java.io.IOException;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 /** Configuration and usage endpoints consumed by authenticated DSH clients. */
 @RestController
@@ -97,5 +109,61 @@ public class EnterpriseClientController {
   @GetMapping("/plugin-market/index.json")
   public Map<String, Object> pluginIndex() {
     return enterprise.pluginIndex();
+  }
+
+  /**
+   * Accepts one plugin package a signed-in DSH client built or imported locally.
+   *
+   * @param authentication validated bearer token
+   * @param file gzipped npm package
+   * @param name package name declared by the package
+   * @param title display title
+   * @param version package version
+   * @param description package description
+   * @return the pending catalog entry
+   * @throws IOException when the uploaded package cannot be read
+   */
+  @PostMapping(value = "/plugin-submissions", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+  @ResponseStatus(HttpStatus.CREATED)
+  public PluginResponse submitPlugin(
+      JwtAuthenticationToken authentication,
+      @RequestParam("file") MultipartFile file,
+      @RequestParam String name,
+      @RequestParam(required = false) String title,
+      @RequestParam(required = false) String version,
+      @RequestParam(required = false) String description)
+      throws IOException {
+    byte[] content = file.getBytes();
+    if (content.length < 2 || (content[0] & 0xff) != 0x1f || (content[1] & 0xff) != 0x8b) {
+      throw new ApiException(
+          HttpStatus.BAD_REQUEST, "PLUGIN_ARTIFACT_INVALID", "插件包必须是 .tgz 文件");
+    }
+    return enterprise.submitPlugin(
+        Actor.from(authentication).name(),
+        name,
+        title,
+        version,
+        description,
+        file.getOriginalFilename(),
+        file.getContentType(),
+        content);
+  }
+
+  /**
+   * Serves one approved plugin package for installation through the client policy. The endpoint is
+   * public like the plugin index; pending submissions stay hidden.
+   *
+   * @param id catalog entry UUID
+   * @return the gzipped package
+   */
+  @GetMapping({"/plugin-artifacts/{id}", "/plugin-artifacts/{id}/package.tgz"})
+  public ResponseEntity<byte[]> pluginArtifact(@PathVariable UUID id) {
+    PluginArtifactContent artifact = enterprise.pluginArtifact(id, true);
+    return ResponseEntity.ok()
+        .contentType(MediaType.parseMediaType(artifact.contentType()))
+        .header(
+            HttpHeaders.CONTENT_DISPOSITION,
+            ContentDisposition.attachment().filename(artifact.filename()).build().toString())
+        .body(artifact.content());
   }
 }

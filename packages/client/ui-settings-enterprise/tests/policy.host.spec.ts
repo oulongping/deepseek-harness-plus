@@ -15,6 +15,11 @@ function deployment(pluginIndexUrl: string | null = INDEX): Record<string, unkno
   return {
     orgName: 'Nebula',
     policyVersion: 'policy-a',
+    department: '研发中心',
+    team: '平台组',
+    roles: ['USER', 'AUDITOR'],
+    dshInstance: 'dsh:instance-local',
+    lastSeenAt: '2023-11-14T22:13:20.000Z',
     models: [
       { id: 'deepseek-v4.1', name: 'DeepSeek-V4.1', provider: 'DeepSeek', enabled: true, contextWindow: 128000, capabilities: ['推理', '工具'] },
       { id: 'qwen2.5-72b', name: 'Qwen2.5-72B', provider: 'Local', enabled: true, contextWindow: 32768 },
@@ -23,7 +28,7 @@ function deployment(pluginIndexUrl: string | null = INDEX): Record<string, unkno
     reasoningEffort: 'high',
     clientPolicy: {
       minVersion: '0.2.3', updateChannel: 'stable', telemetryEnabled: true,
-      allowedPlatforms: ['macOS', 'Windows'], allowExternalEndpoints: false,
+      allowedPlatforms: ['macOS', 'Windows'], allowExternalEndpoints: false, diagnosticsUpload: true,
     },
     updateChannel: {
       channel: 'stable', version: '0.2.4', rolloutPercent: 50, mandatory: true, paused: false,
@@ -39,6 +44,11 @@ function deployment(pluginIndexUrl: string | null = INDEX): Record<string, unkno
     degradeModel: '',
     allowCustomModels: true,
     pluginIndexUrl,
+    updateHistory: [
+      { channel: 'stable', version: '0.2.3', publishedAt: '2026-12-04', notes: '常规更新', releaseNotes: ['Plugin market fix'] },
+      { channel: 'beta', version: '0.2.2', publishedAt: 'bad', notes: 7, releaseNotes: ['Ignored', 3] },
+      { channel: 'stable' },
+    ],
     plugins: [
       {
         name: '@acme/guard', title: '数据导出守卫', description: '阻断敏感外发', version: '0.9.1',
@@ -95,13 +105,16 @@ describe('parseClientConfig', () => {
     expect(snapshot).toMatchObject({
       fetchedAt: 42,
       policyVersion: 'policy-a',
-      identity: { subject: 'user-1', name: 'Alice', email: undefined },
+      identity: {
+        subject: 'user-1', name: 'Alice', email: undefined,
+        department: '研发中心', team: '平台组', roles: ['USER', 'AUDITOR'], instance: 'dsh:instance-local',
+      },
       organization: 'Nebula',
       defaultModel: 'deepseek-v4.1',
       reasoningEffort: 'high',
       clientPolicy: {
         minVersion: '0.2.3', telemetryEnabled: true,
-        allowedPlatforms: ['macOS', 'Windows'], allowExternalEndpoints: false,
+        allowedPlatforms: ['macOS', 'Windows'], allowExternalEndpoints: false, diagnosticsUpload: true,
       },
       update: {
         version: '0.2.4', rolloutPercent: 50, mandatory: true, paused: false,
@@ -111,6 +124,14 @@ describe('parseClientConfig', () => {
       quota: { monthlyTokens: 1000, usedTokens: 250, usedCost: 1.5, overLimit: false, overLimitAction: 'WARN' },
       allowCustomModels: true,
       pluginIndexUrl: INDEX,
+      lastSeenAt: 1_700_000_000_000,
+      updateHistory: [
+        {
+          channel: 'stable', version: '0.2.3', publishedAt: '2026-12-04', notes: '常规更新',
+          releaseNotes: ['Plugin market fix'],
+        },
+        { channel: 'beta', version: '0.2.2', publishedAt: null, notes: '', releaseNotes: ['Ignored'] },
+      ],
       plugins: [
         {
           name: '@acme/guard', title: '数据导出守卫', description: '阻断敏感外发', version: '0.9.1',
@@ -121,6 +142,15 @@ describe('parseClientConfig', () => {
     })
     expect(snapshot.models).toHaveLength(2)
     expect(snapshot.models[0]?.capabilities).toEqual(['推理', '工具'])
+  })
+
+  it('accepts a numeric heartbeat timestamp and ignores an unparsable one', () => {
+    const numeric = deployment()
+    numeric.lastSeenAt = 42
+    expect(parseClientConfig(numeric, SESSION, 1).lastSeenAt).toBe(42)
+    const invalid = deployment()
+    invalid.lastSeenAt = 'not-a-date'
+    expect(parseClientConfig(invalid, SESSION, 1).lastSeenAt).toBeNull()
   })
 
   it('rejects a response without an organization or model catalog', () => {

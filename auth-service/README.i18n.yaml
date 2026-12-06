@@ -24,20 +24,20 @@
   en: 9256c6b602d74945
   zh: befc8bb7e75f5eb2
 /dsh-authentication-service/management-api:
-  en: b52d853c10f15b90
-  zh: 46057bd071985395
+  en: cf65320c80ce1481
+  zh: 7627d0cd9490d3d3
 /dsh-authentication-service/scim-directory-api:
   en: f9fe92f3ed9d10e9
   zh: d16c2f5f19949563
 /dsh-authentication-service/client-api:
-  en: 79c41d38d817df98
-  zh: 38139776560592bb
+  en: 53a25cc58572903a
+  zh: 7df97e46108adeda
 /dsh-authentication-service/environment-variables:
-  en: 7f113b25a763131e
-  zh: b91674b9295e1d88
+  en: 0dfc4663d0e1872f
+  zh: 10a4b35784bd975f
 /dsh-authentication-service/security-notes-and-known-limitations:
-  en: de6e284c61707536
-  zh: 1e9d8f3951ca7641
+  en: 0fed8bbceaaefa23
+  zh: e52233b9cc8751e7
 /dsh-authentication-service/verification:
   en: 80937328f4f7b240
   zh: f88454c968d631e0

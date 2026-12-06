@@ -81,3 +81,15 @@ it('stops publishing after disposal and reads nothing more', async () => {
   await controller.refresh()
   expect(load).toHaveBeenCalledOnce()
 })
+
+it('drops a failed read that disposal superseded', async () => {
+  const pending = deferred()
+  const load = vi.fn(() => pending.promise)
+  const controller = new EnterpriseMarketController(load)
+
+  const opening = controller.refresh()
+  controller.dispose()
+  pending.reject(new Error('offline'))
+  await opening
+  expect(controller.state.getSnapshot()).toEqual({ status: 'loading', bundles: {} })
+})

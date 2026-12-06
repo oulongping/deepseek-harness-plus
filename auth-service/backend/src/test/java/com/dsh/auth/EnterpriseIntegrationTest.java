@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -15,17 +16,23 @@ import com.dsh.auth.enterprise.ClientDeviceRepository;
 import com.dsh.auth.audit.AuditLog;
 import com.dsh.auth.audit.AuditLogRepository;
 import com.dsh.auth.enterprise.EnterpriseSettingRepository;
+import com.dsh.auth.enterprise.OrgDepartmentRepository;
 import com.dsh.auth.enterprise.OrgQuotaRepository;
+import com.dsh.auth.enterprise.OrgTeamRepository;
 import com.dsh.auth.enterprise.PluginCatalogRepository;
 import com.dsh.auth.enterprise.ProviderCredentialRepository;
 import com.dsh.auth.enterprise.UsageDailyRepository;
 import com.dsh.auth.enterprise.UpdateReleaseRepository;
 import com.dsh.auth.enterprise.UserQuotaRepository;
+import com.dsh.auth.signing.AuthSigningKeyRepository;
 import com.dsh.auth.user.User;
 import com.dsh.auth.user.UserRepository;
+import com.dsh.auth.user.UserStatus;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
@@ -34,12 +41,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.zip.GZIPOutputStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
@@ -60,13 +69,18 @@ class EnterpriseIntegrationTest {
   @Autowired private UserQuotaRepository quotas;
   @Autowired private ClientDeviceRepository devices;
   @Autowired private OrgQuotaRepository orgQuotas;
+  @Autowired private OrgDepartmentRepository orgDepartments;
+  @Autowired private OrgTeamRepository orgTeams;
   @Autowired private UpdateReleaseRepository releases;
   @Autowired private ProviderCredentialRepository providerCredentials;
+  @Autowired private AuthSigningKeyRepository signingKeys;
   @Autowired private AuditLogRepository auditLogs;
 
   @BeforeEach
   void resetEnterpriseState() {
     devices.deleteAll();
+    orgTeams.deleteAll();
+    orgDepartments.deleteAll();
     orgQuotas.deleteAll();
     releases.deleteAll();
     providerCredentials.deleteAll();
@@ -157,6 +171,115 @@ class EnterpriseIntegrationTest {
         .andExpect(jsonPath("$.plugins[0].distribution").value("OPTIONAL"))
         .andExpect(jsonPath("$.plugins[0].visibility").value("ALL"))
         .andExpect(jsonPath("$.plugins[0].versions[0].version").value("1.0.0"));
+  }
+
+  /** Accepts one client-built package, hides it until approval, then serves it to clients. */
+  @Test
+  void acceptsClientPluginSubmissionAndServesItAfterApproval() throws Exception {
+    User alice =
+        users
+            .findByUsername("alice")
+            .orElseGet(
+                () -> {
+                  User created = new User();
+                  created.setUsername("alice");
+                  created.setDisplayName("Alice");
+                  created.setEmail("alice@example.com");
+                  created.setPasswordHash("unused");
+                  created.setStatus(UserStatus.ACTIVE);
+                  return users.save(created);
+                });
+    byte[] tgz = gzip("{\"name\":\"@acme/demo\"}".getBytes(StandardCharsets.UTF_8));
+    String response =
+        mockMvc
+            .perform(
+                multipart("/api/enterprise/plugin-submissions")
+                    .file(new MockMultipartFile("file", "acme-demo-1.0.0.tgz", "application/gzip", tgz))
+                    .param("name", "@acme/demo")
+                    .param("version", "1.0.0")
+                    .param("title", "演示插件")
+                    .param("description", "客户端提交")
+                    .with(userToken(alice)))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.status").value("REVIEW"))
+            .andExpect(jsonPath("$.submittedBy").value("alice"))
+            .andExpect(jsonPath("$.artifactSize").value(tgz.length))
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    String id = objectMapper.readTree(response).get("id").asText();
+
+    mockMvc
+        .perform(get("/api/enterprise/plugin-artifacts/{id}", id))
+        .andExpect(status().isNotFound());
+    mockMvc
+        .perform(get("/api/admin/enterprise/plugins/{id}/artifact", id).with(userToken(alice)))
+        .andExpect(status().isForbidden());
+    mockMvc
+        .perform(get("/api/admin/enterprise/plugins/{id}/artifact", id).with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(content().bytes(tgz));
+
+    mockMvc
+        .perform(
+            put("/api/admin/enterprise/plugins/{id}", id)
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    objectMapper.writeValueAsString(
+                        Map.of(
+                            "name", "@acme/demo",
+                            "title", "演示插件",
+                            "version", "1.0.0",
+                            "spec", "@acme/demo@1.0.0",
+                            "description", "客户端提交",
+                            "distribution", "OPTIONAL",
+                            "status", "APPROVED"))))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.status").value("APPROVED"))
+        .andExpect(
+            jsonPath("$.spec")
+                .value(org.hamcrest.Matchers.containsString("/api/enterprise/plugin-artifacts/")));
+
+    mockMvc
+        .perform(get("/api/enterprise/plugin-artifacts/{id}", id))
+        .andExpect(status().isOk())
+        .andExpect(content().bytes(tgz));
+    mockMvc
+        .perform(get("/api/enterprise/config").with(userToken(alice)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.plugins.length()").value(1))
+        .andExpect(jsonPath("$.plugins[0].name").value("@acme/demo"))
+        .andExpect(jsonPath("$.roles").isArray())
+        .andExpect(jsonPath("$.department").value(""))
+        .andExpect(jsonPath("$.lastSeenAt").doesNotExist())
+        .andExpect(jsonPath("$.diagnosticsUpload").value(true))
+        .andExpect(jsonPath("$.updateHistory").isArray())
+        .andExpect(
+            jsonPath("$.plugins[0].spec")
+                .value(org.hamcrest.Matchers.containsString("/api/enterprise/plugin-artifacts/")));
+    mockMvc
+        .perform(get("/api/enterprise/plugin-market/index.json"))
+        .andExpect(jsonPath("$.plugins.length()").value(0));
+
+    mockMvc
+        .perform(
+            multipart("/api/enterprise/plugin-submissions")
+                .file(new MockMultipartFile("file", "again.tgz", "application/gzip", tgz))
+                .param("name", "@acme/demo")
+                .param("version", "1.0.0")
+                .with(userToken(alice)))
+        .andExpect(status().isConflict());
+    mockMvc
+        .perform(
+            multipart("/api/enterprise/plugin-submissions")
+                .file(
+                    new MockMultipartFile(
+                        "file", "bad.tgz", "application/gzip", "nope".getBytes(StandardCharsets.UTF_8)))
+                .param("name", "@acme/other")
+                .param("version", "1.0.0")
+                .with(userToken(alice)))
+        .andExpect(status().isBadRequest());
   }
 
   /** Records a usage report and returns it through the admin aggregate. */
@@ -324,6 +447,215 @@ class EnterpriseIntegrationTest {
         .perform(get("/api/admin/enterprise/org/members").with(admin()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$[0].username").exists());
+  }
+
+  /** Maintains departments and teams and replaces a member's previous organization. */
+  @Test
+  void maintainsOrganizationsAndReplacesMemberAssignment() throws Exception {
+    User admin = adminUser();
+    String previousDepartment = admin.getDepartment();
+    String previousTeam = admin.getTeam();
+    try {
+      mockMvc
+          .perform(
+              post("/api/admin/enterprise/org/departments")
+                  .with(admin())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(objectMapper.writeValueAsString(Map.of("name", "研发中心"))))
+          .andExpect(status().isCreated());
+      mockMvc
+          .perform(
+              post("/api/admin/enterprise/org/departments/研发中心/teams")
+                  .with(admin())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(objectMapper.writeValueAsString(Map.of("name", "平台组"))))
+          .andExpect(status().isCreated());
+
+      JsonNode organization = readJson(get("/api/admin/enterprise/org"));
+      assertThat(findUnit(organization, "研发中心")).isNotNull();
+      assertThat(findUnit(organization, "研发中心").path("members").asLong()).isZero();
+      assertThat(findTeam(findUnit(organization, "研发中心"), "平台组")).isNotNull();
+
+      mockMvc
+          .perform(
+              patch("/api/admin/enterprise/users/" + admin.getId() + "/org")
+                  .with(admin())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(
+                      objectMapper.writeValueAsString(
+                          Map.of("department", "研发中心", "team", "平台组"))))
+          .andExpect(status().isNoContent());
+      assertThat(findMember(readJson(get("/api/admin/enterprise/org/members")), "admin")
+              .path("department")
+              .asText())
+          .isEqualTo("研发中心");
+
+      mockMvc
+          .perform(
+              post("/api/admin/enterprise/org/departments")
+                  .with(admin())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(objectMapper.writeValueAsString(Map.of("name", "产品部"))))
+          .andExpect(status().isCreated());
+      mockMvc
+          .perform(
+              put("/api/admin/enterprise/quotas/orgs/产品部")
+                  .with(admin())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(
+                      objectMapper.writeValueAsString(
+                          Map.of(
+                              "monthlyTokens",
+                              1000,
+                              "monthlyCost",
+                              10,
+                              "overLimitAction",
+                              "WARN",
+                              "degradeModel",
+                              ""))))
+          .andExpect(status().isOk());
+      mockMvc
+          .perform(
+              put("/api/admin/enterprise/config")
+                  .with(admin())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(
+                      objectMapper.writeValueAsString(
+                          Map.of(
+                              "policyGroups",
+                              List.of(
+                                  Map.of(
+                                      "name", "产品部策略",
+                                      "departments", List.of("产品部"),
+                                      "minVersion", "",
+                                      "updateChannel", "stable",
+                                      "telemetryEnabled", true))))))
+          .andExpect(status().isOk());
+      mockMvc
+          .perform(
+              patch("/api/admin/enterprise/users/" + admin.getId() + "/org")
+                  .with(admin())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(
+                      objectMapper.writeValueAsString(
+                          Map.of("department", "产品部", "team", ""))))
+          .andExpect(status().isNoContent());
+
+      organization = readJson(get("/api/admin/enterprise/org"));
+      assertThat(findUnit(organization, "研发中心").path("members").asLong()).isZero();
+      assertThat(findUnit(organization, "产品部").path("members").asLong()).isEqualTo(1);
+      assertThat(findMember(readJson(get("/api/admin/enterprise/org/members")), "admin")
+              .path("department")
+              .asText())
+          .isEqualTo("产品部");
+
+      mockMvc
+          .perform(
+              patch("/api/admin/enterprise/org/departments/产品部")
+                  .with(admin())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(objectMapper.writeValueAsString(Map.of("name", "产品中心"))))
+          .andExpect(status().isNoContent());
+      organization = readJson(get("/api/admin/enterprise/org"));
+      assertThat(findUnit(organization, "产品部")).isNull();
+      assertThat(findUnit(organization, "产品中心").path("members").asLong()).isEqualTo(1);
+      assertThat(findMember(readJson(get("/api/admin/enterprise/org/members")), "admin")
+              .path("department")
+              .asText())
+          .isEqualTo("产品中心");
+      JsonNode quotas = readJson(get("/api/admin/enterprise/quotas/orgs"));
+      assertThat(findDepartment(quotas, "产品部")).isNull();
+      assertThat(findDepartment(quotas, "产品中心")).isNotNull();
+      JsonNode config = readJson(get("/api/admin/enterprise/config"));
+      assertThat(
+              config.path("policyGroups").get(0).path("departments").get(0).asText())
+          .isEqualTo("产品中心");
+
+      mockMvc
+          .perform(
+              patch("/api/admin/enterprise/org/departments/研发中心/teams/平台组")
+                  .with(admin())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(objectMapper.writeValueAsString(Map.of("name", "平台架构"))))
+          .andExpect(status().isNoContent());
+      organization = readJson(get("/api/admin/enterprise/org"));
+      assertThat(findTeam(findUnit(organization, "研发中心"), "平台组")).isNull();
+      assertThat(findTeam(findUnit(organization, "研发中心"), "平台架构")).isNotNull();
+
+      mockMvc
+          .perform(
+              delete("/api/admin/enterprise/org/departments/研发中心/teams/平台架构")
+                  .with(admin()))
+          .andExpect(status().isNoContent());
+      assertThat(
+              findTeam(
+                  findUnit(readJson(get("/api/admin/enterprise/org")), "研发中心"), "平台架构"))
+          .isNull();
+
+      mockMvc
+          .perform(delete("/api/admin/enterprise/org/departments/产品中心").with(admin()))
+          .andExpect(status().isNoContent());
+      assertThat(findUnit(readJson(get("/api/admin/enterprise/org")), "产品中心")).isNull();
+      JsonNode member = findMember(readJson(get("/api/admin/enterprise/org/members")), "admin");
+      assertThat(member.path("department").isNull() || member.path("department").asText().isEmpty())
+          .isTrue();
+      config = readJson(get("/api/admin/enterprise/config"));
+      assertThat(config.path("policyGroups").get(0).path("departments")).isEmpty();
+    } finally {
+      User restored = adminUser();
+      restored.setDepartment(previousDepartment);
+      restored.setTeam(previousTeam);
+      users.save(restored);
+      orgTeams.deleteAll();
+      orgDepartments.deleteAll();
+    }
+  }
+
+  private JsonNode readJson(org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request)
+      throws Exception {
+    return objectMapper.readTree(
+        mockMvc.perform(request.with(admin())).andExpect(status().isOk()).andReturn()
+            .getResponse()
+            .getContentAsString());
+  }
+
+  private static JsonNode findUnit(JsonNode organization, String name) {
+    for (JsonNode unit : organization.path("units")) {
+      if (name.equals(unit.path("department").asText())) {
+        return unit;
+      }
+    }
+    return null;
+  }
+
+  private static JsonNode findTeam(JsonNode unit, String name) {
+    if (unit == null) {
+      return null;
+    }
+    for (JsonNode team : unit.path("teams")) {
+      if (name.equals(team.path("team").asText())) {
+        return team;
+      }
+    }
+    return null;
+  }
+
+  private static JsonNode findMember(JsonNode members, String username) {
+    for (JsonNode member : members) {
+      if (username.equals(member.path("username").asText())) {
+        return member;
+      }
+    }
+    throw new AssertionError("member not found: " + username);
+  }
+
+  private static JsonNode findDepartment(JsonNode rows, String name) {
+    for (JsonNode row : rows) {
+      if (name.equals(row.path("department").asText())) {
+        return row;
+      }
+    }
+    return null;
   }
 
   /** Publishes release metadata and applies the channel rollout to each installation. */
@@ -797,6 +1129,13 @@ class EnterpriseIntegrationTest {
         .contains("summary,inputTokens,outputTokens,tokens,requests,cost");
   }
 
+  /** Stores the token-signing key in the database so restarts reuse it. */
+  @Test
+  void storesTheSigningKeyInTheDatabase() {
+    assertThat(signingKeys.count()).isEqualTo(1);
+    assertThat(signingKeys.findFirstByOrderByCreatedAtDesc()).isPresent();
+  }
+
   /** Stores and clears a provider credential without exposing its value. */
   @Test
   void managesProviderCredentials() throws Exception {
@@ -805,6 +1144,7 @@ class EnterpriseIntegrationTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$[0].providerId").value("deepseek"))
         .andExpect(jsonPath("$[0].configured").value(false))
+        .andExpect(jsonPath("$[0].maskedKey").value(org.hamcrest.Matchers.nullValue()))
         .andExpect(jsonPath("$[0].apiKey").doesNotExist());
 
     mockMvc
@@ -815,12 +1155,14 @@ class EnterpriseIntegrationTest {
                 .content(objectMapper.writeValueAsString(Map.of("apiKey", "sk-upstream-test"))))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.configured").value(true))
+        .andExpect(jsonPath("$.maskedKey").value("sk-u****test"))
         .andExpect(jsonPath("$.apiKey").doesNotExist());
 
     mockMvc
         .perform(get("/api/admin/enterprise/providers/credentials").with(admin()))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$[0].configured").value(true));
+        .andExpect(jsonPath("$[0].configured").value(true))
+        .andExpect(jsonPath("$[0].maskedKey").value("sk-u****test"));
 
     mockMvc
         .perform(
@@ -830,7 +1172,8 @@ class EnterpriseIntegrationTest {
     mockMvc
         .perform(get("/api/admin/enterprise/providers/credentials").with(admin()))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$[0].configured").value(false));
+        .andExpect(jsonPath("$[0].configured").value(false))
+        .andExpect(jsonPath("$[0].maskedKey").value(org.hamcrest.Matchers.nullValue()));
   }
 
   /** Proxies an authorized model request with the stored upstream credential. */
@@ -1292,6 +1635,101 @@ class EnterpriseIntegrationTest {
     }
   }
 
+  /** Increments the configuration version on every save. */
+  @Test
+  void incrementsConfigVersionOnSave() throws Exception {
+    String before =
+        mockMvc
+            .perform(get("/api/admin/enterprise/config").with(admin()))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    int version = objectMapper.readTree(before).get("configVersion").asInt();
+
+    mockMvc
+        .perform(
+            put("/api/admin/enterprise/config")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(before))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.configVersion").value(version + 1));
+  }
+
+  /** Searches accounts, clients, and plugins from the console header. */
+  @Test
+  void searchesMembersClientsAndPlugins() throws Exception {
+    mockMvc
+        .perform(
+            get("/api/admin/enterprise/search")
+                .param("query", "admin")
+                .with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.users[0].subtitle").value("admin"))
+        .andExpect(jsonPath("$.users[0].route").value("/users?q=admin"));
+  }
+
+  /** Lists per-account usage behind the quota dashboard. */
+  @Test
+  void listsQuotaLedgerRows() throws Exception {
+    reportUsage("deepseek-flash", 120, 30, "0.0004");
+    String month = LocalDate.now().toString().substring(0, 7);
+
+    mockMvc
+        .perform(
+            get("/api/admin/enterprise/quotas/ledger")
+                .param("month", month)
+                .with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.month").value(month))
+        .andExpect(jsonPath("$.rows[0].tokens").value(150))
+        .andExpect(jsonPath("$.totalTokens").value(150));
+  }
+
+  /** Uploads an administrator-built package and returns the entry to review. */
+  @Test
+  void uploadsAdminPluginArtifactForReview() throws Exception {
+    String created =
+        mockMvc
+            .perform(
+                post("/api/admin/enterprise/plugins")
+                    .with(admin())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(
+                        objectMapper.writeValueAsString(
+                            Map.of(
+                                "name", "@acme/admin-upload",
+                                "title", "管理端上传",
+                                "version", "1.0.0",
+                                "spec", "@acme/admin-upload@1.0.0",
+                                "status", "APPROVED"))))
+            .andExpect(status().isCreated())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    String id = objectMapper.readTree(created).get("id").asText();
+    byte[] tgz = gzip("{\"name\":\"@acme/admin-upload\"}".getBytes(StandardCharsets.UTF_8));
+    try {
+      mockMvc
+          .perform(
+              multipart("/api/admin/enterprise/plugins/{id}/artifact", id)
+                  .file(new MockMultipartFile("file", "admin-upload-1.0.0.tgz", "application/gzip", tgz))
+                  .with(admin()))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.status").value("REVIEW"))
+          .andExpect(jsonPath("$.artifactSize").value(tgz.length));
+      mockMvc
+          .perform(get("/api/admin/enterprise/plugins/{id}/artifact", id).with(admin()))
+          .andExpect(status().isOk())
+          .andExpect(content().bytes(tgz));
+    } finally {
+      mockMvc
+          .perform(delete("/api/admin/enterprise/plugins/{id}", id).with(admin()))
+          .andExpect(status().isNoContent());
+    }
+  }
+
   private RequestPostProcessor userToken(User user) {
     return jwt()
         .jwt(
@@ -1497,6 +1935,14 @@ class EnterpriseIntegrationTest {
                             "cost", new java.math.BigDecimal(cost),
                             "source", "test"))))
         .andExpect(status().isNoContent());
+  }
+
+  private static byte[] gzip(byte[] content) throws IOException {
+    ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+    try (GZIPOutputStream stream = new GZIPOutputStream(buffer)) {
+      stream.write(content);
+    }
+    return buffer.toByteArray();
   }
 
   private RequestPostProcessor admin() {

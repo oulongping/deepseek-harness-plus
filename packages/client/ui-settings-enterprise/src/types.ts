@@ -13,6 +13,14 @@ export interface EnterpriseIdentity {
   readonly name: string | undefined
   /** Email address, when the deployment provides one. */
   readonly email: string | undefined
+  /** Department the deployment assigns, empty when none is assigned. */
+  readonly department: string
+  /** Team inside the department, empty when none is assigned. */
+  readonly team: string
+  /** Role names the deployment grants this account. */
+  readonly roles: readonly string[]
+  /** DSH host instance this account is bound to, empty when the deployment publishes none. */
+  readonly instance: string
 }
 
 /** One model the deployment allows clients to select. */
@@ -72,6 +80,22 @@ export interface EnterpriseClientPolicy {
   readonly allowedPlatforms: readonly string[]
   /** Whether custom model endpoints may reach public networks. */
   readonly allowExternalEndpoints: boolean
+  /** Whether the deployment uploads sanitized diagnostics automatically. */
+  readonly diagnosticsUpload: boolean
+}
+
+/** One published release in the deployment's update history. */
+export interface EnterpriseRelease {
+  /** Channel the release was published on. */
+  readonly channel: string
+  /** Published version. */
+  readonly version: string
+  /** Publication date as `YYYY-MM-DD`, absent when the deployment records none. */
+  readonly publishedAt: string | null
+  /** Short release note, empty when none was published. */
+  readonly notes: string
+  /** Detailed release items in display order. */
+  readonly releaseNotes: readonly string[]
 }
 
 /** One client-policy requirement an installation does not meet. */
@@ -161,6 +185,10 @@ export interface EnterprisePolicySnapshot {
   readonly pluginIndexUrl: string | null
   /** Approved enterprise plugins the deployment distributes to this account. */
   readonly plugins: readonly EnterprisePlugin[]
+  /** Unix milliseconds of this installation's last accepted heartbeat, absent when none was recorded. */
+  readonly lastSeenAt: number | null
+  /** Recent releases published for the selected update channel, newest first. */
+  readonly updateHistory: readonly EnterpriseRelease[]
 }
 
 /** One day of this installation's local model usage. */

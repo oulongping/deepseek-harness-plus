@@ -47,7 +47,7 @@ export function EnterpriseStatusNotice({ openSettings, usePolicy, ensure, t }: E
   const showsUpdate = update !== null && update.eligible && !update.paused
     && update.version !== '' && update.version !== installed
   return (
-    <button type="button" className={css.statusNotice} onClick={() => { openSettings('enterprise') }}>
+    <button type="button" className={css.statusNotice} onClick={() => { openSettings('enterprise-usage') }}>
       <span className={css.statusTop}>
         <span className={css.statusOrg}>{policy.organization} · {t('enterprisePlan')}</span>
         {quota.overLimit

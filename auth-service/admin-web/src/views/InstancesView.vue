@@ -23,10 +23,10 @@ onMounted(load)
 
 <template>
   <section>
-    <div class="page-header">
+    <div class="page-head">
       <div>
-        <h1>实例</h1>
-        <p>查看账号与其专属 DSH Host 的绑定关系。实例标识必须与 Host 配置中的 audience 一致。</p>
+        <h1 class="page-title">实例绑定</h1>
+        <p class="page-sub">查看账号与其专属 DSH Host 的绑定关系。实例标识必须与 Host 配置中的 audience 一致。</p>
       </div>
       <div class="page-actions">
         <button type="button" class="btn" @click="load">刷新</button>
@@ -35,7 +35,34 @@ onMounted(load)
 
     <div v-if="error" class="alert alert-error" role="alert">{{ error }}</div>
 
-    <div class="card">
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-label">已绑定实例</div>
+        <div class="kpi-value">{{ items.length }}</div>
+        <div class="kpi-foot">账号与专属 Host 的绑定</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">启用</div>
+        <div class="kpi-value">{{ items.filter((instance) => instance.status === 'ACTIVE').length }}</div>
+        <div class="kpi-foot">可正常连接 Host</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">禁用</div>
+        <div class="kpi-value">{{ items.filter((instance) => instance.status !== 'ACTIVE').length }}</div>
+        <div class="kpi-foot">已停止实例访问</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Host URL</div>
+        <div class="kpi-value">{{ items.filter((instance) => instance.hostUrl !== null).length }}</div>
+        <div class="kpi-foot">已配置访问地址</div>
+      </div>
+    </div>
+
+    <div class="panel mt-12">
+      <div class="panel-head">
+        <div class="panel-title">实例列表</div>
+        <span class="tag">{{ items.length }} 个实例</span>
+      </div>
       <div class="table-wrap">
         <table>
           <thead>
@@ -67,8 +94,8 @@ onMounted(load)
               </td>
               <td>
                 <span
-                  class="badge"
-                  :class="instance.status === 'ACTIVE' ? 'badge-success' : 'badge-danger'"
+                  class="tag"
+                  :class="instance.status === 'ACTIVE' ? 'tag-ok' : 'tag-bad'"
                 >{{ instance.status === 'ACTIVE' ? '启用' : '禁用' }}</span>
               </td>
             </tr>

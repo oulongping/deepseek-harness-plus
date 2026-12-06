@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import {
   createRole,
   deleteRole,
@@ -25,7 +25,37 @@ const scopes = [
   { value: 'SELF', label: '仅本人' },
 ]
 
-const matrixPermissions = computed(() => permissions.value)
+const featureGroups: Array<{ label: string; prefixes: string[] }> = [
+  { label: '成员与组织', prefixes: ['org', 'roles'] },
+  { label: '客户端与更新', prefixes: ['clients', 'updates'] },
+  { label: '插件市场', prefixes: ['plugins'] },
+  { label: '模型配置', prefixes: ['models'] },
+  { label: '额度与计费', prefixes: ['quota'] },
+  { label: '审计与用量', prefixes: ['audit', 'usage'] },
+  { label: '系统设置', prefixes: ['settings'] },
+]
+
+function permissionLabel(permissionId: string): string {
+  return permissions.value.find((entry) => entry.id === permissionId)?.label ?? permissionId
+}
+
+const VISIBLE_PERMISSIONS = 5
+
+function visiblePermissions(role: RoleDefinition): string[] {
+  return role.permissions.slice(0, VISIBLE_PERMISSIONS)
+}
+
+function hiddenPermissionCount(role: RoleDefinition): number {
+  return Math.max(0, role.permissions.length - VISIBLE_PERMISSIONS)
+}
+
+function groupAccess(role: RoleDefinition, prefixes: string[]): { label: string; tone: string } {
+  const canWrite = prefixes.some((prefix) => role.permissions.includes(`${prefix}.write`))
+  if (canWrite) return { label: '管理', tone: 'tag-ok' }
+  const canRead = prefixes.some((prefix) => role.permissions.includes(`${prefix}.read`))
+  if (canRead) return { label: '只读', tone: '' }
+  return { label: '—', tone: '' }
+}
 
 async function load(): Promise<void> {
   loading.value = true
@@ -167,7 +197,7 @@ onMounted(load)
     </div>
 
     <div v-if="loading && roles.length === 0" class="card empty">加载中…</div>
-    <div v-else class="grid-2 mt-12">
+    <div v-else class="role-grid mt-12">
       <div v-for="role in roles" :key="role.name" class="role-card">
         <div class="row" style="display: flex; align-items: center; justify-content: space-between">
           <div>
@@ -180,10 +210,13 @@ onMounted(load)
         </div>
         <div class="role-desc">{{ role.description }}</div>
         <div class="permission-list">
-          <span v-for="permission in role.permissions" :key="permission" class="tag">
-            {{ permissions.find((entry) => entry.id === permission)?.label ?? permission }}
+          <span v-for="permission in visiblePermissions(role)" :key="permission" class="tag">
+            {{ permissionLabel(permission) }}
           </span>
           <span v-if="role.permissions.length === 0" class="tag tag-warn">未授予管理权限</span>
+          <span v-else-if="hiddenPermissionCount(role) > 0" class="tag">
+            +{{ hiddenPermissionCount(role) }} 项
+          </span>
         </div>
         <div v-if="!role.builtIn" class="row" style="display: flex; gap: 8px; margin-top: 10px">
           <button type="button" class="btn btn-sm" @click="startEdit(role)">编辑</button>
@@ -203,11 +236,12 @@ onMounted(load)
             </tr>
           </thead>
           <tbody>
-            <tr v-for="permission in matrixPermissions" :key="permission.id">
-              <td class="cell-main">{{ permission.label }}</td>
+            <tr v-for="group in featureGroups" :key="group.label">
+              <td class="cell-main">{{ group.label }}</td>
               <td v-for="role in roles" :key="role.name">
-                <span v-if="role.permissions.includes(permission.id)" class="tag tag-ok">允许</span>
-                <span v-else class="tag">—</span>
+                <span class="tag" :class="groupAccess(role, group.prefixes).tone">
+                  {{ groupAccess(role, group.prefixes).label }}
+                </span>
               </td>
             </tr>
           </tbody>
@@ -216,3 +250,28 @@ onMounted(load)
     </div>
   </section>
 </template>
+
+<style scoped>
+.role-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 1000px) {
+  .role-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 700px) {
+  .role-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.role-card .permission-list {
+  max-height: 62px;
+  overflow: hidden;
+}
+</style>

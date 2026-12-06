@@ -97,7 +97,44 @@ public final class EnterpriseDtos {
       String department,
       String team,
       String status,
-      List<String> roles) {}
+      List<String> roles,
+      String dshInstance,
+      String hostUrl,
+      Instant lastLoginAt) {}
+
+  /** One administration search hit. */
+  public record SearchHit(String id, String title, String subtitle, String route) {}
+
+  /** Administration search results grouped by resource. */
+  public record SearchResponse(
+      List<SearchHit> users, List<SearchHit> clients, List<SearchHit> plugins) {}
+
+  /** One usage row in the quota ledger. */
+  public record QuotaLedgerRow(
+      LocalDate date,
+      UUID userId,
+      String username,
+      String displayName,
+      String model,
+      long inputTokens,
+      long outputTokens,
+      long tokens,
+      int requests,
+      BigDecimal cost) {}
+
+  /** One month of per-account usage rows behind the quota dashboard. */
+  public record QuotaLedgerResponse(
+      String month,
+      List<QuotaLedgerRow> rows,
+      long totalTokens,
+      BigDecimal totalCost) {}
+
+  /** Deployment-owned identity endpoints shown read-only in the console. */
+  public record IdentitySettings(
+      String issuer,
+      List<String> dshRedirectUris,
+      List<String> adminRedirectUris,
+      List<String> adminConsoleOrigins) {}
 
   /** One managed client installation. */
   public record ClientRow(
@@ -116,6 +153,7 @@ public final class EnterpriseDtos {
       String platform,
       String arch,
       String policyVersion,
+      String policyGroup,
       boolean policyUpToDate,
       boolean online,
       boolean compliant,
@@ -181,9 +219,9 @@ public final class EnterpriseDtos {
   /** Write-only provider credential. */
   public record ProviderCredentialRequest(@NotBlank String apiKey) {}
 
-  /** Whether one provider has a stored credential; never includes the value. */
+  /** Whether one provider has a stored credential, with a masked hint and never the value. */
   public record ProviderCredentialStatus(
-      String providerId, boolean configured, Instant updatedAt) {}
+      String providerId, boolean configured, Instant updatedAt, String maskedKey) {}
 
   /** Client management dashboard. */
   public record ClientsResponse(List<ClientRow> clients, EnterpriseConfig.ClientPolicy policy) {}
@@ -199,7 +237,8 @@ public final class EnterpriseDtos {
       long usedTokens,
       BigDecimal usedCost,
       BigDecimal tokenPercent,
-      BigDecimal costPercent) {}
+      BigDecimal costPercent,
+      String mainModel) {}
 
   /** One department's quota and this month's usage. */
   public record OrgQuotaRow(
@@ -241,7 +280,13 @@ public final class EnterpriseDtos {
       String status,
       int installs,
       Instant createdAt,
-      Instant updatedAt) {}
+      Instant updatedAt,
+      String submittedBy,
+      Instant submittedAt,
+      Long artifactSize) {}
+
+  /** One uploaded plugin package's bytes and download metadata. */
+  public record PluginArtifactContent(String filename, String contentType, byte[] content) {}
 
   /** Catalog create or replace request. */
   public record PluginRequest(
@@ -259,6 +304,9 @@ public final class EnterpriseDtos {
 
   /** Organization assignment request. */
   public record OrgUpdateRequest(String department, String team) {}
+
+  /** Department or team name request. */
+  public record OrgNameRequest(String name) {}
 
   /** Per-account quota request. */
   public record QuotaUpdateRequest(
@@ -295,6 +343,14 @@ public final class EnterpriseDtos {
       String spec,
       String distribution) {}
 
+  /** One published release as the signed-in client's update history shows it. */
+  public record ClientRelease(
+      String channel,
+      String version,
+      LocalDate publishedAt,
+      String notes,
+      List<String> releaseNotes) {}
+
   /** Signed-in client's effective configuration. */
   public record ClientConfigResponse(
       String orgName,
@@ -313,7 +369,14 @@ public final class EnterpriseDtos {
       boolean allowCustomModels,
       String pluginIndexUrl,
       String policyVersion,
-      List<ClientPlugin> plugins) {}
+      List<ClientPlugin> plugins,
+      String department,
+      String team,
+      List<String> roles,
+      String dshInstance,
+      Instant lastSeenAt,
+      boolean diagnosticsUpload,
+      List<ClientRelease> updateHistory) {}
 
   /** One locally recorded usage row the client reports for reconciliation. */
   public record LocalUsageRowRequest(

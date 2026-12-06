@@ -847,12 +847,12 @@ async function main(): Promise<void> {
     void track('desktop_upgrade_click', {})
     updateJournal?.action('download-requested')
     const state = await updates.download(version, revision)
-    if (state.phase !== 'ready' || quitting) return state
+    if (state.phase !== 'ready' || isQuitting()) return state
     // Only a completed user-driven download opens this prompt; cancelling installation does not reopen it.
     // A confirmation on a hidden window would go unseen, so it waits for the next show; the mandatory
     // flow keeps its own taskbar and Dock attention instead.
     if (!isMandatory()) await windowShown()
-    if (quitting) return state
+    if (isQuitting()) return state
     return updates.install(version, revision)
   }
   const windowShown = (): Promise<void> => new Promise((resolve) => {
@@ -1529,11 +1529,12 @@ async function main(): Promise<void> {
       webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true },
     })
     let settled = false
+    const isSettled = (): boolean => settled
     const settle = async (attempt = 0): Promise<void> => {
       if (settled || quitting || window.isDestroyed()) return
       const cookie = privateAuthCookieHeader(await session.defaultSession.cookies.get({ url: origin }))
       if (cookie !== undefined && await validatePrivateAuthSession(origin, cookie)) {
-        if (settled || quitting || window.isDestroyed()) return
+        if (isSettled() || isQuitting() || window.isDestroyed()) return
         settled = true
         hostCookie = cookie
         // The document loaded before sign-in cannot reconnect; navigate again with the session Cookie.
@@ -1589,6 +1590,44 @@ async function main(): Promise<void> {
     }).finally(() => { openingWelcome = undefined })
     return openingWelcome
   }
+  const clearPrivateAuthState = async (clearCookies: boolean): Promise<void> => {
+    hostCookie = undefined
+    enteredWorkspace = false
+    if (!clearCookies || privateAuth === undefined) return
+    const cookies = await session.defaultSession.cookies.get({ url: privateAuth.origin })
+    await Promise.all(cookies.map(cookie =>
+      session.defaultSession.cookies.remove(privateAuth.origin, cookie.name).catch((error: unknown) => {
+        console.warn('desktop private auth: clearing a session cookie failed', error)
+      })))
+  }
+  const reopenPrivateAuth = async (clearCookies: boolean): Promise<boolean> => {
+    if (privateAuth === undefined) return false
+    await clearPrivateAuthState(clearCookies)
+    await showPrivateAuth()
+    return true
+  }
+  ipcMain.handle(DESKTOP_IPC.privateAuthSignIn, async (event) => {
+    assertMainApplication(event)
+    return reopenPrivateAuth(false)
+  })
+  ipcMain.handle(DESKTOP_IPC.privateAuthSignOut, async (event) => {
+    assertMainApplication(event)
+    if (privateAuth === undefined) return false
+    if (hostUrl !== undefined) {
+      try {
+        const response = await fetch(new URL('/auth/logout', hostUrl).href, {
+          method: 'POST',
+          headers: hostCookie === undefined ? {} : { cookie: hostCookie },
+          redirect: 'manual',
+        })
+        await response.body?.cancel()
+      } catch (error) {
+        // The local cookie clear below still ends the Desktop session when the Host is unreachable.
+        console.warn('desktop private auth: sign-out request failed', error)
+      }
+    }
+    return reopenPrivateAuth(true)
+  })
   const showWelcome = (): Promise<void> => {
     if (quitting) return Promise.resolve()
     if (privateAuth !== undefined) return showPrivateAuth()

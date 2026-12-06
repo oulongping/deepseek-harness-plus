@@ -61,6 +61,12 @@ public class PluginCatalogEntry {
   @Column(name = "updated_at", nullable = false)
   private Instant updatedAt;
 
+  @Column(name = "submitted_by", length = 200)
+  private String submittedBy;
+
+  @Column(name = "submitted_at")
+  private Instant submittedAt;
+
   /** Creates an empty entry for JPA. */
   public PluginCatalogEntry() {}
 
@@ -314,6 +320,42 @@ public class PluginCatalogEntry {
    */
   public Instant getUpdatedAt() {
     return updatedAt;
+  }
+
+  /**
+   * Returns the account that submitted a client-built package.
+   *
+   * @return account name, or {@code null} for administrator-created entries
+   */
+  public String getSubmittedBy() {
+    return submittedBy;
+  }
+
+  /**
+   * Sets the account that submitted a client-built package.
+   *
+   * @param submittedBy account name
+   */
+  public void setSubmittedBy(String submittedBy) {
+    this.submittedBy = submittedBy;
+  }
+
+  /**
+   * Returns the client submission time.
+   *
+   * @return submission time, or {@code null} for administrator-created entries
+   */
+  public Instant getSubmittedAt() {
+    return submittedAt;
+  }
+
+  /**
+   * Sets the client submission time.
+   *
+   * @param submittedAt submission time
+   */
+  public void setSubmittedAt(Instant submittedAt) {
+    this.submittedAt = submittedAt;
   }
 
   @PrePersist

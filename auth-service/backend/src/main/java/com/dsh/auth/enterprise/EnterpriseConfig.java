@@ -20,7 +20,9 @@ import java.util.Locale;
  * @param updates published update channels
  * @param system organization settings
  * @param clientPolicy client rollout policy
+ * @param policyGroups department policy overrides; empty means the global client policy applies
  * @param quotaDefaults default monthly quota
+ * @param configVersion monotonic version incremented on every save
  */
 public record EnterpriseConfig(
     List<ModelProvider> providers,
@@ -31,7 +33,9 @@ public record EnterpriseConfig(
     List<UpdateChannel> updates,
     SystemSettings system,
     ClientPolicy clientPolicy,
-    QuotaDefaults quotaDefaults) {
+    List<PolicyGroup> policyGroups,
+    QuotaDefaults quotaDefaults,
+    int configVersion) {
 
   /**
    * One upstream model provider. Credentials live in the deployment's secret store and are
@@ -110,6 +114,7 @@ public record EnterpriseConfig(
    * @param adminEmail contact address for administrators
    * @param sessionTtlMinutes session lifetime in minutes
    * @param auditRetentionDays audit retention in days
+   * @param usageRetentionDays usage-detail retention in days
    * @param diagnosticsUpload whether clients upload sanitized diagnostics
    * @param allowCustomModels whether clients may use local custom models
    * @param ssoIssuer organization single-sign-on issuer
@@ -125,6 +130,7 @@ public record EnterpriseConfig(
       String adminEmail,
       int sessionTtlMinutes,
       int auditRetentionDays,
+      int usageRetentionDays,
       boolean diagnosticsUpload,
       boolean allowCustomModels,
       String ssoIssuer,
@@ -150,6 +156,22 @@ public record EnterpriseConfig(
       boolean telemetryEnabled,
       List<String> allowedPlatforms,
       boolean allowExternalEndpoints) {}
+
+  /**
+   * Client policy override for one named group of departments.
+   *
+   * @param name display name of the policy group
+   * @param departments department names covered by the group; `ALL` covers every department
+   * @param minVersion minimum client version, empty to inherit the global policy
+   * @param updateChannel update channel, empty to inherit the global policy
+   * @param telemetryEnabled usage-reporting override, null to inherit the global policy
+   */
+  public record PolicyGroup(
+      String name,
+      List<String> departments,
+      String minVersion,
+      String updateChannel,
+      Boolean telemetryEnabled) {}
 
   /**
    * Default monthly quota applied when an account has no explicit quota.
@@ -189,11 +211,55 @@ public record EnterpriseConfig(
             new UpdateChannel(
                 "stable", "0.2.3-alpha.3", 100, false, false, null, null, "当前企业稳定版本", List.of())),
         new SystemSettings(
-            "星云科技", "admin@example.com", 480, 180, true, true, "",
+            "星云科技", "admin@example.com", 480, 180, 730, true, true, "",
             "", true, true, "星云科技有限公司", "2027-06-30", 1500),
         new ClientPolicy(
             "0.2.3-alpha.3", "stable", true, List.of("macOS", "Windows", "Linux"), false),
-        new QuotaDefaults(30_000_000L, new BigDecimal("1000.00"), "WARN", ""));
+        List.of(),
+        new QuotaDefaults(30_000_000L, new BigDecimal("1000.00"), "WARN", ""),
+        1);
+  }
+
+  /**
+   * Returns this policy with a replacement configuration version.
+   *
+   * @param version monotonic version
+   * @return policy carrying the version
+   */
+  public EnterpriseConfig withConfigVersion(int version) {
+    return new EnterpriseConfig(
+        providers,
+        models,
+        modelScopes,
+        defaultModel,
+        reasoningEffort,
+        updates,
+        system,
+        clientPolicy,
+        policyGroups,
+        quotaDefaults,
+        version);
+  }
+
+  /**
+   * Returns a copy with replaced department policy groups.
+   *
+   * @param groups replacement policy groups
+   * @return copied policy
+   */
+  public EnterpriseConfig withPolicyGroups(List<PolicyGroup> groups) {
+    return new EnterpriseConfig(
+        providers,
+        models,
+        modelScopes,
+        defaultModel,
+        reasoningEffort,
+        updates,
+        system,
+        clientPolicy,
+        groups,
+        quotaDefaults,
+        configVersion);
   }
 
   /**
@@ -226,6 +292,9 @@ public record EnterpriseConfig(
                 system.auditRetentionDays() <= 0
                     ? base.system().auditRetentionDays()
                     : system.auditRetentionDays(),
+                system.usageRetentionDays() <= 0
+                    ? base.system().usageRetentionDays()
+                    : system.usageRetentionDays(),
                 system.diagnosticsUpload(),
                 system.allowCustomModels(),
                 system.ssoIssuer() == null ? "" : system.ssoIssuer(),
@@ -258,6 +327,26 @@ public record EnterpriseConfig(
                     : quotaDefaults.monthlyCost(),
                 overLimitAction(quotaDefaults.overLimitAction()),
                 quotaDefaults.degradeModel() == null ? "" : quotaDefaults.degradeModel().trim());
+    List<PolicyGroup> normalizedGroups =
+        policyGroups == null
+            ? List.of()
+            : policyGroups.stream()
+                .filter(group -> group != null && group.name() != null && !group.name().isBlank())
+                .map(
+                    group ->
+                        new PolicyGroup(
+                            group.name().trim(),
+                            group.departments() == null
+                                ? List.of()
+                                : group.departments().stream()
+                                    .filter(name -> name != null && !name.isBlank())
+                                    .map(String::trim)
+                                    .distinct()
+                                    .toList(),
+                            group.minVersion() == null ? "" : group.minVersion().trim(),
+                            group.updateChannel() == null ? "" : group.updateChannel().trim(),
+                            group.telemetryEnabled()))
+                .toList();
     return new EnterpriseConfig(
         normalizedProviders,
         normalizedModels,
@@ -267,7 +356,9 @@ public record EnterpriseConfig(
         normalizedUpdates,
         normalizedSystem,
         normalizedPolicy,
-        normalizedQuota);
+        normalizedGroups,
+        normalizedQuota,
+        configVersion <= 0 ? base.configVersion() : configVersion);
   }
 
   private static List<ModelProvider> normalizedProviders(

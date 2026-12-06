@@ -24,6 +24,14 @@
   min-width: 0;
 }
 
+.groupHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
 .groupTitle {
   margin: 0;
   font-size: 13px;
@@ -335,7 +343,7 @@
 
 .kpiRow {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
   gap: 12px;
   padding: 9px 0;
 }
@@ -354,6 +362,12 @@
 .kpiValue {
   font-size: 18px;
   font-weight: 500;
+}
+
+.kpiFoot {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 16px;
 }
 
 .dayChart {
@@ -386,6 +400,30 @@
   font-size: 10px;
   line-height: 14px;
   white-space: nowrap;
+}
+
+.historyList {
+  display: flex;
+  flex-direction: column;
+}
+
+.historyRow {
+  padding: 9px 0;
+}
+
+.historyRow + .historyRow {
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.historyMain {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 8px;
+}
+
+.historyVersion {
+  font-weight: 500;
 }
 
 .usageModel {

@@ -1,5 +1,6 @@
 package com.dsh.auth.audit;
 
+import com.dsh.auth.security.Actor;
 import com.dsh.auth.web.ApiException;
 import com.dsh.auth.web.PageResponse;
 import java.nio.charset.StandardCharsets;
@@ -12,6 +13,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -23,14 +25,17 @@ import org.springframework.web.bind.annotation.RestController;
 public class AuditController {
 
   private final AuditLogRepository repository;
+  private final AuditService audit;
 
   /**
    * Creates the controller.
    *
    * @param repository audit persistence
+   * @param audit audit writer used to record exports
    */
-  public AuditController(AuditLogRepository repository) {
+  public AuditController(AuditLogRepository repository, AuditService audit) {
     this.repository = repository;
+    this.audit = audit;
   }
 
   /**
@@ -80,6 +85,7 @@ public class AuditController {
    */
   @GetMapping("/export")
   public ResponseEntity<byte[]> export(
+      JwtAuthenticationToken authentication,
       @RequestParam(defaultValue = "") String query,
       @RequestParam(required = false) String action,
       @RequestParam(required = false) String outcome) {
@@ -111,6 +117,13 @@ public class AuditController {
           .append(csvField(entry.getDetail()))
           .append('\n');
     }
+    audit.record(
+        Actor.from(authentication).name(),
+        AuditAction.AUDIT_EXPORTED,
+        "AUDIT",
+        null,
+        AuditOutcome.SUCCESS,
+        "rows=" + entries.size());
     return ResponseEntity.ok()
         .header(
             HttpHeaders.CONTENT_DISPOSITION,

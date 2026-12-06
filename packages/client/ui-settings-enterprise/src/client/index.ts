@@ -18,16 +18,21 @@ import type { Context } from '@deepseek-ai/cordis'
 // Type-only: declares the shell.overlay slot.
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import { ComplianceBanner, type ComplianceBannerInjected } from './ComplianceBanner.tsx'
-import { EnterpriseIcon } from './EnterpriseIcon.tsx'
+import { EnterpriseSubmitAction, type EnterpriseSubmitInjected } from './EnterpriseSubmitAction.tsx'
+import {
+  AccountDeviceIcon, DiagnosticsIcon, EnterpriseIcon, UpdateIcon, UsageIcon,
+} from './EnterpriseIcon.tsx'
 import { EnterpriseMarketTab, type EnterpriseMarketInjected } from './EnterpriseMarketTab.tsx'
-import { EnterpriseSection, type EnterpriseSectionInjected } from './EnterpriseSection.tsx'
+import {
+  EnterpriseSection, type EnterpriseSectionInjected, type EnterpriseSettingsView,
+} from './EnterpriseSection.tsx'
 import { EnterpriseStatusNotice, type EnterpriseStatusNoticeInjected } from './EnterpriseStatusNotice.tsx'
 import { EnterpriseMarketController } from './market-store.ts'
 import { EnterprisePolicyController } from './policy-controller.ts'
 import { en, ja, es, fr, de, ru, pt, zh, type EnterpriseLocaleKey } from './locales.ts'
 
 export type { EnterprisePolicyState } from './policy-controller.ts'
-export type { EnterpriseSectionInjected, EnterpriseSectionProps } from './EnterpriseSection.tsx'
+export type { EnterpriseSectionInjected, EnterpriseSectionProps, EnterpriseSettingsView } from './EnterpriseSection.tsx'
 export type { EnterpriseMarketInjected, EnterpriseMarketTabProps } from './EnterpriseMarketTab.tsx'
 export type { EnterpriseLocaleKey } from './locales.ts'
 
@@ -62,12 +67,22 @@ export const NS = 'settings.enterprise'
 /** Required services (cordis fiber inject). The plugin manager is read lazily because a deployment may omit the Plugins page. */
 export const inject = ['slots', 'locale', 'remote']
 
+/** Optional Desktop bridge for private-deployment authentication. */
+interface DesktopPrivateAuthCarrier {
+  readonly privateAuth?: {
+    signIn(): Promise<boolean>
+    signOut(): Promise<boolean>
+  }
+}
+
 /**
  * Mount the enterprise settings page and its navigation icon.
  * @param ctx - the browser plugin context.
  */
 export function apply(ctx: Context): void {
   const t = ctx.locale.bind(NS)
+  const desktopAuth = (globalThis as typeof globalThis & { dshDesktop?: DesktopPrivateAuthCarrier })
+    .dshDesktop?.privateAuth
   ctx.effect(() => ctx.locale.register(NS, { en, zh, ja, es, fr, de, ru, pt }), 'ui-settings-enterprise: dictionaries')
   const controller = new EnterprisePolicyController({
     base: () => document.baseURI,
@@ -117,10 +132,54 @@ export function apply(ctx: Context): void {
       refresh: refreshMarket,
     }),
   }, EnterpriseMarketTab))
-  const operations: EnterpriseSectionInjected = {
+  ctx.slots.inject('plugins.detail.actions', () => ctx.slots.register({
+    name: 'plugins.detail.actions',
+    id: 'enterprise-submit',
+    locale: NS,
+    inject: (): EnterpriseSubmitInjected => ({
+      submit: async (packageName) => {
+        const url = new URL('api/enterprise/plugin-submissions', document.baseURI)
+        url.searchParams.set('name', packageName)
+        const response = await fetch(url, {
+          cache: 'no-store',
+          credentials: 'same-origin',
+          headers: { accept: 'application/json' },
+        })
+        if (response.ok) {
+          await response.body?.cancel()
+          return
+        }
+        const body: unknown = await response.json().catch(() => undefined)
+        const message = typeof body === 'object' && body !== null && 'error' in body && typeof body.error === 'string'
+          ? body.error
+          : t('submitFailedStatus', { status: String(response.status) })
+        throw new Error(message)
+      },
+    }),
+  }, EnterpriseSubmitAction))
+  const operations = (view: EnterpriseSettingsView): EnterpriseSectionInjected => ({
     hooks: { policy: controller.state },
+    view,
     reload: refresh => controller.load(refresh),
-  }
+    signIn: async () => {
+      if (desktopAuth !== undefined && await desktopAuth.signIn()) return
+      window.location.assign(new URL('auth/login', document.baseURI).href)
+    },
+    signOut: async () => {
+      if (desktopAuth !== undefined && await desktopAuth.signOut()) return
+      const response = await fetch(new URL('auth/logout', document.baseURI), {
+        method: 'POST',
+        credentials: 'same-origin',
+        redirect: 'manual',
+      })
+      if (response.ok || response.status === 0) {
+        window.location.assign(new URL('/', document.baseURI).href)
+        return
+      }
+      await response.body?.cancel()
+      throw new Error(`ui-settings-enterprise: sign-out failed with HTTP ${String(response.status)}`)
+    },
+  })
   const compliance: ComplianceBannerInjected = { hooks: { policy: controller.state } }
   const ensurePolicy = async (): Promise<void> => {
     const state = controller.state.getSnapshot()
@@ -135,21 +194,34 @@ export function apply(ctx: Context): void {
     name: 'shell.overlay', id: 'enterprise-compliance', locale: NS, inject: () => compliance,
   }, ComplianceBanner))
   ctx.slots.inject('settings.section', () => {
-    const section = ctx.slots.register({
+    const pages: readonly {
+      readonly id: string
+      readonly order: number
+      readonly view: EnterpriseSettingsView
+      readonly label: EnterpriseLocaleKey
+      readonly icon: typeof EnterpriseIcon
+    }[] = [
+      { id: 'account-device', order: 21, view: 'account', label: 'accountNav', icon: AccountDeviceIcon },
+      { id: 'enterprise-policy', order: 22, view: 'policy', label: 'policyNav', icon: EnterpriseIcon },
+      { id: 'enterprise-usage', order: 23, view: 'usage', label: 'usageNav', icon: UsageIcon },
+      { id: 'enterprise-update', order: 24, view: 'update', label: 'updateNav', icon: UpdateIcon },
+      { id: 'enterprise-diagnostics', order: 26, view: 'diagnostics', label: 'diagnosticsNav', icon: DiagnosticsIcon },
+    ]
+    const disposers = pages.map(page => ctx.slots.register({
       name: 'settings.section',
-      id: 'enterprise',
-      order: 12,
-      label: () => t('nav'),
+      id: page.id,
+      order: page.order,
+      label: () => t(page.label),
       locale: NS,
-      inject: () => operations,
-    }, EnterpriseSection)
-    const icon = ctx.slots.register({
+      inject: () => operations(page.view),
+    }, EnterpriseSection))
+    const icons = pages.map(page => ctx.slots.register({
       name: 'settings.section.icon',
-      id: 'enterprise',
-    }, EnterpriseIcon)
+      id: page.id,
+    }, page.icon))
     return () => {
-      icon()
-      section()
+      for (const dispose of icons) dispose()
+      for (const dispose of disposers) dispose()
     }
   })
 }

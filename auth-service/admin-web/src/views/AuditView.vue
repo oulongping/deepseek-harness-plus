@@ -16,11 +16,21 @@ const ACTION_LABELS: Record<string, string> = {
   USER_DELETED: '删除用户',
   SESSIONS_REVOKED: '撤销会话',
   ENTERPRISE_CONFIG_UPDATED: '企业配置变更',
+  ORG_DEPARTMENT_CREATED: '新建部门',
+  ORG_DEPARTMENT_UPDATED: '重命名部门',
+  ORG_DEPARTMENT_DELETED: '删除部门',
+  ORG_TEAM_CREATED: '新建团队',
+  ORG_TEAM_UPDATED: '重命名团队',
+  ORG_TEAM_DELETED: '删除团队',
   SCIM_DIRECTORY_SYNCED: '目录同步',
   PLUGIN_CATALOG_CREATED: '新增插件',
   PLUGIN_CATALOG_UPDATED: '更新插件',
   PLUGIN_CATALOG_DELETED: '删除插件',
+  PLUGIN_SUBMITTED: '插件提交',
+  PLUGIN_ARTIFACT_UPLOADED: '插件包上传',
   QUOTA_UPDATED: '额度调整',
+  AUDIT_EXPORTED: '审计导出',
+  USAGE_EXPORTED: '用量导出',
 }
 
 const items = ref<AuditEntry[]>([])
@@ -82,8 +92,34 @@ function actionLabel(action: string): string {
   return ACTION_LABELS[action] ?? action
 }
 
+function actionTone(action: string): string {
+  if (
+    action === 'USER_UPDATED' ||
+    action === 'USER_DISABLED' ||
+    action === 'USER_ENABLED' ||
+    action === 'USER_DELETED' ||
+    action === 'PASSWORD_RESET' ||
+    action === 'SESSIONS_REVOKED' ||
+    action === 'QUOTA_UPDATED'
+  ) {
+    return 'tag-warn'
+  }
+  if (
+    action === 'ENTERPRISE_CONFIG_UPDATED' ||
+    action === 'SCIM_DIRECTORY_SYNCED' ||
+    action === 'USER_CREATED' ||
+    action.startsWith('ORG_') ||
+    action.startsWith('PLUGIN_')
+  ) {
+    return 'tag-info'
+  }
+  return ''
+}
+
 function formatTime(value: string): string {
-  return new Date(value).toLocaleString('zh-CN', { hour12: false })
+  const date = new Date(value)
+  const pad = (part: number): string => String(part).padStart(2, '0')
+  return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
 }
 
 async function downloadExport(): Promise<void> {
@@ -106,46 +142,46 @@ onMounted(load)
 
 <template>
   <section>
-    <div class="page-header">
+    <div class="page-head">
       <div>
-        <h1>审计</h1>
-        <p>登录、账号变更与权限操作的追加式记录，按时间倒序排列。</p>
+        <h1 class="page-title">审计日志</h1>
+        <p class="page-sub">登录、权限变更、配置下发、插件安装与数据导出均记录在案。</p>
       </div>
       <div class="page-actions">
-        <button type="button" class="btn" @click="downloadExport">导出 CSV</button>
-        <button type="button" class="btn" @click="load">刷新</button>
+        <button type="button" class="btn" @click="downloadExport">导出</button>
+        <RouterLink to="/settings" class="btn">保留策略</RouterLink>
       </div>
     </div>
 
     <div v-if="error" class="alert alert-error" role="alert">{{ error }}</div>
 
-    <div class="card" style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 12px; margin-bottom: 12px">
-      <input v-model="query" placeholder="搜索操作人 / 对象 / IP / 详情" style="flex: 1 1 220px"
+    <div class="filter-bar">
+      <input v-model="query" placeholder="搜索操作人 / 对象 / IP / 详情"
         aria-label="搜索审计日志" @keyup.enter="applyFilters" />
-      <select v-model="action" aria-label="动作类型" style="min-width: 180px">
+      <select v-model="action" aria-label="动作类型" @change="applyFilters">
         <option value="">全部动作</option>
         <option v-for="name in actions" :key="name" :value="name">{{ ACTION_LABELS[name] }}</option>
       </select>
-      <select v-model="outcome" aria-label="结果" style="min-width: 120px">
+      <select v-model="outcome" aria-label="结果" @change="applyFilters">
         <option value="">全部结果</option>
         <option value="SUCCESS">成功</option>
         <option value="FAILURE">失败</option>
       </select>
-      <button type="button" class="btn btn-sm btn-primary" @click="applyFilters">筛选</button>
       <button type="button" class="btn btn-sm" @click="resetFilters">重置</button>
+      <span class="filter-count">共 {{ total }} 条</span>
     </div>
 
-    <div class="card">
+    <div class="panel">
       <div class="table-wrap">
         <table>
           <thead>
             <tr>
               <th>时间</th>
               <th>操作人</th>
-              <th>事件</th>
+              <th>动作</th>
               <th>对象</th>
-              <th>结果</th>
               <th>来源 IP</th>
+              <th>结果</th>
               <th>详情</th>
             </tr>
           </thead>
@@ -157,20 +193,22 @@ onMounted(load)
               <td colspan="7" class="empty">暂无审计记录</td>
             </tr>
             <tr v-for="entry in items" :key="entry.id">
-              <td class="cell-muted">{{ formatTime(entry.createdAt) }}</td>
+              <td class="cell-muted nowrap">{{ formatTime(entry.createdAt) }}</td>
               <td>{{ entry.actor }}</td>
-              <td>{{ actionLabel(entry.action) }}</td>
+              <td>
+                <span class="tag" :class="actionTone(entry.action)">{{ actionLabel(entry.action) }}</span>
+              </td>
               <td>
                 <div class="cell-mono">{{ entry.targetId ?? '—' }}</div>
                 <div v-if="entry.targetType" class="cell-muted">{{ entry.targetType }}</div>
               </td>
+              <td class="cell-mono">{{ entry.ipAddress ?? '—' }}</td>
               <td>
                 <span
-                  class="badge"
-                  :class="entry.outcome === 'SUCCESS' ? 'badge-success' : 'badge-danger'"
+                  class="tag"
+                  :class="entry.outcome === 'SUCCESS' ? 'tag-ok' : 'tag-bad'"
                 >{{ entry.outcome === 'SUCCESS' ? '成功' : '失败' }}</span>
               </td>
-              <td class="cell-mono">{{ entry.ipAddress ?? '—' }}</td>
               <td class="cell-muted">{{ entry.detail ?? '—' }}</td>
             </tr>
           </tbody>
@@ -196,3 +234,9 @@ onMounted(load)
     </div>
   </section>
 </template>
+
+<style scoped>
+.nowrap {
+  white-space: nowrap;
+}
+</style>

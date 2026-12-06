@@ -168,6 +168,7 @@ public class SecurityConfig {
                         "/actuator/health/**",
                         "/actuator/info",
                         "/api/enterprise/plugin-market/index.json",
+                        "/api/enterprise/plugin-artifacts/**",
                         "/scim/**")
                     .permitAll()
                     .requestMatchers("/api/admin/**")

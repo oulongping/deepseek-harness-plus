@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import {
   createUser,
   deleteUser,
@@ -16,8 +17,9 @@ const PAGE_SIZE = 20
 
 const items = ref<User[]>([])
 const total = ref(0)
+const route = useRoute()
 const page = ref(0)
-const query = ref('')
+const query = ref(typeof route.query.q === 'string' ? route.query.q : '')
 const loading = ref(false)
 const error = ref('')
 const notice = ref('')
@@ -241,10 +243,10 @@ onMounted(load)
 
 <template>
   <section>
-    <div class="page-header">
+    <div class="page-head">
       <div>
-        <h1>用户</h1>
-        <p>管理本地账号、角色以及每个用户绑定的 DSH 实例。</p>
+        <h1 class="page-title">用户管理</h1>
+        <p class="page-sub">管理本地账号、角色以及每个用户绑定的 DSH 实例。</p>
       </div>
       <div class="page-actions">
         <button type="button" class="btn btn-primary" @click="openCreate">新建用户</button>
@@ -254,21 +256,19 @@ onMounted(load)
     <div v-if="error" class="alert alert-error" role="alert">{{ error }}</div>
     <div v-if="notice" class="alert alert-success" role="status">{{ notice }}</div>
 
-    <div class="card">
-      <div class="toolbar">
-        <input
-          v-model="query"
-          class="search-input"
-          style="height: 34px; padding: 0 11px; border: 1px solid #d0d3d9; border-radius: 8px; width: 260px"
-          placeholder="搜索用户名或显示名"
-          @keyup.enter="search"
-        >
-        <button type="button" class="btn" @click="search">搜索</button>
-        <button type="button" class="btn btn-ghost" @click="clearSearch">清空</button>
-        <div class="toolbar-spacer"></div>
-        <span class="cell-muted">共 {{ total }} 个用户</span>
-      </div>
+    <div class="filter-bar">
+      <input
+        v-model="query"
+        placeholder="搜索用户名或显示名"
+        aria-label="搜索用户"
+        @keyup.enter="search"
+      >
+      <button type="button" class="btn btn-sm" @click="search">搜索</button>
+      <button type="button" class="btn btn-sm" @click="clearSearch">清空</button>
+      <span class="filter-count">共 {{ total }} 个用户</span>
+    </div>
 
+    <div class="panel">
       <div class="table-wrap">
         <table>
           <thead>
@@ -299,8 +299,8 @@ onMounted(load)
                 <span
                   v-for="role in user.roles"
                   :key="role"
-                  class="badge"
-                  :class="role === 'ADMIN' ? 'badge-info' : ''"
+                  class="tag"
+                  :class="role === 'ADMIN' ? 'tag-info' : ''"
                   style="margin-right: 4px"
                 >{{ role }}</span>
               </td>
@@ -311,8 +311,8 @@ onMounted(load)
               </td>
               <td>
                 <span
-                  class="badge"
-                  :class="user.status === 'ACTIVE' ? 'badge-success' : 'badge-danger'"
+                  class="tag"
+                  :class="user.status === 'ACTIVE' ? 'tag-ok' : 'tag-bad'"
                 >{{ user.status === 'ACTIVE' ? '启用' : '禁用' }}</span>
               </td>
               <td class="cell-muted">{{ new Date(user.createdAt).toLocaleString('zh-CN') }}</td>

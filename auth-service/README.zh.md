@@ -131,19 +131,24 @@ npm run dev
 | GET | `/api/admin/audit?page=&size=&query=&action=&outcome=` | 带筛选的审计记录 |
 | GET | `/api/admin/audit/export` | 导出匹配的最近审计记录为 CSV |
 | GET | `/api/admin/enterprise/overview` | 企业概览 |
+| GET | `/api/admin/enterprise/identity` | 部署侧发行人、回调地址与控制台来源 |
+| GET | `/api/admin/enterprise/search?query=` | 搜索成员、客户端与插件 |
 | GET | `/api/admin/enterprise/usage?days=` | 使用分析 |
 | GET | `/api/admin/enterprise/usage/export?days=` | 用量汇总、每日、模型与部门明细 CSV |
 | GET | `/api/admin/enterprise/usage/reconciliation?days=` | 自定义模型本地与已上报用量对账 |
 | GET | `/api/admin/enterprise/roles` | 角色与权限 |
 | GET | `/api/admin/enterprise/roles/definitions` | 内置与自定义角色及权限目录 |
 | POST / PUT / DELETE | `/api/admin/enterprise/roles[/{id}]` | 创建、替换或删除自定义角色 |
-| GET | `/api/admin/enterprise/org` | 部门与团队聚合 |
+| GET | `/api/admin/enterprise/org` | 部门与团队聚合，包含已创建但暂无成员的部门 |
 | GET | `/api/admin/enterprise/org/members` | 成员归属列表 |
-| PATCH | `/api/admin/enterprise/users/{id}/org` | 更新成员的部门与团队 |
+| PATCH | `/api/admin/enterprise/users/{id}/org` | 替换成员的部门与团队 |
+| POST / PATCH / DELETE | `/api/admin/enterprise/org/departments[/{department}]` | 新建、重命名或删除部门 |
+| POST / PATCH / DELETE | `/api/admin/enterprise/org/departments/{department}/teams[/{team}]` | 新建、重命名或删除团队 |
 | GET | `/api/admin/enterprise/scim` | SCIM 令牌状态、地址与最近同步 |
 | POST | `/api/admin/enterprise/scim/token` | 轮换 SCIM Bearer 令牌，仅显示一次 |
 | GET | `/api/admin/enterprise/clients` | 客户端与客户端策略 |
 | GET | `/api/admin/enterprise/quotas` | 成员额度与本月用量 |
+| GET | `/api/admin/enterprise/quotas/ledger?month=` | 额度面板背后的按成员用量明细 |
 | PUT | `/api/admin/enterprise/quotas/{userId}` | 更新成员额度 |
 | GET | `/api/admin/enterprise/quotas/orgs` | 部门额度与本月用量 |
 | PUT | `/api/admin/enterprise/quotas/orgs/{department}` | 更新部门额度与超额动作 |
@@ -153,8 +158,10 @@ npm run dev
 | POST | `/api/admin/enterprise/updates/{id}/rollback` | 将通道回滚到已记录版本 |
 | GET / POST | `/api/admin/enterprise/plugins` | 私有市场插件列表 / 新增 |
 | PUT / DELETE | `/api/admin/enterprise/plugins/{id}` | 修改 / 删除插件 |
-| GET / PUT | `/api/admin/enterprise/config` | 供应商、模型目录与范围、更新、系统、客户端策略与额度 |
-| GET | `/api/admin/enterprise/providers/credentials` | 供应商密钥状态，不返回值 |
+| POST | `/api/admin/enterprise/plugins/{id}/artifact` | 上传或替换待审核的插件包 |
+| GET | `/api/admin/enterprise/plugins/{id}/artifact` | 下载客户端提交的插件包用于审核 |
+| GET / PUT | `/api/admin/enterprise/config` | 供应商、模型目录与范围、更新、系统、客户端策略与策略组、额度 |
+| GET | `/api/admin/enterprise/providers/credentials` | 供应商密钥状态，只返回掩码，不返回值 |
 | PUT / DELETE | `/api/admin/enterprise/providers/{id}/credential` | 保存或清除单个供应商的上游密钥 |
 | GET | `/api/admin/enterprise/providers/health` | 供应商连通性、HTTP 状态与延迟 |
 | POST | `/api/admin/enterprise/webhook/test` | 向配置的 Webhook 发送测试事件 |
@@ -170,14 +177,16 @@ npm run dev
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/api/enterprise/config` | 当前账号的模型白名单、额度、发布元数据、私有市场索引地址与策略版本 |
+| GET | `/api/enterprise/config` | 当前账号的模型白名单、额度、发布元数据与渠道历史、组织归属与角色、设备心跳时间、诊断上传、私有市场索引地址与策略版本 |
 | POST | `/api/enterprise/heartbeat` | 注册客户端安装并确认已应用的策略版本 |
 | POST | `/api/enterprise/usage` | 上报模型用量；`usageDate` 缺省为今天 |
 | POST | `/api/enterprise/local-usage` | 上报本机按设备、按模型的本地用量，用于对账 |
 | GET | `/api/enterprise/plugin-market/index.json` | 私有市场索引；无需令牌，供 DSH 插件市场读取 |
+| POST | `/api/enterprise/plugin-submissions` | 上传一个客户端构建或导入的插件包，进入审核 |
+| GET | `/api/enterprise/plugin-artifacts/{id}/package.tgz` | 已批准插件的托管包；无需令牌，供客户端安装 |
 | POST | `/api/enterprise/llm/**` | 服务端模型网关；使用企业访问令牌认证 |
 
-`/api/enterprise/config`、`/api/enterprise/heartbeat`、`/api/enterprise/usage` 与 `/api/enterprise/local-usage` 要求 `Authorization: Bearer <access_token>`；令牌主体决定归属账号。模型网关接受同一访问令牌的 `x-api-key` 形式，按账号范围校验请求模型，并用控制台保存的供应商密钥转发请求。供应商密钥只写不读：任何策略或管理端响应都不会返回其值。网关还会执行额度策略：`BLOCK` 返回 429 `QUOTA_EXHAUSTED`，`DEGRADE` 把请求模型改写为配置的降级模型，`WARN` 放行并在 `x-dsh-quota-action` 中标注。`/api/enterprise/config` 还接受 `x-dsh-device-id`；部署方将其与通道、版本一起哈希，判定每台安装是否进入已发布灰度。发布信息包含版本、灰度比例、暂停状态、发布时间、强制截止、更新说明以及本安装的灰度资格；控制台据此把设备标记为已是最新、待更新或灰度暂停。客户端可见模型与默认模型依次取匹配部门的范围、`ALL` 范围、全部启用模型。供应商只保存接口地址与凭据引用，不保存密钥。同一响应还返回本月额度是否已用尽、配置的超额动作与降级模型。私有市场索引只包含已批准插件，并携带每个版本的可见范围与分发级别；客户端配置携带 `REQUIRED`、`RECOMMENDED` 或 `OPTIONAL` 的已批准插件。心跳携带 `deviceId`、可选的设备名、平台、架构、应用版本，以及客户端已应用的策略版本；最后心跳在五分钟以内的设备在控制台显示为在线，确认版本与当前策略不同时显示待同步，并显示版本与平台是否符合当前客户端策略。
+`/api/enterprise/config`、`/api/enterprise/heartbeat`、`/api/enterprise/usage`、`/api/enterprise/local-usage` 与 `/api/enterprise/plugin-submissions` 要求 `Authorization: Bearer <access_token>`；令牌主体决定归属账号。模型网关接受同一访问令牌的 `x-api-key` 形式，按账号范围校验请求模型，并用控制台保存的供应商密钥转发请求。供应商密钥只写不读：策略响应不会返回其值，管理端凭据状态只返回掩码前后缀。网关还会执行额度策略：`BLOCK` 返回 429 `QUOTA_EXHAUSTED`，`DEGRADE` 把请求模型改写为配置的降级模型，`WARN` 放行并在 `x-dsh-quota-action` 中标注。`/api/enterprise/config` 还接受 `x-dsh-device-id`；部署方将其与通道、版本一起哈希，判定每台安装是否进入已发布灰度。发布信息包含版本、灰度比例、暂停状态、发布时间、强制截止、更新说明以及本安装的灰度资格；控制台据此把设备标记为已是最新、待更新或灰度暂停。客户端可见模型与默认模型依次取匹配部门的范围、`ALL` 范围、全部启用模型。供应商只保存接口地址与凭据引用，不保存密钥。同一响应还返回本月额度是否已用尽、配置的超额动作与降级模型，以及账号的部门、团队、角色与绑定的 DSH 实例、`x-dsh-device-id` 的最后心跳时间、系统诊断上传开关和当前渠道最近五条已发布记录。私有市场索引只包含已批准插件，并携带每个版本的可见范围与分发级别；客户端配置携带 `REQUIRED`、`RECOMMENDED` 或 `OPTIONAL` 的已批准插件。心跳携带 `deviceId`、可选的设备名、平台、架构、应用版本，以及客户端已应用的策略版本；最后心跳在五分钟以内的设备在控制台显示为在线，确认版本与当前策略不同时显示待同步，并显示版本与平台是否符合当前客户端策略。
 
 ## 环境变量
 
@@ -193,28 +202,31 @@ npm run dev
 | `ADMIN_CONSOLE_ORIGINS` | `http://localhost:5173` | 管理端 CORS 来源 |
 | `AUTH_COOKIE_SECURE` | `false` | HTTPS 部署时设为 `true` |
 | `AUTH_ACCESS_TOKEN_TTL` / `AUTH_REFRESH_TOKEN_TTL` | `PT15M` / `PT8H` | 令牌有效期 |
+| `MINIO_ENDPOINT` / `MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY` / `MINIO_BUCKET` | 空 / 空 / 空 / `dsh-plugins` | 客户端提交插件包的对象存储；endpoint 为空时仍保存在 PostgreSQL。Compose 会把 MinIO root 凭据映射给后端。 |
 
 只有显式设置的 `ADMIN_OIDC_REDIRECT_URIS`、`DSH_OIDC_REDIRECT_URIS` 会被注册；修改后需要重启服务。客户端只在首次启动时写入数据库，已有行不会被环境变量覆盖。
 
 ## 安全说明与已知限制
 
-- 生产环境必须替换默认管理员密码、`DSH_OIDC_CLIENT_SECRET` 与数据库密码，并在 TLS 终止后设置 `AUTH_COOKIE_SECURE=true`。
-- RSA 签名密钥目前进程内生成：重启会轮换密钥，已签发的 ID Token 无法再校验，刷新令牌流程会重新签发。生产环境应改为加载受管密钥。
+- 生产环境必须替换默认管理员密码、`DSH_OIDC_CLIENT_SECRET` 与数据库密码，并在 TLS 终止后设置 `AUTH_COOKIE_SECURE=true`。启用 MinIO 时还要替换其 root 凭据，并用 TLS 与网络策略保护 endpoint。
+- RSA 签名密钥持久化在 `auth_signing_keys` 表。首次启动且表中没有密钥时，会导入 `AUTH_SIGNING_KEY_FILE` 指向的文件，便于从文件存储迁移且不使现有会话失效；之后重启复用数据库中的密钥。生产环境应使用受管密钥服务，并保护数据库备份。
 - 禁用账号或重置密码会删除该账号的授权记录，刷新令牌立即失效；已签发的 JWT access token 仍会在剩余有效期内有效。
 - 刷新令牌是 Spring Authorization Server 生成的不透明随机值，当前按原值保存在 `oauth2_authorization` 表，应通过数据库访问控制与加密卷保护。若要求数据库只保存哈希，需要自定义 `OAuth2AuthorizationService`。
 - 管理控制台把令牌放在 `sessionStorage`（仅当前标签页）。更高安全等级可改为同源 BFF 持有令牌。
 - 管理控制台与 DSH Web 共用同一个 issuer 浏览器会话。同一浏览器里切换身份时，先在管理端点“退出”（或使用独立浏览器 profile / 无痕窗口），否则另一个应用会沿用当前 issuer 账号，并被目标实例绑定拒绝。
 - 登出使用 issuer 的 RP-Initiated Logout；未配置 `end_session_endpoint` 时只清理本地令牌。
-- 审计记录包括登录成功/失败、登出、账号增删改、禁用/启用、重置密码与撤销会话，不记录密码或令牌。
-- 企业配置保存在 `enterprise_settings`，插件目录、用量、客户端设备、自定义角色与本地对账记录分别保存在 `plugin_catalog`、`usage_daily`、`client_devices`、`enterprise_roles`、`custom_model_usage`；数据库迁移由 Flyway 的 `V2__enterprise_console.sql` 至 `V8__enterprise_governance.sql` 完成。旧的用户、实例和审计数据不受影响。
+- 审计记录包括登录成功/失败、登出、账号增删改、禁用/启用、重置密码、撤销会话、企业配置变更、插件提交与插件包上传、额度调整和 CSV 导出，不记录密码或令牌。
+- 每日保留任务会删除超过 `auditRetentionDays` 的审计记录和超过 `usageRetentionDays` 的用量明细；两项均在“系统设置”中配置。
+- 企业配置保存在 `enterprise_settings`，插件目录、上传插件包的元数据、用量、客户端设备、自定义角色与本地对账记录分别保存在 `plugin_catalog`、`plugin_artifacts`、`usage_daily`、`client_devices`、`enterprise_roles`、`custom_model_usage`；数据库迁移由 Flyway 的 `V2__enterprise_console.sql` 至 `V10__plugin_artifact_object_storage.sql` 完成。旧的用户、实例和审计数据不受影响。
 - SCIM Bearer 令牌只保存 SHA-256 哈希，轮换时仅显示一次。自定义角色保存在 `enterprise_roles`；管理过滤器按请求读取角色与权限，因此角色和权限变更无需重新签发令牌。
 - 私有市场索引端点不要求令牌，只发布已审核插件；如果网络不可信，应在反向代理层限制访问来源。
+- 配置 `MINIO_ENDPOINT` 时，客户端提交的插件包保存在 MinIO；未配置时其 base64 内容仍保存在 `plugin_artifacts`。公开插件包地址只提供已批准条目；待审核上传只能通过需要认证的管理端地址下载。插件包地址使用配置的 issuer，客户端必须能访问该主机。
 
 ## 验证
 
 ```sh
 # Backend: OIDC discovery, authorization code + PKCE, ID Token claims, refresh rotation, management API, revocation
-# EnterpriseIntegrationTest covers enterprise configuration, plugin catalog, public index, usage reporting, quotas, and device heartbeats
+# EnterpriseIntegrationTest covers enterprise configuration, plugin catalog, client package submission and approval, public index, usage reporting, quotas, and device heartbeats
 cd auth-service/backend
 JAVA_HOME=$(/usr/libexec/java_home -v 21) mvn test
 

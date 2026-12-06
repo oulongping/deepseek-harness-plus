@@ -446,7 +446,10 @@ function deploymentState(): EnterprisePolicyState {
     policy: {
       fetchedAt: 0,
       policyVersion: '1',
-      identity: { subject: 'alice', name: undefined, email: undefined },
+      identity: {
+        subject: 'alice', name: undefined, email: undefined,
+        department: '', team: '', roles: [], instance: '',
+      },
       organization: 'Acme',
       models: [{
         id: 'deepseek-v4-flash', name: 'DeepSeek-V4-Flash', provider: 'deepseek', contextWindow: 1_000_000, capabilities: [],
@@ -454,7 +457,8 @@ function deploymentState(): EnterprisePolicyState {
       defaultModel: 'deepseek-v4-flash',
       reasoningEffort: '',
       clientPolicy: {
-        minVersion: '', updateChannel: 'stable', telemetryEnabled: false, allowedPlatforms: [], allowExternalEndpoints: false,
+        minVersion: '', updateChannel: 'stable', telemetryEnabled: false, allowedPlatforms: [],
+        allowExternalEndpoints: false, diagnosticsUpload: false,
       },
       update: null,
       quota: {
@@ -463,6 +467,8 @@ function deploymentState(): EnterprisePolicyState {
       allowCustomModels: false,
       pluginIndexUrl: null,
       plugins: [],
+      lastSeenAt: null,
+      updateHistory: [],
     },
     compliance: undefined,
     pluginStates: [],

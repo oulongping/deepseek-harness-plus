@@ -30,12 +30,42 @@ const loading = ref(false)
 const saving = ref(false)
 const publishing = ref('')
 const rollingBack = ref('')
+const pausing = ref(false)
 const error = ref('')
 const notice = ref('')
 
+const channelCards = computed(() =>
+  updates.value.map((row) => {
+    const installed = clients.value.filter((client) => client.version === row.version).length
+    const percent =
+      clients.value.length === 0 ? 0 : Math.round((installed / clients.value.length) * 100)
+    return { ...row, installed, percent }
+  }),
+)
+
+function channelStatus(row: EditableUpdate): { label: string; tone: string } {
+  if (row.paused) return { label: '已暂停', tone: 'tag-warn' }
+  if (row.version.trim() === '') return { label: '未配置', tone: '' }
+  if (config.value?.clientPolicy.updateChannel === row.channel) {
+    return { label: '当前通道', tone: 'tag-ok' }
+  }
+  return { label: '已配置', tone: 'tag-info' }
+}
+
 const pendingClients = computed(() => clients.value.filter((client) => client.updateStatus === 'PENDING').length)
-const currentClients = computed(() => clients.value.filter((client) => client.updateStatus === 'CURRENT').length)
-const pausedClients = computed(() => clients.value.filter((client) => client.updateStatus === 'PAUSED').length)
+
+function scrollToHistory(): void {
+  document.getElementById('update-history')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
+
+function scrollToChannels(): void {
+  document.getElementById('update-channels')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
+
+function startRelease(): void {
+  addChannel()
+  scrollToChannels()
+}
 
 function editable(row: UpdateChannel): EditableUpdate {
   return { ...row, releaseNotesText: (row.releaseNotes ?? []).join('\n') }
@@ -65,7 +95,7 @@ async function load(): Promise<void> {
 
 function addChannel(): void {
   updates.value.push({
-    channel: 'stable',
+    channel: '',
     version: '',
     rolloutPercent: 100,
     mandatory: false,
@@ -150,6 +180,28 @@ async function rollback(entry: UpdateReleaseRow): Promise<void> {
   }
 }
 
+async function toggleRolloutPause(): Promise<void> {
+  if (!config.value || !rollout.value) return
+  pausing.value = true
+  error.value = ''
+  notice.value = ''
+  try {
+    const channel = rollout.value.update.channel
+    const paused = !rollout.value.update.paused
+    const nextUpdates = config.value.updates.map((row) =>
+      row.channel === channel ? { ...row, paused } : row,
+    )
+    config.value = await saveEnterpriseConfig({ ...config.value, updates: nextUpdates })
+    updates.value = config.value.updates.map(editable)
+    notice.value = paused ? '灰度发布已暂停' : '灰度发布已继续'
+    await load()
+  } catch (failure) {
+    error.value = failure instanceof Error ? failure.message : String(failure)
+  } finally {
+    pausing.value = false
+  }
+}
+
 function batchLabel(status: string): string {
   if (status === 'COMPLETE') return '完成'
   if (status === 'IN_PROGRESS') return '进行中'
@@ -192,10 +244,8 @@ onMounted(load)
         <p class="page-sub">发布版本、灰度比例与强制更新截止时间；客户端按“客户端策略”中的通道读取版本，并据设备 ID 判定是否进入灰度。</p>
       </div>
       <div class="page-actions">
-        <button type="button" class="btn" @click="addChannel">新增通道</button>
-        <button type="button" class="btn btn-primary" :disabled="saving" @click="save">
-          {{ saving ? '保存中…' : '保存' }}
-        </button>
+        <button type="button" class="btn" @click="scrollToHistory">更新包历史</button>
+        <button type="button" class="btn btn-primary" @click="startRelease">发布新版本</button>
       </div>
     </div>
 
@@ -204,31 +254,37 @@ onMounted(load)
     <div v-if="loading" class="card empty">加载中…</div>
 
     <template v-else>
-      <div class="stat-grid">
-        <div class="stat-card">
-          <div class="stat-label">待更新设备</div>
-          <div class="stat-value">{{ pendingClients }}</div>
-          <div class="stat-foot">低于当前通道版本的在线客户端</div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-label">已是最新</div>
-          <div class="stat-value">{{ currentClients }}</div>
-          <div class="stat-foot">版本已达到或超过当前通道版本</div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-label">灰度暂停</div>
-          <div class="stat-value">{{ pausedClients }}</div>
-          <div class="stat-foot">因发布暂停而停留在旧版本的设备</div>
+      <div class="channel-grid">
+        <div v-for="card in channelCards" :key="card.channel" class="panel channel-card">
+          <div class="row-between">
+            <span class="channel-title mono">{{ card.channel }}</span>
+            <span class="tag" :class="channelStatus(card).tone">{{ channelStatus(card).label }}</span>
+          </div>
+          <div class="channel-version mono">{{ card.version || '—' }}</div>
+          <div class="channel-sub">
+            已安装 {{ card.installed }} / {{ clients.length }} 台 · {{ card.percent }}%
+            <span v-if="pendingClients > 0"> · {{ pendingClients }} 台待更新</span>
+          </div>
+          <div class="progress mt-12"><span :style="{ width: `${card.percent}%` }" /></div>
+          <div class="row-between channel-foot">
+            <span>{{ card.installed }} / {{ clients.length }} 台</span>
+            <button type="button" class="link-btn" @click="scrollToChannels">详情</button>
+          </div>
         </div>
       </div>
 
-      <div v-if="rollout" class="grid-2 mt-12">
+      <div v-if="rollout" class="rollout-grid mt-12">
         <div class="panel">
           <div class="panel-head">
             <div class="panel-title">{{ rollout.update.channel }} {{ rollout.update.version }} 灰度批次</div>
-            <span class="tag" :class="rollout.update.paused ? 'tag-warn' : 'tag-ok'">
-              {{ rollout.update.paused ? '已暂停' : `${rolloutPercent()}% 已升级` }}
-            </span>
+            <div class="row" style="display: flex; gap: 8px; align-items: center">
+              <span class="tag" :class="rollout.update.paused ? 'tag-warn' : 'tag-ok'">
+                {{ rollout.update.paused ? '已暂停' : `${rolloutPercent()}% 已升级` }}
+              </span>
+              <button type="button" class="btn btn-sm" :disabled="pausing" @click="toggleRolloutPause">
+                {{ pausing ? '处理中…' : rollout.update.paused ? '继续灰度' : '暂停灰度' }}
+              </button>
+            </div>
           </div>
           <div class="panel-body">
             <div class="row-between" style="margin-bottom: 8px">
@@ -240,10 +296,11 @@ onMounted(load)
             </div>
             <div class="table-wrap mt-12">
               <table>
-                <thead><tr><th>部门</th><th>目标</th><th>已升级</th><th>状态</th></tr></thead>
+                <thead><tr><th>批次</th><th>部门</th><th>目标</th><th>已升级</th><th>状态</th></tr></thead>
                 <tbody>
-                  <tr v-if="rollout.batches.length === 0"><td colspan="4" class="empty">还没有受管设备</td></tr>
-                  <tr v-for="batch in rollout.batches" :key="batch.department">
+                  <tr v-if="rollout.batches.length === 0"><td colspan="5" class="empty">还没有受管设备</td></tr>
+                  <tr v-for="(batch, index) in rollout.batches" :key="batch.department">
+                    <td class="cell-muted">{{ index + 1 }}</td>
                     <td class="cell-strong">{{ batch.department }}</td>
                     <td>{{ batch.target }}</td>
                     <td>{{ batch.upgraded }}</td>
@@ -272,62 +329,77 @@ onMounted(load)
         </div>
       </div>
 
-      <div class="panel">
+      <div id="update-channels" class="panel">
         <div class="panel-head">
           <div class="panel-title">更新通道</div>
-          <span class="tag">灰度按设备 ID 稳定分配</span>
+          <div class="row" style="display: flex; gap: 8px; align-items: center">
+            <button type="button" class="btn btn-sm" @click="addChannel">新增通道</button>
+            <button type="button" class="btn btn-sm btn-primary" :disabled="saving" @click="save">
+              {{ saving ? '保存中…' : '保存通道' }}
+            </button>
+          </div>
         </div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>通道</th>
-                <th>版本</th>
-                <th>灰度 %</th>
-                <th>强制</th>
-                <th>暂停</th>
-                <th>发布时间</th>
-                <th>强制截止</th>
-                <th>说明</th>
-                <th>更新要点（每行一条）</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-if="updates.length === 0"><td colspan="10" class="empty">还没有更新通道</td></tr>
-              <tr v-for="(row, index) in updates" :key="index">
-                <td><input v-model="row.channel" class="table-input" placeholder="stable" /></td>
-                <td><input v-model="row.version" class="table-input" placeholder="0.2.4" /></td>
-                <td><input v-model.number="row.rolloutPercent" type="number" min="0" max="100" class="table-input" /></td>
-                <td><input v-model="row.mandatory" type="checkbox" /></td>
-                <td><input v-model="row.paused" type="checkbox" /></td>
-                <td>
+        <div class="channel-list">
+          <div v-if="updates.length === 0" class="empty">还没有更新通道</div>
+          <div v-for="(row, index) in updates" :key="index" class="channel-editor">
+            <div class="channel-editor-head">
+              <input v-model="row.channel" class="table-input channel-name" placeholder="stable" />
+              <input v-model="row.version" class="table-input channel-version" placeholder="0.2.4" />
+              <span class="tag" :class="channelStatus(row).tone">{{ channelStatus(row).label }}</span>
+              <span class="channel-spacer" />
+              <button
+                type="button"
+                class="btn btn-sm"
+                :disabled="publishing === `${row.channel}:${row.version}` || row.channel.trim() === '' || row.version.trim() === ''"
+                @click="publish(row)"
+              >
+                {{ publishing === `${row.channel}:${row.version}` ? '发布中…' : '发布' }}
+              </button>
+              <button type="button" class="btn btn-sm btn-danger" @click="removeChannel(index)">删除</button>
+            </div>
+            <div class="channel-editor-grid">
+              <label class="field">
+                <span>灰度 %</span>
+                <input v-model.number="row.rolloutPercent" type="number" min="0" max="100" class="table-input" />
+              </label>
+              <label class="field checkbox">
+                <span>强制更新</span>
+                <input v-model="row.mandatory" type="checkbox" />
+              </label>
+              <label class="field checkbox">
+                <span>暂停灰度</span>
+                <input v-model="row.paused" type="checkbox" />
+              </label>
+              <label class="field">
+                <span>发布时间</span>
+                <span class="inline-field">
                   <input v-model="row.publishedAt" type="date" class="table-input" />
                   <button type="button" class="btn btn-sm" @click="publishNow(row)">今天</button>
-                </td>
-                <td><input v-model="row.deadline" type="date" class="table-input" /></td>
-                <td><input v-model="row.notes" class="table-input" placeholder="更新说明" /></td>
-                <td>
-                  <textarea v-model="row.releaseNotesText" class="table-input table-textarea" rows="3"
-                    placeholder="修复长时间会话的内存增长&#10;插件市场支持离线包导入" />
-                </td>
-                <td>
-                  <div class="row-actions">
-                    <button type="button" class="btn btn-sm"
-                      :disabled="publishing === `${row.channel}:${row.version}` || row.version.trim() === ''"
-                      @click="publish(row)">
-                      {{ publishing === `${row.channel}:${row.version}` ? '发布中…' : '发布' }}
-                    </button>
-                    <button type="button" class="btn btn-sm btn-danger" @click="removeChannel(index)">删除</button>
-                  </div>
-                </td>
-              </tr>
-            </tbody>
-          </table>
+                </span>
+              </label>
+              <label class="field">
+                <span>强制截止</span>
+                <input v-model="row.deadline" type="date" class="table-input" />
+              </label>
+              <label class="field">
+                <span>说明</span>
+                <input v-model="row.notes" class="table-input" placeholder="更新说明" />
+              </label>
+            </div>
+            <label class="field release-notes">
+              <span>更新要点（每行一条）</span>
+              <textarea
+                v-model="row.releaseNotesText"
+                class="table-input table-textarea"
+                rows="3"
+                placeholder="修复长时间会话的内存增长&#10;插件市场支持离线包导入"
+              />
+            </label>
+          </div>
         </div>
       </div>
 
-      <div class="panel mt-12">
+      <div id="update-history" class="panel mt-12">
         <div class="panel-head">
           <div class="panel-title">更新历史</div>
           <span class="tag">{{ history.length }} 条</span>
@@ -405,30 +477,130 @@ onMounted(load)
   display: flex;
   gap: 6px;
 }
-.stat-grid {
+.channel-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-  margin-bottom: 12px;
+  gap: 14px;
 }
-.stat-card {
+.channel-card {
+  padding: 16px;
+}
+.channel-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+.channel-version {
+  margin-top: 9px;
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+.channel-sub {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.channel-foot {
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.link-btn {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--primary);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.link-btn:hover {
+  text-decoration: underline;
+}
+.rollout-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+@media (max-width: 1000px) {
+  .channel-grid,
+  .rollout-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.channel-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+}
+.channel-editor {
   padding: 14px 16px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--surface);
 }
-.stat-label {
-  font-size: 12px;
-  color: var(--muted);
+.channel-editor-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }
-.stat-value {
-  margin-top: 4px;
-  font-size: 24px;
-  font-weight: 700;
+.channel-name {
+  width: 130px;
 }
-.stat-foot {
-  margin-top: 2px;
-  font-size: 11px;
+.channel-version {
+  width: 150px;
+}
+.channel-spacer {
+  flex: 1;
+}
+.channel-editor-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px 14px;
+  margin-top: 12px;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
   color: var(--muted);
+  font-size: 11.5px;
+}
+.field.checkbox {
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  padding-top: 18px;
+}
+.field.checkbox input {
+  width: 16px;
+  height: 16px;
+}
+.inline-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.inline-field .table-input {
+  flex: 1 1 auto;
+}
+.release-notes {
+  margin-top: 10px;
+}
+.channel-editor .table-input {
+  min-width: 0;
+}
+@media (max-width: 900px) {
+  .channel-editor-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .field.checkbox {
+    padding-top: 0;
+  }
 }
 </style>

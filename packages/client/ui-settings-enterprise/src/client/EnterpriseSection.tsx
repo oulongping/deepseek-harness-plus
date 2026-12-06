@@ -1,30 +1,49 @@
 /**
- * Enterprise settings page: the signed-in account's organization, monthly
- * allowance, model and client policy, published update, and private plugin
- * market. It reads Host data through its inject face and renders no controls
- * that change deployment state.
+ * Enterprise settings pages: the signed-in account, device, deployment policy,
+ * allowance and local usage, client update, and diagnostics. Every page reads
+ * Host data through one inject face and renders no controls that change
+ * deployment state.
  */
 import { useEffect, useId, useState, type ReactNode } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { EnterprisePolicyState } from './policy-controller.ts'
-import type { EnterpriseLocalUsage, EnterprisePlugin, EnterprisePluginDistribution, EnterprisePluginState, EnterpriseUsageDay } from '../types.ts'
+import type {
+  EnterpriseLocalUsage, EnterprisePlugin, EnterprisePluginDistribution, EnterprisePluginState, EnterprisePolicySnapshot,
+  EnterpriseUsageDay,
+} from '../types.ts'
 import {
   formatCompliance, formatCount, formatCost, formatPlatforms, formatQuotaAlert, formatTimestamp, usagePercent,
 } from './presentation.ts'
+import type { EnterpriseLocaleKey } from './locales.ts'
 import css from './EnterpriseSection.module.css'
 
-/** Host data and actions the enterprise page receives. */
+/** One page this package contributes to Settings. */
+export type EnterpriseSettingsView = 'account' | 'policy' | 'usage' | 'update' | 'diagnostics'
+
+/** Host data and actions every enterprise page receives. */
 export interface EnterpriseSectionInjected {
   /** Latest policy read state. */
   hooks: { policy: HostObservable<EnterprisePolicyState> }
+  /** Which enterprise page this registration renders. */
+  view: EnterpriseSettingsView
   /**
    * Re-read the Host policy route.
    * @param refresh - ask the Host to bypass its cached snapshot.
    * @returns fulfillment after the attempt settles.
    */
   reload: (refresh: boolean) => Promise<void>
+  /**
+   * End the deployment session and open the signed-out page.
+   * @returns fulfillment after the sign-out request settles.
+   */
+  signOut: () => Promise<void>
+  /**
+   * Open the deployment sign-in page again after the session ended.
+   * @returns fulfillment after the sign-in page opens.
+   */
+  signIn: () => Promise<void>
 }
 
 /** Composed enterprise section props. */
@@ -37,17 +56,43 @@ interface DesktopUpdateCarrier {
   readonly updates?: { open(): Promise<void> }
 }
 
-/** @param props - localized copy, policy state, and the reload action. @returns the enterprise settings page. */
-export function EnterpriseSection({ t, usePolicy, reload }: EnterpriseSectionProps) {
+/** Localized navigation labels of the five enterprise pages. */
+const VIEW_NAV: Record<EnterpriseSettingsView, EnterpriseLocaleKey> = {
+  account: 'accountNav',
+  policy: 'policyNav',
+  usage: 'usageNav',
+  update: 'updateNav',
+  diagnostics: 'diagnosticsNav',
+}
+
+/** Localized copy function of the enterprise pages. */
+type Translate = EnterpriseSectionProps['t']
+
+/** One enterprise page with the latest policy read. */
+interface ViewProps {
+  readonly t: Translate
+  readonly state: EnterprisePolicyState
+  readonly policy: EnterprisePolicySnapshot
+}
+
+/** Account page with the session sign-out action. */
+interface AccountViewProps extends ViewProps {
+  readonly signOut: () => Promise<void>
+}
+
+/**
+ * @param props - localized copy, policy state, page identity, and the reload and sign-out actions.
+ * @returns the requested enterprise page.
+ */
+export function EnterpriseSection({ t, usePolicy, reload, view, signOut, signIn }: EnterpriseSectionProps) {
   const state = usePolicy(snapshot => snapshot)
-  const [copy, setCopy] = useState<'idle' | 'copied' | 'failed'>('idle')
-  const [supportCopy, setSupportCopy] = useState<'idle' | 'copied' | 'failed'>('idle')
+  const title = t(VIEW_NAV[view])
   useEffect(() => { void reload(false) }, [reload])
 
   if (state.policy === undefined) {
     return (
-      <section className={css.section} aria-label={t('nav')}>
-        <h2 className={css.title}>{t('title')}</h2>
+      <section className={css.section} aria-label={title}>
+        <h2 className={css.title}>{title}</h2>
         <div className={css.card}>
           {state.status === 'idle' || state.status === 'loading'
             ? <p className={css.notice} role="status">{t('loading')}</p>
@@ -55,6 +100,7 @@ export function EnterpriseSection({ t, usePolicy, reload }: EnterpriseSectionPro
               <span className={css.cardTitle}>{t('unavailableTitle')}</span>
               <p className={css.notice} role="status">{t('unavailableHint')}</p>
               <div className={css.actions}>
+                <Button onClick={() => { void signIn() }}>{t('signIn')}</Button>
                 <Button variant="outline" disabled={state.refreshing} onClick={() => { void reload(false) }}>
                   {state.refreshing ? t('refreshing') : t('retry')}
                 </Button>
@@ -66,11 +112,78 @@ export function EnterpriseSection({ t, usePolicy, reload }: EnterpriseSectionPro
   }
 
   const policy = state.policy
-  const update = policy.update
+  return (
+    <section className={css.section} aria-label={title}>
+      <h2 className={css.title}>{title}</h2>
+      {state.failed && <p className={css.warning} role="status">{t('refreshFailed')}</p>}
+      {view === 'account' && <AccountView t={t} state={state} policy={policy} signOut={signOut} />}
+      {view === 'policy' && <PolicyView t={t} state={state} policy={policy} />}
+      {view === 'usage' && <UsageView t={t} state={state} policy={policy} />}
+      {view === 'update' && <UpdateView t={t} state={state} policy={policy} />}
+      {view === 'diagnostics' && <DiagnosticsView t={t} state={state} policy={policy} />}
+      <footer className={css.footer}>
+        <span className={css.notice}>{t('syncedAt', { time: formatTimestamp(policy.fetchedAt) })}</span>
+        <Button variant="outline" size="sm" disabled={state.refreshing} onClick={() => { void reload(true) }}>
+          {state.refreshing ? t('refreshing') : t('refresh')}
+        </Button>
+      </footer>
+    </section>
+  )
+}
+
+/** Signed-in account, organization assignment, and this installation. */
+function AccountView({ t, state, policy, signOut }: AccountViewProps) {
+  const [phase, setPhase] = useState<'idle' | 'signing-out' | 'failed'>('idle')
+  const identity = policy.identity
+  const assignment = [identity.department, identity.team].filter(part => part !== '').join(' / ')
+  const submitSignOut = async (): Promise<void> => {
+    setPhase('signing-out')
+    try {
+      await signOut()
+    } catch {
+      setPhase('failed')
+    }
+  }
+  return (
+    <>
+      <Group title={t('account')}>
+        <Row label={t('organization')}>{policy.organization}</Row>
+        <Row label={t('account')}>{identity.name ?? identity.email ?? identity.subject}</Row>
+        {identity.email !== undefined && <Row label={t('email')}>{identity.email}</Row>}
+        <Row label={t('department')}>{assignment === '' ? '—' : assignment}</Row>
+        <Row label={t('role')}>{identity.roles.length === 0 ? '—' : identity.roles.join(' · ')}</Row>
+        <Row label={t('instance')}>
+          <span className={css.breakable}>{identity.instance === '' ? '—' : identity.instance}</span>
+        </Row>
+        <Row label={t('subject')}><span className={css.breakable}>{identity.subject}</span></Row>
+        {phase === 'failed' && <p className={css.warning} role="alert">{t('signOutFailed')}</p>}
+        <div className={css.actions}>
+          <Button variant="outline" size="sm" disabled={phase === 'signing-out'} onClick={() => { void submitSignOut() }}>
+            {phase === 'signing-out' ? t('signingOut') : t('signOut')}
+          </Button>
+        </div>
+      </Group>
+      {state.device !== undefined && <Group title={t('device')}>
+        <Row label={t('deviceName')}>{state.device.name}</Row>
+        <Row label={t('deviceId')}><span className={css.breakable}>{state.device.id === '' ? '—' : state.device.id}</span></Row>
+        <Row label={t('system')}>{`${state.device.platform} · ${state.device.arch}`}</Row>
+        <Row label={t('lastSeen')}>
+          {policy.lastSeenAt === null ? t('neverSeen') : formatTimestamp(policy.lastSeenAt)}
+        </Row>
+        <Row label={t('clientVersion')}>
+          {state.compliance?.version !== undefined && state.compliance.version !== '' ? state.compliance.version : '—'}
+        </Row>
+        <Row label={t('policyVersion')}>{policy.policyVersion === '' ? '—' : policy.policyVersion}</Row>
+      </Group>}
+    </>
+  )
+}
+
+/** Deployment model, plugin, and client policy facts. */
+function PolicyView({ t, state, policy }: ViewProps) {
+  const [copy, setCopy] = useState<'idle' | 'copied' | 'failed'>('idle')
   const indexUrl = policy.pluginIndexUrl
-  const carrier = (globalThis as typeof globalThis & { dshDesktop?: DesktopUpdateCarrier }).dshDesktop
-  const openDesktopUpdate = carrier?.protocolVersion === 1 ? carrier.updates : undefined
-  const copyText = async (text: string): Promise<void> => {
+  const copyIndex = async (text: string): Promise<void> => {
     try {
       await navigator.clipboard.writeText(text)
       setCopy('copied')
@@ -78,6 +191,173 @@ export function EnterpriseSection({ t, usePolicy, reload }: EnterpriseSectionPro
       setCopy('failed')
     }
   }
+  return (
+    <>
+      <Group title={t('models')} badge={t('adminLocked')}>
+        <Row label={t('defaultModel')}>{policy.defaultModel}</Row>
+        {policy.reasoningEffort !== '' && <Row label={t('reasoning')}>{policy.reasoningEffort}</Row>}
+        <Row label={t('allowedModels')}>
+          <span className={css.modelList}>
+            {policy.models.map(model => (
+              <span key={model.id} className={css.model}>
+                <span>{model.name}</span>
+                <span className={css.badge}>{t('builtIn')}</span>
+                {model.provider !== '' && <span className={css.modelProvider}>{model.provider}</span>}
+                {model.capabilities.length > 0 && (
+                  <span className={css.modelProvider}>{model.capabilities.join(' · ')}</span>
+                )}
+              </span>
+            ))}
+          </span>
+        </Row>
+        <Row label={t('customModels')}>{policy.allowCustomModels ? t('customModelsAllowed') : t('customModelsManaged')}</Row>
+        <Row label={t('externalEndpoints')}>{policy.clientPolicy.allowExternalEndpoints ? t('externalEndpointsAllowed') : t('externalEndpointsManaged')}</Row>
+      </Group>
+      <Group title={t('clientPolicy')} badge={t('adminLocked')}>
+        <Row label={t('updateChannel')}>{policy.clientPolicy.updateChannel}</Row>
+        <Row label={t('minVersion')}>{policy.clientPolicy.minVersion}</Row>
+        <Row label={t('platforms')}>{formatPlatforms(policy.clientPolicy.allowedPlatforms)}</Row>
+        <Row label={t('telemetry')}>{policy.clientPolicy.telemetryEnabled ? t('telemetryOn') : t('telemetryOff')}</Row>
+        <Row label={t('diagnosticsUpload')}>
+          {policy.clientPolicy.diagnosticsUpload ? t('diagnosticsUploadOn') : t('diagnosticsUploadOff')}
+        </Row>
+        <Row label={t('compliance')}>
+          <span className={state.compliance?.compliant === false ? css.warning : undefined}>
+            {state.compliance === undefined
+              ? '—'
+              : state.compliance.compliant ? t('compliant') : t('notCompliant')}
+          </span>
+        </Row>
+        {state.compliance !== undefined && !state.compliance.compliant && (
+          <p className={css.warning} role="alert">
+            {formatCompliance(state.compliance, t)} {t('complianceHint')}
+          </p>
+        )}
+      </Group>
+      {policy.plugins.length > 0 && <Group title={t('plugins')}>
+        <p className={css.marketHint}>{t('pluginHint')}</p>
+        <div className={css.pluginList}>
+          {policy.plugins.map(plugin => (
+            <PluginRow key={plugin.name} plugin={plugin}
+              state={state.pluginStates.find(entry => entry.name === plugin.name)} t={t} />
+          ))}
+        </div>
+      </Group>}
+      {indexUrl !== null && <Group title={t('market')}>
+        <p className={css.marketHint}>{t('marketHint')}</p>
+        <p className={css.breakable}>{indexUrl}</p>
+        <div className={css.actions}>
+          <Button variant="outline" size="sm" onClick={() => { void copyIndex(indexUrl) }}>
+            {copy === 'copied' ? t('copied') : copy === 'failed' ? t('copyFailed') : t('copyIndex')}
+          </Button>
+        </div>
+      </Group>}
+    </>
+  )
+}
+
+/** Monthly allowance, this installation's local usage, and reporting state. */
+function UsageView({ t, state, policy }: ViewProps) {
+  const usage = state.localUsage
+  const percent = usagePercent(policy.quota.usedTokens, policy.quota.monthlyTokens)
+  const reportLabel = usage === undefined || usage.lastReportedAt === null
+    ? t('usageNotReported')
+    : t('usageReported')
+  return (
+    <>
+      <div className={css.kpiRow}>
+        <Kpi label={t('usageToday')} value={usage === undefined ? '—' : formatCount(usage.todayTokens)} />
+        <Kpi label={t('usageMonth')} value={formatCount(policy.quota.usedTokens)}
+          foot={policy.quota.monthlyTokens > 0 ? `${String(percent)}% · ${formatCount(policy.quota.monthlyTokens)}` : t('unlimited')} />
+        <Kpi label={t('usageCost')} value={formatCost(policy.quota.usedCost)} />
+        <Kpi label={t('usageReportStatus')} value={reportLabel}
+          foot={usage !== undefined && usage.lastReportedAt !== null ? formatTimestamp(usage.lastReportedAt) : undefined} />
+      </div>
+      <Group title={t('quota')}>
+        <Allowance label={t('tokens')} used={policy.quota.usedTokens} limit={policy.quota.monthlyTokens}
+          format={formatCount} unlimitedLabel={t('unlimited')} />
+        <Allowance label={t('cost')} used={policy.quota.usedCost} limit={policy.quota.monthlyCost}
+          format={formatCost} unlimitedLabel={t('unlimited')} />
+        {policy.quota.overLimit && (
+          <p className={css.warning} role="alert">{formatQuotaAlert(policy.quota, t)}</p>
+        )}
+      </Group>
+      {usage !== undefined && <Group title={t('localUsage')}>
+        <LocalUsagePanel usage={usage} t={t} lastReportedLabel={t('usageLastReported')} />
+      </Group>}
+    </>
+  )
+}
+
+/** Current client version, published update, and release history. */
+function UpdateView({ t, state, policy }: ViewProps) {
+  const update = policy.update
+  const carrier = (globalThis as typeof globalThis & { dshDesktop?: DesktopUpdateCarrier }).dshDesktop
+  const openDesktopUpdate = carrier?.protocolVersion === 1 ? carrier.updates : undefined
+  return (
+    <>
+      <Group title={t('currentVersion')}>
+        <Row label={t('clientVersion')}>
+          {state.compliance?.version !== undefined && state.compliance.version !== '' ? state.compliance.version : '—'}
+        </Row>
+        <Row label={t('updateChannel')}>{policy.clientPolicy.updateChannel}</Row>
+        <Row label={t('platforms')}>{formatPlatforms(policy.clientPolicy.allowedPlatforms)}</Row>
+        <Row label={t('lastChecked')}>{formatTimestamp(policy.fetchedAt)}</Row>
+      </Group>
+      <Group title={t('update')}>
+        {update === null
+          ? <Row label={t('update')}>{t('noUpdate')}</Row>
+          : <>
+            <div className={css.updateLine}>
+              <span className={css.updateVersion}>{update.version}</span>
+              <span className={css.badge}>{update.mandatory ? t('mandatory') : t('optional')}</span>
+              {update.paused && <span className={css.badge}>{t('updatePaused')}</span>}
+              {!update.paused && !update.eligible && <span className={css.badge}>{t('updateNotEligible')}</span>}
+            </div>
+            <Row label={t('updateChannel')}>{update.channel}</Row>
+            <Row label={t('rollout')}>{`${String(update.rolloutPercent)}%`}</Row>
+            {update.publishedAt !== null && <Row label={t('publishedAt')}>{update.publishedAt}</Row>}
+            {update.deadline !== null && <Row label={t('updateDeadline')}>{update.deadline}</Row>}
+            {update.notes !== '' && <Row label={t('notes')}>{update.notes}</Row>}
+            {update.releaseNotes.length > 0 && (
+              <div className={css.releaseNotes}>
+                <span className={css.label}>{t('releaseNotes')}</span>
+                <ul className={css.releaseList}>
+                  {update.releaseNotes.map((note, index) => <li key={index}>{note}</li>)}
+                </ul>
+              </div>
+            )}
+            {openDesktopUpdate !== undefined && update.eligible && !update.paused && (
+              <div className={css.actions}>
+                <Button size="sm" onClick={() => { void openDesktopUpdate.open() }}>{t('updateNow')}</Button>
+              </div>
+            )}
+          </>}
+      </Group>
+      <Group title={t('updateHistory')}>
+        {policy.updateHistory.length === 0
+          ? <p className={css.notice}>{t('noUpdateHistory')}</p>
+          : <div className={css.historyList}>
+            {policy.updateHistory.map(release => (
+              <div key={`${release.channel}-${release.version}-${release.publishedAt ?? ''}`} className={css.historyRow}>
+                <div className={css.historyMain}>
+                  <span className={css.historyVersion}>{release.version}</span>
+                  <span className={css.badge}>{release.channel}</span>
+                  {release.publishedAt !== null && <span className={css.modelProvider}>{release.publishedAt}</span>}
+                </div>
+                {release.notes !== '' && <p className={css.pluginDescription}>{release.notes}</p>}
+              </div>
+            ))}
+          </div>}
+      </Group>
+    </>
+  )
+}
+
+/** Support identifier and sanitized diagnostics export. */
+function DiagnosticsView({ t, state, policy }: ViewProps) {
+  const [supportCopy, setSupportCopy] = useState<'idle' | 'copied' | 'failed'>('idle')
+  const supportId = `SUP-${new Date(policy.fetchedAt).toISOString().slice(0, 10).replaceAll('-', '')}-${(state.device?.id ?? policy.identity.subject).slice(0, 4).toUpperCase()}`
   const copySupport = async (text: string): Promise<void> => {
     try {
       await navigator.clipboard.writeText(text)
@@ -86,7 +366,6 @@ export function EnterpriseSection({ t, usePolicy, reload }: EnterpriseSectionPro
       setSupportCopy('failed')
     }
   }
-  const supportId = `SUP-${new Date(policy.fetchedAt).toISOString().slice(0, 10).replaceAll('-', '')}-${(state.device?.id ?? policy.identity.subject).slice(0, 4).toUpperCase()}`
   const exportDiagnostics = (): void => {
     const document = {
       generatedAt: new Date().toISOString(),
@@ -109,142 +388,22 @@ export function EnterpriseSection({ t, usePolicy, reload }: EnterpriseSectionPro
     anchor.click()
     URL.revokeObjectURL(url)
   }
-
   return (
-    <section className={css.section} aria-label={t('nav')}>
-      <h2 className={css.title}>{t('title')}</h2>
-      {state.failed && <p className={css.warning} role="status">{t('refreshFailed')}</p>}
-      <Group title={t('organization')}>
-        <Row label={t('organization')}>{policy.organization}</Row>
-        <Row label={t('account')}>{policy.identity.name ?? policy.identity.email ?? policy.identity.subject}</Row>
-        <Row label={t('subject')}><span className={css.breakable}>{policy.identity.subject}</span></Row>
-      </Group>
-      {state.device !== undefined && <Group title={t('device')}>
-        <Row label={t('deviceName')}>{state.device.name}</Row>
-        <Row label={t('deviceId')}><span className={css.breakable}>{state.device.id === '' ? '—' : state.device.id}</span></Row>
-        <Row label={t('system')}>{`${state.device.platform} · ${state.device.arch}`}</Row>
-      </Group>}
-      <Group title={t('quota')}>
-        <Allowance label={t('tokens')} used={policy.quota.usedTokens} limit={policy.quota.monthlyTokens}
-          format={formatCount} unlimitedLabel={t('unlimited')} />
-        <Allowance label={t('cost')} used={policy.quota.usedCost} limit={policy.quota.monthlyCost}
-          format={formatCost} unlimitedLabel={t('unlimited')} />
-        {policy.quota.overLimit && (
-          <p className={css.warning} role="alert">{formatQuotaAlert(policy.quota, t)}</p>
-        )}
-      </Group>
-      <Group title={t('models')}>
-        <Row label={t('defaultModel')}>{policy.defaultModel}</Row>
-        {policy.reasoningEffort !== '' && <Row label={t('reasoning')}>{policy.reasoningEffort}</Row>}
-        <Row label={t('allowedModels')}>
-          <span className={css.modelList}>
-            {policy.models.map(model => (
-              <span key={model.id} className={css.model}>
-                <span>{model.name}</span>
-                {model.provider !== '' && <span className={css.modelProvider}>{model.provider}</span>}
-                {model.capabilities.length > 0 && (
-                  <span className={css.modelProvider}>{model.capabilities.join(' · ')}</span>
-                )}
-              </span>
-            ))}
-          </span>
-        </Row>
-        <Row label={t('customModels')}>{policy.allowCustomModels ? t('customModelsAllowed') : t('customModelsManaged')}</Row>
-        <Row label={t('externalEndpoints')}>{policy.clientPolicy.allowExternalEndpoints ? t('externalEndpointsAllowed') : t('externalEndpointsManaged')}</Row>
-      </Group>
-      {policy.plugins.length > 0 && <Group title={t('plugins')}>
-        <p className={css.marketHint}>{t('pluginHint')}</p>
-        <div className={css.pluginList}>
-          {policy.plugins.map(plugin => (
-            <PluginRow key={plugin.name} plugin={plugin}
-              state={state.pluginStates.find(entry => entry.name === plugin.name)} t={t} />
-          ))}
-        </div>
-      </Group>}
-      {state.localUsage !== undefined && <Group title={t('localUsage')}>
-        <LocalUsagePanel usage={state.localUsage} monthlyTokens={policy.quota.monthlyTokens}
-          t={t} lastReportedLabel={t('usageLastReported')} />
-      </Group>}
-      <Group title={t('clientPolicy')}>
-        <Row label={t('updateChannel')}>{policy.clientPolicy.updateChannel}</Row>
-        <Row label={t('minVersion')}>{policy.clientPolicy.minVersion}</Row>
-        <Row label={t('platforms')}>{formatPlatforms(policy.clientPolicy.allowedPlatforms)}</Row>
-        <Row label={t('telemetry')}>{policy.clientPolicy.telemetryEnabled ? t('telemetryOn') : t('telemetryOff')}</Row>
-        <Row label={t('compliance')}>
-          <span className={state.compliance?.compliant === false ? css.warning : undefined}>
-            {state.compliance === undefined
-              ? '—'
-              : state.compliance.compliant ? t('compliant') : t('notCompliant')}
-          </span>
-        </Row>
-        {state.compliance !== undefined && !state.compliance.compliant && (
-          <p className={css.warning} role="alert">
-            {formatCompliance(state.compliance, t)} {t('complianceHint')}
-          </p>
-        )}
-      </Group>
-      <Group title={t('update')}>
-        {update === null
-          ? <Row label={t('update')}>{t('noUpdate')}</Row>
-          : <>
-            <div className={css.updateLine}>
-              <span className={css.updateVersion}>{update.version}</span>
-              <span className={css.badge}>{update.mandatory ? t('mandatory') : t('optional')}</span>
-              {update.paused && <span className={css.badge}>{t('updatePaused')}</span>}
-              {!update.paused && !update.eligible && <span className={css.badge}>{t('updateNotEligible')}</span>}
-            </div>
-            <Row label={t('updateChannel')}>{update.channel}</Row>
-            <Row label={t('rollout')}>{`${String(update.rolloutPercent)}%`}</Row>
-            {update.publishedAt !== null && <Row label={t('publishedAt')}>{update.publishedAt}</Row>}
-            {update.deadline !== null && <Row label={t('updateDeadline')}>{update.deadline}</Row>}
-            <Row label={t('currentVersion')}>{state.compliance?.version !== undefined && state.compliance.version !== '' ? state.compliance.version : '—'}</Row>
-            {update.notes !== '' && <Row label={t('notes')}>{update.notes}</Row>}
-            {update.releaseNotes.length > 0 && (
-              <div className={css.releaseNotes}>
-                <span className={css.label}>{t('releaseNotes')}</span>
-                <ul className={css.releaseList}>
-                  {update.releaseNotes.map((note, index) => <li key={index}>{note}</li>)}
-                </ul>
-              </div>
-            )}
-            {openDesktopUpdate !== undefined && update.eligible && !update.paused && (
-              <div className={css.actions}>
-                <Button size="sm" onClick={() => { void openDesktopUpdate.open() }}>{t('updateNow')}</Button>
-              </div>
-            )}
-          </>}
-      </Group>
-      {indexUrl !== null && <Group title={t('market')}>
-        <p className={css.marketHint}>{t('marketHint')}</p>
-        <p className={css.breakable}>{indexUrl}</p>
-        <div className={css.actions}>
-          <Button variant="outline" size="sm" onClick={() => { void copyText(indexUrl) }}>
-            {copy === 'copied' ? t('copied') : copy === 'failed' ? t('copyFailed') : t('copyIndex')}
-          </Button>
-        </div>
-      </Group>}
-      <Group title={t('diagnostics')}>
-        <p className={css.marketHint}>{t('diagnosticsHint')}</p>
-        <Row label={t('supportId')}><span className={css.breakable}>{supportId}</span></Row>
-        <div className={css.actions}>
-          <Button variant="outline" size="sm" onClick={() => { void copySupport(supportId) }}>
-            {supportCopy === 'copied' ? t('copied') : supportCopy === 'failed' ? t('copyFailed') : t('copySupportId')}
-          </Button>
-          <Button size="sm" onClick={exportDiagnostics}>{t('exportDiagnostics')}</Button>
-        </div>
-      </Group>
-      <footer className={css.footer}>
-        <span className={css.notice}>{t('syncedAt', { time: formatTimestamp(policy.fetchedAt) })}</span>
-        <Button variant="outline" size="sm" disabled={state.refreshing} onClick={() => { void reload(true) }}>
-          {state.refreshing ? t('refreshing') : t('refresh')}
+    <Group title={t('diagnostics')}>
+      <p className={css.marketHint}>{t('diagnosticsHint')}</p>
+      <Row label={t('diagnosticsUpload')}>
+        {policy.clientPolicy.diagnosticsUpload ? t('diagnosticsUploadOn') : t('diagnosticsUploadOff')}
+      </Row>
+      <Row label={t('supportId')}><span className={css.breakable}>{supportId}</span></Row>
+      <div className={css.actions}>
+        <Button variant="outline" size="sm" onClick={() => { void copySupport(supportId) }}>
+          {supportCopy === 'copied' ? t('copied') : supportCopy === 'failed' ? t('copyFailed') : t('copySupportId')}
         </Button>
-      </footer>
-    </section>
+        <Button size="sm" onClick={exportDiagnostics}>{t('exportDiagnostics')}</Button>
+      </div>
+    </Group>
   )
 }
-
-/** Localized copy function of the enterprise section. */
-type Translate = EnterpriseSectionProps['t']
 
 /** @param distribution - administrator-assigned level. @param t - localized copy. @returns its label. */
 function distributionLabel(distribution: EnterprisePluginDistribution, t: Translate): string {
@@ -278,34 +437,18 @@ function PluginRow({ plugin, state, t }: {
   )
 }
 
-/** This installation's local usage: today and month totals, seven daily bars, and per-model rows. */
-function LocalUsagePanel({ usage, monthlyTokens, t, lastReportedLabel }: {
+/** This installation's local usage: daily bars and per-model rows. */
+function LocalUsagePanel({ usage, t, lastReportedLabel }: {
   usage: EnterpriseLocalUsage
-  monthlyTokens: number
   t: Translate
   lastReportedLabel: string
 }) {
   const max = Math.max(1, ...usage.days.map(day => day.tokens))
-  const percent = usagePercent(usage.monthTokens, monthlyTokens)
   return (
     <>
-      <div className={css.kpiRow}>
-        <div className={css.kpi}>
-          <div className={css.kpiLabel}>{t('usageToday')}</div>
-          <div className={css.kpiValue}>{formatCount(usage.todayTokens)}</div>
-        </div>
-        <div className={css.kpi}>
-          <div className={css.kpiLabel}>{t('usageMonth')}</div>
-          <div className={css.kpiValue}>
-            {monthlyTokens > 0
-              ? `${formatCount(usage.monthTokens)} / ${formatCount(monthlyTokens)} · ${String(percent)}%`
-              : formatCount(usage.monthTokens)}
-          </div>
-        </div>
-      </div>
-      <div className={css.dayChart} role="img" aria-label={t('localUsage')}>
+      {usage.days.length > 0 && <div className={css.dayChart} role="img" aria-label={t('localUsage')}>
         {usage.days.map(day => <DayBar key={day.date} day={day} max={max} />)}
-      </div>
+      </div>}
       <div className={css.row}>
         <span className={css.label}>{lastReportedLabel}</span>
         <span className={css.value}>
@@ -337,12 +480,26 @@ function DayBar({ day, max }: { day: EnterpriseUsageDay; max: number }) {
   )
 }
 
-/** One titled card of the page. */
-function Group({ title, children }: { title: string; children: ReactNode }) {
+/** One headline number with an optional supporting line. */
+function Kpi({ label, value, foot }: { label: string; value: string; foot?: string | undefined }) {
+  return (
+    <div className={css.kpi}>
+      <div className={css.kpiLabel}>{label}</div>
+      <div className={css.kpiValue}>{value}</div>
+      {foot !== undefined && <div className={css.kpiFoot}>{foot}</div>}
+    </div>
+  )
+}
+
+/** One titled card of a page. */
+function Group({ title, badge, children }: { title: string; badge?: string; children: ReactNode }) {
   const id = useId()
   return (
     <section className={css.group} aria-labelledby={id}>
-      <h3 id={id} className={css.groupTitle}>{title}</h3>
+      <div className={css.groupHead}>
+        <h3 id={id} className={css.groupTitle}>{title}</h3>
+        {badge !== undefined && <span className={css.badge}>{badge}</span>}
+      </div>
       <div className={css.card}>{children}</div>
     </section>
   )

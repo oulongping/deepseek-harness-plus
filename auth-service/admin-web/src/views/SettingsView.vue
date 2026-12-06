@@ -2,10 +2,12 @@
 import { onMounted, ref } from 'vue'
 import {
   fetchEnterpriseConfig,
+  fetchIdentitySettings,
   fetchLicenseStatus,
   saveEnterpriseConfig,
   testWebhook,
   type EnterpriseConfig,
+  type IdentitySettings,
   type LicenseStatus,
   type QuotaDefaults,
   type SystemSettings,
@@ -16,6 +18,7 @@ const config = ref<EnterpriseConfig | null>(null)
 const system = ref<SystemSettings | null>(null)
 const quota = ref<QuotaDefaults | null>(null)
 const license = ref<LicenseStatus | null>(null)
+const identity = ref<IdentitySettings | null>(null)
 const webhookResult = ref<WebhookTestResult | null>(null)
 const testingWebhook = ref(false)
 const loading = ref(false)
@@ -27,14 +30,16 @@ async function load(): Promise<void> {
   loading.value = true
   error.value = ''
   try {
-    const [response, licenseStatus] = await Promise.all([
+    const [response, licenseStatus, identitySettings] = await Promise.all([
       fetchEnterpriseConfig(),
       fetchLicenseStatus(),
+      fetchIdentitySettings(),
     ])
     config.value = response
     system.value = { ...response.system }
     quota.value = { ...response.quotaDefaults }
     license.value = licenseStatus
+    identity.value = identitySettings
   } catch (failure) {
     error.value = failure instanceof Error ? failure.message : String(failure)
   } finally {
@@ -110,9 +115,8 @@ onMounted(load)
         <p class="page-sub">组织信息、会话策略、审计保留与默认额度；保存后客户端下次同步生效。</p>
       </div>
       <div class="page-actions">
-        <button type="button" class="btn" :disabled="loading" @click="load">刷新</button>
         <button type="button" class="btn btn-primary" :disabled="saving" @click="save">
-          {{ saving ? '保存中…' : '保存' }}
+          {{ saving ? '保存中…' : '保存设置' }}
         </button>
       </div>
     </div>
@@ -123,77 +127,32 @@ onMounted(load)
 
     <template v-else-if="system && quota">
       <div class="grid-2">
-        <div class="panel">
-          <div class="panel-head"><div class="panel-title">组织信息</div></div>
+        <div v-if="identity" class="panel">
+          <div class="panel-head">
+            <div class="panel-title">身份服务</div>
+            <span class="tag">部署配置 · 只读</span>
+          </div>
           <div class="panel-body">
             <div class="form-row">
-              <label>组织名称</label>
-              <input v-model="system.orgName" />
+              <label>Issuer</label>
+              <input :value="identity.issuer" readonly class="mono" />
             </div>
             <div class="form-row">
-              <label>管理员邮箱</label>
-              <input v-model="system.adminEmail" type="email" />
+              <label>Desktop 回调</label>
+              <span class="cell-muted identity-value" :title="identity.dshRedirectUris.join('\n')">{{ identity.dshRedirectUris.join(' · ') }}</span>
             </div>
             <div class="form-row">
-              <label>SSO Issuer</label>
-              <input v-model="system.ssoIssuer" placeholder="https://auth.example.com" />
+              <label>管理端回调</label>
+              <span class="cell-muted identity-value" :title="identity.adminRedirectUris.join('\n')">{{ identity.adminRedirectUris.join(' · ') }}</span>
             </div>
+            <div class="form-row">
+              <label>CORS 来源</label>
+              <span class="cell-muted identity-value" :title="identity.adminConsoleOrigins.join('\n')">{{ identity.adminConsoleOrigins.join(' · ') }}</span>
+            </div>
+            <p class="page-sub">修改身份服务配置需调整部署环境变量并重启认证服务。</p>
           </div>
         </div>
 
-        <div class="panel">
-          <div class="panel-head"><div class="panel-title">会话与审计</div></div>
-          <div class="panel-body">
-            <div class="form-row">
-              <label>会话有效期（分钟）</label>
-              <input v-model.number="system.sessionTtlMinutes" type="number" min="1" />
-            </div>
-            <div class="form-row">
-              <label>审计保留（天）</label>
-              <input v-model.number="system.auditRetentionDays" type="number" min="1" />
-            </div>
-            <div class="form-row">
-              <label>诊断日志上传</label>
-              <label class="switch-line">
-                <input v-model="system.diagnosticsUpload" type="checkbox" />
-                允许客户端上传脱敏诊断日志
-              </label>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div class="grid-2 mt-12">
-        <div class="panel">
-          <div class="panel-head"><div class="panel-title">模型策略</div></div>
-          <div class="panel-body">
-            <div class="form-row">
-              <label>允许自定义模型</label>
-              <label class="switch-line">
-                <input v-model="system.allowCustomModels" type="checkbox" />
-                允许成员使用本地自定义模型
-              </label>
-            </div>
-            <p class="page-sub">模型白名单与默认模型在“模型配置”中维护。</p>
-          </div>
-        </div>
-
-        <div class="panel">
-          <div class="panel-head"><div class="panel-title">默认额度</div></div>
-          <div class="panel-body">
-            <div class="form-row">
-              <label>月度 Token</label>
-              <input v-model.number="quota.monthlyTokens" type="number" min="0" />
-            </div>
-            <div class="form-row">
-              <label>月度成本</label>
-              <input v-model.number="quota.monthlyCost" type="number" min="0" />
-            </div>
-            <p class="page-sub">成员单独配置的额度优先于这里的默认值。</p>
-          </div>
-        </div>
-      </div>
-      <div class="grid-2 mt-12">
         <div class="panel">
           <div class="panel-head"><div class="panel-title">通知与 Webhook</div></div>
           <div class="panel-body">
@@ -219,7 +178,9 @@ onMounted(load)
             </div>
           </div>
         </div>
+      </div>
 
+      <div class="grid-2 mt-12">
         <div class="panel">
           <div class="panel-head">
             <div class="panel-title">许可证</div>
@@ -251,7 +212,86 @@ onMounted(load)
             </div>
           </div>
         </div>
+
+        <div class="panel">
+          <div class="panel-head"><div class="panel-title">会话与审计</div></div>
+          <div class="panel-body">
+            <div class="form-row">
+              <label>会话有效期（分钟）</label>
+              <input v-model.number="system.sessionTtlMinutes" type="number" min="1" />
+            </div>
+            <div class="form-row">
+              <label>审计保留（天）</label>
+              <input v-model.number="system.auditRetentionDays" type="number" min="1" />
+            </div>
+            <div class="form-row">
+              <label>用量明细保留（天）</label>
+              <input v-model.number="system.usageRetentionDays" type="number" min="1" />
+            </div>
+            <div class="form-row">
+              <label>诊断日志上传</label>
+              <label class="switch-line">
+                <input v-model="system.diagnosticsUpload" type="checkbox" />
+                允许客户端上传脱敏诊断日志
+              </label>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-2 mt-12">
+        <div class="panel">
+          <div class="panel-head"><div class="panel-title">组织信息</div></div>
+          <div class="panel-body">
+            <div class="form-row">
+              <label>组织名称</label>
+              <input v-model="system.orgName" />
+            </div>
+            <div class="form-row">
+              <label>管理员邮箱</label>
+              <input v-model="system.adminEmail" type="email" />
+            </div>
+            <div class="form-row">
+              <label>SSO Issuer</label>
+              <input v-model="system.ssoIssuer" placeholder="https://auth.example.com" />
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head"><div class="panel-title">模型与默认额度</div></div>
+          <div class="panel-body">
+            <div class="form-row">
+              <label>允许自定义模型</label>
+              <label class="switch-line">
+                <input v-model="system.allowCustomModels" type="checkbox" />
+                允许成员使用本地自定义模型
+              </label>
+            </div>
+            <div class="form-row">
+              <label>月度 Token 额度</label>
+              <input v-model.number="quota.monthlyTokens" type="number" min="0" />
+            </div>
+            <div class="form-row">
+              <label>月度成本额度</label>
+              <input v-model.number="quota.monthlyCost" type="number" min="0" />
+            </div>
+            <p class="page-sub">成员单独配置的额度优先于默认值；模型白名单在“模型配置”中维护。</p>
+          </div>
+        </div>
       </div>
     </template>
   </section>
 </template>
+
+<style scoped>
+.identity-value {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--mono);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+</style>

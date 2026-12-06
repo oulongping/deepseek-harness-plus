@@ -18,6 +18,7 @@ import { GatewayTokenSync } from './gateway-token.ts'
 import { DeviceIdentity, HeartbeatReporter, hostDeviceEnvironment, type DeviceEnvironment } from './heartbeat.ts'
 import { EnterprisePluginSync } from './plugin-sync.ts'
 import { PolicyReader } from './policy.ts'
+import { PluginSubmissionError, submitInstalledPlugin } from './submission.ts'
 import type {
   EnterpriseLocalUsage, EnterprisePluginState, EnterprisePolicyResponse, EnterprisePolicySnapshot,
 } from './types.ts'
@@ -26,7 +27,8 @@ import { UsageReporter } from './usage.ts'
 export type {
   EnterpriseClientPolicy, EnterpriseCompliance, EnterpriseComplianceIssue, EnterpriseIdentity, EnterpriseLocalUsage,
   EnterprisePlugin, EnterprisePluginDistribution, EnterprisePluginState, EnterprisePolicyModel,
-  EnterprisePolicyResponse, EnterprisePolicySnapshot, EnterpriseQuota, EnterpriseUpdate, EnterpriseUsageDay, EnterpriseUsageModel,
+  EnterprisePolicyResponse, EnterprisePolicySnapshot, EnterpriseQuota, EnterpriseRelease, EnterpriseUpdate,
+  EnterpriseUsageDay, EnterpriseUsageModel,
 } from './types.ts'
 
 /** Host configuration of the enterprise settings surface. */
@@ -56,6 +58,16 @@ export const inject = ['enterpriseSessions', 'webServer']
 
 /** Browser route serving the latest policy snapshot. */
 const POLICY_PATH = '/api/enterprise/policy'
+/** Browser route accepting one installed plugin package for administrator review. */
+const SUBMISSION_PATH = '/api/enterprise/plugin-submissions'
+
+/** @param body - JSON answer body. @param status - HTTP status. @returns the JSON response. */
+function json(body: unknown, status: number): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'cache-control': 'no-store', 'content-type': 'application/json; charset=utf-8' },
+  })
+}
 
 /**
  * @param snapshot - latest snapshot, absent before the first successful read.
@@ -200,4 +212,39 @@ export function apply(ctx: Context, config: Config): void {
         policies.current(), policies.failure(), environment, deviceId, pluginStates, usage.snapshot())
     },
   }), `enterprise-policy: ${POLICY_PATH}`)
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: SUBMISSION_PATH,
+    auth: 'required',
+    resource: async (request) => {
+      const name = new URL(request.url).searchParams.get('name')
+      if (name === null || name.trim() === '') {
+        return json({ error: '缺少插件包名' }, 400)
+      }
+      const session = ctx.enterpriseSessions.latest()
+      try {
+        const receipt = await submitInstalledPlugin(name, {
+          manager: ctx.get('pluginManager'),
+          profile: ctx.get('profileContext'),
+          session: session === undefined ? undefined : { accessToken: session.accessToken },
+          issuer: ctx.enterpriseSessions.issuer,
+          fetch: (input, init) => fetch(input, init),
+        })
+        return json(receipt, 201)
+      } catch (error) {
+        if (!(error instanceof PluginSubmissionError)) {
+          ctx.logger.warn('enterprise-policy: plugin submission failed', error)
+          return json({ error: '提交失败' }, 500)
+        }
+        const status = error.code === 'signed-out'
+          ? 401
+          : error.code === 'plugin-manager-unavailable'
+            ? 503
+            : error.code === 'too-large'
+              ? 413
+              : error.code === 'rejected' ? 409 : 400
+        return json({ error: error.message, code: error.code }, status)
+      }
+    },
+  }), `enterprise-policy: ${SUBMISSION_PATH}`)
 }

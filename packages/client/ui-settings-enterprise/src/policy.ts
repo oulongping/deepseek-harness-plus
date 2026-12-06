@@ -6,7 +6,7 @@
 import type { EnterpriseSessionView } from '@deepseek-ai/dsh-enterprise-auth'
 import type {
   EnterpriseClientPolicy, EnterpriseIdentity, EnterprisePlugin, EnterprisePluginDistribution, EnterprisePolicyModel,
-  EnterprisePolicySnapshot, EnterpriseQuota, EnterpriseUpdate,
+  EnterprisePolicySnapshot, EnterpriseQuota, EnterpriseRelease, EnterpriseUpdate,
 } from './types.ts'
 
 /** Route of the deployment's signed-in client configuration. */
@@ -121,7 +121,35 @@ function clientPolicy(value: unknown): EnterpriseClientPolicy {
     telemetryEnabled: policy.telemetryEnabled === true,
     allowedPlatforms: strings(policy.allowedPlatforms),
     allowExternalEndpoints: policy.allowExternalEndpoints === true,
+    diagnosticsUpload: policy.diagnosticsUpload === true,
   }
+}
+
+/** Validate the published release history, dropping entries no client can render. */
+function updateHistory(value: unknown): EnterpriseRelease[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((entry) => {
+    if (!isRecord(entry)) return []
+    const version = text(entry.version)
+    if (version === undefined || version.length === 0) return []
+    return [{
+      channel: text(entry.channel) ?? '',
+      version,
+      publishedAt: date(entry.publishedAt),
+      notes: text(entry.notes) ?? '',
+      releaseNotes: strings(entry.releaseNotes).filter(note => note.trim() !== ''),
+    }]
+  })
+}
+
+/** @param value - candidate wire value. @returns Unix milliseconds, or null for every other value. */
+function timestamp(value: unknown): number | null {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null
+  if (typeof value === 'string') {
+    const parsed = Date.parse(value)
+    return Number.isFinite(parsed) ? parsed : null
+  }
+  return null
 }
 
 /** Validate the published update, absent when the deployment publishes none. */
@@ -170,14 +198,24 @@ function pluginIndexUrl(value: unknown): string | null {
  * @returns the complete policy snapshot.
  * @throws {EnterprisePolicyError} `INVALID_RESPONSE` when required fields are absent or mistyped.
  */
-export function parseClientConfig(value: unknown, identity: EnterpriseIdentity, fetchedAt: number): EnterprisePolicySnapshot {
+export function parseClientConfig(
+  value: unknown,
+  identity: Pick<EnterpriseIdentity, 'subject' | 'name' | 'email'>,
+  fetchedAt: number,
+): EnterprisePolicySnapshot {
   if (!isRecord(value) || typeof value.orgName !== 'string' || !Array.isArray(value.models)) {
     throw new EnterprisePolicyError('INVALID_RESPONSE', 'The deployment policy response is missing its organization or model catalog')
   }
   return {
     fetchedAt,
     policyVersion: text(value.policyVersion) ?? '',
-    identity,
+    identity: {
+      ...identity,
+      department: text(value.department) ?? '',
+      team: text(value.team) ?? '',
+      roles: strings(value.roles),
+      instance: text(value.dshInstance) ?? '',
+    },
     organization: value.orgName,
     models: models(value.models),
     defaultModel: text(value.defaultModel) ?? '',
@@ -188,6 +226,8 @@ export function parseClientConfig(value: unknown, identity: EnterpriseIdentity, 
     allowCustomModels: value.allowCustomModels === true,
     pluginIndexUrl: pluginIndexUrl(value.pluginIndexUrl),
     plugins: plugins(value.plugins),
+    lastSeenAt: timestamp(value.lastSeenAt),
+    updateHistory: updateHistory(value.updateHistory),
   }
 }
 

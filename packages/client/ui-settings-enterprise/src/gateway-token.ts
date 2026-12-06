@@ -55,7 +55,7 @@ export class GatewayTokenSync {
    * @returns fulfillment after the attempt settles.
    */
   async sync(): Promise<void> {
-    if (this.disposed) return
+    if (this.isDisposed()) return
     const credentials = this.options.credentials()
     if (credentials === undefined) return
     const token = this.options.sessions.latest()?.accessToken
@@ -66,7 +66,7 @@ export class GatewayTokenSync {
       this.last = token
       this.lastFailure = undefined
     } catch (error) {
-      if (this.disposed) return
+      if (this.isDisposed()) return
       const failure = messageOf(error)
       if (failure === this.lastFailure) return
       this.lastFailure = failure
@@ -80,5 +80,10 @@ export class GatewayTokenSync {
   /** Stop applying later session changes. */
   dispose(): void {
     this.disposed = true
+  }
+
+  /** @returns whether this sync has been disposed. */
+  private isDisposed(): boolean {
+    return this.disposed
   }
 }

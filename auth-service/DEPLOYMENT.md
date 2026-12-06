@@ -23,7 +23,7 @@
 ```text
 Browser
   |-- http://localhost:5173   admin-web（静态 SPA，OIDC 公共客户端 dsh-admin）
-  |-- http://localhost:8080   auth-service（Spring Authorization Server + PostgreSQL）
+  |-- http://localhost:8080   auth-service（Spring Authorization Server + PostgreSQL + MinIO）
   |-- http://localhost:3080   DSH Web（enterprise-auth 插件，机密客户端 dsh-web）
 ```
 
@@ -51,7 +51,7 @@ Browser
 |---|---|
 | `auth-service/backend/` | Spring Authorization Server、登录页、管理 API |
 | `auth-service/admin-web/` | 管理控制台（Vue SPA） |
-| `auth-service/docker-compose.yml` | PostgreSQL、backend、admin-web 编排 |
+| `auth-service/docker-compose.yml` | PostgreSQL、MinIO、backend、admin-web 编排 |
 | `auth-service/.env` | 账号服务的本地部署参数（Git 忽略） |
 | `apps/desktop-private-auth/cordis.patch.yml` | **Desktop 私有认证配置**：issuer、redirectUri、Cookie 名等 |
 | `apps/desktop-private-auth/package.json` | 私有认证 bundle 的清单，依赖 `dsh-enterprise-auth` |
@@ -208,7 +208,12 @@ cp .env.example .env
 | `DSH_OIDC_REDIRECT_URIS` | `http://localhost:3080/auth/callback,http://localhost:3090/auth/callback` | DSH Web 与 Desktop 回调白名单，逗号分隔 |
 | `ADMIN_OIDC_REDIRECT_URIS` | `http://localhost:5173/callback,http://localhost:5173/login` | 管理端回调与登出 |
 | `ADMIN_CONSOLE_ORIGINS` | `http://localhost:5173` | 管理端 CORS 来源 |
+| `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` | `minioadmin` / 自定义 | MinIO 管理凭据，同时作为后端上传凭据 |
+| `MINIO_BUCKET` | `dsh-plugins` | 客户端提交插件包的桶；endpoint 为空时回退到 PostgreSQL |
 | `AUTH_COOKIE_SECURE` | `false` | HTTPS 部署时必须改为 `true` |
+| `AUTH_SIGNING_KEY_FILE` | 可选 | 仅在 `auth_signing_keys` 为空时导入的旧 JWK 文件；导入后数据库为准，可移除该文件与卷 |
+
+从文件存储升级时，把 `AUTH_SIGNING_KEY_FILE` 指向原 JWK 并启动一次；密钥写入 `auth_signing_keys` 后即可移除该设置。
 
 ### 5.2 客户端注册只会在首次启动写入
 
@@ -479,7 +484,7 @@ pnpm run build:check
 
 1. 管理端 `http://localhost:5173` → **模型配置 → 供应商**。
 2. 确认 DeepSeek 供应商的接口地址为 `https://api.deepseek.com/anthropic`，凭据引用为 `DEEPSEEK_API_KEY`。
-3. 在“上游 API Key”输入框粘贴 DeepSeek Key 并保存，状态变为“已配置”。密钥只写入服务端 `provider_credentials` 表，不会进入策略或下发给客户端。
+3. 在“上游 API Key”输入框粘贴 DeepSeek Key 并保存，状态变为“已配置”。密钥只写入服务端 `provider_credentials` 表，不会进入策略或下发给客户端；再次打开编辑时输入框以掩码显示已保存的密钥，聚焦后可输入新值替换。
 4. 在 **模型目录** 启用需要的模型并保存；客户端下次策略刷新后，会在“设置 → 模型”中把命中的模型标记为“内置模型”。客户端模型目录来自 provider profile，新增的模型 ID 需同时存在于客户端提供商目录中才会显示。
 5. Web/Desktop 的 profile 已把 `llm-deepseek` 指向 `http://localhost:8080/api/enterprise/llm`，`apiKeyEnv` 为 `DSH_ENTERPRISE_GATEWAY_TOKEN`；企业设置插件在每次策略刷新时写入当前登录令牌。
 6. 重新登录客户端后即可在模型选择器中使用平台内置模型。“设置 → 模型”里平台下发的提供商显示“内置模型”，只能通过“查看”打开，不能修改或删除其字段与模型；策略关闭本地模型时“添加模型提供商”不可用。
@@ -511,7 +516,7 @@ pnpm run build:check
 | 管理端登录后 403 / “当前账号没有管理权限” | 浏览器 issuer 会话是普通用户；在管理端退出，或使用独立浏览器 profile/无痕窗口 |
 | 授权请求报 `invalid redirect_uri` | 客户端回调未注册或已入库的旧值未更新；执行第 5.2 节 SQL |
 | 管理端退出后 400 | 旧版本管理端使用过期 ID Token 登出；重新构建 `admin-web`（已修复为刷新后再登出），或清理站点 Cookie |
-| 账号服务重启后旧令牌失效 | 签名 RSA 密钥当前在进程内生成，重启即轮换；旧 access/ID token 校验失败，需要刷新或重新登录（刷新令牌仍可换取新令牌） |
+| 账号服务重启后旧令牌失效 | 签名密钥已持久化到 `auth_signing_keys`，正常重启不会轮换；只有删除密钥行或迁移前签发的令牌需要重新登录 |
 | DSH Web 端口被 `127.0.0.1` 访问 | 改用 `http://localhost:3080/`；旧书签要更新 |
 | PostgreSQL 5432 冲突 | Compose 使用宿主端口 `55432`；如被占用修改 `DB_PORT` |
 | 浏览器 CORS 错误 | 检查 `ADMIN_CONSOLE_ORIGINS` 与实际管理端来源完全一致，并重新创建 backend 容器 |
@@ -523,7 +528,7 @@ pnpm run build:check
 
 - 使用 HTTPS，并把 `AUTH_COOKIE_SECURE` 设为 `true`；issuer 使用正式域名。
 - 替换 `AUTH_ADMIN_PASSWORD`、`DSH_OIDC_CLIENT_SECRET`、数据库密码；不要把 `.env` 提交到 Git。
-- 签名密钥持久化：当前进程内 RSA 密钥会随重启轮换，生产需加载受管密钥。
+- 签名密钥持久化：已存入 PostgreSQL 的 `auth_signing_keys` 表；数据库备份因此包含私钥，必须加密备份并限制数据库访问。生产建议改用 KMS/受管密钥。
 - 刷新令牌目前按原值保存在 `oauth2_authorization`；生产应按凭证级别保护数据库，或自定义 `OAuth2AuthorizationService` 只存哈希。
 - 每个用户一个 DSH Host；`sharedHost` 仅用于刻意共享的工作区。
 - 管理端启用独立浏览器 profile 或多因素认证；不要与普通用户共用 issuer 会话。

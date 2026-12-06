@@ -1,0 +1,20 @@
+/* Submission action on a bundle detail page. */
+
+.action {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.confirm {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.error {
+  color: var(--dsw-static-red-500);
+  font-size: 12px;
+  line-height: 18px;
+}

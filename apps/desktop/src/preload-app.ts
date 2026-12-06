@@ -35,6 +35,10 @@ function createProductApi(): DshDesktopProductApi {
       }) },
     },
     deviceInfo: () => ipcRenderer.invoke(DESKTOP_IPC.deviceInfo) as Promise<string>,
+    privateAuth: {
+      signIn: () => ipcRenderer.invoke(DESKTOP_IPC.privateAuthSignIn) as Promise<boolean>,
+      signOut: () => ipcRenderer.invoke(DESKTOP_IPC.privateAuthSignOut) as Promise<boolean>,
+    },
     keyboard: {
       closeWindow: revision => ipcRenderer.invoke(DESKTOP_IPC.shortcutsCloseWindow, revision) as Promise<void>,
       subscribe: (listener) => {

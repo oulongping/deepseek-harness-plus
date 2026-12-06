@@ -9,6 +9,7 @@ const POLICY: EnterpriseClientPolicy = {
   telemetryEnabled: true,
   allowedPlatforms: ['macOS', 'Windows'],
   allowExternalEndpoints: false,
+  diagnosticsUpload: true,
 }
 
 const UPDATE: EnterpriseUpdate = {

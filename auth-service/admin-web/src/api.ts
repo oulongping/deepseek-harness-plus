@@ -110,7 +110,11 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (response.status === 204) {
     return undefined as T
   }
-  return (await response.json()) as T
+  const text = await response.text()
+  if (text === '') {
+    return undefined as T
+  }
+  return JSON.parse(text) as T
 }
 
 /**
@@ -274,6 +278,7 @@ export interface ProviderCredentialStatus {
   providerId: string
   configured: boolean
   updatedAt: string | null
+  maskedKey: string | null
 }
 
 export interface UpdateChannel {
@@ -342,6 +347,7 @@ export interface SystemSettings {
   adminEmail: string
   sessionTtlMinutes: number
   auditRetentionDays: number
+  usageRetentionDays: number
   diagnosticsUpload: boolean
   allowCustomModels: boolean
   ssoIssuer: string
@@ -377,6 +383,14 @@ export interface ClientPolicy {
   allowExternalEndpoints: boolean
 }
 
+export interface PolicyGroup {
+  name: string
+  departments: string[]
+  minVersion: string
+  updateChannel: string
+  telemetryEnabled: boolean | null
+}
+
 export interface QuotaDefaults {
   monthlyTokens: number
   monthlyCost: number
@@ -393,7 +407,9 @@ export interface EnterpriseConfig {
   updates: UpdateChannel[]
   system: SystemSettings
   clientPolicy: ClientPolicy
+  policyGroups: PolicyGroup[]
   quotaDefaults: QuotaDefaults
+  configVersion: number
 }
 
 export interface UsageSummary {
@@ -539,6 +555,49 @@ export interface OrgMember {
   team: string | null
   status: string
   roles: string[]
+  dshInstance: string | null
+  hostUrl: string | null
+  lastLoginAt: string | null
+}
+
+export interface SearchHit {
+  id: string
+  title: string
+  subtitle: string
+  route: string
+}
+
+export interface SearchResponse {
+  users: SearchHit[]
+  clients: SearchHit[]
+  plugins: SearchHit[]
+}
+
+export interface QuotaLedgerRow {
+  date: string
+  userId: string
+  username: string
+  displayName: string
+  model: string
+  inputTokens: number
+  outputTokens: number
+  tokens: number
+  requests: number
+  cost: number
+}
+
+export interface QuotaLedgerResponse {
+  month: string
+  rows: QuotaLedgerRow[]
+  totalTokens: number
+  totalCost: number
+}
+
+export interface IdentitySettings {
+  issuer: string
+  dshRedirectUris: string[]
+  adminRedirectUris: string[]
+  adminConsoleOrigins: string[]
 }
 
 export interface ClientRow {
@@ -557,6 +616,7 @@ export interface ClientRow {
   platform: string | null
   arch: string | null
   policyVersion: string | null
+  policyGroup: string | null
   policyUpToDate: boolean
   online: boolean
   compliant: boolean
@@ -580,6 +640,7 @@ export interface QuotaRow {
   usedCost: number
   tokenPercent: number
   costPercent: number
+  mainModel: string
 }
 
 export interface OrgQuotaRow {
@@ -624,6 +685,9 @@ export interface PluginEntry {
   installs: number
   createdAt: string
   updatedAt: string
+  submittedBy: string | null
+  submittedAt: string | null
+  artifactSize: number | null
 }
 
 export interface PluginInput {
@@ -667,6 +731,47 @@ export async function exportUsage(days: number): Promise<Blob> {
   return response.blob()
 }
 
+export async function downloadPluginArtifact(id: string): Promise<Blob> {
+  const token = await getAccessToken()
+  if (!token) {
+    redirectToLogin()
+    throw new Error('登录已过期，请重新登录')
+  }
+  const response = await fetch(`${API_BASE}/api/admin/enterprise/plugins/${id}/artifact`, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  if (!response.ok) {
+    throw new Error(`下载插件包失败（HTTP ${response.status}）`)
+  }
+  return response.blob()
+}
+
+export async function uploadPluginArtifact(id: string, file: File): Promise<PluginEntry> {
+  const token = await getAccessToken()
+  if (!token) {
+    redirectToLogin()
+    throw new Error('登录已过期，请重新登录')
+  }
+  const body = new FormData()
+  body.append('file', file)
+  const response = await fetch(`${API_BASE}/api/admin/enterprise/plugins/${id}/artifact`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body,
+  })
+  if (!response.ok) {
+    let message = `上传插件包失败（HTTP ${response.status}）`
+    try {
+      const failure = (await response.json()) as { message?: string }
+      if (failure.message) message = failure.message
+    } catch {
+      // Error bodies are optional; keep the status-only message.
+    }
+    throw new Error(message)
+  }
+  return (await response.json()) as PluginEntry
+}
+
 export function fetchRoles(): Promise<{ roles: RoleSummary[] }> {
   return request<{ roles: RoleSummary[] }>('/api/admin/enterprise/roles')
 }
@@ -701,6 +806,10 @@ export function fetchOrgMembers(): Promise<OrgMember[]> {
   return request<OrgMember[]>('/api/admin/enterprise/org/members')
 }
 
+export function searchAdmin(query: string): Promise<SearchResponse> {
+  return request<SearchResponse>(`/api/admin/enterprise/search?query=${encodeURIComponent(query)}`)
+}
+
 export function fetchScimStatus(): Promise<ScimStatus> {
   return request<ScimStatus>('/api/admin/enterprise/scim')
 }
@@ -716,12 +825,62 @@ export function updateOrg(userId: string, input: { department: string; team: str
   })
 }
 
+export function createOrgDepartment(name: string): Promise<void> {
+  return request<void>('/api/admin/enterprise/org/departments', {
+    method: 'POST',
+    body: JSON.stringify({ name }),
+  })
+}
+
+export function renameOrgDepartment(currentName: string, name: string): Promise<void> {
+  return request<void>(`/api/admin/enterprise/org/departments/${encodeURIComponent(currentName)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ name }),
+  })
+}
+
+export function deleteOrgDepartment(name: string): Promise<void> {
+  return request<void>(`/api/admin/enterprise/org/departments/${encodeURIComponent(name)}`, {
+    method: 'DELETE',
+  })
+}
+
+export function createOrgTeam(department: string, name: string): Promise<void> {
+  return request<void>(`/api/admin/enterprise/org/departments/${encodeURIComponent(department)}/teams`, {
+    method: 'POST',
+    body: JSON.stringify({ name }),
+  })
+}
+
+export function renameOrgTeam(department: string, currentName: string, name: string): Promise<void> {
+  return request<void>(
+    `/api/admin/enterprise/org/departments/${encodeURIComponent(department)}/teams/${encodeURIComponent(currentName)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ name }),
+    },
+  )
+}
+
+export function deleteOrgTeam(department: string, name: string): Promise<void> {
+  return request<void>(
+    `/api/admin/enterprise/org/departments/${encodeURIComponent(department)}/teams/${encodeURIComponent(name)}`,
+    { method: 'DELETE' },
+  )
+}
+
 export function fetchClients(): Promise<ClientsResponse> {
   return request<ClientsResponse>('/api/admin/enterprise/clients')
 }
 
 export function fetchQuotas(): Promise<QuotaResponse> {
   return request<QuotaResponse>('/api/admin/enterprise/quotas')
+}
+
+export function fetchQuotaLedger(month: string): Promise<QuotaLedgerResponse> {
+  return request<QuotaLedgerResponse>(
+    `/api/admin/enterprise/quotas/ledger?month=${encodeURIComponent(month)}`,
+  )
 }
 
 export function updateQuota(
@@ -813,6 +972,10 @@ export function testWebhook(): Promise<WebhookTestResult> {
 
 export function fetchLicenseStatus(): Promise<LicenseStatus> {
   return request<LicenseStatus>('/api/admin/enterprise/license')
+}
+
+export function fetchIdentitySettings(): Promise<IdentitySettings> {
+  return request<IdentitySettings>('/api/admin/enterprise/identity')
 }
 
 export function publishUpdate(input: UpdateChannel): Promise<UpdateReleaseRow> {

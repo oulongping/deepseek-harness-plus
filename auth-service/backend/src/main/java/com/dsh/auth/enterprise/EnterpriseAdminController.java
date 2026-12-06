@@ -1,11 +1,17 @@
 package com.dsh.auth.enterprise;
 
+import com.dsh.auth.audit.AuditAction;
+import com.dsh.auth.audit.AuditOutcome;
+import com.dsh.auth.audit.AuditService;
 import com.dsh.auth.enterprise.EnterpriseDtos.ClientsResponse;
+import com.dsh.auth.enterprise.EnterpriseDtos.IdentitySettings;
+import com.dsh.auth.enterprise.EnterpriseDtos.OrgNameRequest;
 import com.dsh.auth.enterprise.EnterpriseDtos.OrgResponse;
 import com.dsh.auth.enterprise.EnterpriseDtos.OrgQuotaRow;
 import com.dsh.auth.enterprise.EnterpriseDtos.OrgQuotaUpdateRequest;
 import com.dsh.auth.enterprise.EnterpriseDtos.OrgUpdateRequest;
 import com.dsh.auth.enterprise.EnterpriseDtos.OverviewResponse;
+import com.dsh.auth.enterprise.EnterpriseDtos.PluginArtifactContent;
 import com.dsh.auth.enterprise.EnterpriseDtos.PluginRequest;
 import com.dsh.auth.enterprise.EnterpriseDtos.PluginResponse;
 import com.dsh.auth.enterprise.EnterpriseDtos.ProviderCredentialRequest;
@@ -13,6 +19,7 @@ import com.dsh.auth.enterprise.EnterpriseDtos.ProviderCredentialStatus;
 import com.dsh.auth.enterprise.EnterpriseDtos.ProviderHealth;
 import com.dsh.auth.enterprise.EnterpriseDtos.QuotaResponse;
 import com.dsh.auth.enterprise.EnterpriseDtos.QuotaRow;
+import com.dsh.auth.enterprise.EnterpriseDtos.QuotaLedgerResponse;
 import com.dsh.auth.enterprise.EnterpriseDtos.QuotaUpdateRequest;
 import com.dsh.auth.enterprise.EnterpriseDtos.ReconciliationResponse;
 import com.dsh.auth.enterprise.EnterpriseDtos.LicenseStatus;
@@ -20,12 +27,14 @@ import com.dsh.auth.enterprise.EnterpriseDtos.RoleDefinition;
 import com.dsh.auth.enterprise.EnterpriseDtos.RoleDefinitionsResponse;
 import com.dsh.auth.enterprise.EnterpriseDtos.RoleInput;
 import com.dsh.auth.enterprise.EnterpriseDtos.RolesResponse;
+import com.dsh.auth.enterprise.EnterpriseDtos.SearchResponse;
 import com.dsh.auth.enterprise.EnterpriseDtos.UpdateReleaseRow;
 import com.dsh.auth.enterprise.EnterpriseDtos.UpdateRolloutResponse;
 import com.dsh.auth.enterprise.EnterpriseDtos.UsageResponse;
 import com.dsh.auth.enterprise.EnterpriseDtos.WebhookTestResult;
 import com.dsh.auth.security.Actor;
 import jakarta.validation.Valid;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
@@ -46,6 +55,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 /** Enterprise administration console API. Every route requires the {@code ROLE_ADMIN} authority. */
 @RestController
@@ -55,6 +65,7 @@ public class EnterpriseAdminController {
   private final EnterpriseService enterprise;
   private final ScimService scim;
   private final EnterpriseRoleService roles;
+  private final AuditService audit;
 
   /**
    * Creates the controller.
@@ -62,12 +73,17 @@ public class EnterpriseAdminController {
    * @param enterprise enterprise service
    * @param scim SCIM integration service
    * @param roles role and permission service
+   * @param audit audit writer used to record exports
    */
   public EnterpriseAdminController(
-      EnterpriseService enterprise, ScimService scim, EnterpriseRoleService roles) {
+      EnterpriseService enterprise,
+      ScimService scim,
+      EnterpriseRoleService roles,
+      AuditService audit) {
     this.enterprise = enterprise;
     this.scim = scim;
     this.roles = roles;
+    this.audit = audit;
   }
 
   /**
@@ -94,6 +110,16 @@ public class EnterpriseAdminController {
   }
 
   /**
+   * Returns deployment-owned identity endpoints for read-only display.
+   *
+   * @return issuer, registered callbacks, and allowed console origins
+   */
+  @GetMapping("/identity")
+  public IdentitySettings identitySettings() {
+    return enterprise.identitySettings();
+  }
+
+  /**
    * Returns overview tiles.
    *
    * @return overview data
@@ -101,6 +127,17 @@ public class EnterpriseAdminController {
   @GetMapping("/overview")
   public OverviewResponse overview() {
     return enterprise.overview();
+  }
+
+  /**
+   * Searches accounts, clients, and private-market plugins.
+   *
+   * @param query text matched against names, addresses, devices, and tags
+   * @return matching hits grouped by resource
+   */
+  @GetMapping("/search")
+  public SearchResponse search(@RequestParam(defaultValue = "") String query) {
+    return enterprise.search(query);
   }
 
   /**
@@ -133,7 +170,15 @@ public class EnterpriseAdminController {
    */
   @GetMapping("/usage/export")
   public ResponseEntity<byte[]> exportUsage(
+      JwtAuthenticationToken authentication,
       @RequestParam(defaultValue = "30") int days) {
+    audit.record(
+        Actor.from(authentication).name(),
+        AuditAction.USAGE_EXPORTED,
+        "USAGE",
+        null,
+        AuditOutcome.SUCCESS,
+        "days=" + days);
     return ResponseEntity.ok()
         .header(
             HttpHeaders.CONTENT_DISPOSITION,
@@ -262,6 +307,98 @@ public class EnterpriseAdminController {
   }
 
   /**
+   * Creates a department.
+   *
+   * @param authentication validated bearer token
+   * @param request department name
+   */
+  @PostMapping("/org/departments")
+  @ResponseStatus(HttpStatus.CREATED)
+  public void createDepartment(
+      JwtAuthenticationToken authentication, @RequestBody OrgNameRequest request) {
+    enterprise.createDepartment(Actor.from(authentication).name(), request);
+  }
+
+  /**
+   * Renames a department and repoints its members.
+   *
+   * @param authentication validated bearer token
+   * @param department current department name
+   * @param request replacement name
+   */
+  @PatchMapping("/org/departments/{department}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void renameDepartment(
+      JwtAuthenticationToken authentication,
+      @PathVariable String department,
+      @RequestBody OrgNameRequest request) {
+    enterprise.renameDepartment(Actor.from(authentication).name(), department, request);
+  }
+
+  /**
+   * Removes a department and detaches its members.
+   *
+   * @param authentication validated bearer token
+   * @param department department name
+   */
+  @DeleteMapping("/org/departments/{department}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void deleteDepartment(
+      JwtAuthenticationToken authentication, @PathVariable String department) {
+    enterprise.deleteDepartment(Actor.from(authentication).name(), department);
+  }
+
+  /**
+   * Creates a team inside a department.
+   *
+   * @param authentication validated bearer token
+   * @param department department name
+   * @param request team name
+   */
+  @PostMapping("/org/departments/{department}/teams")
+  @ResponseStatus(HttpStatus.CREATED)
+  public void createTeam(
+      JwtAuthenticationToken authentication,
+      @PathVariable String department,
+      @RequestBody OrgNameRequest request) {
+    enterprise.createTeam(Actor.from(authentication).name(), department, request);
+  }
+
+  /**
+   * Renames a team and repoints its members.
+   *
+   * @param authentication validated bearer token
+   * @param department department name
+   * @param team current team name
+   * @param request replacement name
+   */
+  @PatchMapping("/org/departments/{department}/teams/{team}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void renameTeam(
+      JwtAuthenticationToken authentication,
+      @PathVariable String department,
+      @PathVariable String team,
+      @RequestBody OrgNameRequest request) {
+    enterprise.renameTeam(Actor.from(authentication).name(), department, team, request);
+  }
+
+  /**
+   * Removes a team and detaches its members.
+   *
+   * @param authentication validated bearer token
+   * @param department department name
+   * @param team team name
+   */
+  @DeleteMapping("/org/departments/{department}/teams/{team}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void deleteTeam(
+      JwtAuthenticationToken authentication,
+      @PathVariable String department,
+      @PathVariable String team) {
+    enterprise.deleteTeam(Actor.from(authentication).name(), department, team);
+  }
+
+  /**
    * Lists managed clients.
    *
    * @return clients and rollout policy
@@ -279,6 +416,17 @@ public class EnterpriseAdminController {
   @GetMapping("/quotas")
   public QuotaResponse quotas() {
     return enterprise.quotas();
+  }
+
+  /**
+   * Lists one month of per-account usage rows behind the quota dashboard.
+   *
+   * @param month `YYYY-MM`, defaulting to the current month when absent
+   * @return ledger rows and month totals
+   */
+  @GetMapping("/quotas/ledger")
+  public QuotaLedgerResponse quotaLedger(@RequestParam(defaultValue = "") String month) {
+    return enterprise.quotaLedger(month);
   }
 
   /**
@@ -372,7 +520,7 @@ public class EnterpriseAdminController {
   }
 
   /**
-   * Lists provider credential status without exposing values.
+   * Lists provider credential status with a masked hint instead of the stored value.
    *
    * @return one status per configured provider
    */
@@ -491,5 +639,45 @@ public class EnterpriseAdminController {
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void deletePlugin(JwtAuthenticationToken authentication, @PathVariable UUID id) {
     enterprise.deletePlugin(Actor.from(authentication).name(), id);
+  }
+
+  /**
+   * Uploads or replaces one plugin package for an existing catalog entry.
+   *
+   * @param authentication validated bearer token
+   * @param id catalog entry UUID
+   * @param file gzipped npm package
+   * @return the catalog entry returned to review
+   * @throws IOException when the uploaded package cannot be read
+   */
+  @PostMapping(value = "/plugins/{id}/artifact", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+  public PluginResponse uploadPluginArtifact(
+      JwtAuthenticationToken authentication,
+      @PathVariable UUID id,
+      @RequestParam("file") MultipartFile file)
+      throws IOException {
+    return enterprise.uploadPluginArtifact(
+        Actor.from(authentication).name(),
+        id,
+        file.getOriginalFilename(),
+        file.getContentType(),
+        file.getBytes());
+  }
+
+  /**
+   * Downloads one uploaded package so an administrator can review it before approval.
+   *
+   * @param id catalog entry UUID
+   * @return the uploaded gzipped package
+   */
+  @GetMapping("/plugins/{id}/artifact")
+  public ResponseEntity<byte[]> pluginArtifact(@PathVariable UUID id) {
+    PluginArtifactContent artifact = enterprise.pluginArtifact(id, false);
+    return ResponseEntity.ok()
+        .contentType(MediaType.parseMediaType(artifact.contentType()))
+        .header(
+            HttpHeaders.CONTENT_DISPOSITION,
+            ContentDisposition.attachment().filename(artifact.filename()).build().toString())
+        .body(artifact.content());
   }
 }
