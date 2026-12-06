@@ -45,13 +45,25 @@ const HTML_MIME = 'text/html; charset=utf-8'
 const MIME: Record<string, string> = {
   '.html': HTML_MIME,
   '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   // Launchers require an image Content-Type for the install icons.
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.ico': 'image/x-icon',
   '.json': 'application/json',
   '.map': 'application/json',
   '.webmanifest': 'application/manifest+json',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+  '.ttf': 'font/ttf',
+  '.otf': 'font/otf',
+  '.md': 'text/markdown; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8',
   // The packed VFS image. Served as its own bytes, never as a Content-Encoding:
   // the worker inflates the body itself, and a transport-level encoding would
   // leave it inflating an already-decoded archive.
@@ -92,7 +104,8 @@ async function serveStatic(
   request: Request, distRoot: string, distIndex: string,
   renderIndex?: (html: string) => string,
 ): Promise<Response> {
-  const target = resolve(normalize(join(distRoot, decodeURIComponent(new URL(request.url).pathname))))
+  const pathname = decodeURIComponent(new URL(request.url).pathname)
+  const target = resolve(normalize(join(distRoot, pathname)))
   // Traversal rejection: the target must be distRoot itself (`/`) or stay under
   // it. `sep`, not '/': resolve() emits backslash paths on Windows, where a '/'
   // suffix would reject every legitimate subpath as traversal.
@@ -106,11 +119,13 @@ async function serveStatic(
       body = renderIndex(html)
       headers = { 'content-type': HTML_MIME }
     } else {
-      body = await readFile(target)
+      const file = await readDistFile(target, pathname)
+      if (file === undefined) return new Response(null, { status: 404 })
+      body = file.body
       // Weak: gzip changes the transferred bytes.
       const cache = { 'cache-control': 'no-cache', etag: `W/"${createHash('sha1').update(body).digest('base64url')}"` }
       if (request.headers.get('if-none-match') === cache.etag) return new Response(null, { status: 304, headers: cache })
-      headers = { 'content-type': MIME[extname(target)] ?? 'application/octet-stream', ...cache }
+      headers = { 'content-type': MIME[extname(file.path)] ?? 'application/octet-stream', ...cache }
     }
   } catch (error) {
     // Only absent or non-file targets are 404; other filesystem failures reach
@@ -120,6 +135,34 @@ async function serveStatic(
   }
   if (request.method === 'HEAD') return new Response(null, { status: 200, headers })
   return new Response(typeof body === 'string' ? body : bytesBody(body), { status: 200, headers })
+}
+
+/** Documentation pages use clean URLs and directory indexes, unlike the SPA entry. */
+const DOCS_ROOT = '/docs'
+
+/**
+ * Read one static file, resolving the embedded documentation's clean URLs.
+ * @param target - resolved request target under the dist root.
+ * @param pathname - decoded request path selecting the documentation fallbacks.
+ * @returns the file path and bytes, or undefined when every candidate is absent.
+ */
+async function readDistFile(
+  target: string, pathname: string,
+): Promise<{ path: string; body: Uint8Array<ArrayBuffer> } | undefined> {
+  const candidates = [target]
+  const docs = pathname === DOCS_ROOT || pathname.startsWith(`${DOCS_ROOT}/`)
+  if (docs) {
+    if (pathname === DOCS_ROOT || pathname.endsWith('/')) candidates.push(join(target, 'index.html'))
+    else if (extname(target) === '') candidates.push(`${target}.html`, join(target, 'index.html'))
+  }
+  for (const candidate of candidates) {
+    try {
+      return { path: candidate, body: await readFile(candidate) }
+    } catch (error) {
+      if (!STATIC_MISS_CODES.has((error as NodeJS.ErrnoException).code)) throw error
+    }
+  }
+  return undefined
 }
 
 /**

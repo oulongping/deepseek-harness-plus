@@ -65,6 +65,11 @@ async function loadComposition(): Promise<Context> {
   await writeFile(join(dist, 'blob.bin'), 'BLOB')
   await writeFile(join(dist, 'manifest.webmanifest'), '{}')
   await writeFile(join(dist, 'icon-192.png'), 'PNG')
+  await mkdir(join(dist, 'docs', 'guide'), { recursive: true })
+  await writeFile(join(dist, 'docs/index.html'), '<body>docs home</body>')
+  await writeFile(join(dist, 'docs/guide/index.html'), '<body>guide index</body>')
+  await writeFile(join(dist, 'docs/guide/quickstart.html'), '<body>quickstart</body>')
+  await writeFile(join(dist, 'docs/guide/font.woff2'), 'FONT')
   await mkdir(join(dist, 'empty'))
   const configPath = join(root, 'cordis.yml')
   await writeFile(configPath, [
@@ -164,6 +169,18 @@ describe('real Loader composition', () => {
     })
     // The install icons are images; a launcher must not receive them as octet-stream.
     expect(await request(port, '/icon-192.png')).toMatchObject({ status: 200, type: 'image/png', body: 'PNG' })
+    // Embedded documentation uses clean URLs and directory indexes without Host authentication.
+    expect(await request(port, '/docs')).toMatchObject({
+      status: 200, type: 'text/html; charset=utf-8', body: '<body>docs home</body>',
+    })
+    expect(await request(port, '/docs/guide/')).toMatchObject({
+      status: 200, type: 'text/html; charset=utf-8', body: '<body>guide index</body>',
+    })
+    expect(await request(port, '/docs/guide/quickstart')).toMatchObject({
+      status: 200, type: 'text/html; charset=utf-8', body: '<body>quickstart</body>',
+    })
+    expect(await request(port, '/docs/guide/font.woff2')).toMatchObject({ status: 200, type: 'font/woff2', body: 'FONT' })
+    expect((await request(port, '/docs/guide/missing')).status).toBe(404)
     expect(await request(port, '/app.js', { method: 'HEAD' })).toEqual({
       status: 200,
       type: 'text/javascript; charset=utf-8',

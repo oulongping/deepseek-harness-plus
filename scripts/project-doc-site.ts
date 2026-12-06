@@ -332,7 +332,10 @@ export interface ProjectionContext {
 }
 
 function defaultProjectionContext(): ProjectionContext {
-  return { pages: docsPages, repoRoot: root, repositoryRef: resolveRepositoryRef(process.env) }
+  const pages = process.env.DOCS_LOCALE === 'zh'
+    ? docsPages.filter(page => page.locale === 'root')
+    : docsPages
+  return { pages, repoRoot: root, repositoryRef: resolveRepositoryRef(process.env) }
 }
 
 /**

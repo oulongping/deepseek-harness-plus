@@ -142,6 +142,8 @@ pnpm run build:web
 
 `build:artifacts` 会生成 `lib/`、Client 浏览器 bundle 和 `apps/web/dist`；`start:web` 直接使用这些产物。`dev:web` 会先执行 `build:artifacts`，再启动 Web 并持续重建浏览器端 bundle。
 
+产品文档已内嵌到 Web 与 Desktop 产物：`build:web` 会先以 `/docs/` 为基路径构建中文文档站到 `apps/web/public/docs`，再复制成 `apps/web/dist/docs`；Desktop 复用同一份 `dist`，通过 `dsh-app://app/docs/...` 本地加载，不需要访问公网。修改 `docs/` 或 `website/` 后，必须重新执行 `pnpm run build:web`（或 `pnpm run build` / `pnpm run build:artifacts`），然后重启 DSH Web 或重新打包 Desktop；`apps/web/public/docs` 是生成目录，不提交到 Git。部署后可在设置页打开「产品文档」，或直接访问 `${DSH_WEB_URL}/docs/guide/quickstart` 验证。
+
 如果修改了 `packages/account/enterprise-auth` 源码，需要重新构建该包或执行 `pnpm run build:artifacts`，然后重启 DSH Web 进程；profile 配置改动则可由运行中的 Web 热加载。
 
 ### 4.4 Desktop 客户端打包（可选）

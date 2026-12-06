@@ -108,6 +108,8 @@ export class RepositoryCleaner {
     await this.addIfPresent(targets, join(this.root, 'apps/desktop/.desktop-build'), canonicalRoot)
     // The CLI package's documentation copy: `prepack` writes it, `postpack` removes it.
     await this.addIfPresent(targets, join(this.root, 'apps/cli/docs'), canonicalRoot)
+    // The embedded product documentation copied into the Web frontend's public assets.
+    await this.addIfPresent(targets, join(this.root, 'apps/web/public/docs'), canonicalRoot)
 
     // These checks cover legacy root-level incremental state emitted by older configs.
     await this.addIfPresent(targets, join(this.root, '.typecheck'), canonicalRoot)

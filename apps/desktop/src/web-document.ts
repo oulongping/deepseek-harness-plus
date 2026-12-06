@@ -4,10 +4,43 @@ import { extname, resolve, sep } from 'node:path'
 
 const MIME: Readonly<Record<string, string>> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json',
-  '.woff2': 'font/woff2', '.png': 'image/png', '.ico': 'image/x-icon',
+  '.map': 'application/json', '.webmanifest': 'application/manifest+json',
+  '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.otf': 'font/otf',
+  '.png': 'image/png', '.ico': 'image/x-icon', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp', '.gif': 'image/gif',
+  '.md': 'text/markdown; charset=utf-8', '.txt': 'text/plain; charset=utf-8',
 }
+const DOCS_ROOT = '/docs'
 const BOOT = '<script>globalThis.__DSH_BOOT_READY__ = Promise.withResolvers()</script>'
+
+/**
+ * Read the application-owned file for one request, resolving the embedded
+ * documentation's clean URLs and directory indexes.
+ * @param target - resolved request target under the application root.
+ * @param pathname - decoded request path selecting the documentation fallbacks.
+ * @returns the file path and bytes, or undefined when every candidate is absent.
+ */
+async function readApplicationFile(
+  target: string, pathname: string,
+): Promise<{ path: string; body: Buffer } | undefined> {
+  const candidates = [target]
+  const docs = pathname === DOCS_ROOT || pathname.startsWith(`${DOCS_ROOT}/`)
+  if (docs) {
+    if (pathname === DOCS_ROOT || pathname.endsWith('/')) candidates.push(resolve(target, 'index.html'))
+    else if (extname(target) === '') candidates.push(`${target}.html`, resolve(target, 'index.html'))
+  }
+  for (const candidate of candidates) {
+    try {
+      return { path: candidate, body: await readFile(candidate) }
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code
+      if (code !== 'ENOENT' && code !== 'EISDIR') throw error
+    }
+  }
+  return undefined
+}
 
 /**
  * Read an application-owned static asset; the index waits for asynchronous Host injections.
@@ -23,15 +56,12 @@ export async function serveWebDocument(request: Request, root: string): Promise<
   const target = resolve(root, '.' + (pathname === '/' ? '/index.html' : pathname))
   const directory = resolve(root)
   if (!target.startsWith(directory + sep)) return new Response(null, { status: 403 })
-  let body: Buffer
-  try { body = await readFile(target) } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return new Response(null, { status: 404 })
-    throw error
-  }
+  const file = await readApplicationFile(target, pathname)
+  if (file === undefined) return new Response(null, { status: 404 })
   const content = pathname === '/' || pathname === '/index.html'
-    ? body.toString().replace('<head>', '<head>' + BOOT) : new Uint8Array(body)
+    ? file.body.toString().replace('<head>', '<head>' + BOOT) : new Uint8Array(file.body)
   return new Response(request.method === 'HEAD' ? null : content, {
-    headers: { 'content-type': MIME[extname(target)] ?? 'application/octet-stream' },
+    headers: { 'content-type': MIME[extname(file.path)] ?? 'application/octet-stream' },
   })
 }
 

@@ -311,34 +311,36 @@ export default withMermaid({
         skipToContentLabel: '跳至内容',
       },
     },
-    en: {
-      label: 'English',
-      lang: 'en-US',
-      link: '/en/',
-      themeConfig: {
-        siteTitle: siteTitle('Preview'),
-        nav: [
-          { text: 'Guide', link: landingLink('en', guideModules.en.guide), activeMatch: '^/en/guide/' },
-          ...moduleNav('en'),
-        ],
-        sidebar: {
-          '/en/guide/': guideSidebar('en'),
-          '/en/develop/': sidebar('en', 'en-develop'),
-          '/en/reference/': sidebar('en', 'en-reference'),
-        },
-        editLink: {
-          pattern: ({ frontmatter }: PageData) => {
-            const data: unknown = frontmatter
-            const editSource: unknown = typeof data === 'object' && data !== null ? Reflect.get(data, 'editSource') : undefined
-            if (typeof editSource !== 'string') throw new Error('Projected documentation page has no editSource frontmatter.')
-            return `https://github.com/deepseek-ai/deepseek-harness/edit/master/${editSource}`
+    ...(process.env.DOCS_LOCALE === 'zh' ? {} : {
+      en: {
+        label: 'English',
+        lang: 'en-US',
+        link: '/en/',
+        themeConfig: {
+          siteTitle: siteTitle('Preview'),
+          nav: [
+            { text: 'Guide', link: landingLink('en', guideModules.en.guide), activeMatch: '^/en/guide/' },
+            ...moduleNav('en'),
+          ],
+          sidebar: {
+            '/en/guide/': guideSidebar('en'),
+            '/en/develop/': sidebar('en', 'en-develop'),
+            '/en/reference/': sidebar('en', 'en-reference'),
           },
-          text: 'Edit this page on GitHub',
+          editLink: {
+            pattern: ({ frontmatter }: PageData) => {
+              const data: unknown = frontmatter
+              const editSource: unknown = typeof data === 'object' && data !== null ? Reflect.get(data, 'editSource') : undefined
+              if (typeof editSource !== 'string') throw new Error('Projected documentation page has no editSource frontmatter.')
+              return `https://github.com/deepseek-ai/deepseek-harness/edit/master/${editSource}`
+            },
+            text: 'Edit this page on GitHub',
+          },
+          outline: { label: 'On this page' },
+          docFooter: { prev: 'Previous', next: 'Next' },
         },
-        outline: { label: 'On this page' },
-        docFooter: { prev: 'Previous', next: 'Next' },
       },
-    },
+    }),
   },
   vite: {
     // `srcDir` puts the Vite root inside the disposable generated tree, whose
