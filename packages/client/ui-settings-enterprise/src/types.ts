@@ -1,0 +1,225 @@
+/**
+ * Enterprise policy values a private deployment returns to its DSH clients,
+ * normalized at the Host wire boundary so the browser renders only complete
+ * records.
+ * @module @deepseek-ai/dsh-client-ui-settings-enterprise/src/types
+ */
+
+/** Signed-in account the deployment policy applies to. */
+export interface EnterpriseIdentity {
+  /** Verified subject identifier. */
+  readonly subject: string
+  /** Display name, when the deployment provides one. */
+  readonly name: string | undefined
+  /** Email address, when the deployment provides one. */
+  readonly email: string | undefined
+}
+
+/** One model the deployment allows clients to select. */
+export interface EnterprisePolicyModel {
+  /** Provider-owned model id. */
+  readonly id: string
+  /** Display name. */
+  readonly name: string
+  /** Provider label. */
+  readonly provider: string
+  /** Context window in tokens, or zero when the deployment does not publish one. */
+  readonly contextWindow: number
+  /** Advertised capabilities in display order. */
+  readonly capabilities: readonly string[]
+}
+
+/** Distribution level the administrator assigns to one approved enterprise plugin. */
+export type EnterprisePluginDistribution = 'REQUIRED' | 'RECOMMENDED' | 'OPTIONAL'
+
+/** One approved enterprise plugin the deployment distributes to this account. */
+export interface EnterprisePlugin {
+  /** npm package name. */
+  readonly name: string
+  /** Display title. */
+  readonly title: string
+  /** One-line description. */
+  readonly description: string
+  /** Approved version. */
+  readonly version: string
+  /** Install spec accepted by the plugin installer. */
+  readonly spec: string
+  /** Whether the plugin is required, recommended, or optional. */
+  readonly distribution: EnterprisePluginDistribution
+}
+
+/** Installation state of one distributed plugin in this profile. */
+export interface EnterprisePluginState {
+  /** npm package name. */
+  readonly name: string
+  /** Whether the profile declares the package. */
+  readonly installed: boolean
+  /** Whether the bundle is enabled in this profile. */
+  readonly enabled: boolean
+  /** Installed version, empty when the package is absent. */
+  readonly version: string
+}
+
+/** Behavior the deployment requires from its clients. */
+export interface EnterpriseClientPolicy {
+  /** Lowest accepted client version. */
+  readonly minVersion: string
+  /** Update channel clients follow. */
+  readonly updateChannel: string
+  /** Whether clients report usage to the deployment. */
+  readonly telemetryEnabled: boolean
+  /** Platform identifiers the deployment accepts. */
+  readonly allowedPlatforms: readonly string[]
+  /** Whether custom model endpoints may reach public networks. */
+  readonly allowExternalEndpoints: boolean
+}
+
+/** One client-policy requirement an installation does not meet. */
+export type EnterpriseComplianceIssue = 'version' | 'platform' | 'update'
+
+/** Whether this installation meets the deployment's client policy. */
+export interface EnterpriseCompliance {
+  /** True when no requirement is unmet. */
+  readonly compliant: boolean
+  /** Unmet requirements in reporting order. */
+  readonly issues: readonly EnterpriseComplianceIssue[]
+  /** Reported platform label. */
+  readonly platform: string
+  /** Reported client version, empty when the launcher provides none. */
+  readonly version: string
+  /** Required minimum version, empty when the deployment sets none. */
+  readonly minVersion: string
+}
+
+/** The update the deployment publishes for the selected channel. */
+export interface EnterpriseUpdate {
+  /** Channel this update was published on. */
+  readonly channel: string
+  /** Published version. */
+  readonly version: string
+  /** Rollout percentage from 0 to 100. */
+  readonly rolloutPercent: number
+  /** Whether the update is required. */
+  readonly mandatory: boolean
+  /** Whether rollout is paused. */
+  readonly paused: boolean
+  /** Publication date as `YYYY-MM-DD`, absent before the administrator publishes. */
+  readonly publishedAt: string | null
+  /** Date by which a required update must be installed, when one is set. */
+  readonly deadline: string | null
+  /** Release notes. */
+  readonly notes: string
+  /** Detailed release items in display order. */
+  readonly releaseNotes: readonly string[]
+  /** Whether this installation falls inside the published rollout. */
+  readonly eligible: boolean
+}
+
+/** Monthly allowance and this month's usage. */
+export interface EnterpriseQuota {
+  /** Token allowance for the current month; zero means unlimited. */
+  readonly monthlyTokens: number
+  /** Cost allowance for the current month; zero means unlimited. */
+  readonly monthlyCost: number
+  /** Tokens used this month. */
+  readonly usedTokens: number
+  /** Cost used this month. */
+  readonly usedCost: number
+  /** Whether this month's usage reached either allowance. */
+  readonly overLimit: boolean
+  /** Action the deployment applies after the allowance is exhausted: `WARN`, `BLOCK`, or `DEGRADE`. */
+  readonly overLimitAction: string
+  /** Model clients should fall back to when the action is `DEGRADE`. */
+  readonly degradeModel: string
+}
+
+/** Complete policy snapshot the Host read from the deployment. */
+export interface EnterprisePolicySnapshot {
+  /** Unix milliseconds when the Host read this policy. */
+  readonly fetchedAt: number
+  /** Version the deployment assigns to this policy document; empty when it publishes none. */
+  readonly policyVersion: string
+  /** Account the policy applies to. */
+  readonly identity: EnterpriseIdentity
+  /** Organization display name. */
+  readonly organization: string
+  /** Models the deployment allows. */
+  readonly models: readonly EnterprisePolicyModel[]
+  /** Model the deployment selects for new sessions. */
+  readonly defaultModel: string
+  /** Reasoning effort the deployment selects. */
+  readonly reasoningEffort: string
+  /** Required client behavior. */
+  readonly clientPolicy: EnterpriseClientPolicy
+  /** Published update for the selected channel, when the deployment publishes one. */
+  readonly update: EnterpriseUpdate | null
+  /** Monthly allowance and usage. */
+  readonly quota: EnterpriseQuota
+  /** Whether clients may add local models beside the deployment catalog. */
+  readonly allowCustomModels: boolean
+  /** Private plugin-market index the deployment publishes, when any. */
+  readonly pluginIndexUrl: string | null
+  /** Approved enterprise plugins the deployment distributes to this account. */
+  readonly plugins: readonly EnterprisePlugin[]
+}
+
+/** One day of this installation's local model usage. */
+export interface EnterpriseUsageDay {
+  /** Calendar date as `YYYY-MM-DD`. */
+  readonly date: string
+  /** Input and output tokens settled that day. */
+  readonly tokens: number
+}
+
+/** One model's usage accumulated by this installation this month. */
+export interface EnterpriseUsageModel {
+  /** Provider-owned model id. */
+  readonly model: string
+  /** Input and output tokens settled this month. */
+  readonly tokens: number
+  /** Settled model calls this month. */
+  readonly requests: number
+}
+
+/** Usage this installation observed locally, independent of accepted reports. */
+export interface EnterpriseLocalUsage {
+  /** Tokens settled today. */
+  readonly todayTokens: number
+  /** Tokens settled this month. */
+  readonly monthTokens: number
+  /** Per-model totals this month, ordered by tokens descending. */
+  readonly models: readonly EnterpriseUsageModel[]
+  /** The last seven calendar days, oldest first. */
+  readonly days: readonly EnterpriseUsageDay[]
+  /** Unix milliseconds of the last accepted usage report, absent when none was accepted. */
+  readonly lastReportedAt: number | null
+}
+
+/** This installation as reported to the deployment. */
+export interface EnterpriseDevice {
+  /** Durable installation identifier. */
+  readonly id: string
+  /** Host name shown in the console. */
+  readonly name: string
+  /** Operating-system family. */
+  readonly platform: string
+  /** Processor architecture. */
+  readonly arch: string
+}
+
+/** Answer of the Host policy route. */
+export type EnterprisePolicyResponse =
+  | {
+    readonly status: 'ready'
+    readonly policy: EnterprisePolicySnapshot
+    /** Whether this installation meets the policy's client requirements. */
+    readonly compliance: EnterpriseCompliance
+    /** This installation's identity and machine facts. */
+    readonly device: EnterpriseDevice
+    /** Installation state of each distributed plugin in this profile. */
+    readonly pluginStates: readonly EnterprisePluginState[]
+    /** Usage this installation observed locally. */
+    readonly localUsage: EnterpriseLocalUsage
+  }
+  /** No policy is available; `reason` names the classified failure for operators. */
+  | { readonly status: 'unavailable'; readonly reason?: string }

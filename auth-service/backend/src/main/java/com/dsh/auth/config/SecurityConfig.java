@@ -1,7 +1,10 @@
 package com.dsh.auth.config;
 
 import com.dsh.auth.audit.AuditLogoutHandler;
+import com.dsh.auth.enterprise.AdminPermissionFilter;
+import com.dsh.auth.enterprise.EnterpriseRoleService;
 import com.dsh.auth.security.AccountStatusFilter;
+import com.dsh.auth.user.UserRepository;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -22,6 +25,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.server.authorization.config.annotation.web.configurers.OAuth2AuthorizationServerConfigurer;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
+import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver;
+import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 import org.springframework.security.web.context.SecurityContextHolderFilter;
@@ -51,6 +56,42 @@ public class SecurityConfig {
     DelegatingPasswordEncoder encoder = new DelegatingPasswordEncoder("argon2", encoders);
     encoder.setDefaultPasswordEncoderForMatches(encoders.get("bcrypt"));
     return encoder;
+  }
+
+  /**
+   * Resolves a bearer token from the standard header or, for the enterprise model
+   * gateway, the Anthropic-style {@code x-api-key} header.
+   *
+   * @return bearer token resolver
+   */
+  @Bean
+  public BearerTokenResolver bearerTokenResolver() {
+    DefaultBearerTokenResolver authorization = new DefaultBearerTokenResolver();
+    return request -> {
+      String token = authorization.resolve(request);
+      if (token != null) {
+        return token;
+      }
+      String apiKey = request.getHeader("x-api-key");
+      return apiKey == null || apiKey.isBlank() ? null : apiKey;
+    };
+  }
+
+  /**
+   * Admits SCIM requests to the controller, which verifies its own opaque bearer token. This chain
+   * must run before the resource-server chain so an opaque SCIM token is never decoded as a JWT.
+   *
+   * @param http security builder for this chain
+   * @return SCIM filter chain
+   * @throws Exception when the chain cannot be built
+   */
+  @Bean
+  @Order(0)
+  public SecurityFilterChain scimSecurityFilterChain(HttpSecurity http) throws Exception {
+    http.securityMatcher("/scim/**")
+        .csrf(csrf -> csrf.disable())
+        .authorizeHttpRequests(authorize -> authorize.anyRequest().permitAll());
+    return http.build();
   }
 
   /**
@@ -107,10 +148,13 @@ public class SecurityConfig {
       CorsConfigurationSource corsConfigurationSource,
       AccountStatusFilter accountStatusFilter,
       AuditLogoutHandler auditLogoutHandler,
-      JwtAuthenticationConverter jwtAuthenticationConverter)
+      JwtAuthenticationConverter jwtAuthenticationConverter,
+      BearerTokenResolver bearerTokenResolver,
+      UserRepository users,
+      EnterpriseRoleService roles)
       throws Exception {
     http.cors(cors -> cors.configurationSource(corsConfigurationSource))
-        .csrf(csrf -> csrf.ignoringRequestMatchers("/api/admin/**"))
+        .csrf(csrf -> csrf.ignoringRequestMatchers("/api/admin/**", "/api/enterprise/**", "/scim/**"))
         .authorizeHttpRequests(
             authorize ->
                 authorize
@@ -122,10 +166,12 @@ public class SecurityConfig {
                         "/favicon.ico",
                         "/actuator/health",
                         "/actuator/health/**",
-                        "/actuator/info")
+                        "/actuator/info",
+                        "/api/enterprise/plugin-market/index.json",
+                        "/scim/**")
                     .permitAll()
                     .requestMatchers("/api/admin/**")
-                    .hasAuthority("ROLE_ADMIN")
+                    .authenticated()
                     .anyRequest()
                     .authenticated())
         .formLogin(
@@ -141,7 +187,12 @@ public class SecurityConfig {
                     .logoutSuccessUrl("/login?logout"))
         .oauth2ResourceServer(
             resourceServer ->
-                resourceServer.jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter)))
+                resourceServer
+                    .bearerTokenResolver(bearerTokenResolver)
+                    .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter)))
+        .addFilterAfter(
+            new AdminPermissionFilter(users, roles),
+            org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter.class)
         .addFilterAfter(accountStatusFilter, SecurityContextHolderFilter.class);
 
     return http.build();

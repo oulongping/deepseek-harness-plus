@@ -132,8 +132,8 @@ Function un.CleanData
   StrCpy $UnTarget "$APPDATA\${PRODUCT_FILENAME}"
   Call un.RemoveData
   !ifdef APP_PACKAGE_NAME
-    ; Electron derives user data from the package name; a scoped name nests it one directory deeper.
-    StrCpy $UnTarget "$APPDATA\${APP_PACKAGE_NAME}"
+    ; The packaged manifest carries the Plus product name, which Electron uses for its userData directory.
+    StrCpy $UnTarget "$APPDATA\${PRODUCT_NAME}"
     Call un.RemoveData
     System::Call '$PLUGINSDIR\window-frame.dll::UninstallRemoveEmptyParents(w "$UnTarget", w "$APPDATA") ?c'
   !endif
@@ -143,8 +143,8 @@ FunctionEnd
 
 ; Upgrade replacement retains integrations; KEEP_APP_DATA controls only user data.
 !define /ifndef DSH_COMMAND_ENVIRONMENT_KEY "Environment"
-!define /ifndef DSH_COMMAND_OWNER_KEY "Software\DeepSeekHarness\Command"
-!define /ifndef DSH_PROTOCOL_KEY "Software\Classes\dsh"
+!define /ifndef DSH_COMMAND_OWNER_KEY "Software\DeepSeekHarnessPlus\Command"
+!define /ifndef DSH_PROTOCOL_KEY "Software\Classes\dsh-plus"
 !define /ifndef DSH_COMMAND_MUTEX "default"
 Function un.CleanRegistration
   ${If} ${isUpdated}

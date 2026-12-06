@@ -1,0 +1,224 @@
+# DSH 认证服务
+
+[English](README.md) | 中文
+
+私有化部署用的独立身份服务：本地账号登录、OpenID Connect 授权服务器、账号与 DSH 实例绑定、管理控制台和审计日志。DSH Host 侧对应的插件是 [`@deepseek-ai/dsh-enterprise-auth`](../packages/account/enterprise-auth/README.zh.md)，协议约定见 [enterprise-auth 子系统](../docs/subsystems/enterprise-auth.zh.md)。
+
+从编译、配置、启动到访问，以及管理端、账号服务、DSH Web 和客户端打包的完整流程，见 [DEPLOYMENT.md](DEPLOYMENT.md)。
+
+## 技术栈
+
+- 后端：JDK 21、Spring Boot 3.4.6、Spring Authorization Server 1.4、Spring Security、Spring Data JPA、Flyway、PostgreSQL 16
+- 前端：Vue 3、Vue Router、TypeScript、Vite
+- 密码：Argon2id（历史 bcrypt 密码仍可校验）
+- 客户端：`dsh-web` 机密客户端（authorization code + PKCE + refresh token）；`dsh-admin` 公共 SPA 客户端（PKCE）
+
+## 目录结构
+
+```text
+auth-service/
+  backend/
+  admin-web/
+  docker-compose.yml
+  .env.example
+  DEPLOYMENT.md
+```
+
+## 协议能力
+
+| 端点 | 说明 |
+|---|---|
+| `/.well-known/openid-configuration` | OIDC 发现文档 |
+| `/oauth2/authorize` | 授权码 + PKCE S256 |
+| `/oauth2/token` | 授权码兑换、刷新令牌轮换 |
+| `/oauth2/jwks` | RSA 签名公钥 |
+| `/userinfo` | OIDC UserInfo |
+| `/connect/logout` | RP-Initiated Logout |
+
+ID Token 与 Access Token 都会写入：
+
+- `sub`：账号 UUID，对应 DSH Host 的 `expectedSubject`
+- `dsh_instance`：账号绑定的实例标识，对应 DSH Host 的 `audience`
+- `preferred_username`、`name`、`email`、`roles`
+
+`roles` 通过控制台中的角色定义管理 API 鉴权：`ADMIN` 拥有全部权限，自定义角色拥有其配置的权限 ID 与数据范围。管理过滤器在每次请求时从数据库读取角色，因此权限变更无需重新签发令牌；请求 `admin` scope 本身不代表有管理权限。
+
+## 快速开始（Docker Compose）
+
+```sh
+cd auth-service
+cp .env.example .env
+docker compose up --build
+```
+
+- 管理控制台：<http://localhost:5173>
+- 认证服务：<http://localhost:8080>
+- 首次启动使用 `AUTH_ADMIN_USERNAME` / `AUTH_ADMIN_PASSWORD` 创建管理员；账号已存在时不会覆盖密码。
+
+## 本地开发
+
+启动 PostgreSQL（默认映射到宿主机 `55432`，避免与本机已有的 5432 冲突）：
+
+```sh
+cd auth-service
+docker compose up -d postgres
+```
+
+启动后端（需要 JDK 21；默认连接 `localhost:55432/dsh_auth`）：
+
+```sh
+cd auth-service/backend
+export JAVA_HOME=$(/usr/libexec/java_home -v 21)   # macOS
+mvn spring-boot:run
+```
+
+启动管理控制台：
+
+```sh
+cd auth-service/admin-web
+npm install
+cp .env.example .env
+npm run dev
+```
+
+默认配置假定：
+
+- issuer / API：`http://localhost:8080`
+- 管理控制台：`http://localhost:5173`
+- `dsh-web` 回调：`http://localhost:8787/auth/callback`（本地 Web：`http://localhost:3080/auth/callback`；Desktop：`http://localhost:3090/auth/callback`）
+
+本地联调时必须让 DSH Web 与认证服务使用同一个站点名。DSH Host 的连接层会拒绝 `Sec-Fetch-Site: cross-site` 的回调：如果认证服务是 `http://localhost:8080`，就用 `http://localhost:3080` 打开 DSH Web，并把 `http://localhost:3080/auth/callback` 注册为 `dsh-web` 的回调。混用 `localhost` 与 `127.0.0.1` 会在回调处得到 `403 forbidden`。
+
+如地址不同，需要同时修改后端环境变量（`AUTH_ISSUER`、回调白名单、`ADMIN_CONSOLE_ORIGINS`）和前端 `.env`。
+
+## 创建用户并接入 DSH Host
+
+1. 用管理员登录管理控制台，在「用户」中新建账号。
+2. 填写「DSH 实例标识」，例如 `dsh:instance-alice`。每个实例只能绑定一个账号；该值必须与 Host 配置的 `audience` 完全一致。
+3. 在编辑弹窗中查看账号的「主体标识」（UUID），填入 Host 的 `expectedSubject`。
+4. 在 DSH 私有化 profile 中配置：
+
+```yaml
+- id: enterprise-auth
+  name: '@deepseek-ai/dsh-enterprise-auth'
+  config:
+    issuer: https://auth.example.com
+    clientId: dsh-web
+    clientSecret: !!js process.env.DSH_OIDC_CLIENT_SECRET
+    redirectUri: https://dsh-alice.example.com/auth/callback
+    audience: dsh:instance-alice
+    expectedSubject: 6f1c2f6e-7d8a-4a3e-9d2f-2f1c8a7b6e54
+    inferenceCredential: DSH_LLM_TOKEN
+```
+
+`redirectUri` 必须出现在后端 `DSH_OIDC_REDIRECT_URIS` 中；`clientSecret` 必须与 `DSH_OIDC_CLIENT_SECRET` 一致。一个用户一个 Host，实例标识与主体标识共同阻止令牌跨用户、跨实例使用。
+
+## 管理 API
+
+所有接口要求 `Authorization: Bearer <access_token>`；账号角色需授予对应模块权限（`org`、`roles`、`clients`、`updates`、`plugins`、`models`、`quota`、`usage`、`audit` 或 `settings`）。`ADMIN` 授予全部权限。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/admin/me` | 当前管理员 |
+| GET | `/api/admin/users?query=&page=&size=` | 用户列表 |
+| POST | `/api/admin/users` | 创建用户 |
+| GET | `/api/admin/users/{id}` | 用户详情 |
+| PATCH | `/api/admin/users/{id}` | 更新资料、角色、实例、状态 |
+| POST | `/api/admin/users/{id}/reset-password` | 重置密码并撤销授权 |
+| POST | `/api/admin/users/{id}/revoke-sessions` | 撤销刷新令牌与授权 |
+| DELETE | `/api/admin/users/{id}` | 删除用户 |
+| GET | `/api/admin/instances` | 账号与实例绑定列表 |
+| GET | `/api/admin/audit?page=&size=&query=&action=&outcome=` | 带筛选的审计记录 |
+| GET | `/api/admin/audit/export` | 导出匹配的最近审计记录为 CSV |
+| GET | `/api/admin/enterprise/overview` | 企业概览 |
+| GET | `/api/admin/enterprise/usage?days=` | 使用分析 |
+| GET | `/api/admin/enterprise/usage/export?days=` | 用量汇总、每日、模型与部门明细 CSV |
+| GET | `/api/admin/enterprise/usage/reconciliation?days=` | 自定义模型本地与已上报用量对账 |
+| GET | `/api/admin/enterprise/roles` | 角色与权限 |
+| GET | `/api/admin/enterprise/roles/definitions` | 内置与自定义角色及权限目录 |
+| POST / PUT / DELETE | `/api/admin/enterprise/roles[/{id}]` | 创建、替换或删除自定义角色 |
+| GET | `/api/admin/enterprise/org` | 部门与团队聚合 |
+| GET | `/api/admin/enterprise/org/members` | 成员归属列表 |
+| PATCH | `/api/admin/enterprise/users/{id}/org` | 更新成员的部门与团队 |
+| GET | `/api/admin/enterprise/scim` | SCIM 令牌状态、地址与最近同步 |
+| POST | `/api/admin/enterprise/scim/token` | 轮换 SCIM Bearer 令牌，仅显示一次 |
+| GET | `/api/admin/enterprise/clients` | 客户端与客户端策略 |
+| GET | `/api/admin/enterprise/quotas` | 成员额度与本月用量 |
+| PUT | `/api/admin/enterprise/quotas/{userId}` | 更新成员额度 |
+| GET | `/api/admin/enterprise/quotas/orgs` | 部门额度与本月用量 |
+| PUT | `/api/admin/enterprise/quotas/orgs/{department}` | 更新部门额度与超额动作 |
+| GET | `/api/admin/enterprise/updates/history` | 已发布版本历史 |
+| GET | `/api/admin/enterprise/updates/rollout` | 部门灰度批次与发布前检查 |
+| POST | `/api/admin/enterprise/updates/publish` | 记录发布并设为通道当前版本 |
+| POST | `/api/admin/enterprise/updates/{id}/rollback` | 将通道回滚到已记录版本 |
+| GET / POST | `/api/admin/enterprise/plugins` | 私有市场插件列表 / 新增 |
+| PUT / DELETE | `/api/admin/enterprise/plugins/{id}` | 修改 / 删除插件 |
+| GET / PUT | `/api/admin/enterprise/config` | 供应商、模型目录与范围、更新、系统、客户端策略与额度 |
+| GET | `/api/admin/enterprise/providers/credentials` | 供应商密钥状态，不返回值 |
+| PUT / DELETE | `/api/admin/enterprise/providers/{id}/credential` | 保存或清除单个供应商的上游密钥 |
+| GET | `/api/admin/enterprise/providers/health` | 供应商连通性、HTTP 状态与延迟 |
+| POST | `/api/admin/enterprise/webhook/test` | 向配置的 Webhook 发送测试事件 |
+| GET | `/api/admin/enterprise/license` | 许可证主体、到期、席位与状态 |
+
+限制：管理员不能禁用、删除自己，也不能移除自己的 `ADMIN` 角色。
+
+## SCIM 目录接口
+
+控制台在“组织与成员”中签发 Bearer 令牌，服务端只保存其 SHA-256 哈希。身份提供商使用该令牌调用 `/scim/v2/ServiceProviderConfig`、`/scim/v2/Users` 与 `/scim/v2/Groups`。`Groups.displayName` 映射为部门，组成员会获得该部门；用户注销时禁用账号而不是删除历史。列表筛选支持 `userName eq "..."` 与 `externalId eq "..."`。
+
+## 客户端接口
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/enterprise/config` | 当前账号的模型白名单、额度、发布元数据、私有市场索引地址与策略版本 |
+| POST | `/api/enterprise/heartbeat` | 注册客户端安装并确认已应用的策略版本 |
+| POST | `/api/enterprise/usage` | 上报模型用量；`usageDate` 缺省为今天 |
+| POST | `/api/enterprise/local-usage` | 上报本机按设备、按模型的本地用量，用于对账 |
+| GET | `/api/enterprise/plugin-market/index.json` | 私有市场索引；无需令牌，供 DSH 插件市场读取 |
+| POST | `/api/enterprise/llm/**` | 服务端模型网关；使用企业访问令牌认证 |
+
+`/api/enterprise/config`、`/api/enterprise/heartbeat`、`/api/enterprise/usage` 与 `/api/enterprise/local-usage` 要求 `Authorization: Bearer <access_token>`；令牌主体决定归属账号。模型网关接受同一访问令牌的 `x-api-key` 形式，按账号范围校验请求模型，并用控制台保存的供应商密钥转发请求。供应商密钥只写不读：任何策略或管理端响应都不会返回其值。网关还会执行额度策略：`BLOCK` 返回 429 `QUOTA_EXHAUSTED`，`DEGRADE` 把请求模型改写为配置的降级模型，`WARN` 放行并在 `x-dsh-quota-action` 中标注。`/api/enterprise/config` 还接受 `x-dsh-device-id`；部署方将其与通道、版本一起哈希，判定每台安装是否进入已发布灰度。发布信息包含版本、灰度比例、暂停状态、发布时间、强制截止、更新说明以及本安装的灰度资格；控制台据此把设备标记为已是最新、待更新或灰度暂停。客户端可见模型与默认模型依次取匹配部门的范围、`ALL` 范围、全部启用模型。供应商只保存接口地址与凭据引用，不保存密钥。同一响应还返回本月额度是否已用尽、配置的超额动作与降级模型。私有市场索引只包含已批准插件，并携带每个版本的可见范围与分发级别；客户端配置携带 `REQUIRED`、`RECOMMENDED` 或 `OPTIONAL` 的已批准插件。心跳携带 `deviceId`、可选的设备名、平台、架构、应用版本，以及客户端已应用的策略版本；最后心跳在五分钟以内的设备在控制台显示为在线，确认版本与当前策略不同时显示待同步，并显示版本与平台是否符合当前客户端策略。
+
+## 环境变量
+
+| 变量 | 默认值 | 说明 |
+|---|---|---|
+| `AUTH_ISSUER` | `http://localhost:8080` | 对外 issuer，必须与浏览器访问地址一致 |
+| `DB_URL` / `DB_USERNAME` / `DB_PASSWORD` | `jdbc:postgresql://localhost:55432/dsh_auth` / `dsh` / `dsh` | 数据库连接；容器内由 compose 显式覆盖 |
+| `AUTH_ADMIN_USERNAME` / `AUTH_ADMIN_PASSWORD` | `admin` / `ChangeMe123!` | 首次启动的管理员 |
+| `AUTH_ADMIN_EMAIL` | `admin@example.com` | 管理员邮箱 |
+| `DSH_OIDC_CLIENT_SECRET` | `change-me-dsh-secret` | `dsh-web` 客户端密钥 |
+| `DSH_OIDC_REDIRECT_URIS` | `http://localhost:8787/auth/callback` | DSH Host 回调白名单，逗号分隔 |
+| `ADMIN_OIDC_REDIRECT_URIS` | `http://localhost:5173/callback,http://localhost:5173/login` | 管理端回调与登出白名单 |
+| `ADMIN_CONSOLE_ORIGINS` | `http://localhost:5173` | 管理端 CORS 来源 |
+| `AUTH_COOKIE_SECURE` | `false` | HTTPS 部署时设为 `true` |
+| `AUTH_ACCESS_TOKEN_TTL` / `AUTH_REFRESH_TOKEN_TTL` | `PT15M` / `PT8H` | 令牌有效期 |
+
+只有显式设置的 `ADMIN_OIDC_REDIRECT_URIS`、`DSH_OIDC_REDIRECT_URIS` 会被注册；修改后需要重启服务。客户端只在首次启动时写入数据库，已有行不会被环境变量覆盖。
+
+## 安全说明与已知限制
+
+- 生产环境必须替换默认管理员密码、`DSH_OIDC_CLIENT_SECRET` 与数据库密码，并在 TLS 终止后设置 `AUTH_COOKIE_SECURE=true`。
+- RSA 签名密钥目前进程内生成：重启会轮换密钥，已签发的 ID Token 无法再校验，刷新令牌流程会重新签发。生产环境应改为加载受管密钥。
+- 禁用账号或重置密码会删除该账号的授权记录，刷新令牌立即失效；已签发的 JWT access token 仍会在剩余有效期内有效。
+- 刷新令牌是 Spring Authorization Server 生成的不透明随机值，当前按原值保存在 `oauth2_authorization` 表，应通过数据库访问控制与加密卷保护。若要求数据库只保存哈希，需要自定义 `OAuth2AuthorizationService`。
+- 管理控制台把令牌放在 `sessionStorage`（仅当前标签页）。更高安全等级可改为同源 BFF 持有令牌。
+- 管理控制台与 DSH Web 共用同一个 issuer 浏览器会话。同一浏览器里切换身份时，先在管理端点“退出”（或使用独立浏览器 profile / 无痕窗口），否则另一个应用会沿用当前 issuer 账号，并被目标实例绑定拒绝。
+- 登出使用 issuer 的 RP-Initiated Logout；未配置 `end_session_endpoint` 时只清理本地令牌。
+- 审计记录包括登录成功/失败、登出、账号增删改、禁用/启用、重置密码与撤销会话，不记录密码或令牌。
+- 企业配置保存在 `enterprise_settings`，插件目录、用量、客户端设备、自定义角色与本地对账记录分别保存在 `plugin_catalog`、`usage_daily`、`client_devices`、`enterprise_roles`、`custom_model_usage`；数据库迁移由 Flyway 的 `V2__enterprise_console.sql` 至 `V8__enterprise_governance.sql` 完成。旧的用户、实例和审计数据不受影响。
+- SCIM Bearer 令牌只保存 SHA-256 哈希，轮换时仅显示一次。自定义角色保存在 `enterprise_roles`；管理过滤器按请求读取角色与权限，因此角色和权限变更无需重新签发令牌。
+- 私有市场索引端点不要求令牌，只发布已审核插件；如果网络不可信，应在反向代理层限制访问来源。
+
+## 验证
+
+```sh
+# Backend: OIDC discovery, authorization code + PKCE, ID Token claims, refresh rotation, management API, revocation
+# EnterpriseIntegrationTest covers enterprise configuration, plugin catalog, public index, usage reporting, quotas, and device heartbeats
+cd auth-service/backend
+JAVA_HOME=$(/usr/libexec/java_home -v 21) mvn test
+
+# Frontend: type check and production build
+cd auth-service/admin-web
+npm run build
+```

@@ -8,6 +8,7 @@ import { isDesktopUpdateChannel } from './settings-file.ts'
 import type { ProductEventMap, ProductEvent } from '@deepseek-ai/dsh-client-product-analytics/types'
 import { WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
 import { access, readFile, writeFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
@@ -41,7 +42,10 @@ import {
 import { DesktopBackendController } from './backend-controller.ts'
 import { DESKTOP_IPC, SCHEME, assertDesktopSender, type DesktopUpdateState } from './ipc.ts'
 import { readDeviceInfo } from './device-info.ts'
-import { desktopUpdateReadyConfirmation, formatDesktopMessage, resolveDesktopLocale, resolveDesktopStartupLocale } from './locale.ts'
+import {
+  CLIENT_PRODUCT_TITLES, PRODUCT_NAME, desktopUpdateReadyConfirmation, formatDesktopMessage, resolveDesktopLocale,
+  resolveDesktopStartupLocale,
+} from './locale.ts'
 import type { DesktopMessages } from './locale.ts'
 import { claimDesktopSingleInstance } from './single-instance.ts'
 import { DesktopUpdateCoordinator } from './update-coordinator.ts'
@@ -306,6 +310,13 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
     if (['http:', 'https:'].includes(new URL(url).protocol)) void shell.openExternal(url)
     return { action: 'deny' }
   })
+  // The shared Web client owns its document title, so the packaged Plus name is applied to the native window only.
+  window.webContents.on('page-title-updated', (event, title) => {
+    const productTitle = CLIENT_PRODUCT_TITLES.find(candidate => title.endsWith(candidate))
+    if (productTitle === undefined) return
+    event.preventDefault()
+    window.setTitle(`${title.slice(0, -productTitle.length)}${PRODUCT_NAME}`)
+  })
   if (process.platform === 'darwin' || process.platform === 'win32') {
     // Fullscreen hides native window controls; overlays drop their caption clearance.
     const sendFullscreen = (): void => {
@@ -386,6 +397,11 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
 }
 
 async function main(): Promise<void> {
+  // Packaged Plus builds own separate Harness roots so the official Desktop and CLI can coexist.
+  if (app.isPackaged) {
+    process.env.DSH_HOME ??= join(homedir(), '.dsh-plus')
+    process.env.DSH_AGENTS_HOME ??= join(homedir(), '.agents-plus')
+  }
   const desktopSettings = await readDesktopSettings(app.getPath('userData'))
   void pruneCrashReports(app.getPath('logs'))
   const journalDirectory = process.env.DSH_DESKTOP_UPDATE_JOURNAL_DIR
@@ -836,7 +852,6 @@ async function main(): Promise<void> {
     // A confirmation on a hidden window would go unseen, so it waits for the next show; the mandatory
     // flow keeps its own taskbar and Dock attention instead.
     if (!isMandatory()) await windowShown()
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A quit can begin while the show is awaited.
     if (quitting) return state
     return updates.install(version, revision)
   }
@@ -1252,7 +1267,7 @@ async function main(): Promise<void> {
   const applicationIconPath = development ? join(app.getAppPath(), 'resources', 'icon-windows.png')
     : join(process.resourcesPath, 'icon.png')
   app.setAboutPanelOptions({
-    applicationName: 'DeepSeek Harness',
+    applicationName: PRODUCT_NAME,
     applicationVersion: app.getVersion(),
     // The release has no separate build number; omit Electron's bundle version.
     version: '',
@@ -1518,7 +1533,6 @@ async function main(): Promise<void> {
       if (settled || quitting || window.isDestroyed()) return
       const cookie = privateAuthCookieHeader(await session.defaultSession.cookies.get({ url: origin }))
       if (cookie !== undefined && await validatePrivateAuthSession(origin, cookie)) {
-        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A quit can settle during validation.
         if (settled || quitting || window.isDestroyed()) return
         settled = true
         hostCookie = cookie
@@ -1685,10 +1699,10 @@ async function main(): Promise<void> {
     window.focus()
   }
 
-  if (app.isPackaged || process.env.DSH_DESKTOP_DEV_APP === '1') app.setAsDefaultProtocolClient('dsh')
+  if (app.isPackaged || process.env.DSH_DESKTOP_DEV_APP === '1') app.setAsDefaultProtocolClient('dsh-plus')
   app.on('open-url', (event, url) => {
     event.preventDefault()
-    if (url === 'dsh://open' || url === 'dsh://open/') focusPrimaryWindow()
+    if (url === 'dsh-plus://open' || url === 'dsh-plus://open/') focusPrimaryWindow()
   })
 
   app.on('activate', (_event, hasVisibleWindows) => {

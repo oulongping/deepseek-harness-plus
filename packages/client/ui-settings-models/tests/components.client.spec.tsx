@@ -5,6 +5,10 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import Schema from '@deepseek-ai/schemastery'
 import { Context } from '@deepseek-ai/cordis'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+import type {
+  EnterpriseDeploymentService, EnterprisePolicyState,
+} from '@deepseek-ai/dsh-client-ui-settings-enterprise/client'
 import { bindSnapshotSelector, RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
 import type {
   CredentialInfo, RemoteResult, SettingsNamespaceView,
@@ -355,11 +359,11 @@ function cardSeatCalls(
     ])
 }
 
-async function mountFace(scripted: ReturnType<typeof scriptedFace>) {
+async function mountFace(scripted: ReturnType<typeof scriptedFace>, deployment?: EnterpriseDeploymentService) {
   const { face, update, mutate, set, unset } = scripted
   const ctx = ctxWith(face)
   const mirror = new SettingsDescribeMirror(ctx)
-  const controller = new ModelsSettingsStore(ctx, settingsSchema, mirror)
+  const controller = new ModelsSettingsStore(ctx, settingsSchema, mirror, () => deployment)
   await controller.load()
   const renderSlot = stubRenderSlot()
   const injected: ModelsSectionProps = {
@@ -435,7 +439,64 @@ async function withProviderRows(scripted = scriptedFace(), team = 'hub-team') {
 const TEAM_TARGET = { provider: 'team-gateway', displayName: 'Team Gateway' }
 const BUNDLE_TARGET = { provider: 'bundle-gateway', displayName: 'Bundle Gateway' }
 
+/** A ready deployment policy publishing one DeepSeek catalog model and forbidding local models. */
+function deploymentState(): EnterprisePolicyState {
+  return {
+    status: 'ready',
+    policy: {
+      fetchedAt: 0,
+      policyVersion: '1',
+      identity: { subject: 'alice', name: undefined, email: undefined },
+      organization: 'Acme',
+      models: [{
+        id: 'deepseek-v4-flash', name: 'DeepSeek-V4-Flash', provider: 'deepseek', contextWindow: 1_000_000, capabilities: [],
+      }],
+      defaultModel: 'deepseek-v4-flash',
+      reasoningEffort: '',
+      clientPolicy: {
+        minVersion: '', updateChannel: 'stable', telemetryEnabled: false, allowedPlatforms: [], allowExternalEndpoints: false,
+      },
+      update: null,
+      quota: {
+        monthlyTokens: 0, monthlyCost: 0, usedTokens: 0, usedCost: 0, overLimit: false, overLimitAction: 'WARN', degradeModel: '',
+      },
+      allowCustomModels: false,
+      pluginIndexUrl: null,
+      plugins: [],
+    },
+    compliance: undefined,
+    pluginStates: [],
+    localUsage: undefined,
+    failed: false,
+    refreshing: false,
+  }
+}
+
+/** The enterprise service shape over a ready policy store. */
+function deploymentService(state: EnterprisePolicyState): EnterpriseDeploymentService {
+  return { policy: createSnapshotStore(state), ensure: async () => {} }
+}
+
 describe('ModelsSection', () => {
+  it('marks deployment models as built-in and opens the managed provider read-only', async () => {
+    await mountFace(scriptedFace(), deploymentService(deploymentState()))
+    expect(screen.getAllByText(en.builtInTag).length).toBeGreaterThan(0)
+
+    const view = screen.getByRole('button', { name: deepSeekCopy(en.viewProvider) })
+    const card = view.closest('li')!
+    fireEvent.click(view)
+    // The provider row and the deployment-owned model row carry the tag; the
+    // local catalog row stays untagged and removable.
+    expect(within(card).getAllByText(en.builtInTag)).toHaveLength(2)
+    expect(within(card).queryByLabelText(`${en.removeModel} 1`)).toBeNull()
+    expect(within(card).getByLabelText<HTMLButtonElement>(`${en.removeModel} 2`).disabled).toBe(true)
+    fireEvent.click(within(card).getByLabelText(`${en.modelAdvanced} 1`))
+    expect(within(card).getByLabelText<HTMLInputElement>(`${en.modelId} 1`).disabled).toBe(true)
+
+    expect(screen.getByText(en.enterpriseModelsOnly)).toBeTruthy()
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: en.add }).disabled).toBe(true)
+  })
+
   it('lays out a pi-ai provider row as a pi-ai route with the config it runs with, and offers no removal', async () => {
     const { controller, mutate } = await mountFace(await withProviderRows())
     const rows = new Map(controller.store.getSnapshot().rows.map(row => [row.entry.provider, row]))

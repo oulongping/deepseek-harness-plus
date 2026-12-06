@@ -96,6 +96,8 @@ export interface ModelListEditorProps {
   listFailure?: string | undefined
   /** Replace the drafted rows. */
   onChange: (models: ModelDraft[]) => void
+  /** Model ids the deployment publishes; their rows cannot be edited or removed. */
+  lockedIds?: ReadonlySet<string>
   /** Remove the user-owned array and return to inheritance; absent on a create. */
   onReset?: () => void
   /** Endpoint facts for the fetch action. */
@@ -387,6 +389,7 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
             reasoningLevels={props.reasoningLevels}
             reasoningLevelsOnly={props.reasoningLevelsOnly}
             expanded={expanded}
+            locked={props.lockedIds?.has(textOf(model, 'id')) === true}
             failures={shownFailures(marked, failures[index] as ModelRowFailures)}
             disabled={disabled}
             t={t}

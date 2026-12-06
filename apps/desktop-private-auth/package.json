@@ -15,6 +15,7 @@
     }
   },
   "dependencies": {
+    "@deepseek-ai/dsh-client-ui-settings-enterprise": "workspace:*",
     "@deepseek-ai/dsh-enterprise-auth": "workspace:*"
   }
 }

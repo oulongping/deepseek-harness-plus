@@ -1,0 +1,133 @@
+/** Device presence and policy acknowledgement the Host reports to the deployment. */
+import { describe, expect, it } from 'vitest'
+import type { CredentialRecord } from '@deepseek-ai/dsh-credentials'
+import type { EnterpriseSessionView, EnterpriseSessions } from '@deepseek-ai/dsh-enterprise-auth'
+import {
+  DeviceIdentity, type DeviceEnvironment, type DeviceRecordStore, HeartbeatReporter, hostDeviceEnvironment,
+} from '../src/heartbeat.ts'
+
+const ISSUER = 'https://auth.example.com'
+const SESSION: EnterpriseSessionView = {
+  subject: 'user-1', name: 'Alice', email: undefined, accessToken: 'token-1', expiresAt: 1,
+}
+const ENVIRONMENT: DeviceEnvironment = {
+  deviceName: 'studio', platform: 'macOS', arch: 'arm64', appVersion: '0.2.3',
+}
+
+/** Sessions service returning one fixed session. */
+function sessions(latest: EnterpriseSessionView | undefined): EnterpriseSessions {
+  return { issuer: ISSUER, latest: () => latest }
+}
+
+/** Fetch stub recording heartbeat bodies and answering one mutable status. */
+function stubFetch(status = 200): {
+  fetch: (input: URL, init: RequestInit) => Promise<Response>
+  reports: { url: string; authorization: string; body: Record<string, unknown> }[]
+  status: { value: number }
+} {
+  const reports: { url: string; authorization: string; body: Record<string, unknown> }[] = []
+  const current = { value: status }
+  return {
+    reports,
+    status: current,
+    fetch: async (input, init) => {
+      reports.push({
+        url: input.href,
+        authorization: (init.headers as Record<string, string>).authorization ?? '',
+        body: typeof init.body === 'string' ? JSON.parse(init.body) as Record<string, unknown> : {},
+      })
+      return new Response(null, { status: current.value })
+    },
+  }
+}
+
+describe('HeartbeatReporter', () => {
+  it('reports the installation and the policy version it applied', async () => {
+    const stub = stubFetch()
+    const reporter = new HeartbeatReporter({
+      sessions: sessions(SESSION), issuer: ISSUER, timeoutMs: 1000, fetch: stub.fetch, logger: { warn: () => {} },
+      identity: { id: async () => 'device-1' }, environment: ENVIRONMENT, policyVersion: () => 'policy-a',
+    })
+    await reporter.flush()
+    expect(stub.reports).toEqual([{
+      url: `${ISSUER}/api/enterprise/heartbeat`,
+      authorization: 'Bearer token-1',
+      body: {
+        deviceId: 'device-1', deviceName: 'studio', platform: 'macOS', arch: 'arm64',
+        appVersion: '0.2.3', policyVersion: 'policy-a',
+      },
+    }])
+  })
+
+  it('skips signed-out clients and omits a policy version that was never read', async () => {
+    const signedOut = stubFetch()
+    const reporter = new HeartbeatReporter({
+      sessions: sessions(undefined), issuer: ISSUER, timeoutMs: 1000, fetch: signedOut.fetch,
+      logger: { warn: () => {} }, identity: { id: async () => 'device-1' },
+      environment: ENVIRONMENT, policyVersion: () => 'policy-a',
+    })
+    await reporter.flush()
+    expect(signedOut.reports).toHaveLength(0)
+
+    const stub = stubFetch()
+    const unread = new HeartbeatReporter({
+      sessions: sessions(SESSION), issuer: ISSUER, timeoutMs: 1000, fetch: stub.fetch,
+      logger: { warn: () => {} }, identity: { id: async () => 'device-1' },
+      environment: ENVIRONMENT, policyVersion: () => undefined,
+    })
+    await unread.flush()
+    expect(stub.reports[0]?.body).not.toHaveProperty('policyVersion')
+  })
+
+  it('reports one warning per failure class and recovers after a refusal', async () => {
+    const stub = stubFetch(500)
+    const warnings: string[] = []
+    const reporter = new HeartbeatReporter({
+      sessions: sessions(SESSION), issuer: ISSUER, timeoutMs: 1000, fetch: stub.fetch,
+      logger: { warn: (message) => { warnings.push(message) } }, identity: { id: async () => 'device-1' },
+      environment: ENVIRONMENT, policyVersion: () => 'policy-a',
+    })
+    await reporter.flush()
+    await reporter.flush()
+    expect(warnings).toHaveLength(1)
+    stub.status.value = 200
+    await reporter.flush()
+    expect(stub.reports).toHaveLength(3)
+    expect(warnings).toHaveLength(1)
+  })
+
+  it('reports the running platform and architecture', () => {
+    const environment = hostDeviceEnvironment('1.2.3')
+    expect(environment.appVersion).toBe('1.2.3')
+    expect(environment.deviceName.length).toBeGreaterThan(0)
+    expect(environment.platform).toMatch(/^(macOS|Windows|Linux)$/u)
+    expect(environment.arch.length).toBeGreaterThan(0)
+  })
+})
+
+describe('DeviceIdentity', () => {
+  /** In-memory record store implementing the write path the identity uses. */
+  function store(): DeviceRecordStore & { stored: CredentialRecord | undefined } {
+    const state: { stored: CredentialRecord | undefined } = { stored: undefined }
+    return {
+      get stored() { return state.stored },
+      async modifyRecord(_key, mutate) {
+        const next = await mutate(state.stored)
+        if (next !== undefined) state.stored = next
+        return state.stored
+      },
+    }
+  }
+
+  it('keeps one generated id across reporter instances', async () => {
+    const records = store()
+    const first = await new DeviceIdentity(records).id()
+    expect(first).toMatch(/^[0-9a-f-]{36}$/u)
+    expect(await new DeviceIdentity(records).id()).toBe(first)
+  })
+
+  it('keeps one id per process without a credential store', async () => {
+    const identity = new DeviceIdentity(undefined)
+    expect(await identity.id()).toBe(await identity.id())
+  })
+})

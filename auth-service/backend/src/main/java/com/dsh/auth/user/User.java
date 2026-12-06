@@ -61,6 +61,12 @@ public class User {
   @Column(name = "host_url", length = 500)
   private String hostUrl;
 
+  @Column(length = 120)
+  private String department;
+
+  @Column(length = 120)
+  private String team;
+
   @Column(name = "created_at", nullable = false, updatable = false)
   private Instant createdAt;
 
@@ -230,6 +236,42 @@ public class User {
    */
   public void setHostUrl(String hostUrl) {
     this.hostUrl = hostUrl;
+  }
+
+  /**
+   * Returns the department label.
+   *
+   * @return department or {@code null}
+   */
+  public String getDepartment() {
+    return department;
+  }
+
+  /**
+   * Sets the department label.
+   *
+   * @param department department or {@code null}
+   */
+  public void setDepartment(String department) {
+    this.department = department;
+  }
+
+  /**
+   * Returns the team label.
+   *
+   * @return team or {@code null}
+   */
+  public String getTeam() {
+    return team;
+  }
+
+  /**
+   * Sets the team label.
+   *
+   * @param team team or {@code null}
+   */
+  public void setTeam(String team) {
+    this.team = team;
   }
 
   /**

@@ -44,6 +44,8 @@ interface ModelRowProps {
   /** The fields the card's last save refused that still fail, each with its message key. */
   failures: ReadonlyMap<ModelFailureField, ModelsKey>
   disabled: boolean
+  /** Whether the deployment owns this model row: it renders as built-in and cannot be edited or removed. */
+  locked?: boolean
   t: (key: ModelsKey) => string
   contextWindow: CapacityInput
   maxTokens: CapacityInput
@@ -71,7 +73,9 @@ function textOf(model: DeepSeekModelDraft, field: 'id' | 'name'): string {
  * @returns one expandable model entry.
  */
 export function ModelRow(props: ModelRowProps): ReactNode {
-  const { model, position, t, disabled, failures } = props
+  const { model, position, t, failures } = props
+  const locked = props.locked === true
+  const disabled = props.disabled || locked
   const preview = useRowDragPreview(styles['modelDragPreview'] as string)
   const rowId = useId()
   /** The invalid state of one field's input, and the reason shown under it. */
@@ -112,6 +116,7 @@ export function ModelRow(props: ModelRowProps): ReactNode {
       className={styles['modelEntry']}
       data-row-key={props.rowKey}
       data-invalid={failures.size > 0 || undefined}
+      data-locked={locked || undefined}
       data-dragging={props.order.dragging || undefined}
       data-drop-target={props.order.dragging ? undefined : props.order.target}
       draggable={draggable || undefined}
@@ -173,16 +178,21 @@ export function ModelRow(props: ModelRowProps): ReactNode {
         >
           {props.expanded ? <IconChevronDownOutlineRegular /> : <IconChevronRightOutlineRegular />}
         </button>
-        <button
-          type="button"
-          className={`${styles['iconButton']} ${styles['iconButtonDanger']}`}
-          aria-label={`${t('removeModel')} ${String(position)}`}
-          title={t('removeModel')}
-          disabled={disabled}
-          onClick={props.onRemove}
-        >
-          <IconTrashOutlineRegular size={14} />
-        </button>
+        {locked ? <span className={styles['modelTag']}>{t('builtInTag')}</span> : null}
+        {locked
+          ? null
+          : (
+            <button
+              type="button"
+              className={`${styles['iconButton']} ${styles['iconButtonDanger']}`}
+              aria-label={`${t('removeModel')} ${String(position)}`}
+              title={t('removeModel')}
+              disabled={disabled}
+              onClick={props.onRemove}
+            >
+              <IconTrashOutlineRegular size={14} />
+            </button>
+          )}
         {props.expanded
           ? (
             <div className={styles['modelAdvanced']}>

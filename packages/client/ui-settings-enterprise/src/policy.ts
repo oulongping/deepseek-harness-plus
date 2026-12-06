@@ -1,0 +1,241 @@
+/**
+ * Host-side reader of the private deployment's client policy. The wire
+ * document is validated here; downstream code reads complete records only.
+ * @module @deepseek-ai/dsh-client-ui-settings-enterprise/src/policy
+ */
+import type { EnterpriseSessionView } from '@deepseek-ai/dsh-enterprise-auth'
+import type {
+  EnterpriseClientPolicy, EnterpriseIdentity, EnterprisePlugin, EnterprisePluginDistribution, EnterprisePolicyModel,
+  EnterprisePolicySnapshot, EnterpriseQuota, EnterpriseUpdate,
+} from './types.ts'
+
+/** Route of the deployment's signed-in client configuration. */
+const CONFIG_PATH = '/api/enterprise/config'
+
+/** Failure of one policy read, classified for the Host log. */
+export class EnterprisePolicyError extends Error {
+  /**
+   * @param code - stable failure class.
+   * @param message - diagnostic mentioning no token material.
+   * @param options - optional cause chain.
+   */
+  constructor(
+    readonly code: 'UPSTREAM_STATUS' | 'UPSTREAM_UNREACHABLE' | 'INVALID_RESPONSE',
+    message: string,
+    options?: ErrorOptions,
+  ) {
+    super(message, options)
+    this.name = 'EnterprisePolicyError'
+  }
+}
+
+/** Read the deployment policy for one signed-in session. */
+export interface PolicyReaderOptions {
+  /** Deployment issuer, without a trailing slash. */
+  readonly issuer: string
+  /** Deadline of one configuration request in milliseconds. */
+  readonly timeoutMs: number
+  /** Fetch implementation; tests replace it. */
+  readonly fetch: (input: URL, init: RequestInit) => Promise<Response>
+  /** @returns this installation's identifier for rollout evaluation, when available. */
+  readonly readDeviceId?: () => Promise<string | undefined>
+  /** Clock used for the snapshot timestamp; tests replace it. */
+  readonly now?: () => number
+}
+
+/** One JSON object from an untrusted wire response. */
+type WireObject = Record<string, unknown>
+
+/** @param value - candidate wire value. @returns whether it is a JSON object. */
+function isRecord(value: unknown): value is WireObject {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/** @param value - candidate wire value. @returns the text, or undefined for every other JSON type. */
+function text(value: unknown): string | undefined {
+  return typeof value === 'string' ? value : undefined
+}
+
+/** @param value - candidate wire value. @returns the finite non-negative number, or undefined. */
+function count(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined
+}
+
+/** @param value - candidate wire value. @returns its `YYYY-MM-DD` date, or null for every other value. */
+function date(value: unknown): string | null {
+  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/u.test(value) ? value : null
+}
+
+/** @param value - candidate wire value. @returns the string members of an array in order. */
+function strings(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string') : []
+}
+
+/** @param value - candidate wire value. @returns a supported distribution level, defaulting to optional. */
+function distribution(value: unknown): EnterprisePluginDistribution {
+  return value === 'REQUIRED' || value === 'RECOMMENDED' ? value : 'OPTIONAL'
+}
+
+/** Validate the distributed plugin catalog, dropping entries the installer cannot use. */
+function plugins(value: unknown): EnterprisePlugin[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((entry) => {
+    if (!isRecord(entry)) return []
+    const name = text(entry.name)
+    const spec = text(entry.spec)
+    if (name === undefined || name.length === 0 || spec === undefined || spec.length === 0) return []
+    return [{
+      name,
+      title: text(entry.title) ?? name,
+      description: text(entry.description) ?? '',
+      version: text(entry.version) ?? '',
+      spec,
+      distribution: distribution(entry.distribution),
+    }]
+  })
+}
+
+/** Validate the model catalog, dropping entries no client can render. */
+function models(value: unknown): EnterprisePolicyModel[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((entry) => {
+    if (!isRecord(entry)) return []
+    const id = text(entry.id)
+    if (id === undefined || id.length === 0) return []
+    return [{
+      id,
+      name: text(entry.name) ?? id,
+      provider: text(entry.provider) ?? '',
+      contextWindow: count(entry.contextWindow) ?? 0,
+      capabilities: strings(entry.capabilities).filter(capability => capability.trim() !== ''),
+    }]
+  })
+}
+
+/** Validate the client policy section, defaulting absent fields. */
+function clientPolicy(value: unknown): EnterpriseClientPolicy {
+  const policy = isRecord(value) ? value : {}
+  return {
+    minVersion: text(policy.minVersion) ?? '',
+    updateChannel: text(policy.updateChannel) ?? '',
+    telemetryEnabled: policy.telemetryEnabled === true,
+    allowedPlatforms: strings(policy.allowedPlatforms),
+    allowExternalEndpoints: policy.allowExternalEndpoints === true,
+  }
+}
+
+/** Validate the published update, absent when the deployment publishes none. */
+function update(value: unknown): EnterpriseUpdate | null {
+  if (!isRecord(value) || typeof value.version !== 'string' || value.version.length === 0) return null
+  return {
+    channel: text(value.channel) ?? '',
+    version: value.version,
+    rolloutPercent: count(value.rolloutPercent) ?? 0,
+    mandatory: value.mandatory === true,
+    paused: value.paused === true,
+    publishedAt: date(value.publishedAt),
+    deadline: date(value.deadline),
+    notes: text(value.notes) ?? '',
+    releaseNotes: strings(value.releaseNotes).filter(entry => entry.trim() !== ''),
+    eligible: value.eligible === true,
+  }
+}
+
+/** Validate quota and usage counters. */
+function quota(value: WireObject): EnterpriseQuota {
+  return {
+    monthlyTokens: count(value.monthlyTokens) ?? 0,
+    monthlyCost: count(value.monthlyCost) ?? 0,
+    usedTokens: count(value.usedTokens) ?? 0,
+    usedCost: count(value.usedCost) ?? 0,
+    overLimit: value.overLimit === true,
+    overLimitAction: text(value.overLimitAction) ?? 'WARN',
+    degradeModel: text(value.degradeModel) ?? '',
+  }
+}
+
+/** Keep a private market index only when it names a fetchable HTTP(S) document. */
+function pluginIndexUrl(value: unknown): string | null {
+  if (typeof value !== 'string' || value.length === 0) return null
+  if (!URL.canParse(value)) return null
+  const url = new URL(value)
+  return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : null
+}
+
+/**
+ * Normalize the deployment's client configuration response.
+ * @param value - parsed JSON response body.
+ * @param identity - signed-in account the policy applies to.
+ * @param fetchedAt - Unix milliseconds of the read.
+ * @returns the complete policy snapshot.
+ * @throws {EnterprisePolicyError} `INVALID_RESPONSE` when required fields are absent or mistyped.
+ */
+export function parseClientConfig(value: unknown, identity: EnterpriseIdentity, fetchedAt: number): EnterprisePolicySnapshot {
+  if (!isRecord(value) || typeof value.orgName !== 'string' || !Array.isArray(value.models)) {
+    throw new EnterprisePolicyError('INVALID_RESPONSE', 'The deployment policy response is missing its organization or model catalog')
+  }
+  return {
+    fetchedAt,
+    policyVersion: text(value.policyVersion) ?? '',
+    identity,
+    organization: value.orgName,
+    models: models(value.models),
+    defaultModel: text(value.defaultModel) ?? '',
+    reasoningEffort: text(value.reasoningEffort) ?? '',
+    clientPolicy: clientPolicy(value.clientPolicy),
+    update: update(value.updateChannel),
+    quota: quota(value),
+    allowCustomModels: value.allowCustomModels === true,
+    pluginIndexUrl: pluginIndexUrl(value.pluginIndexUrl),
+    plugins: plugins(value.plugins),
+  }
+}
+
+/** Reads one deployment policy per call with the session's bearer token. */
+export class PolicyReader {
+  private readonly now: () => number
+
+  /** @param options - deployment address, deadline, fetch, and clock. */
+  constructor(private readonly options: PolicyReaderOptions) {
+    this.now = options.now ?? (() => Date.now())
+  }
+
+  /**
+   * Read the policy for one signed-in session.
+   * @param session - current browser session whose token authorizes the read.
+   * @returns the normalized policy snapshot.
+   * @throws {EnterprisePolicyError} when the request fails, the deployment refuses it, or the body is invalid.
+   */
+  async read(session: EnterpriseSessionView): Promise<EnterprisePolicySnapshot> {
+    const deviceId = await this.options.readDeviceId?.()
+    let response: Response
+    try {
+      response = await this.options.fetch(new URL(CONFIG_PATH, this.options.issuer), {
+        method: 'GET',
+        headers: {
+          accept: 'application/json',
+          authorization: `Bearer ${session.accessToken}`,
+          ...deviceId === undefined ? {} : { 'x-dsh-device-id': deviceId },
+        },
+        signal: AbortSignal.timeout(this.options.timeoutMs),
+      })
+    } catch (error) {
+      throw new EnterprisePolicyError('UPSTREAM_UNREACHABLE', 'The deployment policy request failed', { cause: error })
+    }
+    if (!response.ok) {
+      await response.body?.cancel()
+      throw new EnterprisePolicyError('UPSTREAM_STATUS', `The deployment refused the policy request with HTTP ${String(response.status)}`)
+    }
+    let body: unknown
+    try {
+      body = await response.json()
+    } catch (error) {
+      throw new EnterprisePolicyError('INVALID_RESPONSE', 'The deployment policy response is not JSON', { cause: error })
+    }
+    return parseClientConfig(body, {
+      subject: session.subject,
+      name: session.name,
+      email: session.email,
+    }, this.now())
+  }
+}

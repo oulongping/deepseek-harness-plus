@@ -830,6 +830,27 @@ export type OnboardingProcess = 'compact' | 'standard' | 'detailed'
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-client-ui-settings-account -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-client-ui-settings-enterprise -->
+<a id="deepseek-aidsh-client-ui-settings-enterprise"></a>
+
+## `@deepseek-ai/dsh-client-ui-settings-enterprise`
+
+- `inject`: `enterpriseSessions` · `webServer`
+- `source`: [`packages/client/ui-settings-enterprise/src/index.ts:24`](../packages/client/ui-settings-enterprise/src/index.ts)
+
+```ts config-catalog
+/** Host configuration of the enterprise settings surface. */
+export interface Config {
+  /** Background policy re-read interval in milliseconds. */
+  pollIntervalMs: number
+  /** Deadline of one deployment policy request in milliseconds. */
+  requestTimeoutMs: number
+  /** Whether a successful read adds the deployment's plugin index to the Host plugin market. */
+  publishPluginIndex: boolean
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-client-ui-settings-enterprise -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-client-ui-settings-models -->
 <a id="deepseek-aidsh-client-ui-settings-models"></a>
 

@@ -111,6 +111,16 @@ export interface PluginTabProps {
    */
   readonly install: (target: PluginTabInstall) => void
   /**
+   * Open the page's generic install dialog, where the person enters any npm, Git, tarball, or local spec and the
+   * Host checks its requirements.
+   */
+  readonly openInstall: () => void
+  /**
+   * Update one installed registry or Git bundle to its offered version, through the page's update dialog.
+   * @param packageName - npm package name of the bundle.
+   */
+  readonly updatePackage: (packageName: string) => void
+  /**
    * Open the page's update dialog at its confirmation for a bundle the Host lists with `update: 'git'`, from the
    * version the page lists; nothing opens before the page has listed the bundle or while another update runs. The
    * update removes the installed version, installs the target, and installs the removed version again when that fails.

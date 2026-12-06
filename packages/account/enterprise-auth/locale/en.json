@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Enterprise sign-in",
+    "description": "OpenID Connect sign-in for private DeepSeek Harness deployments."
+  }
+}

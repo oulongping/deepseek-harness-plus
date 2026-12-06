@@ -111,3 +111,32 @@ export interface EnterpriseSession {
 
 /** Result of one access-token refresh attempt. */
 export type SessionRefreshOutcome = 'refreshed' | 'expired' | 'failed'
+
+/**
+ * One signed-in browser session as Host tooling sees it. It carries the live
+ * access token so a Host plugin can call the deployment's own API for the
+ * signed-in user; a consumer must never log, persist, or publish it.
+ */
+export interface EnterpriseSessionView {
+  /** Verified subject of the signed-in user. */
+  readonly subject: string
+  /** Optional display name. */
+  readonly name: string | undefined
+  /** Optional email claim. */
+  readonly email: string | undefined
+  /** Bearer token for the deployment API. */
+  readonly accessToken: string
+  /** Absolute access-token expiry in milliseconds. */
+  readonly expiresAt: number
+}
+
+/** Deployment access for Host plugins that act for the signed-in browser. */
+export interface EnterpriseSessions {
+  /** Issuer identifier without a trailing slash, such as `https://auth.example.com`. */
+  readonly issuer: string
+  /**
+   * Most recently issued session that is still live.
+   * @returns the session, or undefined when no browser is signed in.
+   */
+  latest(): EnterpriseSessionView | undefined
+}

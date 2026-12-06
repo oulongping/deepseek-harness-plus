@@ -1,0 +1,2492 @@
+package com.dsh.auth.enterprise;
+
+import com.dsh.auth.audit.AuditAction;
+import com.dsh.auth.audit.AuditEntryResponse;
+import com.dsh.auth.audit.AuditLog;
+import com.dsh.auth.audit.AuditLogRepository;
+import com.dsh.auth.audit.AuditOutcome;
+import com.dsh.auth.audit.AuditService;
+import com.dsh.auth.config.AuthProperties;
+import com.dsh.auth.enterprise.EnterpriseConfig.ClientPolicy;
+import com.dsh.auth.enterprise.EnterpriseConfig.ModelEntry;
+import com.dsh.auth.enterprise.EnterpriseConfig.ModelScope;
+import com.dsh.auth.enterprise.EnterpriseConfig.QuotaDefaults;
+import com.dsh.auth.enterprise.EnterpriseConfig.UpdateChannel;
+import com.dsh.auth.enterprise.EnterpriseDtos.ClientConfigResponse;
+import com.dsh.auth.enterprise.EnterpriseDtos.ClientRow;
+import com.dsh.auth.enterprise.EnterpriseDtos.ClientUpdate;
+import com.dsh.auth.enterprise.EnterpriseDtos.ClientsResponse;
+import com.dsh.auth.enterprise.EnterpriseDtos.DailyUsage;
+import com.dsh.auth.enterprise.EnterpriseDtos.DepartmentUsage;
+import com.dsh.auth.enterprise.EnterpriseDtos.HeartbeatRequest;
+import com.dsh.auth.enterprise.EnterpriseDtos.HeartbeatResponse;
+import com.dsh.auth.enterprise.EnterpriseDtos.LocalUsageRowRequest;
+import com.dsh.auth.enterprise.EnterpriseDtos.LicenseStatus;
+import com.dsh.auth.enterprise.EnterpriseDtos.ModelUsage;
+import com.dsh.auth.enterprise.EnterpriseDtos.OrgResponse;
+import com.dsh.auth.enterprise.EnterpriseDtos.OrgQuotaRow;
+import com.dsh.auth.enterprise.EnterpriseDtos.OrgQuotaUpdateRequest;
+import com.dsh.auth.enterprise.EnterpriseDtos.OrgUnit;
+import com.dsh.auth.enterprise.EnterpriseDtos.OrgUpdateRequest;
+import com.dsh.auth.enterprise.EnterpriseDtos.OverviewResponse;
+import com.dsh.auth.enterprise.EnterpriseDtos.PluginRequest;
+import com.dsh.auth.enterprise.EnterpriseDtos.PluginResponse;
+import com.dsh.auth.enterprise.EnterpriseDtos.ProviderCredentialStatus;
+import com.dsh.auth.enterprise.EnterpriseDtos.ProviderHealth;
+import com.dsh.auth.enterprise.EnterpriseDtos.QuotaResponse;
+import com.dsh.auth.enterprise.EnterpriseDtos.QuotaRow;
+import com.dsh.auth.enterprise.EnterpriseDtos.QuotaUpdateRequest;
+import com.dsh.auth.enterprise.EnterpriseDtos.ReconciliationResponse;
+import com.dsh.auth.enterprise.EnterpriseDtos.ReconciliationRow;
+import com.dsh.auth.enterprise.EnterpriseDtos.RoleSummary;
+import com.dsh.auth.enterprise.EnterpriseDtos.RolesResponse;
+import com.dsh.auth.enterprise.EnterpriseDtos.TeamSummary;
+import com.dsh.auth.enterprise.EnterpriseDtos.UpdateBatch;
+import com.dsh.auth.enterprise.EnterpriseDtos.UpdateCheck;
+import com.dsh.auth.enterprise.EnterpriseDtos.UpdateReleaseRow;
+import com.dsh.auth.enterprise.EnterpriseDtos.UpdateRolloutResponse;
+import com.dsh.auth.enterprise.EnterpriseDtos.UsageReportRequest;
+import com.dsh.auth.enterprise.EnterpriseDtos.UsageResponse;
+import com.dsh.auth.enterprise.EnterpriseDtos.UsageSummary;
+import com.dsh.auth.enterprise.EnterpriseDtos.WebhookTestResult;
+import com.dsh.auth.enterprise.EnterpriseDtos.UpdateReleaseRow;
+import com.dsh.auth.user.User;
+import com.dsh.auth.user.UserRepository;
+import com.dsh.auth.user.UserStatus;
+import com.dsh.auth.web.ApiException;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/** Enterprise policy, catalog, usage, quota, organization, and client configuration. */
+@Service
+public class EnterpriseService {
+
+  private static final Logger LOG = LoggerFactory.getLogger(EnterpriseService.class);
+  private static final String CONFIG_KEY = "enterprise.config";
+  private static final String UNASSIGNED = "未分组";
+  /** A device counts as online while its last heartbeat is younger than this window. */
+  private static final Duration ONLINE_WINDOW = Duration.ofMinutes(5);
+  private static final BigDecimal MILLION_TOKENS = new BigDecimal(1_000_000);
+  private static final Map<String, List<String>> ROLE_PERMISSIONS =
+      Map.of(
+          "ADMIN",
+          List.of(
+              "组织与成员",
+              "角色权限",
+              "审计日志",
+              "客户端管理",
+              "更新推送",
+              "插件市场",
+              "模型配置",
+              "额度与计费",
+              "系统设置"),
+          "USER",
+          List.of("使用客户端", "查看个人用量"));
+
+  private final EnterpriseSettingRepository settings;
+  private final PluginCatalogRepository plugins;
+  private final UserQuotaRepository quotas;
+  private final OrgQuotaRepository orgQuotas;
+  private final UpdateReleaseRepository releases;
+  private final ProviderCredentialRepository providerCredentials;
+  private final UsageDailyRepository usage;
+  private final CustomModelUsageRepository localUsage;
+  private final ClientDeviceRepository devices;
+  private final UserRepository users;
+  private final AuditLogRepository auditLog;
+  private final AuditService audit;
+  private final ObjectMapper objectMapper;
+  private final AuthProperties properties;
+  private final EnterpriseRoleService roleService;
+  private final Set<String> quotaAlerts = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+  /**
+   * Creates the service.
+   *
+   * @param settings policy persistence
+   * @param plugins catalog persistence
+   * @param quotas quota persistence
+   * @param orgQuotas department quota persistence
+   * @param releases published update release history
+   * @param providerCredentials upstream provider credentials
+   * @param usage usage persistence
+   * @param localUsage client-recorded local usage persistence
+   * @param devices client-device persistence
+   * @param users account persistence
+   * @param auditLog audit persistence
+   * @param audit audit writer
+   * @param objectMapper JSON mapper
+   * @param properties deployment settings
+   * @param roleService role and data-scope service
+   */
+  public EnterpriseService(
+      EnterpriseSettingRepository settings,
+      PluginCatalogRepository plugins,
+      UserQuotaRepository quotas,
+      OrgQuotaRepository orgQuotas,
+      UpdateReleaseRepository releases,
+      ProviderCredentialRepository providerCredentials,
+      UsageDailyRepository usage,
+      CustomModelUsageRepository localUsage,
+      ClientDeviceRepository devices,
+      UserRepository users,
+      AuditLogRepository auditLog,
+      AuditService audit,
+      ObjectMapper objectMapper,
+      AuthProperties properties,
+      EnterpriseRoleService roleService) {
+    this.settings = settings;
+    this.plugins = plugins;
+    this.quotas = quotas;
+    this.orgQuotas = orgQuotas;
+    this.releases = releases;
+    this.providerCredentials = providerCredentials;
+    this.usage = usage;
+    this.localUsage = localUsage;
+    this.devices = devices;
+    this.users = users;
+    this.auditLog = auditLog;
+    this.audit = audit;
+    this.objectMapper = objectMapper;
+    this.properties = properties;
+    this.roleService = roleService;
+  }
+
+  /**
+   * Returns the saved policy, or defaults when none was saved.
+   *
+   * @return normalized enterprise policy
+   */
+  @Transactional(readOnly = true)
+  public EnterpriseConfig config() {
+    return settings
+        .findBySettingKey(CONFIG_KEY)
+        .map(
+            stored -> {
+              try {
+                return objectMapper
+                    .readValue(stored.getSettingValue(), EnterpriseConfig.class)
+                    .normalized();
+              } catch (JsonProcessingException failure) {
+                LOG.error("Stored enterprise configuration is invalid", failure);
+                throw new ApiException(
+                    HttpStatus.INTERNAL_SERVER_ERROR,
+                    "CONFIG_CORRUPT",
+                    "企业配置已损坏，请修复后重试");
+              }
+            })
+        .orElseGet(EnterpriseConfig::defaults)
+        .normalized();
+  }
+
+  /**
+   * Replaces the enterprise policy.
+   *
+   * @param actor administrator performing the change
+   * @param next new policy
+   * @return the saved policy
+   */
+  @Transactional
+  public EnterpriseConfig saveConfig(String actor, EnterpriseConfig next) {
+    EnterpriseConfig current = config();
+    EnterpriseConfig normalized = (next == null ? EnterpriseConfig.defaults() : next).normalized();
+    requireConfigPermissions(current, normalized);
+    try {
+      EnterpriseSetting setting =
+          settings
+              .findBySettingKey(CONFIG_KEY)
+              .orElseGet(() -> new EnterpriseSetting(CONFIG_KEY, "{}"));
+      setting.setSettingValue(objectMapper.writeValueAsString(normalized));
+      setting.setUpdatedAt(Instant.now());
+      settings.save(setting);
+    } catch (JsonProcessingException failure) {
+      throw new ApiException(
+          HttpStatus.BAD_REQUEST, "INVALID_CONFIG", "企业配置无法序列化");
+    }
+    audit.record(
+        actor,
+        AuditAction.ENTERPRISE_CONFIG_UPDATED,
+        "ENTERPRISE",
+        CONFIG_KEY,
+        AuditOutcome.SUCCESS,
+        "models=" + normalized.models().size() + ", updates=" + normalized.updates().size());
+    return normalized;
+  }
+
+  /**
+   * Refuses a policy replacement whose changed sections the actor's roles do not cover.
+   *
+   * @param current stored policy
+   * @param next normalized replacement
+   */
+  private void requireConfigPermissions(EnterpriseConfig current, EnterpriseConfig next) {
+    Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+    if (!(authentication instanceof JwtAuthenticationToken jwt)) {
+      return;
+    }
+    UUID actorId;
+    try {
+      actorId = UUID.fromString(jwt.getToken().getSubject());
+    } catch (IllegalArgumentException malformed) {
+      return;
+    }
+    User actor = users.findById(actorId).orElse(null);
+    if (actor == null) {
+      return;
+    }
+    Set<String> granted = roleService.permissionsFor(actor.getRoles());
+    requireSection(
+        granted,
+        "models.write",
+        !java.util.Objects.equals(current.providers(), next.providers())
+            || !java.util.Objects.equals(current.models(), next.models())
+            || !java.util.Objects.equals(current.modelScopes(), next.modelScopes())
+            || !java.util.Objects.equals(current.defaultModel(), next.defaultModel())
+            || !java.util.Objects.equals(current.reasoningEffort(), next.reasoningEffort()),
+        "模型配置");
+    requireSection(
+        granted,
+        "settings.write",
+        !java.util.Objects.equals(current.system(), next.system())
+            || !java.util.Objects.equals(current.clientPolicy(), next.clientPolicy()),
+        "系统设置");
+    requireSection(
+        granted,
+        "quota.write",
+        !java.util.Objects.equals(current.quotaDefaults(), next.quotaDefaults()),
+        "默认额度");
+    requireSection(
+        granted,
+        "updates.write",
+        !java.util.Objects.equals(current.updates(), next.updates()),
+        "更新通道");
+  }
+
+  private static void requireSection(
+      Set<String> granted, String permission, boolean changed, String section) {
+    if (changed && !granted.contains(permission)) {
+      throw new ApiException(
+          HttpStatus.FORBIDDEN, "FORBIDDEN_SECTION", "当前角色无权修改" + section);
+    }
+  }
+
+  /**
+   * Reports which configured providers have a stored upstream credential.
+   *
+   * @return one status per configured provider, without credential values
+   */
+  @Transactional(readOnly = true)
+  public List<ProviderCredentialStatus> providerCredentialStatuses() {
+    Map<String, ProviderCredential> saved =
+        providerCredentials.findAll().stream()
+            .collect(
+                Collectors.toMap(
+                    ProviderCredential::getProviderId, Function.identity(), (left, right) -> left));
+    return config().providers().stream()
+        .map(
+            provider -> {
+              ProviderCredential credential = saved.get(provider.id());
+              return new ProviderCredentialStatus(
+                  provider.id(),
+                  credential != null,
+                  credential == null ? null : credential.getUpdatedAt());
+            })
+        .toList();
+  }
+
+  /**
+   * Stores one provider's upstream credential. The value is write-only.
+   *
+   * @param actor administrator performing the change
+   * @param providerId provider id
+   * @param apiKey upstream credential
+   * @return the updated status
+   */
+  @Transactional
+  public ProviderCredentialStatus setProviderCredential(
+      String actor, String providerId, String apiKey) {
+    String id = providerId == null ? "" : providerId.trim();
+    if (id.isEmpty()
+        || config().providers().stream().noneMatch(provider -> provider.id().equals(id))) {
+      throw new ApiException(HttpStatus.NOT_FOUND, "PROVIDER_NOT_FOUND", "供应商不存在");
+    }
+    String value = apiKey == null ? "" : apiKey.trim();
+    if (value.isEmpty()) {
+      throw new ApiException(
+          HttpStatus.BAD_REQUEST, "INVALID_PROVIDER_CREDENTIAL", "供应商密钥不能为空");
+    }
+    ProviderCredential credential =
+        providerCredentials
+            .findById(id)
+            .orElseGet(
+                () -> {
+                  ProviderCredential created = new ProviderCredential();
+                  created.setProviderId(id);
+                  return created;
+                });
+    credential.setApiKey(value);
+    credential.setUpdatedAt(Instant.now());
+    providerCredentials.save(credential);
+    audit.record(
+        actor,
+        AuditAction.ENTERPRISE_CONFIG_UPDATED,
+        "PROVIDER",
+        id,
+        AuditOutcome.SUCCESS,
+        "credential=updated");
+    return new ProviderCredentialStatus(id, true, credential.getUpdatedAt());
+  }
+
+  /**
+   * Removes one provider's upstream credential.
+   *
+   * @param actor administrator performing the change
+   * @param providerId provider id
+   */
+  @Transactional
+  public void clearProviderCredential(String actor, String providerId) {
+    String id = providerId == null ? "" : providerId.trim();
+    providerCredentials.deleteById(id);
+    audit.record(
+        actor,
+        AuditAction.ENTERPRISE_CONFIG_UPDATED,
+        "PROVIDER",
+        id,
+        AuditOutcome.SUCCESS,
+        "credential=cleared");
+  }
+
+  /**
+   * Probes every configured model provider without sending its credential.
+   *
+   * @return reachability, HTTP status, and latency of each provider
+   */
+  public List<ProviderHealth> providerHealth() {
+    EnterpriseConfig policy = config();
+    Set<String> configured =
+        providerCredentials.findAll().stream()
+            .map(ProviderCredential::getProviderId)
+            .collect(Collectors.toSet());
+    HttpClient client =
+        HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
+    List<ProviderHealth> result = new ArrayList<>();
+    for (EnterpriseConfig.ModelProvider provider : policy.providers()) {
+      Instant checkedAt = Instant.now();
+      String endpoint = provider.endpoint() == null ? "" : provider.endpoint().trim();
+      if (!endpoint.startsWith("http://") && !endpoint.startsWith("https://")) {
+        result.add(
+            new ProviderHealth(
+                provider.id(), provider.name(), endpoint, configured.contains(provider.id()),
+                false, null, 0, checkedAt, "供应商地址无效"));
+        continue;
+      }
+      long started = System.nanoTime();
+      try {
+        HttpRequest request =
+            HttpRequest.newBuilder(URI.create(endpoint))
+                .timeout(Duration.ofSeconds(2))
+                .method("HEAD", HttpRequest.BodyPublishers.noBody())
+                .build();
+        HttpResponse<Void> response = client.send(request, HttpResponse.BodyHandlers.discarding());
+        long latencyMs = Math.max(0, (System.nanoTime() - started) / 1_000_000);
+        result.add(
+            new ProviderHealth(
+                provider.id(), provider.name(), endpoint, configured.contains(provider.id()),
+                true, response.statusCode(), latencyMs, checkedAt, null));
+      } catch (InterruptedException interrupted) {
+        Thread.currentThread().interrupt();
+        result.add(
+            new ProviderHealth(
+                provider.id(), provider.name(), endpoint, configured.contains(provider.id()),
+                false, null, 0, checkedAt, "探测被中断"));
+      } catch (IOException | IllegalArgumentException failure) {
+        long latencyMs = Math.max(0, (System.nanoTime() - started) / 1_000_000);
+        result.add(
+            new ProviderHealth(
+                provider.id(), provider.name(), endpoint, configured.contains(provider.id()),
+                false, null, latencyMs, checkedAt, "供应商不可达"));
+      }
+    }
+    return result;
+  }
+
+  /**
+   * Current release rollout by department and the checks an administrator reviews before publishing.
+   *
+   * @return rollout progress and pre-release checks
+   */
+  @Transactional(readOnly = true)
+  public UpdateRolloutResponse updateRollout() {
+    EnterpriseConfig policy = config();
+    UpdateChannel update = updateChannel(policy);
+    List<ClientRow> rows = clients().clients();
+    Map<String, long[]> grouped = new TreeMap<>();
+    for (ClientRow row : rows) {
+      String department = blankTo(row.department(), UNASSIGNED);
+      long[] counts = grouped.computeIfAbsent(department, key -> new long[2]);
+      counts[0] += 1;
+      if ("CURRENT".equals(row.updateStatus())) {
+        counts[1] += 1;
+      }
+    }
+    List<UpdateBatch> batches = new ArrayList<>();
+    long target = 0;
+    long upgraded = 0;
+    for (Map.Entry<String, long[]> entry : grouped.entrySet()) {
+      long total = entry.getValue()[0];
+      long current = entry.getValue()[1];
+      target += total;
+      upgraded += current;
+      String status =
+          update.paused()
+              ? "PAUSED"
+              : current >= total ? "COMPLETE" : current > 0 ? "IN_PROGRESS" : "PENDING";
+      batches.add(new UpdateBatch(entry.getKey(), total, current, status));
+    }
+    List<UpdateCheck> checks = new ArrayList<>();
+    checks.add(
+        update.version() == null || update.version().isBlank()
+            ? new UpdateCheck("VERSION", "发布版本", "尚未设置发布版本", "FAIL")
+            : new UpdateCheck("VERSION", "发布版本", update.version(), "PASS"));
+    checks.add(
+        update.paused()
+            ? new UpdateCheck("ROLLOUT", "灰度放量", "当前发布已暂停", "WARN")
+            : new UpdateCheck(
+                "ROLLOUT", "灰度放量", "目标 " + update.rolloutPercent() + "% 的受管设备", "PASS"));
+    boolean hasPrevious =
+        releases.findAllByOrderByCreatedAtDesc().stream()
+            .anyMatch(release -> !release.getVersion().equals(update.version()));
+    checks.add(
+        hasPrevious
+            ? new UpdateCheck("ROLLBACK", "回滚包", "已有历史版本可用于回滚", "PASS")
+            : new UpdateCheck("ROLLBACK", "回滚包", "还没有可回滚的历史版本", "WARN"));
+    checks.add(
+        new UpdateCheck(
+            "SIGNING", "安装包签名", "当前部署未接入签名校验，请人工确认私有源包完整性", "WARN"));
+    checks.add(
+        update.mandatory() && update.deadline() == null
+            ? new UpdateCheck("DEADLINE", "强制截止", "强制更新未设置截止日期", "WARN")
+            : new UpdateCheck("DEADLINE", "强制截止", "截止策略已设置", "PASS"));
+    return new UpdateRolloutResponse(update, batches, checks, target, upgraded);
+  }
+
+  /**
+   * Delivers a test event to the configured webhook.
+   *
+   * @return delivery result
+   */
+  public WebhookTestResult testWebhook() {
+    String url = config().system().webhookUrl();
+    if (url == null || url.isBlank()) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "WEBHOOK_NOT_CONFIGURED", "尚未配置 Webhook 地址");
+    }
+    return deliverWebhook(url, "test", "Webhook connectivity test");
+  }
+
+  /**
+   * Computes the license state from the configured subject, expiry, and seats.
+   *
+   * @return effective license status
+   */
+  @Transactional(readOnly = true)
+  public LicenseStatus licenseStatus() {
+    EnterpriseConfig.SystemSettings system = config().system();
+    long used = users.findAllByOrderByUsernameAsc().stream().filter(user -> user.getStatus() == UserStatus.ACTIVE).count();
+    String expiresAt = system.licenseExpiresAt();
+    if (system.licenseSubject().isBlank() || expiresAt.isBlank()) {
+      return new LicenseStatus(system.licenseSubject(), expiresAt, system.licenseSeats(), used, "UNLICENSED", 0);
+    }
+    long daysRemaining;
+    try {
+      daysRemaining = java.time.temporal.ChronoUnit.DAYS.between(LocalDate.now(ZoneOffset.UTC), LocalDate.parse(expiresAt));
+    } catch (java.time.format.DateTimeParseException malformed) {
+      return new LicenseStatus(system.licenseSubject(), expiresAt, system.licenseSeats(), used, "UNLICENSED", 0);
+    }
+    String status;
+    if (daysRemaining < 0) {
+      status = "EXPIRED";
+    } else if (system.licenseSeats() > 0 && used > system.licenseSeats()) {
+      status = "OVER_SEATS";
+    } else if (daysRemaining <= 30
+        || (system.licenseSeats() > 0 && used * 100 >= system.licenseSeats() * 90L)) {
+      status = "WARNING";
+    } else {
+      status = "VALID";
+    }
+    return new LicenseStatus(system.licenseSubject(), expiresAt, system.licenseSeats(), used, status, daysRemaining);
+  }
+
+  private WebhookTestResult deliverWebhook(String url, String event, String detail) {
+    if (!url.startsWith("http://") && !url.startsWith("https://")) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "WEBHOOK_URL_INVALID", "Webhook 地址无效");
+    }
+    HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
+    long started = System.nanoTime();
+    try {
+      String body =
+          objectMapper.writeValueAsString(
+              Map.of(
+                  "event", event,
+                  "organization", config().system().orgName(),
+                  "detail", detail,
+                  "timestamp", Instant.now().toString()));
+      HttpRequest request =
+          HttpRequest.newBuilder(URI.create(url))
+              .timeout(Duration.ofSeconds(3))
+              .header("content-type", "application/json")
+              .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
+              .build();
+      HttpResponse<Void> response = client.send(request, HttpResponse.BodyHandlers.discarding());
+      long latencyMs = Math.max(0, (System.nanoTime() - started) / 1_000_000);
+      return response.statusCode() >= 200 && response.statusCode() < 300
+          ? new WebhookTestResult(true, response.statusCode(), latencyMs, null)
+          : new WebhookTestResult(false, response.statusCode(), latencyMs, "Webhook 返回非 2xx");
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+      return new WebhookTestResult(false, null, 0, "Webhook 发送被中断");
+    } catch (IOException | IllegalArgumentException failure) {
+      return new WebhookTestResult(false, null, Math.max(0, (System.nanoTime() - started) / 1_000_000), "Webhook 不可达");
+    }
+  }
+
+  private void notifyWebhook(String event, String detail) {
+    try {
+      String url = config().system().webhookUrl();
+      if (url == null || url.isBlank()) return;
+      WebhookTestResult result = deliverWebhook(url, event, detail);
+      if (!result.delivered()) {
+        LOG.warn("Enterprise webhook {} failed: {}", event, result.error());
+      }
+    } catch (RuntimeException failure) {
+      LOG.warn("Enterprise webhook {} failed", event, failure);
+    }
+  }
+
+  /** Upstream endpoint and credential for one authorized model request. */
+  public record GatewayTarget(String endpoint, String apiKey) {}
+
+  /** Effective monthly allowance and usage of one account. */
+  private record EffectiveQuota(
+      long monthlyTokens,
+      BigDecimal monthlyCost,
+      String overLimitAction,
+      String degradeModel,
+      long usedTokens,
+      BigDecimal usedCost,
+      boolean overLimit) {}
+
+  /** Outcome the gateway applies to one model request after evaluating the account allowance. */
+  public enum QuotaOutcome {
+    /** The allowance is available; forward the requested model. */
+    ALLOW,
+    /** The allowance is used up and the deployment only warns; forward the requested model. */
+    WARN,
+    /** The allowance is used up and the deployment blocks model calls. */
+    BLOCK,
+    /** The allowance is used up and the deployment substitutes its fallback model. */
+    DEGRADE
+  }
+
+  /**
+   * Whether one model request may proceed and which model it must use.
+   *
+   * @param outcome action the gateway applies
+   * @param model model to forward; the requested model unless {@code outcome} is {@code DEGRADE}
+   * @param message operator-facing explanation, empty when the allowance is available
+   */
+  public record QuotaDecision(QuotaOutcome outcome, String model, String message) {}
+
+  /**
+   * Resolves the upstream target for a model this account may use.
+   *
+   * @param userId signed-in account UUID
+   * @param modelId requested model id
+   * @return provider endpoint and upstream credential
+   */
+  @Transactional(readOnly = true)
+  public GatewayTarget resolveGatewayTarget(UUID userId, String modelId) {
+    User user = requireUser(userId);
+    EnterpriseConfig policy = config();
+    ModelSelection selection = modelSelection(policy, user.getDepartment());
+    ModelEntry model =
+        selection.models().stream()
+            .filter(candidate -> candidate.id().equals(modelId))
+            .findFirst()
+            .orElseThrow(
+                () ->
+                    new ApiException(
+                        HttpStatus.FORBIDDEN, "MODEL_NOT_ALLOWED", "模型未授权"));
+    EnterpriseConfig.ModelProvider provider =
+        policy.providers().stream()
+            .filter(
+                candidate ->
+                    candidate.id().equals(model.providerId()) && candidate.enabled())
+            .findFirst()
+            .orElseThrow(
+                () ->
+                    new ApiException(
+                        HttpStatus.SERVICE_UNAVAILABLE,
+                        "PROVIDER_UNAVAILABLE",
+                        "供应商不可用"));
+    ProviderCredential credential =
+        providerCredentials
+            .findById(provider.id())
+            .orElseThrow(
+                () ->
+                    new ApiException(
+                        HttpStatus.SERVICE_UNAVAILABLE,
+                        "PROVIDER_CREDENTIAL_MISSING",
+                        "供应商未配置密钥"));
+    return new GatewayTarget(provider.endpoint(), credential.getApiKey());
+  }
+
+  /**
+   * Evaluates the account allowance before forwarding a model request.
+   *
+   * @param userId signed-in account UUID
+   * @param requestedModel model id from the request
+   * @return the action the gateway applies and the model it forwards
+   */
+  @Transactional(readOnly = true)
+  public QuotaDecision resolveQuota(UUID userId, String requestedModel) {
+    User user = requireUser(userId);
+    EnterpriseConfig policy = config();
+    UsageTotals used = currentMonthUsageByUser().getOrDefault(userId, UsageTotals.EMPTY);
+    EffectiveQuota quota = effectiveQuota(user, policy, used);
+    if (!quota.overLimit()) {
+      return new QuotaDecision(QuotaOutcome.ALLOW, requestedModel, "");
+    }
+    String message = "本月额度已用尽（" + quota.usedTokens() + " / " + quota.monthlyTokens() + " tokens）";
+    return switch (quota.overLimitAction()) {
+      case "BLOCK" -> new QuotaDecision(QuotaOutcome.BLOCK, requestedModel, message + "，企业策略已阻断模型调用");
+      case "DEGRADE" -> degrade(user, policy, quota, requestedModel, message);
+      default -> new QuotaDecision(QuotaOutcome.WARN, requestedModel, message + "，企业策略仅告警");
+    };
+  }
+
+  /**
+   * Resolve the fallback model, refusing the request when none is authorized.
+   *
+   * @param user signed-in account
+   * @param policy normalized enterprise policy
+   * @param quota effective allowance of the account
+   * @param requestedModel model id from the request
+   * @param message over-limit explanation
+   * @return the degrade decision or a blocking decision when no fallback model is available
+   */
+  private static QuotaDecision degrade(
+      User user, EnterpriseConfig policy, EffectiveQuota quota, String requestedModel, String message) {
+    String degradeModel = quota.degradeModel();
+    if (degradeModel.isBlank()) {
+      return new QuotaDecision(
+          QuotaOutcome.BLOCK, requestedModel, message + "，企业策略要求降级但未配置降级模型");
+    }
+    boolean authorized =
+        modelSelection(policy, user.getDepartment()).models().stream()
+            .anyMatch(model -> model.id().equals(degradeModel));
+    if (!authorized) {
+      return new QuotaDecision(
+          QuotaOutcome.BLOCK, requestedModel, message + "，降级模型未被授权");
+    }
+    return new QuotaDecision(QuotaOutcome.DEGRADE, degradeModel, message + "，已降级到 " + degradeModel);
+  }
+
+  /**
+   * Returns published releases newest first.
+   *
+   * @return update history
+   */
+  @Transactional(readOnly = true)
+  public List<UpdateReleaseRow> updateHistory() {
+    return releases.findAllByOrderByCreatedAtDesc().stream()
+        .map(EnterpriseService::releaseRow)
+        .toList();
+  }
+
+  /**
+   * Records a release, then makes it the current release for its channel.
+   *
+   * @param actor administrator publishing the release
+   * @param request release values
+   * @return the recorded release
+   */
+  @Transactional
+  public UpdateReleaseRow publishUpdate(String actor, UpdateChannel request) {
+    UpdateChannel update = publishable(request);
+    UpdateRelease release = new UpdateRelease();
+    release.setChannel(update.channel());
+    release.setVersion(update.version());
+    release.setRolloutPercent(update.rolloutPercent());
+    release.setMandatory(update.mandatory());
+    release.setPaused(update.paused());
+    release.setPublishedAt(update.publishedAt());
+    release.setDeadline(update.deadline());
+    release.setNotes(update.notes());
+    release.setReleaseNotes(String.join("\n", update.releaseNotes()));
+    release.setCreatedBy(actor);
+    releases.save(release);
+    EnterpriseConfig policy = config();
+    List<UpdateChannel> updates = new ArrayList<>(policy.updates());
+    int index = -1;
+    for (int position = 0; position < updates.size(); position++) {
+      if (updates.get(position).channel().equalsIgnoreCase(update.channel())) {
+        index = position;
+        break;
+      }
+    }
+    if (index >= 0) {
+      updates.set(index, update);
+    } else {
+      updates.add(update);
+    }
+    saveConfig(
+        actor,
+        new EnterpriseConfig(
+            policy.providers(),
+            policy.models(),
+            policy.modelScopes(),
+            policy.defaultModel(),
+            policy.reasoningEffort(),
+            updates,
+            policy.system(),
+            policy.clientPolicy(),
+            policy.quotaDefaults()));
+    audit.record(
+        actor,
+        AuditAction.ENTERPRISE_CONFIG_UPDATED,
+        "UPDATE",
+        release.getId().toString(),
+        AuditOutcome.SUCCESS,
+        "channel=" + update.channel() + ", version=" + update.version());
+    notifyWebhook(
+        "update.published", update.channel() + " " + update.version());
+    return releaseRow(release);
+  }
+
+  /**
+   * Rolls one channel back to a recorded release at full rollout.
+   *
+   * @param actor administrator performing the rollback
+   * @param releaseId recorded release UUID
+   * @return the release recorded for the rollback
+   */
+  @Transactional
+  public UpdateReleaseRow rollbackUpdate(String actor, UUID releaseId) {
+    UpdateRelease release =
+        releases
+            .findById(releaseId)
+            .orElseThrow(
+                () ->
+                    new ApiException(
+                        HttpStatus.NOT_FOUND, "UPDATE_RELEASE_NOT_FOUND", "更新记录不存在"));
+    List<String> notes =
+        release.getReleaseNotes() == null || release.getReleaseNotes().isBlank()
+            ? List.of()
+            : List.of(release.getReleaseNotes().split("\n"));
+    String detail =
+        release.getNotes() == null || release.getNotes().isBlank()
+            ? "回滚到 " + release.getVersion()
+            : "回滚到 " + release.getVersion() + " · " + release.getNotes();
+    return publishUpdate(
+        actor,
+        new UpdateChannel(
+            release.getChannel(),
+            release.getVersion(),
+            100,
+            release.isMandatory(),
+            false,
+            LocalDate.now(ZoneOffset.UTC),
+            release.getDeadline(),
+            detail,
+            notes));
+  }
+
+  private static UpdateChannel publishable(UpdateChannel request) {
+    String version = request.version() == null ? "" : request.version().trim();
+    if (version.isEmpty()) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_UPDATE_VERSION", "版本号不能为空");
+    }
+    return new UpdateChannel(
+        blankTo(request.channel(), "stable"),
+        version,
+        Math.max(0, Math.min(100, request.rolloutPercent())),
+        request.mandatory(),
+        request.paused(),
+        request.publishedAt() == null ? LocalDate.now(ZoneOffset.UTC) : request.publishedAt(),
+        request.deadline(),
+        request.notes() == null ? "" : request.notes(),
+        request.releaseNotes() == null ? List.of() : request.releaseNotes());
+  }
+
+  private static UpdateReleaseRow releaseRow(UpdateRelease release) {
+    List<String> notes =
+        release.getReleaseNotes() == null || release.getReleaseNotes().isBlank()
+            ? List.of()
+            : List.of(release.getReleaseNotes().split("\n"));
+    return new UpdateReleaseRow(
+        release.getId(),
+        release.getChannel(),
+        release.getVersion(),
+        release.getRolloutPercent(),
+        release.isMandatory(),
+        release.isPaused(),
+        release.getPublishedAt(),
+        release.getDeadline(),
+        release.getNotes(),
+        notes,
+        release.getCreatedBy(),
+        release.getCreatedAt());
+  }
+
+  /**
+   * Builds the overview tiles.
+   *
+   * @return overview data
+   */
+  @Transactional(readOnly = true)
+  public OverviewResponse overview() {
+    DataScope scope = dataScope();
+    List<User> allUsers =
+        users.findAllByOrderByUsernameAsc().stream().filter(user -> visible(scope, user)).toList();
+    long active = allUsers.stream().filter(user -> user.getStatus() == UserStatus.ACTIVE).count();
+    long disabled = allUsers.size() - active;
+    long clients = allUsers.stream().filter(user -> user.getDshInstance() != null).count();
+    Instant startOfDay = LocalDate.now(ZoneOffset.UTC).atStartOfDay().toInstant(ZoneOffset.UTC);
+    long auditToday = auditLog.countByCreatedAtAfter(startOfDay);
+    long pendingReviews = plugins.findByStatusOrderByCreatedAtDesc(PluginStatus.REVIEW).size();
+    Set<UUID> visibleUsers =
+        allUsers.stream().map(User::getId).collect(Collectors.toSet());
+    List<UsageDaily> monthRows =
+        currentMonthUsage().stream()
+            .filter(row -> visibleUsers.contains(row.getUserId()))
+            .toList();
+    UsageSummary month = summarize(monthRows);
+    List<AuditEntryResponse> recent =
+        auditLog.findAllByOrderByCreatedAtDesc(PageRequest.of(0, 5)).stream()
+            .map(EnterpriseService::auditResponse)
+            .toList();
+    return new OverviewResponse(
+        allUsers.size(),
+        active,
+        disabled,
+        clients,
+        auditToday,
+        pendingReviews,
+        month,
+        indexUrl(),
+        recent);
+  }
+
+  /**
+   * Builds the usage dashboard.
+   *
+   * @param windowDays number of days to include, clamped to 1-365
+   * @return usage data
+   */
+  @Transactional(readOnly = true)
+  public UsageResponse usage(int windowDays) {
+    int days = Math.min(Math.max(windowDays, 1), 365);
+    LocalDate from = LocalDate.now(ZoneOffset.UTC).minusDays(days - 1L);
+    DataScope scope = dataScope();
+    Set<UUID> visibleUsers =
+        users.findAllByOrderByUsernameAsc().stream()
+            .filter(user -> visible(scope, user))
+            .map(User::getId)
+            .collect(Collectors.toSet());
+    List<UsageDaily> rows =
+        usage.findByUsageDateGreaterThanEqualOrderByUsageDateDesc(from).stream()
+            .filter(row -> visibleUsers.contains(row.getUserId()))
+            .toList();
+    Map<UUID, User> userById =
+        users.findAllByOrderByUsernameAsc().stream()
+            .collect(Collectors.toMap(User::getId, Function.identity(), (left, right) -> left));
+    return new UsageResponse(
+        summarize(rows),
+        summarizeModels(rows),
+        summarizeDepartments(rows, userById),
+        summarizeDays(rows, from),
+        days);
+  }
+
+  /**
+   * Builds the role dashboard.
+   *
+   * @return roles and their permissions
+   */
+  @Transactional(readOnly = true)
+  public RolesResponse roles() {
+    List<User> allUsers = users.findAllByOrderByUsernameAsc();
+    Map<String, Long> counts = new TreeMap<>();
+    for (User user : allUsers) {
+      for (String role : user.getRoles()) {
+        counts.merge(role, 1L, Long::sum);
+      }
+    }
+    List<RoleSummary> result = new ArrayList<>();
+    counts.forEach(
+        (role, count) ->
+            result.add(
+                new RoleSummary(
+                    role, count, ROLE_PERMISSIONS.getOrDefault(role, List.of()))));
+    return new RolesResponse(result);
+  }
+
+  /**
+   * Builds the organization directory.
+   *
+   * @return departments and teams
+   */
+  @Transactional(readOnly = true)
+  public OrgResponse org() {
+    DataScope scope = dataScope();
+    List<User> allUsers =
+        users.findAllByOrderByUsernameAsc().stream().filter(user -> visible(scope, user)).toList();
+    Map<String, Map<String, List<User>>> grouped = new TreeMap<>();
+    long unassigned = 0;
+    for (User user : allUsers) {
+      String department = blankTo(user.getDepartment(), UNASSIGNED);
+      if (UNASSIGNED.equals(department)) {
+        unassigned++;
+      }
+      String team = blankTo(user.getTeam(), UNASSIGNED);
+      grouped.computeIfAbsent(department, key -> new TreeMap<>())
+          .computeIfAbsent(team, key -> new ArrayList<>())
+          .add(user);
+    }
+    List<OrgUnit> units = new ArrayList<>();
+    grouped.forEach(
+        (department, teams) -> {
+          long members = teams.values().stream().mapToLong(List::size).sum();
+          long active =
+              teams.values().stream()
+                  .flatMap(List::stream)
+                  .filter(user -> user.getStatus() == UserStatus.ACTIVE)
+                  .count();
+          List<TeamSummary> teamSummaries =
+              teams.entrySet().stream()
+                  .map(
+                      entry ->
+                          new TeamSummary(
+                              entry.getKey(),
+                              entry.getValue().size(),
+                              entry.getValue().stream()
+                                  .filter(user -> user.getStatus() == UserStatus.ACTIVE)
+                                  .count()))
+                  .toList();
+          units.add(new OrgUnit(department, members, active, teamSummaries));
+        });
+    return new OrgResponse(units, allUsers.size(), unassigned);
+  }
+
+  /**
+   * Lists organization members with their assignments.
+   *
+   * @return members ordered by username
+   */
+  @Transactional(readOnly = true)
+  public List<EnterpriseDtos.OrgMember> orgMembers() {
+    DataScope scope = dataScope();
+    return users.findAllByOrderByUsernameAsc().stream()
+        .filter(user -> visible(scope, user))
+        .map(
+            user ->
+                new EnterpriseDtos.OrgMember(
+                    user.getId(),
+                    user.getUsername(),
+                    user.getDisplayName(),
+                    user.getDepartment(),
+                    user.getTeam(),
+                    user.getStatus().name(),
+                    new ArrayList<>(new java.util.TreeSet<>(user.getRoles()))))
+        .toList();
+  }
+
+  /**
+   * Lists managed clients and the client rollout policy.
+   *
+   * @return clients and policy
+   */
+  @Transactional(readOnly = true)
+  public ClientsResponse clients() {
+    EnterpriseConfig policy = config();
+    String currentPolicy = policyVersion(policy);
+    Instant now = Instant.now();
+    DataScope scope = dataScope();
+    Map<UUID, User> userById =
+        users.findAllByOrderByUsernameAsc().stream()
+            .filter(user -> visible(scope, user))
+            .collect(Collectors.toMap(User::getId, Function.identity(), (left, right) -> left));
+    List<ClientRow> rows = new ArrayList<>();
+    Set<UUID> withDevice = new HashSet<>();
+    for (ClientDevice device : devices.findAllByOrderByLastSeenAtDesc()) {
+      User user = userById.get(device.getUserId());
+      if (user == null) {
+        continue;
+      }
+      withDevice.add(user.getId());
+      rows.add(clientRow(user, device, policy.clientPolicy(), updateChannel(policy), currentPolicy, now));
+    }
+    for (User user : userById.values()) {
+      if (user.getDshInstance() == null || withDevice.contains(user.getId())) {
+        continue;
+      }
+      rows.add(
+          new ClientRow(
+              user.getId(),
+              user.getUsername(),
+              user.getDisplayName(),
+              user.getDshInstance(),
+              user.getHostUrl(),
+              user.getDepartment(),
+              user.getTeam(),
+              user.getStatus().name(),
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              false,
+              false,
+              false,
+              List.of(),
+              null));
+    }
+    return new ClientsResponse(rows, policy.clientPolicy());
+  }
+
+  /**
+   * Records one client heartbeat and reports whether the client acknowledged the current policy.
+   *
+   * @param userId reporting account UUID from the token subject
+   * @param request device identity and acknowledged policy version
+   * @return the current policy version and whether the client is up to date
+   */
+  @Transactional
+  public HeartbeatResponse heartbeat(UUID userId, HeartbeatRequest request) {
+    requireUser(userId);
+    Instant now = Instant.now();
+    String deviceId = request.deviceId().trim();
+    ClientDevice device =
+        devices
+            .findByUserIdAndDeviceId(userId, deviceId)
+            .orElseGet(
+                () -> {
+                  ClientDevice created = new ClientDevice();
+                  created.setUserId(userId);
+                  created.setDeviceId(deviceId);
+                  created.setFirstSeenAt(now);
+                  return created;
+                });
+    device.setDeviceName(blankToNull(request.deviceName()));
+    device.setPlatform(blankToNull(request.platform()));
+    device.setArch(blankToNull(request.arch()));
+    device.setAppVersion(blankToNull(request.appVersion()));
+    device.setPolicyVersion(blankToNull(request.policyVersion()));
+    device.setLastSeenAt(now);
+    devices.save(device);
+    String currentPolicy = policyVersion();
+    return new HeartbeatResponse(
+        currentPolicy, currentPolicy.equals(device.getPolicyVersion()));
+  }
+
+  private static ClientRow clientRow(
+      User user,
+      ClientDevice device,
+      ClientPolicy clientPolicy,
+      UpdateChannel update,
+      String currentPolicy,
+      Instant now) {
+    boolean online =
+        device.getLastSeenAt() != null
+            && !device.getLastSeenAt().isBefore(now.minus(ONLINE_WINDOW));
+    List<String> complianceIssues = new ArrayList<>();
+    if (!versionAtLeast(device.getAppVersion(), clientPolicy.minVersion())) {
+      complianceIssues.add("VERSION");
+    }
+    if (!platformAllowed(device.getPlatform(), clientPolicy.allowedPlatforms())) {
+      complianceIssues.add("PLATFORM");
+    }
+    return new ClientRow(
+        user.getId(),
+        user.getUsername(),
+        user.getDisplayName(),
+        user.getDshInstance(),
+        user.getHostUrl(),
+        user.getDepartment(),
+        user.getTeam(),
+        user.getStatus().name(),
+        device.getAppVersion(),
+        device.getLastSeenAt(),
+        device.getDeviceId(),
+        device.getDeviceName(),
+        device.getPlatform(),
+        device.getArch(),
+        device.getPolicyVersion(),
+        currentPolicy.equals(device.getPolicyVersion()),
+        online,
+        complianceIssues.isEmpty(),
+        complianceIssues,
+        updateStatus(device.getAppVersion(), update));
+  }
+
+  /** @param policy - normalized policy. @return the release published for the channel its client policy names. */
+  private static UpdateChannel updateChannel(EnterpriseConfig policy) {
+    return policy.updates().stream()
+        .filter(row -> row.channel().equals(policy.clientPolicy().updateChannel()))
+        .findFirst()
+        .orElse(policy.updates().get(0));
+  }
+
+  /**
+   * Classifies one installation against the release published for its channel.
+   *
+   * @param version reported client version, absent before the first heartbeat
+   * @param update release published for the client's channel
+   * @return CURRENT, PAUSED, or PENDING; null while the version is unknown
+   */
+  private static String updateStatus(String version, UpdateChannel update) {
+    if (version == null || version.isBlank() || update.version() == null || update.version().isBlank()) {
+      return null;
+    }
+    if (compareVersions(version, update.version()) >= 0) {
+      return "CURRENT";
+    }
+    return update.paused() ? "PAUSED" : "PENDING";
+  }
+
+  /**
+   * Whether one installation falls inside the release rollout. Missing installation
+   * identifiers only receive a full rollout.
+   *
+   * @param deviceId reported installation identifier, when available
+   * @param update release published for the client's channel
+   * @return whether this installation should install the release
+   */
+  private static boolean updateEligible(String deviceId, UpdateChannel update) {
+    if (update.paused()) {
+      return false;
+    }
+    if (update.rolloutPercent() >= 100) {
+      return true;
+    }
+    if (update.rolloutPercent() <= 0 || deviceId == null || deviceId.isBlank()) {
+      return false;
+    }
+    try {
+      byte[] digest =
+          MessageDigest.getInstance("SHA-256")
+              .digest(
+                  (deviceId.trim() + ':' + update.channel() + ':' + update.version())
+                      .getBytes(StandardCharsets.UTF_8));
+      int bucket = (((digest[0] & 0xff) << 8) | (digest[1] & 0xff)) % 100;
+      return bucket < update.rolloutPercent();
+    } catch (NoSuchAlgorithmException failure) {
+      throw new IllegalStateException("SHA-256 is provided by every Java platform", failure);
+    }
+  }
+
+  /** Whether a reported version meets the minimum, comparing SemVer precedence. */
+  private static boolean versionAtLeast(String version, String minVersion) {
+    if (minVersion == null || minVersion.isBlank()) {
+      return true;
+    }
+    return version != null && !version.isBlank() && compareVersions(version, minVersion) >= 0;
+  }
+
+  private static int compareVersions(String left, String right) {
+    ParsedVersion first = parseVersion(left);
+    ParsedVersion second = parseVersion(right);
+    for (int index = 0; index < Math.max(first.core().size(), second.core().size()); index++) {
+      int difference = first.coreAt(index) - second.coreAt(index);
+      if (difference != 0) {
+        return Integer.signum(difference);
+      }
+    }
+    List<String> firstPre = first.prerelease();
+    List<String> secondPre = second.prerelease();
+    if (firstPre.isEmpty() || secondPre.isEmpty()) {
+      return Integer.compare(secondPre.size(), firstPre.size());
+    }
+    for (int index = 0; index < Math.max(firstPre.size(), secondPre.size()); index++) {
+      if (index >= firstPre.size()) {
+        return -1;
+      }
+      if (index >= secondPre.size()) {
+        return 1;
+      }
+      String firstPart = firstPre.get(index);
+      String secondPart = secondPre.get(index);
+      boolean firstNumeric = firstPart.matches("\\d+");
+      boolean secondNumeric = secondPart.matches("\\d+");
+      if (firstNumeric && secondNumeric) {
+        int difference = Integer.compare(Integer.parseInt(firstPart), Integer.parseInt(secondPart));
+        if (difference != 0) {
+          return difference;
+        }
+        continue;
+      }
+      if (firstNumeric) {
+        return -1;
+      }
+      if (secondNumeric) {
+        return 1;
+      }
+      int difference = firstPart.compareTo(secondPart);
+      if (difference != 0) {
+        return difference;
+      }
+    }
+    return 0;
+  }
+
+  private record ParsedVersion(List<Integer> core, List<String> prerelease) {
+    int coreAt(int index) {
+      return index < core.size() ? core.get(index) : 0;
+    }
+  }
+
+  private static ParsedVersion parseVersion(String value) {
+    String text = value.trim();
+    int build = text.indexOf('+');
+    if (build >= 0) {
+      text = text.substring(0, build);
+    }
+    int dash = text.indexOf('-');
+    String coreText = dash < 0 ? text : text.substring(0, dash);
+    String prereleaseText = dash < 0 ? "" : text.substring(dash + 1);
+    List<Integer> core = new ArrayList<>();
+    if (!coreText.isEmpty()) {
+      for (String part : coreText.split("\\.")) {
+        try {
+          core.add(Integer.parseInt(part));
+        } catch (NumberFormatException unparsed) {
+          // A non-numeric segment contributes no ordering information.
+          core.add(0);
+        }
+      }
+    }
+    return new ParsedVersion(
+        core, prereleaseText.isEmpty() ? List.of() : List.of(prereleaseText.split("\\.")));
+  }
+
+  /** Whether the reported platform is accepted; an empty allowlist accepts every platform. */
+  private static boolean platformAllowed(String platform, List<String> allowedPlatforms) {
+    if (allowedPlatforms == null || allowedPlatforms.isEmpty()) {
+      return true;
+    }
+    if (platform == null || platform.isBlank()) {
+      return false;
+    }
+    return allowedPlatforms.stream()
+        .anyMatch(candidate -> candidate != null && candidate.trim().equalsIgnoreCase(platform.trim()));
+  }
+
+  /**
+   * Lists per-account quotas and current-month usage.
+   *
+   * @return quota dashboard
+   */
+  @Transactional(readOnly = true)
+  public QuotaResponse quotas() {
+    EnterpriseConfig policy = config();
+    DataScope scope = dataScope();
+    Map<UUID, UserQuota> saved =
+        quotas.findAll().stream()
+            .collect(Collectors.toMap(UserQuota::getUserId, Function.identity(), (l, r) -> l));
+    Map<UUID, UsageTotals> month = currentMonthUsageByUser();
+    List<QuotaRow> rows =
+        users.findAllByOrderByUsernameAsc().stream()
+            .filter(user -> visible(scope, user))
+            .map(
+                user ->
+                    quotaRow(
+                        user,
+                        saved.get(user.getId()),
+                        month.getOrDefault(user.getId(), UsageTotals.EMPTY),
+                        policy.quotaDefaults()))
+            .toList();
+    List<OrgQuotaRow> organizations =
+        scope.all()
+            ? orgQuotaRows(policy)
+            : orgQuotaRows(policy).stream()
+                .filter(
+                    row ->
+                        !scope.self()
+                            && scope.department() != null
+                            && scope.department().equals(row.department()))
+                .toList();
+    return new QuotaResponse(rows, policy.quotaDefaults(), organizations);
+  }
+
+  /**
+   * Replaces one department's monthly quota. Members with an explicit account quota keep it.
+   *
+   * @param actor administrator performing the change
+   * @param department department name
+   * @param request new allowance and over-limit action
+   * @return the updated department row
+   */
+  @Transactional
+  public OrgQuotaRow updateOrgQuota(
+      String actor, String department, OrgQuotaUpdateRequest request) {
+    String name = department == null ? "" : department.trim();
+    if (name.isEmpty()) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DEPARTMENT", "部门不能为空");
+    }
+    OrgQuota quota =
+        orgQuotas
+            .findById(name)
+            .orElseGet(
+                () -> {
+                  OrgQuota created = new OrgQuota();
+                  created.setDepartment(name);
+                  return created;
+                });
+    quota.setMonthlyTokens(request.monthlyTokens());
+    quota.setMonthlyCost(request.monthlyCost());
+    quota.setOverLimitAction(normalizedOverLimitAction(request.overLimitAction()));
+    quota.setDegradeModel(blankToNull(request.degradeModel()));
+    quota.setUpdatedAt(Instant.now());
+    orgQuotas.save(quota);
+    audit.record(
+        actor,
+        AuditAction.QUOTA_UPDATED,
+        "ORG",
+        name,
+        AuditOutcome.SUCCESS,
+        "tokens=" + quota.getMonthlyTokens() + ", action=" + quota.getOverLimitAction());
+    return orgQuotaRows(config()).stream()
+        .filter(row -> row.department().equals(name))
+        .findFirst()
+        .orElseThrow(
+            () ->
+                new ApiException(
+                    HttpStatus.INTERNAL_SERVER_ERROR, "ORG_QUOTA_UNREADABLE", "部门额度读取失败"));
+  }
+
+  private List<OrgQuotaRow> orgQuotaRows(EnterpriseConfig policy) {
+    Map<UUID, UsageTotals> month = currentMonthUsageByUser();
+    Map<String, Long> members = new TreeMap<>();
+    Map<String, Long> usedTokens = new TreeMap<>();
+    Map<String, BigDecimal> usedCost = new TreeMap<>();
+    for (User user : users.findAllByOrderByUsernameAsc()) {
+      String department = blankTo(user.getDepartment(), UNASSIGNED);
+      members.merge(department, 1L, Long::sum);
+      UsageTotals used = month.getOrDefault(user.getId(), UsageTotals.EMPTY);
+      usedTokens.merge(department, used.tokens(), Long::sum);
+      usedCost.merge(department, used.cost(), BigDecimal::add);
+    }
+    Map<String, OrgQuota> saved =
+        orgQuotas.findAllByOrderByDepartmentAsc().stream()
+            .collect(Collectors.toMap(OrgQuota::getDepartment, Function.identity(), (l, r) -> l));
+    Set<String> departments = new TreeSet<>(members.keySet());
+    departments.addAll(saved.keySet());
+    return departments.stream()
+        .map(
+            department -> {
+              OrgQuota quota = saved.get(department);
+              long monthlyTokens =
+                  quota == null ? policy.quotaDefaults().monthlyTokens() : quota.getMonthlyTokens();
+              BigDecimal monthlyCost =
+                  quota == null ? policy.quotaDefaults().monthlyCost() : quota.getMonthlyCost();
+              String action =
+                  quota == null ? policy.quotaDefaults().overLimitAction() : quota.getOverLimitAction();
+              String degrade =
+                  quota == null
+                      ? policy.quotaDefaults().degradeModel()
+                      : blankTo(quota.getDegradeModel(), "");
+              long tokens = usedTokens.getOrDefault(department, 0L);
+              BigDecimal cost = usedCost.getOrDefault(department, BigDecimal.ZERO);
+              return new OrgQuotaRow(
+                  department,
+                  monthlyTokens,
+                  monthlyCost,
+                  action,
+                  degrade,
+                  tokens,
+                  scaleCost(cost),
+                  percent(tokens, monthlyTokens),
+                  percent(cost, monthlyCost),
+                  members.getOrDefault(department, 0L));
+            })
+        .toList();
+  }
+
+  private static String normalizedOverLimitAction(String value) {
+    if (value == null || value.isBlank()) {
+      return "WARN";
+    }
+    String normalized = value.trim().toUpperCase(Locale.ROOT);
+    return switch (normalized) {
+      case "WARN", "BLOCK", "DEGRADE" -> normalized;
+      default -> "WARN";
+    };
+  }
+
+  /**
+   * Replaces one account's monthly quota.
+   *
+   * @param actor administrator performing the change
+   * @param userId account UUID
+   * @param request new allowance
+   * @return the updated row
+   */
+  @Transactional
+  public QuotaRow updateQuota(String actor, UUID userId, QuotaUpdateRequest request) {
+    User user = requireUser(userId);
+    UserQuota quota =
+        quotas.findById(userId).orElseGet(() -> {
+          UserQuota created = new UserQuota();
+          created.setUserId(userId);
+          return created;
+        });
+    quota.setMonthlyTokens(request.monthlyTokens());
+    quota.setMonthlyCost(request.monthlyCost());
+    quota.setUpdatedAt(Instant.now());
+    quotas.save(quota);
+    audit.record(
+        actor,
+        AuditAction.QUOTA_UPDATED,
+        "USER",
+        userId.toString(),
+        AuditOutcome.SUCCESS,
+        "monthlyTokens=" + request.monthlyTokens());
+    EnterpriseConfig policy = config();
+    UsageTotals used =
+        currentMonthUsageByUser().getOrDefault(userId, UsageTotals.EMPTY);
+    return quotaRow(user, quota, used, policy.quotaDefaults());
+  }
+
+  /**
+   * Assigns an account to a department and team.
+   *
+   * @param actor administrator performing the change
+   * @param userId account UUID
+   * @param request new assignment
+   */
+  @Transactional
+  public void updateOrg(String actor, UUID userId, OrgUpdateRequest request) {
+    User user = requireUser(userId);
+    user.setDepartment(blankToNull(request.department()));
+    user.setTeam(blankToNull(request.team()));
+    users.save(user);
+    audit.record(
+        actor,
+        AuditAction.ENTERPRISE_CONFIG_UPDATED,
+        "USER",
+        userId.toString(),
+        AuditOutcome.SUCCESS,
+        "department=" + user.getDepartment() + ", team=" + user.getTeam());
+  }
+
+  /**
+   * Lists catalog entries newest first.
+   *
+   * @return catalog entries
+   */
+  @Transactional(readOnly = true)
+  public List<PluginResponse> plugins() {
+    return plugins.findAllByOrderByCreatedAtDesc().stream().map(this::pluginResponse).toList();
+  }
+
+  /**
+   * Creates a catalog entry.
+   *
+   * @param actor administrator performing the change
+   * @param request entry fields
+   * @return the created entry
+   */
+  @Transactional
+  public PluginResponse createPlugin(String actor, PluginRequest request) {
+    PluginCatalogEntry entry = new PluginCatalogEntry();
+    applyPluginRequest(entry, request);
+    plugins.save(entry);
+    audit.record(
+        actor,
+        AuditAction.PLUGIN_CATALOG_CREATED,
+        "PLUGIN",
+        entry.getId().toString(),
+        AuditOutcome.SUCCESS,
+        "name=" + entry.getName() + ", version=" + entry.getVersion());
+    return pluginResponse(entry);
+  }
+
+  /**
+   * Replaces a catalog entry.
+   *
+   * @param actor administrator performing the change
+   * @param id entry UUID
+   * @param request entry fields
+   * @return the updated entry
+   */
+  @Transactional
+  public PluginResponse updatePlugin(String actor, UUID id, PluginRequest request) {
+    PluginCatalogEntry entry = requirePlugin(id);
+    applyPluginRequest(entry, request);
+    plugins.save(entry);
+    audit.record(
+        actor,
+        AuditAction.PLUGIN_CATALOG_UPDATED,
+        "PLUGIN",
+        id.toString(),
+        AuditOutcome.SUCCESS,
+        "name=" + entry.getName() + ", version=" + entry.getVersion());
+    if (entry.getStatus() == PluginStatus.APPROVED) {
+      notifyWebhook("plugin.approved", entry.getName() + " " + entry.getVersion());
+    }
+    return pluginResponse(entry);
+  }
+
+  /**
+   * Deletes a catalog entry.
+   *
+   * @param actor administrator performing the change
+   * @param id entry UUID
+   */
+  @Transactional
+  public void deletePlugin(String actor, UUID id) {
+    PluginCatalogEntry entry = requirePlugin(id);
+    plugins.delete(entry);
+    audit.record(
+        actor,
+        AuditAction.PLUGIN_CATALOG_DELETED,
+        "PLUGIN",
+        id.toString(),
+        AuditOutcome.SUCCESS,
+        "name=" + entry.getName() + ", version=" + entry.getVersion());
+  }
+
+  /**
+   * Builds the plugin-market index published to DSH clients.
+   *
+   * @return index document in the DSH plugin-market format
+   */
+  @Transactional(readOnly = true)
+  public Map<String, Object> pluginIndex() {
+    List<PluginCatalogEntry> approved =
+        plugins.findByStatusOrderByCreatedAtDesc(PluginStatus.APPROVED);
+    Map<String, List<PluginCatalogEntry>> byName =
+        approved.stream()
+            .collect(
+                Collectors.groupingBy(
+                    PluginCatalogEntry::getName,
+                    LinkedHashMap::new,
+                    Collectors.toList()));
+    List<Map<String, Object>> entries = new ArrayList<>();
+    for (Map.Entry<String, List<PluginCatalogEntry>> group : byName.entrySet()) {
+      List<PluginCatalogEntry> versions = group.getValue();
+      Map<String, Object> plugin = new LinkedHashMap<>();
+      plugin.put("name", group.getKey());
+      PluginCatalogEntry latest = versions.get(0);
+      plugin.put("title", localized(blankTo(latest.getTitle(), latest.getName())));
+      if (latest.getDescription() != null && !latest.getDescription().isBlank()) {
+        plugin.put("description", localized(latest.getDescription()));
+      }
+      if (latest.getIcon() != null
+          && (latest.getIcon().startsWith("https://") || latest.getIcon().startsWith("data:"))) {
+        plugin.put("icon", latest.getIcon());
+      }
+      plugin.put("author", "企业管理员");
+      plugin.put("metadata", Map.of("labels", List.of("enterprise")));
+      plugin.put("visibility", latest.getVisibility());
+      plugin.put("distribution", latest.getDistribution());
+      plugin.put("dist-tags", Map.of("latest", latest.getVersion()));
+      List<Map<String, Object>> versionRows = new ArrayList<>();
+      for (PluginCatalogEntry entry : versions) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("version", entry.getVersion());
+        row.put("publishTimestamp", entry.getCreatedAt().getEpochSecond());
+        row.put("source", Map.of("type", "npm"));
+        row.put("engines", Map.of("dsh", "*"));
+        row.put("visibility", entry.getVisibility());
+        row.put("distribution", entry.getDistribution());
+        versionRows.add(row);
+      }
+      plugin.put("versions", versionRows);
+      entries.add(plugin);
+    }
+    Map<String, Object> document = new LinkedHashMap<>();
+    document.put("format", 1);
+    document.put("title", localizedMap("企业私有市场", "Enterprise Market"));
+    document.put("description", localizedMap("管理员审核与签名的企业插件", "Administrator-reviewed enterprise plugins"));
+    document.put(
+        "metadata",
+        Map.of(
+            "labels",
+            Map.of("enterprise", Map.of("title", localizedMap("企业", "Enterprise"))),
+            "sortKeys",
+            Map.of(
+                "published",
+                Map.of(
+                    "title", localizedMap("发布时间", "Published"),
+                    "order", "desc"))));
+    document.put("plugins", entries);
+    return document;
+  }
+
+  /**
+   * Builds a UTF-8 CSV of usage totals, daily rows, models, and departments.
+   *
+   * @param days number of days to include
+   * @return CSV text with a spreadsheet byte-order mark
+   */
+  @Transactional(readOnly = true)
+  public String usageCsv(int days) {
+    UsageResponse report = usage(days);
+    UsageSummary summary = report.summary();
+    StringBuilder csv = new StringBuilder("\uFEFF");
+    csv.append("summary,inputTokens,outputTokens,tokens,requests,cost\n");
+    csv.append("total,")
+        .append(summary.inputTokens())
+        .append(',')
+        .append(summary.outputTokens())
+        .append(',')
+        .append(summary.tokens())
+        .append(',')
+        .append(summary.requests())
+        .append(',')
+        .append(summary.cost())
+        .append('\n');
+    csv.append("\ndate,inputTokens,outputTokens,requests,cost\n");
+    for (DailyUsage day : report.days()) {
+      csv.append(day.date())
+          .append(',')
+          .append(day.inputTokens())
+          .append(',')
+          .append(day.outputTokens())
+          .append(',')
+          .append(day.requests())
+          .append(',')
+          .append(day.cost())
+          .append('\n');
+    }
+    csv.append("\nmodel,inputTokens,outputTokens,tokens,requests,cost\n");
+    for (ModelUsage model : report.models()) {
+      csv.append(csvField(model.model()))
+          .append(',')
+          .append(model.inputTokens())
+          .append(',')
+          .append(model.outputTokens())
+          .append(',')
+          .append(model.tokens())
+          .append(',')
+          .append(model.requests())
+          .append(',')
+          .append(model.cost())
+          .append('\n');
+    }
+    csv.append("\ndepartment,tokens,requests,cost,members\n");
+    for (DepartmentUsage department : report.departments()) {
+      csv.append(csvField(department.department()))
+          .append(',')
+          .append(department.tokens())
+          .append(',')
+          .append(department.requests())
+          .append(',')
+          .append(department.cost())
+          .append(',')
+          .append(department.members())
+          .append('\n');
+    }
+    return csv.toString();
+  }
+
+  private static String csvField(String value) {
+    if (value == null) {
+      return "";
+    }
+    return value.indexOf(',') < 0 && value.indexOf('"') < 0 && value.indexOf('\n') < 0
+        ? value
+        : '"' + value.replace("\"", "\"\"") + '"';
+  }
+
+  /**
+   * Builds the signed-in client's effective configuration.
+   *
+   * @param userId account UUID from the token subject
+   * @param deviceId installation identifier used to evaluate the update rollout, when reported
+   * @return client configuration
+   */
+  @Transactional(readOnly = true)
+  public ClientConfigResponse clientConfig(UUID userId, String deviceId) {
+    User user = requireUser(userId);
+    EnterpriseConfig policy = config();
+    UsageTotals used = currentMonthUsageByUser().getOrDefault(userId, UsageTotals.EMPTY);
+    EffectiveQuota quota = effectiveQuota(user, policy, used);
+    UpdateChannel channel = updateChannel(policy);
+    ModelSelection selection = modelSelection(policy, user.getDepartment());
+    return new ClientConfigResponse(
+        policy.system().orgName(),
+        selection.models(),
+        selection.defaultModel(),
+        policy.reasoningEffort(),
+        policy.clientPolicy(),
+        new ClientUpdate(
+            channel.channel(),
+            channel.version(),
+            channel.rolloutPercent(),
+            channel.mandatory(),
+            channel.paused(),
+            channel.publishedAt(),
+            channel.deadline(),
+            channel.notes(),
+            channel.releaseNotes() == null ? List.of() : channel.releaseNotes(),
+            updateEligible(deviceId, channel)),
+        quota.monthlyTokens(),
+        quota.monthlyCost(),
+        quota.usedTokens(),
+        quota.usedCost(),
+        quota.overLimit(),
+        quota.overLimitAction(),
+        quota.degradeModel(),
+        policy.system().allowCustomModels(),
+        indexUrl(),
+        policyVersion(policy),
+        clientPlugins(policy, user.getDepartment()));
+  }
+
+  /**
+   * Resolve the allowance of one account: its explicit quota, else its department quota, else the default.
+   *
+   * @param user signed-in account
+   * @param policy normalized enterprise policy
+   * @param used this month's usage of the account
+   * @return the effective allowance and whether it is exhausted
+   */
+  private EffectiveQuota effectiveQuota(User user, EnterpriseConfig policy, UsageTotals used) {
+    UserQuota saved = quotas.findById(user.getId()).orElse(null);
+    OrgQuota orgQuota =
+        user.getDepartment() == null ? null : orgQuotas.findById(user.getDepartment()).orElse(null);
+    long monthlyTokens =
+        saved != null
+            ? saved.getMonthlyTokens()
+            : orgQuota != null
+                ? orgQuota.getMonthlyTokens()
+                : policy.quotaDefaults().monthlyTokens();
+    BigDecimal monthlyCost =
+        saved != null
+            ? saved.getMonthlyCost()
+            : orgQuota != null
+                ? orgQuota.getMonthlyCost()
+                : policy.quotaDefaults().monthlyCost();
+    String overLimitAction =
+        saved == null && orgQuota != null
+            ? orgQuota.getOverLimitAction()
+            : policy.quotaDefaults().overLimitAction();
+    String degradeModel =
+        saved == null && orgQuota != null
+            ? blankTo(orgQuota.getDegradeModel(), "")
+            : policy.quotaDefaults().degradeModel();
+    boolean overLimit =
+        (monthlyTokens > 0 && used.tokens() >= monthlyTokens)
+            || (monthlyCost != null
+                && monthlyCost.signum() > 0
+                && used.cost().compareTo(monthlyCost) >= 0);
+    return new EffectiveQuota(
+        monthlyTokens, monthlyCost, overLimitAction, degradeModel, used.tokens(), used.cost(), overLimit);
+  }
+
+  /**
+   * Approved enterprise plugins visible to one department, newest approved version per package.
+   *
+   * @param policy normalized enterprise policy
+   * @param department reporting account's department, when assigned
+   * @return plugin distribution records in catalog order
+   */
+  private List<EnterpriseDtos.ClientPlugin> clientPlugins(
+      EnterpriseConfig policy, String department) {
+    return plugins.findByStatusOrderByCreatedAtDesc(PluginStatus.APPROVED).stream()
+        .filter(plugin -> pluginVisible(plugin.getVisibility(), department))
+        .collect(
+            Collectors.toMap(
+                PluginCatalogEntry::getName,
+                Function.identity(),
+                (newest, older) -> newest,
+                LinkedHashMap::new))
+        .values().stream()
+        .map(
+            plugin ->
+                new EnterpriseDtos.ClientPlugin(
+                    plugin.getName(),
+                    blankTo(plugin.getTitle(), plugin.getName()),
+                    plugin.getDescription() == null ? "" : plugin.getDescription(),
+                    plugin.getVersion(),
+                    plugin.getSpec(),
+                    plugin.getDistribution()))
+        .toList();
+  }
+
+  /** Whether a catalog entry's visibility scope includes the department; `ALL` includes every department. */
+  private static boolean pluginVisible(String visibility, String department) {
+    if (visibility == null || visibility.isBlank() || visibility.equalsIgnoreCase("ALL")) {
+      return true;
+    }
+    return department != null && visibility.trim().equalsIgnoreCase(department.trim());
+  }
+
+  /** Models visible to one department and the default applied there. */
+  private record ModelSelection(List<ModelEntry> models, String defaultModel) {}
+
+  /**
+   * Applies the first matching department scope, then the `ALL` scope, then every enabled model.
+   *
+   * @param policy normalized enterprise policy
+   * @param department reporting account's department, when assigned
+   * @return visible models in catalog order and the effective default
+   */
+  private static ModelSelection modelSelection(EnterpriseConfig policy, String department) {
+    ModelScope scope =
+        policy.modelScopes().stream()
+            .filter(
+                candidate ->
+                    department != null
+                        && !candidate.scope().equalsIgnoreCase("ALL")
+                        && candidate.scope().equalsIgnoreCase(department))
+            .findFirst()
+            .or(
+                () ->
+                    policy.modelScopes().stream()
+                        .filter(candidate -> candidate.scope().equalsIgnoreCase("ALL"))
+                        .findFirst())
+            .orElse(null);
+    List<ModelEntry> enabled = policy.models().stream().filter(ModelEntry::enabled).toList();
+    List<ModelEntry> visible =
+        scope == null || scope.modelIds().isEmpty()
+            ? enabled
+            : enabled.stream().filter(model -> scope.modelIds().contains(model.id())).toList();
+    if (visible.isEmpty()) {
+      visible = enabled;
+    }
+    String candidate =
+        scope != null && !scope.defaultModel().isBlank()
+            ? scope.defaultModel()
+            : policy.defaultModel();
+    String effectiveDefault =
+        visible.stream().anyMatch(model -> model.id().equals(candidate))
+            ? candidate
+            : visible.isEmpty() ? policy.defaultModel() : visible.get(0).id();
+    return new ModelSelection(visible, effectiveDefault);
+  }
+
+  /**
+   * Returns the current policy version clients acknowledge in their heartbeats.
+   *
+   * @return short content digest of the normalized policy
+   */
+  @Transactional(readOnly = true)
+  public String policyVersion() {
+    return policyVersion(config());
+  }
+
+  private String policyVersion(EnterpriseConfig policy) {
+    try {
+      byte[] digest =
+          MessageDigest.getInstance("SHA-256").digest(objectMapper.writeValueAsBytes(policy));
+      return HexFormat.of().formatHex(digest, 0, 8);
+    } catch (JsonProcessingException failure) {
+      throw new ApiException(
+          HttpStatus.INTERNAL_SERVER_ERROR, "CONFIG_UNREADABLE", "企业配置无法生成版本");
+    } catch (NoSuchAlgorithmException failure) {
+      throw new IllegalStateException("SHA-256 is provided by every Java platform", failure);
+    }
+  }
+
+  /**
+   * Records a client usage report.
+   *
+   * @param userId reporting account UUID
+   * @param request usage fields
+   */
+  @Transactional
+  public void reportUsage(UUID userId, UsageReportRequest request) {
+    User user = requireUser(userId);
+    String modelId = request.model().trim();
+    UsageDaily row = new UsageDaily();
+    row.setUserId(userId);
+    row.setModel(modelId);
+    row.setUsageDate(request.usageDate() == null ? LocalDate.now(ZoneOffset.UTC) : request.usageDate());
+    row.setInputTokens(request.inputTokens());
+    row.setOutputTokens(request.outputTokens());
+    row.setRequests(request.requests());
+    row.setCost(pricedCost(config(), modelId, request));
+    row.setSource(blankTo(request.source(), "client"));
+    usage.save(row);
+    EnterpriseConfig policy = config();
+    if (policy.system().webhookQuotaAlerts()) {
+      UsageTotals used = currentMonthUsageByUser().getOrDefault(userId, UsageTotals.EMPTY);
+      EffectiveQuota quota = effectiveQuota(user, policy, used);
+      String alertKey = userId + ":" + LocalDate.now(ZoneOffset.UTC).withDayOfMonth(1);
+      if (quota.overLimit() && quotaAlerts.add(alertKey)) {
+        notifyWebhook(
+            "quota.exceeded",
+            user.getUsername() + " " + used.tokens() + " / " + quota.monthlyTokens() + " tokens");
+      }
+    }
+  }
+
+  /**
+   * Records the local per-model counts one installation observed. Rows older than the 31-day
+   * retention window or dated in the future are ignored.
+   *
+   * @param userId reporting account UUID
+   * @param rows local counts per device, day, and model
+   */
+  @Transactional
+  public void reportLocalUsage(UUID userId, List<LocalUsageRowRequest> rows) {
+    requireUser(userId);
+    LocalDate today = LocalDate.now(ZoneOffset.UTC);
+    LocalDate earliest = today.minusDays(30);
+    Instant now = Instant.now();
+    for (LocalUsageRowRequest row : rows.stream().limit(500).toList()) {
+      String deviceId = row.deviceId() == null ? "" : row.deviceId().trim();
+      String model = row.model() == null ? "" : row.model().trim();
+      LocalDate date = row.usageDate();
+      if (deviceId.isEmpty()
+          || model.isEmpty()
+          || date == null
+          || date.isAfter(today)
+          || date.isBefore(earliest)) {
+        continue;
+      }
+      CustomModelUsage record =
+          localUsage
+              .findByUserIdAndDeviceIdAndUsageDateAndModel(userId, deviceId, date, model)
+              .orElseGet(
+                  () -> {
+                    CustomModelUsage created = new CustomModelUsage();
+                    created.setId(UUID.randomUUID());
+                    created.setUserId(userId);
+                    created.setDeviceId(deviceId);
+                    created.setUsageDate(date);
+                    created.setModel(model);
+                    return created;
+                  });
+      record.setLocalTokens(Math.max(0, row.tokens()));
+      record.setLocalRequests(Math.max(0, row.requests()));
+      record.setUpdatedAt(now);
+      localUsage.save(record);
+    }
+  }
+
+  /**
+   * Compares client-recorded local usage of custom models with what the deployment received.
+   *
+   * @param windowDays number of days to include, clamped to 1-31
+   * @return reconciliation rows and the mismatch count
+   */
+  @Transactional(readOnly = true)
+  public ReconciliationResponse reconciliation(int windowDays) {
+    int days = Math.min(Math.max(windowDays, 1), 31);
+    LocalDate from = LocalDate.now(ZoneOffset.UTC).minusDays(days - 1L);
+    EnterpriseConfig policy = config();
+    Set<String> catalogModels =
+        policy.models().stream().map(EnterpriseConfig.ModelEntry::id).collect(Collectors.toSet());
+    DataScope scope = dataScope();
+    Map<UUID, User> visibleUsers =
+        users.findAllByOrderByUsernameAsc().stream()
+            .filter(user -> visible(scope, user))
+            .collect(Collectors.toMap(User::getId, Function.identity(), (left, right) -> left));
+    Map<String, String> deviceNames =
+        devices.findAllByOrderByLastSeenAtDesc().stream()
+            .collect(
+                Collectors.toMap(
+                    device -> device.getUserId() + ":" + device.getDeviceId(),
+                    device ->
+                        device.getDeviceName() == null
+                            ? device.getDeviceId()
+                            : device.getDeviceName(),
+                    (left, right) -> left));
+
+    Map<UUID, Map<String, Long>> reported = new LinkedHashMap<>();
+    for (UsageDaily row : usage.findByUsageDateGreaterThanEqualOrderByUsageDateDesc(from)) {
+      reported
+          .computeIfAbsent(row.getUserId(), key -> new LinkedHashMap<>())
+          .merge(
+              row.getUsageDate() + ":" + row.getModel(),
+              row.getInputTokens() + row.getOutputTokens(),
+              Long::sum);
+    }
+
+    record Mutable(
+        UUID userId,
+        String model,
+        long localTokens,
+        Set<String> devices,
+        Instant updatedAt) {}
+    Map<String, Mutable> grouped = new LinkedHashMap<>();
+    for (CustomModelUsage row : localUsage.findByUsageDateGreaterThanEqual(from)) {
+      if (!visibleUsers.containsKey(row.getUserId()) || catalogModels.contains(row.getModel())) {
+        continue;
+      }
+      String key = row.getUserId() + ":" + row.getUsageDate() + ":" + row.getModel();
+      Mutable current =
+          grouped.computeIfAbsent(
+              key,
+              ignored ->
+                  new Mutable(
+                      row.getUserId(), row.getModel(), 0, new LinkedHashSet<>(), row.getUpdatedAt()));
+      grouped.put(
+          key,
+          new Mutable(
+              current.userId(),
+              current.model(),
+              current.localTokens() + row.getLocalTokens(),
+              mergeDevices(current.devices(), row.getDeviceId()),
+              current.updatedAt().isAfter(row.getUpdatedAt())
+                  ? current.updatedAt()
+                  : row.getUpdatedAt()));
+    }
+
+    List<ReconciliationRow> rows = new ArrayList<>();
+    for (Map.Entry<String, Mutable> entry : grouped.entrySet()) {
+      Mutable value = entry.getValue();
+      String[] parts = entry.getKey().split(":");
+      LocalDate date = LocalDate.parse(parts[1]);
+      User user = visibleUsers.get(value.userId());
+      if (user == null) {
+        continue;
+      }
+      long reportedTokens =
+          reported.getOrDefault(value.userId(), Map.of()).getOrDefault(date + ":" + value.model(), 0L);
+      long difference = Math.abs(value.localTokens() - reportedTokens);
+      BigDecimal percent =
+          value.localTokens() <= 0
+              ? BigDecimal.ZERO
+              : BigDecimal.valueOf(difference)
+                  .multiply(BigDecimal.valueOf(100))
+                  .divide(BigDecimal.valueOf(value.localTokens()), 1, RoundingMode.HALF_UP);
+      String status =
+          reportedTokens == 0 && value.localTokens() > 0
+              ? "MISSING"
+              : percent.compareTo(BigDecimal.valueOf(2)) > 0 ? "MISMATCH" : "OK";
+      rows.add(
+          new ReconciliationRow(
+              user.getUsername(),
+              user.getDisplayName(),
+              value.devices().stream()
+                  .map(
+                      deviceId ->
+                          deviceNames.getOrDefault(
+                              value.userId() + ":" + deviceId, deviceId))
+                  .collect(Collectors.joining("、")),
+              value.model(),
+              value.localTokens(),
+              reportedTokens,
+              percent,
+              value.updatedAt(),
+              status));
+    }
+    rows.sort(
+        Comparator.comparing((ReconciliationRow row) -> !"OK".equals(row.status()))
+            .thenComparing(ReconciliationRow::diffPercent, Comparator.reverseOrder()));
+    long mismatches = rows.stream().filter(row -> !"OK".equals(row.status())).count();
+    return new ReconciliationResponse(rows, days, mismatches);
+  }
+
+  private static Set<String> mergeDevices(Set<String> devices, String device) {
+    Set<String> merged = new LinkedHashSet<>(devices);
+    merged.add(device);
+    return merged;
+  }
+
+  /**
+   * Price one usage report from the deployment's catalog. Models the catalog does not list keep the
+   * cost the client reported.
+   *
+   * @param policy normalized enterprise policy
+   * @param modelId reported model id
+   * @param request reported usage counters and client cost
+   * @return cost in the deployment's currency
+   */
+  private static BigDecimal pricedCost(EnterpriseConfig policy, String modelId, UsageReportRequest request) {
+    return policy.models().stream()
+        .filter(model -> model.id().equalsIgnoreCase(modelId))
+        .findFirst()
+        .map(
+            model ->
+                model
+                    .inputPrice()
+                    .multiply(BigDecimal.valueOf(request.inputTokens()))
+                    .add(model.outputPrice().multiply(BigDecimal.valueOf(request.outputTokens())))
+                    .divide(MILLION_TOKENS, 4, RoundingMode.HALF_UP))
+        .orElse(request.cost());
+  }
+
+  private void applyPluginRequest(PluginCatalogEntry entry, PluginRequest request) {
+    entry.setName(request.name().trim());
+    entry.setTitle(blankTo(request.title(), request.name().trim()));
+    entry.setVersion(request.version().trim());
+    entry.setSpec(request.spec().trim());
+    entry.setRegistry(blankToNull(request.registry()));
+    entry.setDescription(blankToNull(request.description()));
+    entry.setIcon(blankToNull(request.icon()));
+    entry.setTags(blankToNull(request.tags()));
+    entry.setVisibility(normalizedVisibility(request.visibility()));
+    entry.setDistribution(normalizedDistribution(request.distribution()));
+    entry.setStatus(parseStatus(request.status()));
+  }
+
+  private static String normalizedVisibility(String value) {
+    if (value == null || value.isBlank()) {
+      return "ALL";
+    }
+    String trimmed = value.trim();
+    return trimmed.equalsIgnoreCase("ALL") ? "ALL" : trimmed;
+  }
+
+  private static String normalizedDistribution(String value) {
+    if (value == null || value.isBlank()) {
+      return "OPTIONAL";
+    }
+    String normalized = value.trim().toUpperCase(Locale.ROOT);
+    return switch (normalized) {
+      case "OPTIONAL", "RECOMMENDED", "REQUIRED" -> normalized;
+      default ->
+          throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PLUGIN_DISTRIBUTION", "插件分发级别无效");
+    };
+  }
+
+  private static PluginStatus parseStatus(String value) {
+    if (value == null || value.isBlank()) {
+      return PluginStatus.REVIEW;
+    }
+    try {
+      return PluginStatus.valueOf(value.trim().toUpperCase(Locale.ROOT));
+    } catch (IllegalArgumentException failure) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PLUGIN_STATUS", "插件状态无效");
+    }
+  }
+
+  private PluginResponse pluginResponse(PluginCatalogEntry entry) {
+    return new PluginResponse(
+        entry.getId(),
+        entry.getName(),
+        entry.getTitle(),
+        entry.getVersion(),
+        entry.getSpec(),
+        entry.getRegistry(),
+        entry.getDescription(),
+        entry.getIcon(),
+        entry.getTags(),
+        entry.getVisibility(),
+        entry.getDistribution(),
+        entry.getStatus().name(),
+        entry.getInstalls(),
+        entry.getCreatedAt(),
+        entry.getUpdatedAt());
+  }
+
+  private PluginCatalogEntry requirePlugin(UUID id) {
+    return plugins
+        .findById(id)
+        .orElseThrow(
+            () -> new ApiException(HttpStatus.NOT_FOUND, "PLUGIN_NOT_FOUND", "插件不存在"));
+  }
+
+  private User requireUser(UUID userId) {
+    return users
+        .findById(userId)
+        .orElseThrow(
+            () -> new ApiException(HttpStatus.NOT_FOUND, "USER_NOT_FOUND", "用户不存在"));
+  }
+
+  /** Accounts and departments the current actor may read. */
+  private record DataScope(boolean all, Set<UUID> userIds, String department, boolean self) {
+    private static DataScope everyAccount() {
+      return new DataScope(true, Set.of(), null, false);
+    }
+  }
+
+  /**
+   * Resolves the current actor's data scope; internal calls without a JWT see every account.
+   *
+   * @return readable account ids or an all-accounts marker
+   */
+  private DataScope dataScope() {
+    Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+    if (!(authentication instanceof JwtAuthenticationToken jwt)) {
+      return DataScope.everyAccount();
+    }
+    UUID actorId;
+    try {
+      actorId = UUID.fromString(jwt.getToken().getSubject());
+    } catch (IllegalArgumentException malformed) {
+      return DataScope.everyAccount();
+    }
+    User actor = users.findById(actorId).orElse(null);
+    if (actor == null) {
+      return DataScope.everyAccount();
+    }
+    String scope = roleService.dataScopeFor(actor.getRoles());
+    if (EnterpriseRoleService.SCOPE_ALL.equals(scope)) {
+      return DataScope.everyAccount();
+    }
+    Set<UUID> visible = new LinkedHashSet<>();
+    if (EnterpriseRoleService.SCOPE_DEPARTMENT.equals(scope)
+        && actor.getDepartment() != null
+        && !actor.getDepartment().isBlank()) {
+      for (User user : users.findAllByOrderByUsernameAsc()) {
+        if (actor.getDepartment().equals(user.getDepartment())) {
+          visible.add(user.getId());
+        }
+      }
+    } else {
+      visible.add(actor.getId());
+    }
+    return new DataScope(
+        false, visible, actor.getDepartment(), EnterpriseRoleService.SCOPE_SELF.equals(scope));
+  }
+
+  /**
+   * @param scope current data scope
+   * @param user account to test
+   * @return whether the actor may read this account's rows
+   */
+  private static boolean visible(DataScope scope, User user) {
+    return scope.all() || scope.userIds().contains(user.getId());
+  }
+
+  private List<UsageDaily> currentMonthUsage() {
+    LocalDate from = LocalDate.now(ZoneOffset.UTC).withDayOfMonth(1);
+    return usage.findByUsageDateGreaterThanEqualOrderByUsageDateDesc(from);
+  }
+
+  private Map<UUID, UsageTotals> currentMonthUsageByUser() {
+    Map<UUID, MutableTotals> totals = new LinkedHashMap<>();
+    for (UsageDaily row : currentMonthUsage()) {
+      totals.computeIfAbsent(row.getUserId(), key -> new MutableTotals()).add(row);
+    }
+    Map<UUID, UsageTotals> result = new LinkedHashMap<>();
+    totals.forEach((userId, value) -> result.put(userId, value.freeze()));
+    return result;
+  }
+
+  private static UsageSummary summarize(List<UsageDaily> rows) {
+    long input = 0;
+    long output = 0;
+    long requests = 0;
+    BigDecimal cost = BigDecimal.ZERO;
+    for (UsageDaily row : rows) {
+      input += row.getInputTokens();
+      output += row.getOutputTokens();
+      requests += row.getRequests();
+      cost = cost.add(row.getCost());
+    }
+    return new UsageSummary(input, output, input + output, requests, scaleCost(cost));
+  }
+
+  private static List<ModelUsage> summarizeModels(List<UsageDaily> rows) {
+    Map<String, MutableTotals> totals = new LinkedHashMap<>();
+    for (UsageDaily row : rows) {
+      totals.computeIfAbsent(row.getModel(), key -> new MutableTotals()).add(row);
+    }
+    return totals.entrySet().stream()
+        .map(
+            entry -> {
+              MutableTotals value = entry.getValue();
+              return new ModelUsage(
+                  entry.getKey(),
+                  value.input,
+                  value.output,
+                  value.input + value.output,
+                  value.requests,
+                  scaleCost(value.cost));
+            })
+        .sorted(Comparator.comparingLong(ModelUsage::tokens).reversed())
+        .toList();
+  }
+
+  private static List<DepartmentUsage> summarizeDepartments(
+      List<UsageDaily> rows, Map<UUID, User> userById) {
+    Map<String, MutableTotals> totals = new TreeMap<>();
+    Map<String, Set<UUID>> members = new TreeMap<>();
+    for (UsageDaily row : rows) {
+      User user = userById.get(row.getUserId());
+      String department =
+          user == null ? UNASSIGNED : blankTo(user.getDepartment(), UNASSIGNED);
+      totals.computeIfAbsent(department, key -> new MutableTotals()).add(row);
+      members.computeIfAbsent(department, key -> new LinkedHashSet<>()).add(row.getUserId());
+    }
+    return totals.entrySet().stream()
+        .map(
+            entry -> {
+              MutableTotals value = entry.getValue();
+              return new DepartmentUsage(
+                  entry.getKey(),
+                  value.input + value.output,
+                  value.requests,
+                  scaleCost(value.cost),
+                  members.getOrDefault(entry.getKey(), Set.of()).size());
+            })
+        .toList();
+  }
+
+  private static List<DailyUsage> summarizeDays(List<UsageDaily> rows, LocalDate from) {
+    Map<LocalDate, MutableTotals> totals = new TreeMap<>();
+    for (UsageDaily row : rows) {
+      totals.computeIfAbsent(row.getUsageDate(), key -> new MutableTotals()).add(row);
+    }
+    List<DailyUsage> result = new ArrayList<>();
+    LocalDate today = LocalDate.now(ZoneOffset.UTC);
+    for (LocalDate date = from; !date.isAfter(today); date = date.plusDays(1)) {
+      MutableTotals value = totals.get(date);
+      if (value == null) {
+        result.add(new DailyUsage(date, 0, 0, 0, BigDecimal.ZERO));
+      } else {
+        result.add(
+            new DailyUsage(
+                date, value.input, value.output, value.requests, scaleCost(value.cost)));
+      }
+    }
+    return result;
+  }
+
+  private static QuotaRow quotaRow(
+      User user, UserQuota quota, UsageTotals used, QuotaDefaults defaults) {
+    long monthlyTokens = quota == null ? defaults.monthlyTokens() : quota.getMonthlyTokens();
+    BigDecimal monthlyCost =
+        quota == null ? defaults.monthlyCost() : quota.getMonthlyCost();
+    BigDecimal tokenPercent = percent(used.tokens(), monthlyTokens);
+    BigDecimal costPercent = percent(used.cost(), monthlyCost);
+    return new QuotaRow(
+        user.getId(),
+        user.getUsername(),
+        user.getDisplayName(),
+        user.getDepartment(),
+        monthlyTokens,
+        monthlyCost,
+        used.tokens(),
+        used.cost(),
+        tokenPercent,
+        costPercent);
+  }
+
+  private static BigDecimal percent(long used, long limit) {
+    if (limit <= 0) {
+      return BigDecimal.ZERO;
+    }
+    return BigDecimal.valueOf(used)
+        .multiply(BigDecimal.valueOf(100))
+        .divide(BigDecimal.valueOf(limit), 1, RoundingMode.HALF_UP);
+  }
+
+  private static BigDecimal percent(BigDecimal used, BigDecimal limit) {
+    if (limit == null || limit.signum() <= 0) {
+      return BigDecimal.ZERO;
+    }
+    return used.multiply(BigDecimal.valueOf(100)).divide(limit, 1, RoundingMode.HALF_UP);
+  }
+
+  private static BigDecimal scaleCost(BigDecimal value) {
+    return value == null ? BigDecimal.ZERO : value.setScale(2, RoundingMode.HALF_UP);
+  }
+
+  private String indexUrl() {
+    String base = properties.issuer().endsWith("/")
+        ? properties.issuer().substring(0, properties.issuer().length() - 1)
+        : properties.issuer();
+    return base + "/api/enterprise/plugin-market/index.json";
+  }
+
+  private static AuditEntryResponse auditResponse(AuditLog entry) {
+    return new AuditEntryResponse(
+        entry.getId(),
+        entry.getActor(),
+        entry.getAction(),
+        entry.getTargetType(),
+        entry.getTargetId(),
+        entry.getOutcome(),
+        entry.getIpAddress(),
+        entry.getDetail(),
+        entry.getCreatedAt());
+  }
+
+  private static Map<String, String> localized(String value) {
+    Map<String, String> text = new LinkedHashMap<>();
+    text.put("zh", value);
+    text.put("en", value);
+    return text;
+  }
+
+  private static Map<String, String> localizedMap(String zh, String en) {
+    Map<String, String> text = new LinkedHashMap<>();
+    text.put("zh", zh);
+    text.put("en", en);
+    return text;
+  }
+
+  private static String blankTo(String value, String fallback) {
+    return value == null || value.isBlank() ? fallback : value.trim();
+  }
+
+  private static String blankToNull(String value) {
+    if (value == null) {
+      return null;
+    }
+    String trimmed = value.trim();
+    return trimmed.isEmpty() ? null : trimmed;
+  }
+
+  private static final class MutableTotals {
+    private long input;
+    private long output;
+    private long requests;
+    private BigDecimal cost = BigDecimal.ZERO;
+
+    private void add(UsageDaily row) {
+      input += row.getInputTokens();
+      output += row.getOutputTokens();
+      requests += row.getRequests();
+      cost = cost.add(row.getCost());
+    }
+
+    private UsageTotals freeze() {
+      return new UsageTotals(input + output, requests, scaleCost(cost));
+    }
+  }
+
+  private record UsageTotals(long tokens, long requests, BigDecimal cost) {
+    private static final UsageTotals EMPTY =
+        new UsageTotals(0, 0, BigDecimal.ZERO);
+  }
+}

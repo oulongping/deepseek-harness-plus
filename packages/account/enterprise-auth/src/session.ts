@@ -217,6 +217,19 @@ export class SessionStore {
   }
 
   /**
+   * Most recently issued live session.
+   * @returns the newest session, or undefined when no browser is signed in.
+   */
+  latest(): EnterpriseSession | undefined {
+    this.prune()
+    let newest: EnterpriseSession | undefined
+    for (const session of this.sessions.values()) {
+      if (newest === undefined || session.issuedAt > newest.issuedAt) newest = session
+    }
+    return newest
+  }
+
+  /**
    * Read the live session one request's cookie names.
    * @param request - request headers carrying Host and Cookie.
    * @returns the session, or undefined when absent, expired, or bound to another authority.

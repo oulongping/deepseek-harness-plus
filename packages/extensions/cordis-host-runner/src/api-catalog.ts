@@ -1354,6 +1354,24 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'enterpriseSessions',
+    summary: 'Deployment access for Host plugins that act for the signed-in browser.',
+    description: 'Deployment access for Host plugins that act for the signed-in browser.',
+    methods: [
+      {
+        signature: 'readonly issuer: string',
+        description: 'Issuer identifier without a trailing slash, such as `https://auth.example.com`.',
+        parameters: [],
+      },
+      {
+        signature: 'latest(): EnterpriseSessionView | undefined',
+        description: 'Most recently issued session that is still live.',
+        parameters: [],
+        returns: 'the session, or undefined when no browser is signed in.',
+      },
+    ],
+  },
+  {
     key: 'environments',
     summary: 'Owner of environment registrations and of one daemon connection per environment.',
     description: 'Owner of environment registrations and of one daemon connection per environment. A connection opens on the first call and reopens on the next call after it closes; runs in flight when it closes fail and are never replayed. Providers contribute metadata and transports; the registry uses one common execution protocol for all of them.',
@@ -8107,6 +8125,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'EnteredWorktree',
     declaration: 'export interface EnteredWorktree {\n    path: string;\n    branch?: string;\n    repositoryRoot: string;\n}',
+  },
+  {
+    name: 'EnterpriseSessionView',
+    declaration: 'export interface EnterpriseSessionView {\n    readonly subject: string;\n    readonly name: string | undefined;\n    readonly email: string | undefined;\n    readonly accessToken: string;\n    readonly expiresAt: number;\n}',
   },
   {
     name: 'EnterWorktreeRequest',

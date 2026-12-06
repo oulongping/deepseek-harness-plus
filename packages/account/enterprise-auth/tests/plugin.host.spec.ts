@@ -233,6 +233,17 @@ describe('enterprise-auth plugin', () => {
     expect(JSON.parse(me.state.body ?? '{}')).toMatchObject({ sub: 'user-1', email: 'alice@example.com' })
   })
 
+  it('exposes the latest signed-in session to Host plugins', async () => {
+    const result = await mounted()
+    expect(result.ctx.enterpriseSessions.issuer).toBe(result.issuer.origin)
+    expect(result.ctx.enterpriseSessions.latest()).toBeUndefined()
+    await signIn(result, { email: 'alice@example.com', name: 'Alice' })
+    const latest = result.ctx.enterpriseSessions.latest()
+    expect(latest).toMatchObject({ subject: 'user-1', email: 'alice@example.com', name: 'Alice' })
+    expect(latest?.accessToken).toMatch(/^access-\d+$/u)
+    expect(latest?.expiresAt).toBeGreaterThan(Date.now())
+  })
+
   it('rejects a wrong subject, an invalid state, and a missing session', async () => {
     const { issuer, providers, routes } = await mounted()
     const login = response()

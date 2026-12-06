@@ -88,6 +88,8 @@ kind: "package-reference"
 
 连接提供方在每个 required 请求上读取会话 Cookie，并返回该会话的 owner Peer。首个已认证请求创建 Peer；登出、过期或 Host 卸载会销毁它。请求监听器会在访问令牌过期前刷新，并在 issuer 暂时失败后稍后重试。`/auth/me` 返回 `sub`、`email`、`name` 和会话过期时间，不返回任何令牌。
 
+Host 插件可通过注入 `enterpriseSessions` 服务读取最近一次签发且仍有效的浏览器会话：`issuer` 是规范化后的 issuer 标识，`latest()` 返回 `subject`、`name`、`email`、`accessToken` 和 `expiresAt`，无人登录时返回 `undefined`。该服务只面向同进程内受信任的 Host 插件；访问令牌不得写入日志、配置文件或浏览器状态。
+
 <a id="understand-the-implementation"></a>
 ## 理解实现
 

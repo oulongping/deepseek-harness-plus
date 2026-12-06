@@ -60,4 +60,19 @@ public interface UserRepository extends JpaRepository<User, UUID> {
    * @return bound accounts ordered by username
    */
   List<User> findAllByDshInstanceIsNotNullOrderByUsernameAsc();
+
+  /**
+   * Counts accounts in one status.
+   *
+   * @param status account status
+   * @return matching account count
+   */
+  long countByStatus(UserStatus status);
+
+  /**
+   * Lists every account by sign-in name.
+   *
+   * @return accounts ordered by username
+   */
+  List<User> findAllByOrderByUsernameAsc();
 }

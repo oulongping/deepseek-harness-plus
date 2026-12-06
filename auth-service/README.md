@@ -1,68 +1,70 @@
-# DSH 认证服务
+# DSH authentication service
 
-私有化部署用的独立身份服务：本地账号登录、OpenID Connect 授权服务器、账号与 DSH 实例绑定、管理控制台和审计日志。DSH Host 侧对应的插件是 [`@deepseek-ai/dsh-enterprise-auth`](../../packages/account/enterprise-auth/README.md)，协议约定见 [enterprise-auth 子系统](../../docs/subsystems/enterprise-auth.md)。
+A standalone identity service for private deployments: local account sign-in, an OpenID Connect authorization server, account and DSH-instance binding, a management console, and audit logs. The DSH Host counterpart is [`@deepseek-ai/dsh-enterprise-auth`](../packages/account/enterprise-auth/README.md); the protocol contract lives in the [enterprise-auth subsystem](../docs/subsystems/enterprise-auth.md).
 
-从编译、配置、启动到访问，以及管理端、账号服务、DSH Web 和客户端打包的完整流程，见 [DEPLOYMENT.md](DEPLOYMENT.md)。
+The full flow from build and configuration through startup and access, covering the admin console, account service, DSH Web, and desktop packaging, is in [DEPLOYMENT.md](DEPLOYMENT.md).
 
-## 技术栈
+English | [中文](README.zh.md)
 
-- 后端：JDK 21、Spring Boot 3.4.6、Spring Authorization Server 1.4、Spring Security、Spring Data JPA、Flyway、PostgreSQL 16
-- 前端：Vue 3、Vue Router、TypeScript、Vite
-- 密码：Argon2id（历史 bcrypt 密码仍可校验）
-- 客户端：`dsh-web` 机密客户端（authorization code + PKCE + refresh token）；`dsh-admin` 公共 SPA 客户端（PKCE）
+## Technology stack
 
-## 目录结构
+- Backend: JDK 21, Spring Boot 3.4.6, Spring Authorization Server 1.4, Spring Security, Spring Data JPA, Flyway, PostgreSQL 16
+- Frontend: Vue 3, Vue Router, TypeScript, Vite
+- Passwords: Argon2id (legacy bcrypt passwords still verify)
+- Clients: `dsh-web` confidential client (authorization code + PKCE + refresh token); `dsh-admin` public SPA client (PKCE)
+
+## Repository layout
 
 ```text
 auth-service/
-  backend/       Spring Boot 服务、Flyway 迁移、OIDC 参数测试
-  admin-web/     Vue 3 管理控制台
+  backend/
+  admin-web/
   docker-compose.yml
   .env.example
-  DEPLOYMENT.md  编译、启动、访问与客户端打包完整流程
+  DEPLOYMENT.md
 ```
 
-## 协议能力
+## Protocol capabilities
 
-| 端点 | 说明 |
+| Endpoint | Description |
 |---|---|
-| `/.well-known/openid-configuration` | OIDC 发现文档 |
-| `/oauth2/authorize` | 授权码 + PKCE S256 |
-| `/oauth2/token` | 授权码兑换、刷新令牌轮换 |
-| `/oauth2/jwks` | RSA 签名公钥 |
+| `/.well-known/openid-configuration` | OIDC discovery document |
+| `/oauth2/authorize` | Authorization code + PKCE S256 |
+| `/oauth2/token` | Code exchange and refresh-token rotation |
+| `/oauth2/jwks` | RSA signing public keys |
 | `/userinfo` | OIDC UserInfo |
 | `/connect/logout` | RP-Initiated Logout |
 
-ID Token 与 Access Token 都会写入：
+Both the ID Token and the Access Token carry:
 
-- `sub`：账号 UUID，对应 DSH Host 的 `expectedSubject`
-- `dsh_instance`：账号绑定的实例标识，对应 DSH Host 的 `audience`
-- `preferred_username`、`name`、`email`、`roles`
+- `sub`: account UUID, matching the DSH Host's `expectedSubject`
+- `dsh_instance`: the instance identifier bound to the account, matching the DSH Host's `audience`
+- `preferred_username`, `name`, `email`, `roles`
 
-`roles` 同时用于管理 API 鉴权：只有带 `ADMIN` 角色的令牌才能访问 `/api/admin/**`，请求 `admin` scope 本身不代表有管理权限。
+`roles` authorizes management API calls through the role definitions in the console: `ADMIN` grants every permission, while each custom role grants its configured permission ids and data scope. The management filter reads roles from the database on every request, so a permission change takes effect without a new token; requesting the `admin` scope alone grants no management permission.
 
-## 快速开始（Docker Compose）
+## Quick start (Docker Compose)
 
 ```sh
 cd auth-service
-cp .env.example .env        # 修改密码与密钥
+cp .env.example .env
 docker compose up --build
 ```
 
-- 管理控制台：<http://localhost:5173>
-- 认证服务：<http://localhost:8080>
-- 首次启动使用 `AUTH_ADMIN_USERNAME` / `AUTH_ADMIN_PASSWORD` 创建管理员；账号已存在时不会覆盖密码。
+- Management console: <http://localhost:5173>
+- Authentication service: <http://localhost:8080>
+- On first startup `AUTH_ADMIN_USERNAME` / `AUTH_ADMIN_PASSWORD` create the administrator; an existing account keeps its password.
 
-## 本地开发
+## Local development
 
-启动 PostgreSQL（默认映射到宿主机 `55432`，避免与本机已有的 5432 冲突）：
+Start PostgreSQL (mapped to host port `55432` by default, avoiding an existing 5432):
 
 ```sh
 cd auth-service
 docker compose up -d postgres
 ```
 
-启动后端（需要 JDK 21；默认连接 `localhost:55432/dsh_auth`）：
+Start the backend (JDK 21; by default it connects to `localhost:55432/dsh_auth`):
 
 ```sh
 cd auth-service/backend
@@ -70,7 +72,7 @@ export JAVA_HOME=$(/usr/libexec/java_home -v 21)   # macOS
 mvn spring-boot:run
 ```
 
-启动管理控制台：
+Start the management console:
 
 ```sh
 cd auth-service/admin-web
@@ -79,22 +81,22 @@ cp .env.example .env
 npm run dev
 ```
 
-默认配置假定：
+The default configuration assumes:
 
-- issuer / API：`http://localhost:8080`
-- 管理控制台：`http://localhost:5173`
-- `dsh-web` 回调：`http://localhost:8787/auth/callback`（本地 Web：`http://localhost:3080/auth/callback`；Desktop：`http://localhost:3090/auth/callback`）
+- Issuer / API: `http://localhost:8080`
+- Management console: `http://localhost:5173`
+- `dsh-web` callback: `http://localhost:8787/auth/callback` (local Web: `http://localhost:3080/auth/callback`; Desktop: `http://localhost:3090/auth/callback`)
 
-本地联调时必须让 DSH Web 与认证服务使用同一个站点名。DSH Host 的连接层会拒绝 `Sec-Fetch-Site: cross-site` 的回调：如果认证服务是 `http://localhost:8080`，就用 `http://localhost:3080` 打开 DSH Web，并把 `http://localhost:3080/auth/callback` 注册为 `dsh-web` 的回调。混用 `localhost` 与 `127.0.0.1` 会在回调处得到 `403 forbidden`。
+Local integration requires DSH Web and the authentication service on the same site name. The DSH Host connection layer rejects a callback carrying `Sec-Fetch-Site: cross-site`: when the issuer is `http://localhost:8080`, open DSH Web at `http://localhost:3080` and register `http://localhost:3080/auth/callback` for `dsh-web`. Mixing `localhost` with `127.0.0.1` yields `403 forbidden` at the callback.
 
-如地址不同，需要同时修改后端环境变量（`AUTH_ISSUER`、回调白名单、`ADMIN_CONSOLE_ORIGINS`）和前端 `.env`。
+For other addresses, change both the backend environment (`AUTH_ISSUER`, the callback allowlist, `ADMIN_CONSOLE_ORIGINS`) and the frontend `.env`.
 
-## 创建用户并接入 DSH Host
+## Creating users and connecting a DSH Host
 
-1. 用管理员登录管理控制台，在「用户」中新建账号。
-2. 填写「DSH 实例标识」，例如 `dsh:instance-alice`。每个实例只能绑定一个账号；该值必须与 Host 配置的 `audience` 完全一致。
-3. 在编辑弹窗中查看账号的「主体标识」（UUID），填入 Host 的 `expectedSubject`。
-4. 在 DSH 私有化 profile 中配置：
+1. Sign in to the management console as an administrator and create an account under Users.
+2. Fill in the DSH instance identifier, for example `dsh:instance-alice`. Each instance binds one account, and the value must equal the Host's configured `audience` exactly.
+3. Open the edit dialog, note the account's subject UUID, and place it in the Host's `expectedSubject`.
+4. Configure the DSH private profile:
 
 ```yaml
 - id: enterprise-auth
@@ -109,63 +111,114 @@ npm run dev
     inferenceCredential: DSH_LLM_TOKEN
 ```
 
-`redirectUri` 必须出现在后端 `DSH_OIDC_REDIRECT_URIS` 中；`clientSecret` 必须与 `DSH_OIDC_CLIENT_SECRET` 一致。一个用户一个 Host，实例标识与主体标识共同阻止令牌跨用户、跨实例使用。
+`redirectUri` must appear in the backend's `DSH_OIDC_REDIRECT_URIS`, and `clientSecret` must equal `DSH_OIDC_CLIENT_SECRET`. One user has one Host; the instance identifier and the subject together prevent a token from crossing users or instances.
 
-## 管理 API
+## Management API
 
-所有接口要求 `Authorization: Bearer <access_token>` 且令牌带 `ADMIN` 角色。
+Every endpoint requires `Authorization: Bearer <access_token>`; the account's roles must grant the module permission (`org`, `roles`, `clients`, `updates`, `plugins`, `models`, `quota`, `usage`, `audit`, or `settings`). `ADMIN` grants every permission.
 
-| 方法 | 路径 | 说明 |
+| Method | Path | Description |
 |---|---|---|
-| GET | `/api/admin/me` | 当前管理员 |
-| GET | `/api/admin/users?query=&page=&size=` | 用户列表 |
-| POST | `/api/admin/users` | 创建用户 |
-| GET | `/api/admin/users/{id}` | 用户详情 |
-| PATCH | `/api/admin/users/{id}` | 更新资料、角色、实例、状态 |
-| POST | `/api/admin/users/{id}/reset-password` | 重置密码并撤销授权 |
-| POST | `/api/admin/users/{id}/revoke-sessions` | 撤销刷新令牌与授权 |
-| DELETE | `/api/admin/users/{id}` | 删除用户 |
-| GET | `/api/admin/instances` | 账号与实例绑定列表 |
-| GET | `/api/admin/audit?page=&size=` | 审计记录 |
+| GET | `/api/admin/me` | Current administrator |
+| GET | `/api/admin/users?query=&page=&size=` | User list |
+| POST | `/api/admin/users` | Create a user |
+| GET | `/api/admin/users/{id}` | User details |
+| PATCH | `/api/admin/users/{id}` | Update profile, roles, instance, or status |
+| POST | `/api/admin/users/{id}/reset-password` | Reset the password and revoke authorizations |
+| POST | `/api/admin/users/{id}/revoke-sessions` | Revoke refresh tokens and authorizations |
+| DELETE | `/api/admin/users/{id}` | Delete a user |
+| GET | `/api/admin/instances` | Account and instance bindings |
+| GET | `/api/admin/audit?page=&size=&query=&action=&outcome=` | Audit records with optional filters |
+| GET | `/api/admin/audit/export` | Download the newest matching audit records as CSV |
+| GET | `/api/admin/enterprise/overview` | Enterprise overview |
+| GET | `/api/admin/enterprise/usage?days=` | Usage analysis |
+| GET | `/api/admin/enterprise/usage/export?days=` | Usage totals, daily rows, models, and departments as CSV |
+| GET | `/api/admin/enterprise/usage/reconciliation?days=` | Custom-model local-versus-reported usage |
+| GET | `/api/admin/enterprise/roles` | Roles and permissions |
+| GET | `/api/admin/enterprise/roles/definitions` | Built-in and custom roles with the permission catalog |
+| POST / PUT / DELETE | `/api/admin/enterprise/roles[/{id}]` | Create, replace, or delete a custom role |
+| GET | `/api/admin/enterprise/org` | Department and team aggregates |
+| GET | `/api/admin/enterprise/org/members` | Member assignments |
+| PATCH | `/api/admin/enterprise/users/{id}/org` | Update a member's department and team |
+| GET | `/api/admin/enterprise/scim` | SCIM token state, endpoint, and last sync |
+| POST | `/api/admin/enterprise/scim/token` | Rotate the SCIM bearer token; shown once |
+| GET | `/api/admin/enterprise/clients` | Clients and client policy |
+| GET | `/api/admin/enterprise/quotas` | Member quotas and current-month usage |
+| PUT | `/api/admin/enterprise/quotas/{userId}` | Update a member quota |
+| GET | `/api/admin/enterprise/quotas/orgs` | Department quotas and current-month usage |
+| PUT | `/api/admin/enterprise/quotas/orgs/{department}` | Update a department quota and over-limit action |
+| GET | `/api/admin/enterprise/updates/history` | Published release history |
+| GET | `/api/admin/enterprise/updates/rollout` | Department rollout batches and pre-release checks |
+| POST | `/api/admin/enterprise/updates/publish` | Record a release and make it current |
+| POST | `/api/admin/enterprise/updates/{id}/rollback` | Roll a channel back to a recorded release |
+| GET / POST | `/api/admin/enterprise/plugins` | List or add private-market plugins |
+| PUT / DELETE | `/api/admin/enterprise/plugins/{id}` | Update or delete a plugin |
+| GET / PUT | `/api/admin/enterprise/config` | Providers, model catalog and scopes, updates, system, client policy, and quotas |
+| GET | `/api/admin/enterprise/providers/credentials` | Provider credential status, without values |
+| PUT / DELETE | `/api/admin/enterprise/providers/{id}/credential` | Store or clear one provider's upstream credential |
+| GET | `/api/admin/enterprise/providers/health` | Provider reachability, HTTP status, and latency |
+| POST | `/api/admin/enterprise/webhook/test` | Deliver a test event to the configured webhook |
+| GET | `/api/admin/enterprise/license` | License subject, expiry, seats, and status |
 
-限制：管理员不能禁用、删除自己，也不能移除自己的 `ADMIN` 角色。
+Restriction: an administrator cannot disable or delete itself, or remove its own `ADMIN` role.
 
-## 环境变量
+## SCIM directory API
 
-| 变量 | 默认值 | 说明 |
+The console issues a bearer token under Organization; only its SHA-256 hash is stored. Identity providers call `/scim/v2/ServiceProviderConfig`, `/scim/v2/Users`, and `/scim/v2/Groups` with that token. `Groups.displayName` maps to a department, group members receive that department, and user deprovisioning disables the account rather than deleting its history. List filters support `userName eq "..."` and `externalId eq "..."`.
+
+## Client API
+
+| Method | Path | Description |
 |---|---|---|
-| `AUTH_ISSUER` | `http://localhost:8080` | 对外 issuer，必须与浏览器访问地址一致 |
-| `DB_URL` / `DB_USERNAME` / `DB_PASSWORD` | `jdbc:postgresql://localhost:55432/dsh_auth` / `dsh` / `dsh` | 数据库连接；容器内由 compose 显式覆盖 |
-| `AUTH_ADMIN_USERNAME` / `AUTH_ADMIN_PASSWORD` | `admin` / `ChangeMe123!` | 首次启动的管理员 |
-| `AUTH_ADMIN_EMAIL` | `admin@example.com` | 管理员邮箱 |
-| `DSH_OIDC_CLIENT_SECRET` | `change-me-dsh-secret` | `dsh-web` 客户端密钥 |
-| `DSH_OIDC_REDIRECT_URIS` | `http://localhost:8787/auth/callback` | DSH Host 回调白名单，逗号分隔 |
-| `ADMIN_OIDC_REDIRECT_URIS` | `http://localhost:5173/callback,http://localhost:5173/login` | 管理端回调与登出白名单 |
-| `ADMIN_CONSOLE_ORIGINS` | `http://localhost:5173` | 管理端 CORS 来源 |
-| `AUTH_COOKIE_SECURE` | `false` | HTTPS 部署时设为 `true` |
-| `AUTH_ACCESS_TOKEN_TTL` / `AUTH_REFRESH_TOKEN_TTL` | `PT15M` / `PT8H` | 令牌有效期 |
+| GET | `/api/enterprise/config` | The current account's model allowlist, quota, release metadata, private market index URL, and policy version |
+| POST | `/api/enterprise/heartbeat` | Register the installation and acknowledge the applied policy version |
+| POST | `/api/enterprise/usage` | Report model usage; `usageDate` defaults to today |
+| POST | `/api/enterprise/local-usage` | Report local per-device, per-model counts for reconciliation |
+| GET | `/api/enterprise/plugin-market/index.json` | Private market index; token-free for the DSH plugin market |
+| POST | `/api/enterprise/llm/**` | Server-side model gateway; the enterprise access token authenticates the request |
 
-只有显式设置的 `ADMIN_OIDC_REDIRECT_URIS`、`DSH_OIDC_REDIRECT_URIS` 会被注册；修改后需要重启服务。客户端只在首次启动时写入数据库，已有行不会被环境变量覆盖。
+`/api/enterprise/config`, `/api/enterprise/heartbeat`, `/api/enterprise/usage`, and `/api/enterprise/local-usage` require `Authorization: Bearer <access_token>`; the token subject determines the account. The model gateway accepts the same access token in `x-api-key`, checks the requested model against the account's scope, and forwards the request with the provider credential the console stored. Provider credentials are write-only: no policy or admin response returns their value. The gateway also enforces the effective allowance: `BLOCK` answers 429 with `QUOTA_EXHAUSTED`, `DEGRADE` rewrites the request model to the configured fallback, and `WARN` forwards the request with `x-dsh-quota-action`. `/api/enterprise/config` also accepts `x-dsh-device-id`; the deployment hashes it with the channel and version so each installation is either inside or outside the published rollout. A release carries its version, rollout percentage, pause state, publication date, required deadline, release notes, and this installation's eligibility; the console classifies each device as current, pending, or paused. Effective models and the default follow the first matching department scope, then the `ALL` scope, then every enabled model. Providers carry an endpoint and a credential reference, never the secret. The same response reports whether this month's allowance is exhausted, the configured over-limit action, and the fallback model. The private market index publishes only approved plugins and carries each version's visibility and distribution level; the client configuration carries approved plugins with `REQUIRED`, `RECOMMENDED`, or `OPTIONAL`. A heartbeat carries `deviceId`, optional device name, platform, architecture, application version, and the policy version the client applied; the console marks a device online while its last heartbeat is younger than five minutes, shows policy drift when the acknowledged version differs from the current one, and reports whether the version and platform meet the current client policy.
 
-## 安全说明与已知限制
+## Environment variables
 
-- 生产环境必须替换默认管理员密码、`DSH_OIDC_CLIENT_SECRET` 与数据库密码，并在 TLS 终止后设置 `AUTH_COOKIE_SECURE=true`。
-- RSA 签名密钥目前进程内生成：重启会轮换密钥，已签发的 ID Token 无法再校验，刷新令牌流程会重新签发。生产环境应改为加载受管密钥。
-- 禁用账号或重置密码会删除该账号的授权记录，刷新令牌立即失效；已签发的 JWT access token 仍会在剩余有效期内有效。
-- 刷新令牌是 Spring Authorization Server 生成的不透明随机值，当前按原值保存在 `oauth2_authorization` 表，应通过数据库访问控制与加密卷保护。若要求数据库只保存哈希，需要自定义 `OAuth2AuthorizationService`。
-- 管理控制台把令牌放在 `sessionStorage`（仅当前标签页）。更高安全等级可改为同源 BFF 持有令牌。
-- 管理控制台与 DSH Web 共用同一个 issuer 浏览器会话。同一浏览器里切换身份时，先在管理端点“退出”（或使用独立浏览器 profile / 无痕窗口），否则另一个应用会沿用当前 issuer 账号，并被目标实例绑定拒绝。
-- 登出使用 issuer 的 RP-Initiated Logout；未配置 `end_session_endpoint` 时只清理本地令牌。
-- 审计记录包括登录成功/失败、登出、账号增删改、禁用/启用、重置密码与撤销会话，不记录密码或令牌。
+| Variable | Default | Description |
+|---|---|---|
+| `AUTH_ISSUER` | `http://localhost:8080` | Public issuer, equal to the browser-facing address |
+| `DB_URL` / `DB_USERNAME` / `DB_PASSWORD` | `jdbc:postgresql://localhost:55432/dsh_auth` / `dsh` / `dsh` | Database connection; Compose overrides it in containers |
+| `AUTH_ADMIN_USERNAME` / `AUTH_ADMIN_PASSWORD` | `admin` / `ChangeMe123!` | Administrator created on first startup |
+| `AUTH_ADMIN_EMAIL` | `admin@example.com` | Administrator email |
+| `DSH_OIDC_CLIENT_SECRET` | `change-me-dsh-secret` | `dsh-web` client secret |
+| `DSH_OIDC_REDIRECT_URIS` | `http://localhost:8787/auth/callback` | DSH Host callback allowlist, comma-separated |
+| `ADMIN_OIDC_REDIRECT_URIS` | `http://localhost:5173/callback,http://localhost:5173/login` | Admin callback and logout allowlist |
+| `ADMIN_CONSOLE_ORIGINS` | `http://localhost:5173` | Admin console CORS origins |
+| `AUTH_COOKIE_SECURE` | `false` | Set to `true` for HTTPS deployments |
+| `AUTH_ACCESS_TOKEN_TTL` / `AUTH_REFRESH_TOKEN_TTL` | `PT15M` / `PT8H` | Token lifetimes |
 
-## 验证
+Only explicitly configured `ADMIN_OIDC_REDIRECT_URIS` and `DSH_OIDC_REDIRECT_URIS` are registered; changes need a restart. Clients are written to the database only on first startup, and existing rows are not overwritten by environment changes.
+
+## Security notes and known limitations
+
+- Production must replace the default administrator password, `DSH_OIDC_CLIENT_SECRET`, and the database password, and must set `AUTH_COOKIE_SECURE=true` behind TLS termination.
+- RSA signing keys are generated in-process: a restart rotates them, previously issued ID Tokens no longer verify, and the refresh flow reissues them. Production should load managed keys.
+- Disabling an account or resetting its password deletes that account's authorizations and invalidates refresh tokens immediately; issued JWT access tokens remain valid for their remaining lifetime.
+- Refresh tokens are opaque random values from Spring Authorization Server, currently stored as written in the `oauth2_authorization` table; protect that table with database access control and an encrypted volume. Storing only hashes requires a custom `OAuth2AuthorizationService`.
+- The management console keeps tokens in `sessionStorage` (current tab only). A same-origin BFF holding tokens is a stronger option.
+- The management console and DSH Web share one issuer browser session. When switching identities in one browser, sign out in the console first (or use a separate browser profile or private window); otherwise the other application keeps the current issuer account and the target instance binding rejects it.
+- Logout uses the issuer's RP-Initiated Logout; without a configured `end_session_endpoint` it clears local tokens only.
+- Audit records cover successful and failed sign-ins, sign-outs, account create/update/delete, disable/enable, password resets, and session revocation; passwords and tokens are never recorded.
+- Enterprise configuration lives in `enterprise_settings`; the plugin catalog, usage, client devices, custom roles, and local reconciliation rows live in `plugin_catalog`, `usage_daily`, `client_devices`, `enterprise_roles`, and `custom_model_usage`. Flyway's `V2__enterprise_console.sql` through `V8__enterprise_governance.sql` perform the migrations. Existing users, instances, and audit data are unaffected.
+- SCIM bearer tokens are stored as SHA-256 hashes and shown once when rotated. Custom roles are stored in `enterprise_roles`; the management filter reads them per request, so role and permission changes do not require reissuing tokens.
+- The private market index endpoint is token-free and publishes reviewed plugins only; untrusted networks should restrict its reachability at the reverse proxy.
+
+## Verification
 
 ```sh
-# 后端：OIDC 发现、授权码 + PKCE、ID Token 声明、刷新轮换、管理 API、禁用撤销
+# Backend: OIDC discovery, authorization code + PKCE, ID Token claims, refresh rotation, management API, revocation
+# EnterpriseIntegrationTest covers enterprise configuration, plugin catalog, public index, usage reporting, quotas, and device heartbeats
 cd auth-service/backend
 JAVA_HOME=$(/usr/libexec/java_home -v 21) mvn test
 
-# 前端：类型检查与生产构建
+# Frontend: type check and production build
 cd auth-service/admin-web
 npm run build
 ```

@@ -1,0 +1,203 @@
+/**
+ * Host half of the enterprise settings surface. It reads the private
+ * deployment's policy for the signed-in browser, keeps the private plugin
+ * index in the Host plugin market, and answers the browser's policy route.
+ * @module @deepseek-ai/dsh-client-ui-settings-enterprise
+ */
+import type { Context } from '@deepseek-ai/cordis'
+import Schema from '@deepseek-ai/schemastery'
+import type {} from '@deepseek-ai/dsh-credentials'
+import type {} from '@deepseek-ai/dsh-enterprise-auth'
+import type {} from '@deepseek-ai/dsh-host-webserver'
+import type {} from '@deepseek-ai/dsh-plugin-manager'
+import type {} from '@deepseek-ai/dsh-plugin-market'
+import type {} from '@deepseek-ai/dsh-session'
+import { evaluateClientCompliance } from './compliance.ts'
+import { EnterprisePolicySync, type EnterprisePolicyMarket } from './enterprise-policy.ts'
+import { GatewayTokenSync } from './gateway-token.ts'
+import { DeviceIdentity, HeartbeatReporter, hostDeviceEnvironment, type DeviceEnvironment } from './heartbeat.ts'
+import { EnterprisePluginSync } from './plugin-sync.ts'
+import { PolicyReader } from './policy.ts'
+import type {
+  EnterpriseLocalUsage, EnterprisePluginState, EnterprisePolicyResponse, EnterprisePolicySnapshot,
+} from './types.ts'
+import { UsageReporter } from './usage.ts'
+
+export type {
+  EnterpriseClientPolicy, EnterpriseCompliance, EnterpriseComplianceIssue, EnterpriseIdentity, EnterpriseLocalUsage,
+  EnterprisePlugin, EnterprisePluginDistribution, EnterprisePluginState, EnterprisePolicyModel,
+  EnterprisePolicyResponse, EnterprisePolicySnapshot, EnterpriseQuota, EnterpriseUpdate, EnterpriseUsageDay, EnterpriseUsageModel,
+} from './types.ts'
+
+/** Host configuration of the enterprise settings surface. */
+export interface Config {
+  /** Background policy re-read interval in milliseconds. */
+  pollIntervalMs: number
+  /** Deadline of one deployment policy request in milliseconds. */
+  requestTimeoutMs: number
+  /** Whether a successful read adds the deployment's plugin index to the Host plugin market. */
+  publishPluginIndex: boolean
+  /** Running client version reported in heartbeats; empty when the launcher provides none. */
+  clientVersion: string
+}
+
+/** Configuration schema validated by the Loader. */
+export const Config: Schema<Config> = Schema.object({
+  pollIntervalMs: Schema.natural().min(5_000).max(3_600_000).default(60_000),
+  requestTimeoutMs: Schema.natural().min(1_000).max(60_000).default(10_000),
+  publishPluginIndex: Schema.boolean().default(true),
+  clientVersion: Schema.string().default(''),
+})
+
+/** Stable plugin name. */
+export const name = 'enterprise-policy'
+/** Services owning the private sign-in sessions and the Host web listener. */
+export const inject = ['enterpriseSessions', 'webServer']
+
+/** Browser route serving the latest policy snapshot. */
+const POLICY_PATH = '/api/enterprise/policy'
+
+/**
+ * @param snapshot - latest snapshot, absent before the first successful read.
+ * @param failure - classified read failure, when any.
+ * @param environment - machine facts this policy is evaluated against.
+ * @param deviceId - durable installation identifier, empty when the credential store refused it.
+ * @param pluginStates - installation state of each distributed plugin.
+ * @param localUsage - usage this installation observed locally.
+ * @returns the JSON answer.
+ */
+function policyResponse(
+  snapshot: EnterprisePolicySnapshot | undefined,
+  failure: string | undefined,
+  environment: DeviceEnvironment,
+  deviceId: string,
+  pluginStates: readonly EnterprisePluginState[],
+  localUsage: EnterpriseLocalUsage,
+): Response {
+  const body: EnterprisePolicyResponse = snapshot === undefined
+    ? { status: 'unavailable', ...failure === undefined ? {} : { reason: failure } }
+    : {
+      status: 'ready',
+      policy: snapshot,
+      compliance: evaluateClientCompliance(snapshot.clientPolicy, environment, snapshot.update),
+      device: {
+        id: deviceId,
+        name: environment.deviceName,
+        platform: environment.platform,
+        arch: environment.arch,
+      },
+      pluginStates,
+      localUsage,
+    }
+  return new Response(JSON.stringify(body), {
+    status: snapshot === undefined ? 503 : 200,
+    headers: { 'cache-control': 'no-store', 'content-type': 'application/json; charset=utf-8' },
+  })
+}
+
+/**
+ * Read the deployment policy for the signed-in browser and publish its plugin index.
+ * @param ctx - plugin Context owning the refresh timer, route, and logger.
+ * @param config - validated deployment choices.
+ */
+export function apply(ctx: Context, config: Config): void {
+  const market: EnterprisePolicyMarket | undefined = (() => {
+    const service = ctx.get('pluginMarket')
+    return service === undefined
+      ? undefined
+      : { listIndexes: () => service.listIndexes(), setIndexes: urls => service.setIndexes(urls) }
+  })()
+  const environment = hostDeviceEnvironment(config.clientVersion)
+  const identity = new DeviceIdentity(ctx.get('credentials'))
+  const policies = new EnterprisePolicySync({
+    sessions: ctx.enterpriseSessions,
+    reader: new PolicyReader({
+      issuer: ctx.enterpriseSessions.issuer,
+      timeoutMs: config.requestTimeoutMs,
+      fetch: (input, init) => fetch(input, init),
+      readDeviceId: () => identity.id(),
+    }),
+    market,
+    publishPluginIndex: config.publishPluginIndex,
+    logger: ctx.logger,
+  })
+  const usage = new UsageReporter({
+    sessions: ctx.enterpriseSessions,
+    issuer: ctx.enterpriseSessions.issuer,
+    timeoutMs: config.requestTimeoutMs,
+    fetch: (input, init) => fetch(input, init),
+    logger: ctx.logger,
+    readDeviceId: () => identity.id(),
+  })
+  const pluginSync = new EnterprisePluginSync({
+    distributed: () => policies.current()?.plugins ?? [],
+    manager: ctx.get('pluginManager'),
+    logger: ctx.logger,
+  })
+  const heartbeat = new HeartbeatReporter({
+    sessions: ctx.enterpriseSessions,
+    issuer: ctx.enterpriseSessions.issuer,
+    timeoutMs: config.requestTimeoutMs,
+    fetch: (input, init) => fetch(input, init),
+    logger: ctx.logger,
+    identity,
+    environment,
+    policyVersion: () => policies.current()?.policyVersion,
+  })
+  const gatewayToken = new GatewayTokenSync({
+    sessions: ctx.enterpriseSessions,
+    credentials: () => ctx.get('credentials'),
+    logger: ctx.logger,
+  })
+  // Presence follows the policy read so each heartbeat acknowledges the version it just applied.
+  const syncPresence = async (): Promise<void> => {
+    await policies.refresh()
+    await pluginSync.ensureRequired()
+    await gatewayToken.sync()
+    await heartbeat.flush()
+    await usage.flushLocal(telemetryEnabled())
+  }
+  // The latest request header names the model each settled assistant message billed.
+  const models = new Map<string, string>()
+  const telemetryEnabled = (): boolean => policies.current()?.clientPolicy.telemetryEnabled === true
+  ctx.on('session/event', (session, event) => {
+    if (event.type === 'request/header') {
+      models.set(String(session.id), event.data.header.config.model)
+      return
+    }
+    if (event.type === 'assistant/message') {
+      if (event.data.usage !== undefined) {
+        usage.record(models.get(String(session.id)) ?? policies.current()?.defaultModel ?? 'unknown', event.data.usage)
+      }
+      return
+    }
+    if (event.type === 'turn/end') void usage.flush(telemetryEnabled())
+  })
+  ctx.on('session/disposed', (session) => { models.delete(String(session.id)) })
+  ctx.effect(() => () => { policies.dispose() }, 'enterprise-policy: in-flight reads')
+  ctx.effect(() => () => { gatewayToken.dispose() }, 'enterprise-policy: gateway token')
+  ctx.effect(() => {
+    const timer = setInterval(() => {
+      void syncPresence()
+      void usage.flush(telemetryEnabled())
+    }, config.pollIntervalMs)
+    return () => { clearInterval(timer) }
+  }, 'enterprise-policy: refresh timer')
+  void syncPresence()
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: POLICY_PATH,
+    auth: 'required',
+    resource: async (request) => {
+      const refresh = new URL(request.url).searchParams.get('refresh') === '1'
+      if (policies.current() === undefined || refresh) await policies.refresh()
+      const deviceId = await identity.id().catch(() => '')
+      const pluginStates = await pluginSync.states().catch((error: unknown) => {
+        ctx.logger.warn('enterprise-policy: reading plugin installation state failed', error)
+        return []
+      })
+      return policyResponse(
+        policies.current(), policies.failure(), environment, deviceId, pluginStates, usage.snapshot())
+    },
+  }), `enterprise-policy: ${POLICY_PATH}`)
+}

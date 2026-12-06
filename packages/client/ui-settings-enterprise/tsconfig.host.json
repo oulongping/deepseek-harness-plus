@@ -1,0 +1,45 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "lib/types",
+    "tsBuildInfoFile": "lib/tsconfig.host.tsbuildinfo"
+  },
+  "files": [
+    "src/index.ts",
+    "src/compliance.ts",
+    "src/enterprise-policy.ts",
+    "src/gateway-token.ts",
+    "src/heartbeat.ts",
+    "src/plugin-sync.ts",
+    "src/policy.ts",
+    "src/types.ts",
+    "src/usage.ts"
+  ],
+  "references": [
+    {
+      "path": "../../../vendor/cordis"
+    },
+    {
+      "path": "../../../vendor/schemastery"
+    },
+    {
+      "path": "../../account/enterprise-auth"
+    },
+    {
+      "path": "../../credentials/credentials"
+    },
+    {
+      "path": "../../boot/plugin-manager"
+    },
+    {
+      "path": "../../boot/plugin-market"
+    },
+    {
+      "path": "../../core/session"
+    },
+    {
+      "path": "../../host/webserver"
+    }
+  ]
+}

@@ -144,6 +144,8 @@ export interface DeepSeekModelsEditorProps {
   defaultMaxTokens: number | undefined
   /** Section copy. */
   t: (key: keyof typeof en) => string
+  /** Model ids the deployment publishes; their rows cannot be edited or removed. */
+  lockedIds?: ReadonlySet<string>
   /** Disable every mutation. */
   disabled: boolean
   /** Count of the card's refused saves; each one marks the fields that fail on their rows. */
@@ -244,6 +246,7 @@ export function DeepSeekModelsEditor(props: DeepSeekModelsEditorProps): ReactNod
             position={index + 1}
             inputField="inputModalities"
             expanded={expanded}
+            locked={props.lockedIds?.has(String(model['id'])) === true}
             failures={shownFailures(marked, failures[index] as ModelRowFailures)}
             disabled={props.disabled}
             t={props.t}

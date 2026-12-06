@@ -21,5 +21,17 @@ public enum AuditAction {
   /** Account deleted. */
   USER_DELETED,
   /** All persisted authorizations of an account removed. */
-  SESSIONS_REVOKED
+  SESSIONS_REVOKED,
+  /** Enterprise policy or organization settings updated. */
+  ENTERPRISE_CONFIG_UPDATED,
+  /** Directory data accepted from the SCIM identity provider. */
+  SCIM_DIRECTORY_SYNCED,
+  /** Private-market catalog entry created. */
+  PLUGIN_CATALOG_CREATED,
+  /** Private-market catalog entry updated. */
+  PLUGIN_CATALOG_UPDATED,
+  /** Private-market catalog entry deleted. */
+  PLUGIN_CATALOG_DELETED,
+  /** Per-account quota updated. */
+  QUOTA_UPDATED
 }

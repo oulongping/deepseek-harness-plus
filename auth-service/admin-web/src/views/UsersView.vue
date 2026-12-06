@@ -3,10 +3,12 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import {
   createUser,
   deleteUser,
+  fetchRoleDefinitions,
   listUsers,
   resetPassword,
   revokeSessions,
   updateUser,
+  type RoleDefinition,
   type User,
 } from '../api'
 
@@ -19,6 +21,7 @@ const query = ref('')
 const loading = ref(false)
 const error = ref('')
 const notice = ref('')
+const roleOptions = ref<RoleDefinition[]>([])
 
 const showCreate = ref(false)
 const createBusy = ref(false)
@@ -28,7 +31,7 @@ const createForm = reactive({
   displayName: '',
   email: '',
   password: '',
-  admin: false,
+  roles: ['USER'] as string[],
   dshInstance: '',
   hostUrl: '',
 })
@@ -39,7 +42,7 @@ const editError = ref('')
 const editForm = reactive({
   displayName: '',
   email: '',
-  admin: false,
+  roles: [] as string[],
   dshInstance: '',
   hostUrl: '',
   active: true,
@@ -63,6 +66,7 @@ async function load(): Promise<void> {
     const result = await listUsers(query.value.trim(), page.value, PAGE_SIZE)
     items.value = result.items
     total.value = result.total
+    roleOptions.value = (await fetchRoleDefinitions()).roles
   } catch (failure) {
     error.value = messageOf(failure)
   } finally {
@@ -94,7 +98,7 @@ function openCreate(): void {
   createForm.displayName = ''
   createForm.email = ''
   createForm.password = ''
-  createForm.admin = false
+  createForm.roles = ['USER']
   createForm.dshInstance = ''
   createForm.hostUrl = ''
   createError.value = ''
@@ -111,7 +115,7 @@ async function submitCreate(): Promise<void> {
       password: createForm.password,
       displayName: createForm.displayName.trim(),
       email: createForm.email.trim() || null,
-      roles: createForm.admin ? ['ADMIN'] : ['USER'],
+      roles: createForm.roles,
       dshInstance: createForm.dshInstance.trim() || null,
       hostUrl: createForm.hostUrl.trim() || null,
     })
@@ -130,7 +134,7 @@ function openEdit(user: User): void {
   editing.value = user
   editForm.displayName = user.displayName
   editForm.email = user.email ?? ''
-  editForm.admin = user.roles.includes('ADMIN')
+  editForm.roles = [...user.roles]
   editForm.dshInstance = user.dshInstance ?? ''
   editForm.hostUrl = user.hostUrl ?? ''
   editForm.active = user.status === 'ACTIVE'
@@ -148,7 +152,7 @@ async function submitEdit(): Promise<void> {
     await updateUser(target.id, {
       displayName: editForm.displayName.trim(),
       email: editForm.email.trim(),
-      roles: editForm.admin ? ['ADMIN'] : [],
+      roles: editForm.roles,
       dshInstance: editForm.dshInstance.trim(),
       hostUrl: editForm.hostUrl.trim(),
       status: editForm.active ? 'ACTIVE' : 'DISABLED',
@@ -397,10 +401,16 @@ onMounted(load)
                 autocomplete="off"
               >
             </div>
-            <label class="checkbox span-2">
-              <input v-model="createForm.admin" type="checkbox">
-              授予管理员权限（可登录本管理控制台）
-            </label>
+            <div class="field span-2">
+              <label>角色</label>
+              <div style="display: flex; flex-wrap: wrap; gap: 6px 16px; padding-top: 4px">
+                <label v-for="role in roleOptions" :key="role.name" class="checkbox">
+                  <input v-model="createForm.roles" type="checkbox" :value="role.name">
+                  {{ role.name }}
+                  <span class="cell-muted">{{ role.description }}</span>
+                </label>
+              </div>
+            </div>
           </div>
         </div>
         <footer class="modal-footer">
@@ -447,10 +457,15 @@ onMounted(load)
               <label for="edit-host">DSH Host URL</label>
               <input id="edit-host" v-model="editForm.hostUrl" placeholder="https://dsh-alice.example.com">
             </div>
-            <label class="checkbox">
-              <input v-model="editForm.admin" type="checkbox">
-              管理员
-            </label>
+            <div class="field span-2">
+              <label>角色</label>
+              <div style="display: flex; flex-wrap: wrap; gap: 6px 16px; padding-top: 4px">
+                <label v-for="role in roleOptions" :key="role.name" class="checkbox">
+                  <input v-model="editForm.roles" type="checkbox" :value="role.name">
+                  {{ role.name }}
+                </label>
+              </div>
+            </div>
             <label class="checkbox">
               <input v-model="editForm.active" type="checkbox">
               账号启用

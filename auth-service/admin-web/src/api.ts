@@ -207,9 +207,623 @@ export function listInstances(): Promise<InstanceInfo[]> {
  *
  * @param page zero-based page index
  * @param size page size
+ * @param filters optional text, action, and outcome filters
  * @returns one page of records
  */
-export function listAudit(page: number, size: number): Promise<Page<AuditEntry>> {
+export function listAudit(
+  page: number,
+  size: number,
+  filters: { query?: string; action?: string; outcome?: string } = {},
+): Promise<Page<AuditEntry>> {
   const params = new URLSearchParams({ page: String(page), size: String(size) })
+  if (filters.query) params.set('query', filters.query)
+  if (filters.action) params.set('action', filters.action)
+  if (filters.outcome) params.set('outcome', filters.outcome)
   return request<Page<AuditEntry>>(`/api/admin/audit?${params.toString()}`)
+}
+
+export async function exportAudit(
+  filters: { query?: string; action?: string; outcome?: string } = {},
+): Promise<Blob> {
+  const token = await getAccessToken()
+  if (!token) {
+    redirectToLogin()
+    throw new Error('登录已过期，请重新登录')
+  }
+  const params = new URLSearchParams()
+  if (filters.query) params.set('query', filters.query)
+  if (filters.action) params.set('action', filters.action)
+  if (filters.outcome) params.set('outcome', filters.outcome)
+  const suffix = params.toString() === '' ? '' : `?${params.toString()}`
+  const response = await fetch(`${API_BASE}/api/admin/audit/export${suffix}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  if (!response.ok) {
+    throw new Error(`导出失败（HTTP ${response.status}）`)
+  }
+  return response.blob()
+}
+
+export interface ModelProvider {
+  id: string
+  name: string
+  endpoint: string
+  credentialRef: string
+  enabled: boolean
+}
+
+export interface ModelEntry {
+  id: string
+  name: string
+  providerId: string
+  provider: string
+  capabilities: string[]
+  enabled: boolean
+  contextWindow: number
+  inputPrice: number
+  outputPrice: number
+}
+
+export interface ModelScope {
+  scope: string
+  modelIds: string[]
+  defaultModel: string
+}
+
+export interface ProviderCredentialStatus {
+  providerId: string
+  configured: boolean
+  updatedAt: string | null
+}
+
+export interface UpdateChannel {
+  channel: string
+  version: string
+  rolloutPercent: number
+  mandatory: boolean
+  paused: boolean
+  publishedAt: string | null
+  deadline: string | null
+  notes: string
+  releaseNotes: string[]
+}
+
+export interface UpdateReleaseRow {
+  id: string
+  channel: string
+  version: string
+  rolloutPercent: number
+  mandatory: boolean
+  paused: boolean
+  publishedAt: string
+  deadline: string | null
+  notes: string | null
+  releaseNotes: string[]
+  createdBy: string | null
+  createdAt: string
+}
+
+export interface UpdateBatch {
+  department: string
+  target: number
+  upgraded: number
+  status: 'PAUSED' | 'COMPLETE' | 'IN_PROGRESS' | 'PENDING'
+}
+
+export interface UpdateCheck {
+  id: string
+  title: string
+  detail: string
+  status: 'PASS' | 'WARN' | 'FAIL'
+}
+
+export interface UpdateRollout {
+  update: UpdateChannel
+  batches: UpdateBatch[]
+  checks: UpdateCheck[]
+  target: number
+  upgraded: number
+}
+
+export interface ProviderHealth {
+  providerId: string
+  name: string
+  endpoint: string
+  credentialConfigured: boolean
+  reachable: boolean
+  statusCode: number | null
+  latencyMs: number
+  checkedAt: string
+  error: string | null
+}
+
+export interface SystemSettings {
+  orgName: string
+  adminEmail: string
+  sessionTtlMinutes: number
+  auditRetentionDays: number
+  diagnosticsUpload: boolean
+  allowCustomModels: boolean
+  ssoIssuer: string
+  webhookUrl: string
+  webhookCrashAlerts: boolean
+  webhookQuotaAlerts: boolean
+  licenseSubject: string
+  licenseExpiresAt: string
+  licenseSeats: number
+}
+
+export interface WebhookTestResult {
+  delivered: boolean
+  statusCode: number | null
+  latencyMs: number
+  error: string | null
+}
+
+export interface LicenseStatus {
+  subject: string
+  expiresAt: string
+  seats: number
+  usedSeats: number
+  status: 'VALID' | 'WARNING' | 'EXPIRED' | 'OVER_SEATS' | 'UNLICENSED'
+  daysRemaining: number
+}
+
+export interface ClientPolicy {
+  minVersion: string
+  updateChannel: string
+  telemetryEnabled: boolean
+  allowedPlatforms: string[]
+  allowExternalEndpoints: boolean
+}
+
+export interface QuotaDefaults {
+  monthlyTokens: number
+  monthlyCost: number
+  overLimitAction: string
+  degradeModel: string
+}
+
+export interface EnterpriseConfig {
+  providers: ModelProvider[]
+  models: ModelEntry[]
+  modelScopes: ModelScope[]
+  defaultModel: string
+  reasoningEffort: string
+  updates: UpdateChannel[]
+  system: SystemSettings
+  clientPolicy: ClientPolicy
+  quotaDefaults: QuotaDefaults
+}
+
+export interface UsageSummary {
+  inputTokens: number
+  outputTokens: number
+  tokens: number
+  requests: number
+  cost: number
+}
+
+export interface ModelUsage {
+  model: string
+  inputTokens: number
+  outputTokens: number
+  tokens: number
+  requests: number
+  cost: number
+}
+
+export interface DepartmentUsage {
+  department: string
+  tokens: number
+  requests: number
+  cost: number
+  members: number
+}
+
+export interface DailyUsage {
+  date: string
+  inputTokens: number
+  outputTokens: number
+  requests: number
+  cost: number
+}
+
+export interface UsageResponse {
+  summary: UsageSummary
+  models: ModelUsage[]
+  departments: DepartmentUsage[]
+  days: DailyUsage[]
+  windowDays: number
+}
+
+export interface ReconciliationRow {
+  username: string
+  displayName: string
+  deviceNames: string
+  model: string
+  localTokens: number
+  reportedTokens: number
+  diffPercent: number
+  lastReportedAt: string
+  status: 'OK' | 'MISMATCH' | 'MISSING'
+}
+
+export interface ReconciliationResponse {
+  rows: ReconciliationRow[]
+  days: number
+  mismatches: number
+}
+
+export interface Overview {
+  members: number
+  activeMembers: number
+  disabledMembers: number
+  clients: number
+  auditToday: number
+  pendingReviews: number
+  usage: UsageSummary
+  indexUrl: string
+  recentAudit: AuditEntry[]
+}
+
+export interface RoleSummary {
+  role: string
+  userCount: number
+  permissions: string[]
+}
+
+export interface PermissionDescriptor {
+  id: string
+  label: string
+}
+
+export interface RoleDefinition {
+  id: string
+  name: string
+  description: string
+  builtIn: boolean
+  dataScope: string
+  permissions: string[]
+  userCount: number
+}
+
+export interface RoleDefinitions {
+  roles: RoleDefinition[]
+  permissions: PermissionDescriptor[]
+}
+
+export interface RoleInput {
+  name: string
+  description: string
+  dataScope: string
+  permissions: string[]
+}
+
+export interface TeamSummary {
+  team: string
+  members: number
+  activeMembers: number
+}
+
+export interface OrgUnit {
+  department: string
+  members: number
+  activeMembers: number
+  teams: TeamSummary[]
+}
+
+export interface OrgResponse {
+  units: OrgUnit[]
+  totalMembers: number
+  unassigned: number
+}
+
+export interface ScimStatus {
+  configured: boolean
+  createdAt: string | null
+  lastSyncAt: string | null
+  endpoint: string
+}
+
+export interface ScimRotatedToken {
+  token: string
+  status: ScimStatus
+}
+
+export interface OrgMember {
+  userId: string
+  username: string
+  displayName: string
+  department: string | null
+  team: string | null
+  status: string
+  roles: string[]
+}
+
+export interface ClientRow {
+  userId: string
+  username: string
+  displayName: string
+  dshInstance: string
+  hostUrl: string | null
+  department: string | null
+  team: string | null
+  status: string
+  version: string | null
+  lastSeenAt: string | null
+  deviceId: string | null
+  deviceName: string | null
+  platform: string | null
+  arch: string | null
+  policyVersion: string | null
+  policyUpToDate: boolean
+  online: boolean
+  compliant: boolean
+  complianceIssues: string[]
+  updateStatus: string | null
+}
+
+export interface ClientsResponse {
+  clients: ClientRow[]
+  policy: ClientPolicy
+}
+
+export interface QuotaRow {
+  userId: string
+  username: string
+  displayName: string
+  department: string | null
+  monthlyTokens: number
+  monthlyCost: number
+  usedTokens: number
+  usedCost: number
+  tokenPercent: number
+  costPercent: number
+}
+
+export interface OrgQuotaRow {
+  department: string
+  monthlyTokens: number
+  monthlyCost: number
+  overLimitAction: string
+  degradeModel: string
+  usedTokens: number
+  usedCost: number
+  tokenPercent: number
+  costPercent: number
+  members: number
+}
+
+export interface OrgQuotaInput {
+  monthlyTokens: number
+  monthlyCost: number
+  overLimitAction: string
+  degradeModel: string
+}
+
+export interface QuotaResponse {
+  rows: QuotaRow[]
+  defaults: QuotaDefaults
+  organizations: OrgQuotaRow[]
+}
+
+export interface PluginEntry {
+  id: string
+  name: string
+  title: string
+  version: string
+  spec: string
+  registry: string | null
+  description: string | null
+  icon: string | null
+  tags: string | null
+  visibility: string
+  distribution: string
+  status: 'APPROVED' | 'REVIEW' | 'DISABLED'
+  installs: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface PluginInput {
+  name: string
+  title: string
+  version: string
+  spec: string
+  registry: string
+  description: string
+  icon: string
+  tags: string
+  visibility: string
+  distribution: string
+  status: string
+}
+
+export function fetchOverview(): Promise<Overview> {
+  return request<Overview>('/api/admin/enterprise/overview')
+}
+
+export function fetchUsage(days: number): Promise<UsageResponse> {
+  return request<UsageResponse>(`/api/admin/enterprise/usage?days=${days}`)
+}
+
+export function fetchReconciliation(days: number): Promise<ReconciliationResponse> {
+  return request<ReconciliationResponse>(`/api/admin/enterprise/usage/reconciliation?days=${days}`)
+}
+
+export async function exportUsage(days: number): Promise<Blob> {
+  const token = await getAccessToken()
+  if (!token) {
+    redirectToLogin()
+    throw new Error('登录已过期，请重新登录')
+  }
+  const response = await fetch(`${API_BASE}/api/admin/enterprise/usage/export?days=${days}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  if (!response.ok) {
+    throw new Error(`导出失败（HTTP ${response.status}）`)
+  }
+  return response.blob()
+}
+
+export function fetchRoles(): Promise<{ roles: RoleSummary[] }> {
+  return request<{ roles: RoleSummary[] }>('/api/admin/enterprise/roles')
+}
+
+export function fetchRoleDefinitions(): Promise<RoleDefinitions> {
+  return request<RoleDefinitions>('/api/admin/enterprise/roles/definitions')
+}
+
+export function createRole(input: RoleInput): Promise<RoleDefinition> {
+  return request<RoleDefinition>('/api/admin/enterprise/roles', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+}
+
+export function updateRole(id: string, input: RoleInput): Promise<RoleDefinition> {
+  return request<RoleDefinition>(`/api/admin/enterprise/roles/${id}`, {
+    method: 'PUT',
+    body: JSON.stringify(input),
+  })
+}
+
+export function deleteRole(id: string): Promise<void> {
+  return request<void>(`/api/admin/enterprise/roles/${id}`, { method: 'DELETE' })
+}
+
+export function fetchOrg(): Promise<OrgResponse> {
+  return request<OrgResponse>('/api/admin/enterprise/org')
+}
+
+export function fetchOrgMembers(): Promise<OrgMember[]> {
+  return request<OrgMember[]>('/api/admin/enterprise/org/members')
+}
+
+export function fetchScimStatus(): Promise<ScimStatus> {
+  return request<ScimStatus>('/api/admin/enterprise/scim')
+}
+
+export function rotateScimToken(): Promise<ScimRotatedToken> {
+  return request<ScimRotatedToken>('/api/admin/enterprise/scim/token', { method: 'POST' })
+}
+
+export function updateOrg(userId: string, input: { department: string; team: string }): Promise<void> {
+  return request<void>(`/api/admin/enterprise/users/${userId}/org`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  })
+}
+
+export function fetchClients(): Promise<ClientsResponse> {
+  return request<ClientsResponse>('/api/admin/enterprise/clients')
+}
+
+export function fetchQuotas(): Promise<QuotaResponse> {
+  return request<QuotaResponse>('/api/admin/enterprise/quotas')
+}
+
+export function updateQuota(
+  userId: string,
+  input: { monthlyTokens: number; monthlyCost: number },
+): Promise<QuotaRow> {
+  return request<QuotaRow>(`/api/admin/enterprise/quotas/${userId}`, {
+    method: 'PUT',
+    body: JSON.stringify(input),
+  })
+}
+
+export function updateOrgQuota(department: string, input: OrgQuotaInput): Promise<OrgQuotaRow> {
+  return request<OrgQuotaRow>(`/api/admin/enterprise/quotas/orgs/${encodeURIComponent(department)}`, {
+    method: 'PUT',
+    body: JSON.stringify(input),
+  })
+}
+
+export function fetchPlugins(): Promise<PluginEntry[]> {
+  return request<PluginEntry[]>('/api/admin/enterprise/plugins')
+}
+
+export function createPlugin(input: PluginInput): Promise<PluginEntry> {
+  return request<PluginEntry>('/api/admin/enterprise/plugins', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+}
+
+export function updatePlugin(id: string, input: PluginInput): Promise<PluginEntry> {
+  return request<PluginEntry>(`/api/admin/enterprise/plugins/${id}`, {
+    method: 'PUT',
+    body: JSON.stringify(input),
+  })
+}
+
+export function deletePlugin(id: string): Promise<void> {
+  return request<void>(`/api/admin/enterprise/plugins/${id}`, { method: 'DELETE' })
+}
+
+export function fetchEnterpriseConfig(): Promise<EnterpriseConfig> {
+  return request<EnterpriseConfig>('/api/admin/enterprise/config')
+}
+
+export function saveEnterpriseConfig(config: EnterpriseConfig): Promise<EnterpriseConfig> {
+  return request<EnterpriseConfig>('/api/admin/enterprise/config', {
+    method: 'PUT',
+    body: JSON.stringify(config),
+  })
+}
+
+export function fetchProviderCredentials(): Promise<ProviderCredentialStatus[]> {
+  return request<ProviderCredentialStatus[]>('/api/admin/enterprise/providers/credentials')
+}
+
+export function saveProviderCredential(
+  providerId: string,
+  apiKey: string,
+): Promise<ProviderCredentialStatus> {
+  return request<ProviderCredentialStatus>(
+    `/api/admin/enterprise/providers/${encodeURIComponent(providerId)}/credential`,
+    { method: 'PUT', body: JSON.stringify({ apiKey }) },
+  )
+}
+
+export function clearProviderCredential(providerId: string): Promise<void> {
+  return request<void>(
+    `/api/admin/enterprise/providers/${encodeURIComponent(providerId)}/credential`,
+    { method: 'DELETE' },
+  )
+}
+
+export function fetchUpdateHistory(): Promise<UpdateReleaseRow[]> {
+  return request<UpdateReleaseRow[]>('/api/admin/enterprise/updates/history')
+}
+
+export function fetchUpdateRollout(): Promise<UpdateRollout> {
+  return request<UpdateRollout>('/api/admin/enterprise/updates/rollout')
+}
+
+export function fetchProviderHealth(): Promise<ProviderHealth[]> {
+  return request<ProviderHealth[]>('/api/admin/enterprise/providers/health')
+}
+
+export function testWebhook(): Promise<WebhookTestResult> {
+  return request<WebhookTestResult>('/api/admin/enterprise/webhook/test', { method: 'POST' })
+}
+
+export function fetchLicenseStatus(): Promise<LicenseStatus> {
+  return request<LicenseStatus>('/api/admin/enterprise/license')
+}
+
+export function publishUpdate(input: UpdateChannel): Promise<UpdateReleaseRow> {
+  return request<UpdateReleaseRow>('/api/admin/enterprise/updates/publish', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+}
+
+export function rollbackUpdate(id: string): Promise<UpdateReleaseRow> {
+  return request<UpdateReleaseRow>(`/api/admin/enterprise/updates/${id}/rollback`, {
+    method: 'POST',
+  })
 }

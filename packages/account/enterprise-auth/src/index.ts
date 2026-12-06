@@ -13,9 +13,17 @@ import { OidcClient } from './oidc.ts'
 import { createAuthenticationProvider } from './provider.ts'
 import { registerRoutes } from './routes.ts'
 import { SessionStore } from './session.ts'
-import type { EnterpriseSession } from './types.ts'
+import type { EnterpriseSession, EnterpriseSessions } from './types.ts'
 
 export { Config }
+export type { EnterpriseSessionView, EnterpriseSessions } from './types.ts'
+
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    /** Live browser sessions of this private deployment, for Host tooling that acts for the signed-in user. */
+    enterpriseSessions: EnterpriseSessions
+  }
+}
 
 /** Stable plugin name. */
 export const name = 'enterprise-auth'
@@ -58,6 +66,21 @@ export function apply(ctx: Context, config: Config): void {
     sessions,
     createPeer: () => ctx.connection.createPeer({ principal: { kind: 'owner' } }),
   }))
+  ctx.provide('enterpriseSessions', {
+    issuer: resolved.issuer,
+    latest: () => {
+      const session = sessions.latest()
+      return session === undefined
+        ? undefined
+        : {
+          subject: session.subject,
+          name: session.name,
+          email: session.email,
+          accessToken: session.accessToken,
+          expiresAt: session.accessTokenExpiresAt,
+        }
+    },
+  } satisfies EnterpriseSessions)
   registerRoutes({
     ctx,
     config: resolved,

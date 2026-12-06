@@ -1,0 +1,350 @@
+package com.dsh.auth.enterprise;
+
+import com.dsh.auth.audit.AuditEntryResponse;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.UUID;
+
+/** Request and response payloads of the enterprise console and client configuration API. */
+public final class EnterpriseDtos {
+
+  private EnterpriseDtos() {}
+
+  /** Usage totals over the selected window. */
+  public record UsageSummary(
+      long inputTokens, long outputTokens, long tokens, long requests, BigDecimal cost) {}
+
+  /** Usage grouped by model. */
+  public record ModelUsage(
+      String model, long inputTokens, long outputTokens, long tokens, long requests, BigDecimal cost) {}
+
+  /** Usage grouped by department. */
+  public record DepartmentUsage(
+      String department, long tokens, long requests, BigDecimal cost, long members) {}
+
+  /** Usage grouped by day. */
+  public record DailyUsage(
+      LocalDate date, long inputTokens, long outputTokens, long requests, BigDecimal cost) {}
+
+  /** Admin usage dashboard. */
+  public record UsageResponse(
+      UsageSummary summary,
+      List<ModelUsage> models,
+      List<DepartmentUsage> departments,
+      List<DailyUsage> days,
+      int windowDays) {}
+
+  /** Admin overview tiles. */
+  public record OverviewResponse(
+      long members,
+      long activeMembers,
+      long disabledMembers,
+      long clients,
+      long auditToday,
+      long pendingReviews,
+      UsageSummary usage,
+      String indexUrl,
+      List<AuditEntryResponse> recentAudit) {}
+
+  /** One role and the permissions it grants. */
+  public record RoleSummary(String role, long userCount, List<String> permissions) {}
+
+  /** Role dashboard. */
+  public record RolesResponse(List<RoleSummary> roles) {}
+
+  /** One assignable permission and its display label. */
+  public record PermissionDescriptor(String id, String label) {}
+
+  /** One role definition, built-in or administrator-defined. */
+  public record RoleDefinition(
+      UUID id,
+      String name,
+      String description,
+      boolean builtIn,
+      String dataScope,
+      List<String> permissions,
+      long userCount) {}
+
+  /** Role definitions and the permission catalog. */
+  public record RoleDefinitionsResponse(
+      List<RoleDefinition> roles, List<PermissionDescriptor> permissions) {}
+
+  /** Create or replace request for one administrator-defined role. */
+  public record RoleInput(
+      String name, String description, String dataScope, List<String> permissions) {}
+
+  /** One team inside a department. */
+  public record TeamSummary(String team, long members, long activeMembers) {}
+
+  /** One department and its teams. */
+  public record OrgUnit(
+      String department, long members, long activeMembers, List<TeamSummary> teams) {}
+
+  /** Organization directory. */
+  public record OrgResponse(List<OrgUnit> units, long totalMembers, long unassigned) {}
+
+  /** One account in the organization directory. */
+  public record OrgMember(
+      UUID userId,
+      String username,
+      String displayName,
+      String department,
+      String team,
+      String status,
+      List<String> roles) {}
+
+  /** One managed client installation. */
+  public record ClientRow(
+      UUID userId,
+      String username,
+      String displayName,
+      String dshInstance,
+      String hostUrl,
+      String department,
+      String team,
+      String status,
+      String version,
+      Instant lastSeenAt,
+      String deviceId,
+      String deviceName,
+      String platform,
+      String arch,
+      String policyVersion,
+      boolean policyUpToDate,
+      boolean online,
+      boolean compliant,
+      List<String> complianceIssues,
+      String updateStatus) {}
+
+  /** Update published for the signed-in client's channel. */
+  public record ClientUpdate(
+      String channel,
+      String version,
+      int rolloutPercent,
+      boolean mandatory,
+      boolean paused,
+      LocalDate publishedAt,
+      LocalDate deadline,
+      String notes,
+      List<String> releaseNotes,
+      boolean eligible) {}
+
+  /** One recorded update release. */
+  public record UpdateReleaseRow(
+      UUID id,
+      String channel,
+      String version,
+      int rolloutPercent,
+      boolean mandatory,
+      boolean paused,
+      LocalDate publishedAt,
+      LocalDate deadline,
+      String notes,
+      List<String> releaseNotes,
+      String createdBy,
+      Instant createdAt) {}
+
+  /** One department's progress inside the current release rollout. */
+  public record UpdateBatch(
+      String department, long target, long upgraded, String status) {}
+
+  /** One pre-release check shown before publishing. */
+  public record UpdateCheck(
+      String id, String title, String detail, String status) {}
+
+  /** Current release rollout progress and pre-release checks. */
+  public record UpdateRolloutResponse(
+      EnterpriseConfig.UpdateChannel update,
+      List<UpdateBatch> batches,
+      List<UpdateCheck> checks,
+      long target,
+      long upgraded) {}
+
+  /** Reachability of one configured model provider. */
+  public record ProviderHealth(
+      String providerId,
+      String name,
+      String endpoint,
+      boolean credentialConfigured,
+      boolean reachable,
+      Integer statusCode,
+      long latencyMs,
+      Instant checkedAt,
+      String error) {}
+
+  /** Write-only provider credential. */
+  public record ProviderCredentialRequest(@NotBlank String apiKey) {}
+
+  /** Whether one provider has a stored credential; never includes the value. */
+  public record ProviderCredentialStatus(
+      String providerId, boolean configured, Instant updatedAt) {}
+
+  /** Client management dashboard. */
+  public record ClientsResponse(List<ClientRow> clients, EnterpriseConfig.ClientPolicy policy) {}
+
+  /** One account's quota and current usage. */
+  public record QuotaRow(
+      UUID userId,
+      String username,
+      String displayName,
+      String department,
+      long monthlyTokens,
+      BigDecimal monthlyCost,
+      long usedTokens,
+      BigDecimal usedCost,
+      BigDecimal tokenPercent,
+      BigDecimal costPercent) {}
+
+  /** One department's quota and this month's usage. */
+  public record OrgQuotaRow(
+      String department,
+      long monthlyTokens,
+      BigDecimal monthlyCost,
+      String overLimitAction,
+      String degradeModel,
+      long usedTokens,
+      BigDecimal usedCost,
+      BigDecimal tokenPercent,
+      BigDecimal costPercent,
+      long members) {}
+
+  /** Department quota update. */
+  public record OrgQuotaUpdateRequest(
+      @Min(0) long monthlyTokens,
+      @NotNull @DecimalMin("0") BigDecimal monthlyCost,
+      String overLimitAction,
+      String degradeModel) {}
+
+  /** Quota dashboard. */
+  public record QuotaResponse(
+      List<QuotaRow> rows, EnterpriseConfig.QuotaDefaults defaults, List<OrgQuotaRow> organizations) {}
+
+  /** Catalog entry representation. */
+  public record PluginResponse(
+      UUID id,
+      String name,
+      String title,
+      String version,
+      String spec,
+      String registry,
+      String description,
+      String icon,
+      String tags,
+      String visibility,
+      String distribution,
+      String status,
+      int installs,
+      Instant createdAt,
+      Instant updatedAt) {}
+
+  /** Catalog create or replace request. */
+  public record PluginRequest(
+      @NotBlank String name,
+      String title,
+      @NotBlank String version,
+      @NotBlank String spec,
+      String registry,
+      String description,
+      String icon,
+      String tags,
+      String visibility,
+      String distribution,
+      String status) {}
+
+  /** Organization assignment request. */
+  public record OrgUpdateRequest(String department, String team) {}
+
+  /** Per-account quota request. */
+  public record QuotaUpdateRequest(
+      @Min(0) long monthlyTokens, @NotNull @DecimalMin("0") BigDecimal monthlyCost) {}
+
+  /** One client heartbeat. */
+  public record HeartbeatRequest(
+      @NotBlank String deviceId,
+      String deviceName,
+      String platform,
+      String arch,
+      String appVersion,
+      String policyVersion) {}
+
+  /** Answer of one heartbeat. */
+  public record HeartbeatResponse(String policyVersion, boolean policyUpToDate) {}
+
+  /** Client usage report. */
+  public record UsageReportRequest(
+      @NotBlank String model,
+      LocalDate usageDate,
+      @Min(0) long inputTokens,
+      @Min(0) long outputTokens,
+      @Min(0) int requests,
+      @NotNull @DecimalMin("0") BigDecimal cost,
+      String source) {}
+
+  /** One approved enterprise plugin distributed to a signed-in client. */
+  public record ClientPlugin(
+      String name,
+      String title,
+      String description,
+      String version,
+      String spec,
+      String distribution) {}
+
+  /** Signed-in client's effective configuration. */
+  public record ClientConfigResponse(
+      String orgName,
+      List<EnterpriseConfig.ModelEntry> models,
+      String defaultModel,
+      String reasoningEffort,
+      EnterpriseConfig.ClientPolicy clientPolicy,
+      ClientUpdate updateChannel,
+      long monthlyTokens,
+      BigDecimal monthlyCost,
+      long usedTokens,
+      BigDecimal usedCost,
+      boolean overLimit,
+      String overLimitAction,
+      String degradeModel,
+      boolean allowCustomModels,
+      String pluginIndexUrl,
+      String policyVersion,
+      List<ClientPlugin> plugins) {}
+
+  /** One locally recorded usage row the client reports for reconciliation. */
+  public record LocalUsageRowRequest(
+      String deviceId, LocalDate usageDate, String model, long tokens, int requests) {}
+
+  /** One reconciliation row comparing local and reported usage. */
+  public record ReconciliationRow(
+      String username,
+      String displayName,
+      String deviceNames,
+      String model,
+      long localTokens,
+      long reportedTokens,
+      BigDecimal diffPercent,
+      Instant lastReportedAt,
+      String status) {}
+
+  /** Custom-model reconciliation dashboard. */
+  public record ReconciliationResponse(
+      List<ReconciliationRow> rows, int days, long mismatches) {}
+
+  /** Result of one webhook delivery attempt. */
+  public record WebhookTestResult(
+      boolean delivered, Integer statusCode, long latencyMs, String error) {}
+
+  /** Effective license status shown in the console. */
+  public record LicenseStatus(
+      String subject,
+      String expiresAt,
+      int seats,
+      long usedSeats,
+      String status,
+      long daysRemaining) {}
+}

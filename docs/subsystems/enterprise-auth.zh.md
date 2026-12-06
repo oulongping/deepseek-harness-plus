@@ -216,3 +216,28 @@ dsh --profile enterprise --no-open \
 - 登出会清除本地会话，但不会结束 issuer 的浏览器会话。
 - 身份服务、管理端、provisioner 和网关是独立服务，不属于本包。
 - 共享 Host 会有意移除每用户隔离。
+
+<!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
+
+<a id="cordis-surface"></a>
+
+## Cordis API
+
+Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.zh.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
+
+<a id="ctxenterprisesessions--enterprisesessions"></a>
+
+### `ctx.enterpriseSessions` — `EnterpriseSessions`
+
+Deployment access for Host plugins that act for the signed-in browser.
+
+```ts cordis-catalog
+/**
+ * Most recently issued session that is still live.
+ * @returns the session, or undefined when no browser is signed in.
+ */
+latest(): EnterpriseSessionView | undefined
+```
+
+Source: [`packages/account/enterprise-auth/src/types.ts`](../../packages/account/enterprise-auth/src/types.ts)
+<!-- END GENERATED cordis-surface -->

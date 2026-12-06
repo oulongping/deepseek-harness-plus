@@ -263,6 +263,8 @@ WEB=~/.dsh/profiles/web
 mkdir -p "$WEB/node_modules/@deepseek-ai"
 ln -sfn "$REPO/packages/account/enterprise-auth" \
   "$WEB/node_modules/@deepseek-ai/dsh-enterprise-auth"
+ln -sfn "$REPO/packages/client/ui-settings-enterprise" \
+  "$WEB/node_modules/@deepseek-ai/dsh-client-ui-settings-enterprise"
 ```
 
 `~/.dsh/profiles/web/package.json` 增加依赖：
@@ -270,7 +272,8 @@ ln -sfn "$REPO/packages/account/enterprise-auth" \
 ```json
 {
   "dependencies": {
-    "@deepseek-ai/dsh-enterprise-auth": "link:/path/to/deepseek-harness-plus/packages/account/enterprise-auth"
+    "@deepseek-ai/dsh-enterprise-auth": "link:/path/to/deepseek-harness-plus/packages/account/enterprise-auth",
+    "@deepseek-ai/dsh-client-ui-settings-enterprise": "link:/path/to/deepseek-harness-plus/packages/client/ui-settings-enterprise"
   }
 }
 ```
@@ -302,7 +305,16 @@ ln -sfn "$REPO/packages/account/enterprise-auth" \
         audience: dsh:instance-local
         expectedSubject: <用户 UUID>
         allowLoopbackHttp: true
+
+    - id: enterprise-settings
+      name: '@deepseek-ai/dsh-client-ui-settings-enterprise'
+      config:
+        pollIntervalMs: 60000
+        requestTimeoutMs: 10000
+        publishPluginIndex: true
 ```
+
+`enterprise-settings` 在设置面板新增只读的「企业」页：组织与账号、本月额度、模型与客户端策略、更新通道和私有插件市场。它通过 `enterprise-auth` 的 `enterpriseSessions` 服务读取 `/api/enterprise/config`，并把部署下发的 `pluginIndexUrl` 加入插件市场索引。要让私有索引出现在「插件 → 发现」，profile 还需挂载可选的 `dsh-experimental-plugin-market-bundle`；未挂载时企业页仍可正常使用。管理端「插件市场」发布插件后，客户端刷新企业页即可看到新索引。
 
 字段对照：
 
@@ -336,7 +348,7 @@ apps/desktop-private-auth/cordis.patch.yml
 | 安装包内 | `<DeepSeek Harness.app>/Contents/Resources/app.asar/dsh/node_modules/@deepseek-ai/dsh-desktop-private-auth/cordis.patch.yml` | 只读，随安装包分发 |
 | 运行时 profile | `~/.dsh/profiles/desktop/package.json` 的 `dsh.profile.bundles` | 启动时自动加入该 bundle；用户无需编辑 |
 
-该 bundle 与 Web 的差异只有回调地址和 Cookie：
+该 bundle 与 Web 的差异是回调地址和 Cookie；它同时挂载同一个企业设置页：
 
 ```yaml
 - insert:
@@ -351,6 +363,13 @@ apps/desktop-private-auth/cordis.patch.yml
         audience: dsh:instance-local
         expectedSubject: <用户 UUID>
         allowLoopbackHttp: true
+
+    - id: enterprise-settings
+      name: '@deepseek-ai/dsh-client-ui-settings-enterprise'
+      config:
+        pollIntervalMs: 60000
+        requestTimeoutMs: 10000
+        publishPluginIndex: true
 ```
 
 同时禁用与 Web 相同的官方认证插件（`authentication-token`、`remote-connection`、`deepseek-account`、`llm-deepseek-account`、`ui-settings-account`、`ui-account-notifications`）。
@@ -451,6 +470,21 @@ pnpm run build:check
 - 管理端能用管理员登录，用户列表包含已绑定实例的用户。
 - 管理端禁用用户后，该用户无法再次登录，刷新令牌失效。
 - 审计页能看到登录、账号变更、禁用/启用、重置密码记录。
+
+<a id="8-1-平台内置模型"></a>
+
+### 8.1 平台内置模型（管理端配置）
+
+平台把上游 DeepSeek Key 保存在账号服务端，由企业网关转发模型请求；用户端不需要配置模型密钥。
+
+1. 管理端 `http://localhost:5173` → **模型配置 → 供应商**。
+2. 确认 DeepSeek 供应商的接口地址为 `https://api.deepseek.com/anthropic`，凭据引用为 `DEEPSEEK_API_KEY`。
+3. 在“上游 API Key”输入框粘贴 DeepSeek Key 并保存，状态变为“已配置”。密钥只写入服务端 `provider_credentials` 表，不会进入策略或下发给客户端。
+4. 在 **模型目录** 启用需要的模型并保存；客户端下次策略刷新后，会在“设置 → 模型”中把命中的模型标记为“内置模型”。客户端模型目录来自 provider profile，新增的模型 ID 需同时存在于客户端提供商目录中才会显示。
+5. Web/Desktop 的 profile 已把 `llm-deepseek` 指向 `http://localhost:8080/api/enterprise/llm`，`apiKeyEnv` 为 `DSH_ENTERPRISE_GATEWAY_TOKEN`；企业设置插件在每次策略刷新时写入当前登录令牌。
+6. 重新登录客户端后即可在模型选择器中使用平台内置模型。“设置 → 模型”里平台下发的提供商显示“内置模型”，只能通过“查看”打开，不能修改或删除其字段与模型；策略关闭本地模型时“添加模型提供商”不可用。
+
+生产环境应把供应商 Key 放进密钥管理服务，并为网关启用 TLS；当前本地实现把密钥存在 `provider_credentials` 表。
 
 <a id="9-配置变更与重建矩阵"></a>
 

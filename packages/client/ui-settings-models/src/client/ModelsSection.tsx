@@ -31,7 +31,7 @@ import type { LlmNativeAuth, SettingsNamespaceView } from '@deepseek-ai/dsh-api-
 // Type-only: pulls this package's SlotMap merge (the two Models child slots).
 import type {} from './slot-contract.ts'
 import { CustomProviderCard } from './CustomProviderCard.tsx'
-import { deriveKeyRef, PI_AI_ADAPTER_NS, PI_AI_PROFILE_PATH, protocolChoices, providerUsable, reasoningLevelChoices } from './store.ts'
+import { deriveKeyRef, PI_AI_ADAPTER_NS, PI_AI_PROFILE_PATH, protocolChoices, providerModelIds, providerUsable, reasoningLevelChoices } from './store.ts'
 import type { ModelsSettingsStore, ProviderRow } from './store.ts'
 import type { ModelsOperations } from './operations.ts'
 import type { SettingsSchemaOperations } from './schema-operations.ts'
@@ -117,7 +117,7 @@ interface CatalogDraft {
 /** Values that vary around the shared provider-editor rendering. */
 interface ProviderEditorRenderProps extends Pick<
   ProviderEditorProps,
-  'namespace' | 'schema' | 'operations' | 't' | 'readOnly' | 'onClose' | 'hideTitle'
+  'namespace' | 'schema' | 'operations' | 't' | 'readOnly' | 'onClose' | 'hideTitle' | 'lockedModelIds'
 > {
   target: EditorTarget
   row: ProviderRow
@@ -263,6 +263,8 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
   const snapshot = injected.useSnapshot(value => value)
   const state = { ...snapshot, rows: snapshot.rows.map(row => row.entry.provider === 'deepseek-account'
     ? { ...row, entry: { ...row.entry, displayName: t('deepSeekAccount') } } : row) }
+  /** Model ids the deployment publishes; their rows are read-only. */
+  const managed = new Set(state.managedModelIds)
   /** A new or failed surface waits for a current snapshot; background refreshes preserve its drafts. */
   const [hasReadySnapshot, setHasReadySnapshot] = useState(state.status === 'ready')
   if (state.status === 'ready' && !hasReadySnapshot) setHasReadySnapshot(true)
@@ -444,10 +446,14 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
           const namespace = state.namespaces.get(target.settingsNs)
           /* v8 ignore next -- the join marks a row configured only when its namespace resolved */
           if (namespace === undefined) return null
+          // A row serving any model the deployment publishes is managed by
+          // that deployment: its catalog is read-only and the row is a viewer.
+          const lockedIds = providerModelIds(row, state.namespaces, schema).filter(id => managed.has(id))
+          const builtIn = lockedIds.length > 0
           const error = row.entry.error === undefined
             ? null
             : <p role="alert" className={styles['error']}>{row.entry.error}</p>
-          if (needsSetup(row, anyUsable) && !dismissedSetup.has(row.entry.provider)) {
+          if (!builtIn && needsSetup(row, anyUsable) && !dismissedSetup.has(row.entry.provider)) {
             // First-run posture: the provider exists but has no key — the
             // setup card IS its presence on the page, until the user closes it.
             return (
@@ -491,6 +497,9 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
                   {row.entry.declared === true
                     ? <span className={styles['rowTag']}>{t('customTag')}</span>
                     : null}
+                  {builtIn
+                    ? <span className={styles['rowTag']}>{t('builtInTag')}</span>
+                    : null}
                   {/* The store keeps the account row only while the account lists models. */}
                   {row.entry.provider === 'deepseek-account'
                     ? (
@@ -528,7 +537,9 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
                       <button
                         type="button"
                         className={styles['secondaryButton']}
-                        aria-label={providerCopy(t('editProvider'), target)}
+                        aria-label={builtIn
+                          ? providerCopy(t('viewProvider'), target)
+                          : providerCopy(t('editProvider'), target)}
                         disabled={state.status !== 'ready'}
                         onClick={() => {
                           if (controller.store.getSnapshot().status !== 'ready') return
@@ -540,10 +551,10 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
                           setEditing(target)
                         }}
                       >
-                        {t('edit')}
+                        {builtIn ? t('view') : t('edit')}
                       </button>
                     )}
-                  {row.removable
+                  {row.removable && !builtIn
                     ? (
                       <button
                         type="button"
@@ -583,7 +594,8 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
                   operations,
                   t,
                   hideTitle: true,
-                  readOnly: !state.writable,
+                  readOnly: !state.writable || builtIn,
+                  lockedModelIds: new Set(lockedIds),
                   onClose: (changed) => { closeEditor(changed, target) },
                 })
                 : null}
@@ -721,10 +733,15 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
               // One entry for both ways to gain a provider; the card behind it
               // splits them. Full width, so it lines up with the rows above.
               <div className={styles['addActions']}>
+                {state.allowCustomModels
+                  ? null
+                  : <p className={styles['notice']}>{t('enterpriseModelsOnly')}</p>}
                 <button
                   type="button"
                   className={styles['addButton']}
-                  disabled={!state.writable || state.status !== 'ready' || (!catalogEnabled && !customEnabled)}
+                  disabled={!state.writable || state.status !== 'ready'
+                    || (!catalogEnabled && !customEnabled) || !state.allowCustomModels}
+                  title={state.allowCustomModels ? undefined : t('enterpriseModelsOnly')}
                   onClick={() => {
                     if (controller.store.getSnapshot().status !== 'ready') return
                     const first = addable[0]

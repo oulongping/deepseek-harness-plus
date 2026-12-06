@@ -1,0 +1,1516 @@
+package com.dsh.auth;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.dsh.auth.enterprise.ClientDeviceRepository;
+import com.dsh.auth.audit.AuditLog;
+import com.dsh.auth.audit.AuditLogRepository;
+import com.dsh.auth.enterprise.EnterpriseSettingRepository;
+import com.dsh.auth.enterprise.OrgQuotaRepository;
+import com.dsh.auth.enterprise.PluginCatalogRepository;
+import com.dsh.auth.enterprise.ProviderCredentialRepository;
+import com.dsh.auth.enterprise.UsageDailyRepository;
+import com.dsh.auth.enterprise.UpdateReleaseRepository;
+import com.dsh.auth.enterprise.UserQuotaRepository;
+import com.dsh.auth.user.User;
+import com.dsh.auth.user.UserRepository;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sun.net.httpserver.HttpServer;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
+
+/** Exercises the enterprise console API and the public plugin-market index. */
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+class EnterpriseIntegrationTest {
+
+  @Autowired private MockMvc mockMvc;
+  @Autowired private ObjectMapper objectMapper;
+  @Autowired private UserRepository users;
+  @Autowired private EnterpriseSettingRepository settings;
+  @Autowired private PluginCatalogRepository plugins;
+  @Autowired private UsageDailyRepository usage;
+  @Autowired private UserQuotaRepository quotas;
+  @Autowired private ClientDeviceRepository devices;
+  @Autowired private OrgQuotaRepository orgQuotas;
+  @Autowired private UpdateReleaseRepository releases;
+  @Autowired private ProviderCredentialRepository providerCredentials;
+  @Autowired private AuditLogRepository auditLogs;
+
+  @BeforeEach
+  void resetEnterpriseState() {
+    devices.deleteAll();
+    orgQuotas.deleteAll();
+    releases.deleteAll();
+    providerCredentials.deleteAll();
+    usage.deleteAll();
+    quotas.deleteAll();
+    plugins.deleteAll();
+    settings.deleteAll();
+  }
+
+  /** Returns defaults, saves a policy, and reads it back. */
+  @Test
+  void savesAndReadsEnterpriseConfig() throws Exception {
+    mockMvc
+        .perform(get("/api/admin/enterprise/config").with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.defaultModel").value("deepseek-flash"))
+        .andExpect(jsonPath("$.models").isArray());
+
+    Map<String, Object> policy =
+        Map.of(
+            "models",
+            List.of(
+                Map.of(
+                    "id", "deepseek-v4.1",
+                    "name", "DeepSeek-V4.1",
+                    "provider", "DeepSeek",
+                    "enabled", true,
+                    "contextWindow", 128000)),
+            "defaultModel", "deepseek-v4.1",
+            "reasoningEffort", "medium",
+            "updates",
+            List.of(
+                Map.of(
+                    "channel", "stable",
+                    "version", "0.2.4",
+                    "rolloutPercent", 35,
+                    "mandatory", false,
+                    "paused", false,
+                    "publishedAt", "2026-12-05",
+                    "deadline", "2026-12-08",
+                    "notes", "灰度",
+                    "releaseNotes", List.of("修复长时间会话内存增长", "插件市场支持离线包导入"))));
+
+    mockMvc
+        .perform(
+            put("/api/admin/enterprise/config")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(policy)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.defaultModel").value("deepseek-v4.1"))
+        .andExpect(jsonPath("$.updates[0].version").value("0.2.4"))
+        .andExpect(jsonPath("$.updates[0].publishedAt").value("2026-12-05"))
+        .andExpect(jsonPath("$.updates[0].deadline").value("2026-12-08"))
+        .andExpect(jsonPath("$.updates[0].releaseNotes[1]").value("插件市场支持离线包导入"));
+
+    mockMvc
+        .perform(get("/api/admin/enterprise/config").with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.reasoningEffort").value("medium"));
+  }
+
+  /** Publishes a catalog entry and exposes it through the unauthenticated index. */
+  @Test
+  void publishesCatalogEntryToPublicIndex() throws Exception {
+    mockMvc
+        .perform(
+            post("/api/admin/enterprise/plugins")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    objectMapper.writeValueAsString(
+                        Map.of(
+                            "name", "@acme/kb",
+                            "title", "企业知识库",
+                            "version", "1.0.0",
+                            "spec", "@acme/kb@1.0.0",
+                            "status", "APPROVED",
+                            "description", "知识库检索"))))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.status").value("APPROVED"));
+
+    mockMvc
+        .perform(get("/api/enterprise/plugin-market/index.json"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.format").value(1))
+        .andExpect(jsonPath("$.plugins[0].name").value("@acme/kb"))
+        .andExpect(jsonPath("$.plugins[0].distribution").value("OPTIONAL"))
+        .andExpect(jsonPath("$.plugins[0].visibility").value("ALL"))
+        .andExpect(jsonPath("$.plugins[0].versions[0].version").value("1.0.0"));
+  }
+
+  /** Records a usage report and returns it through the admin aggregate. */
+  @Test
+  void reportsUsageAndAggregatesIt() throws Exception {
+    mockMvc
+        .perform(
+            post("/api/enterprise/usage")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    objectMapper.writeValueAsString(
+                        Map.of(
+                            "model", "deepseek-v4.1-flash",
+                            "usageDate", LocalDate.now().toString(),
+                            "inputTokens", 1200,
+                            "outputTokens", 800,
+                            "requests", 2,
+                            "cost", 0.12,
+                            "source", "test"))))
+        .andExpect(status().isNoContent());
+
+    mockMvc
+        .perform(get("/api/admin/enterprise/usage").param("days", "30").with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.summary.tokens").value(2000))
+        .andExpect(jsonPath("$.summary.requests").value(2))
+        .andExpect(jsonPath("$.models[0].model").value("deepseek-v4.1-flash"));
+
+    assertThat(usage.findAll()).hasSize(1);
+  }
+
+  /** Registers one device from its heartbeat and exposes it to the admin client list. */
+  @Test
+  void registersDeviceHeartbeatAndAcknowledgesPolicy() throws Exception {
+    String policyVersion =
+        objectMapper
+            .readTree(
+                mockMvc
+                    .perform(get("/api/enterprise/config").with(admin()))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.policyVersion").isNotEmpty())
+                    .andReturn()
+                    .getResponse()
+                    .getContentAsString())
+            .get("policyVersion")
+            .asText();
+
+    mockMvc
+        .perform(
+            post("/api/enterprise/heartbeat")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    objectMapper.writeValueAsString(
+                        Map.of(
+                            "deviceId", "device-1",
+                            "deviceName", "MacBook Pro",
+                            "platform", "macOS",
+                            "arch", "arm64",
+                            "appVersion", "0.2.3",
+                            "policyVersion", policyVersion))))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.policyVersion").value(policyVersion))
+        .andExpect(jsonPath("$.policyUpToDate").value(true));
+
+    mockMvc
+        .perform(get("/api/admin/enterprise/clients").with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.clients[0].deviceId").value("device-1"))
+        .andExpect(jsonPath("$.clients[0].deviceName").value("MacBook Pro"))
+        .andExpect(jsonPath("$.clients[0].platform").value("macOS"))
+        .andExpect(jsonPath("$.clients[0].arch").value("arm64"))
+        .andExpect(jsonPath("$.clients[0].version").value("0.2.3"))
+        .andExpect(jsonPath("$.clients[0].online").value(true))
+        .andExpect(jsonPath("$.clients[0].policyUpToDate").value(true))
+        .andExpect(jsonPath("$.clients[0].compliant").value(true))
+        .andExpect(jsonPath("$.clients[0].complianceIssues").isEmpty())
+        .andExpect(jsonPath("$.clients[0].updateStatus").value("CURRENT"))
+        .andExpect(jsonPath("$.clients[0].lastSeenAt").exists());
+
+    mockMvc
+        .perform(
+            post("/api/enterprise/heartbeat")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    objectMapper.writeValueAsString(
+                        Map.of("deviceId", "device-1", "policyVersion", "stale"))))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.policyUpToDate").value(false));
+
+    mockMvc
+        .perform(get("/api/admin/enterprise/clients").with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.clients[0].policyVersion").value("stale"))
+        .andExpect(jsonPath("$.clients[0].policyUpToDate").value(false));
+
+    assertThat(devices.count()).isEqualTo(1);
+  }
+
+  /** Reports every unmet client-policy requirement for an outdated device. */
+  @Test
+  void reportsClientPolicyComplianceIssues() throws Exception {
+    mockMvc
+        .perform(
+            post("/api/enterprise/heartbeat")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    objectMapper.writeValueAsString(
+                        Map.of(
+                            "deviceId", "device-old",
+                            "platform", "iOS",
+                            "appVersion", "0.1.0"))))
+        .andExpect(status().isOk());
+
+    mockMvc
+        .perform(get("/api/admin/enterprise/clients").with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.clients[0].compliant").value(false))
+        .andExpect(jsonPath("$.clients[0].complianceIssues[0]").value("VERSION"))
+        .andExpect(jsonPath("$.clients[0].complianceIssues[1]").value("PLATFORM"));
+  }
+
+  /** Rejects a heartbeat without a bearer token. */
+  @Test
+  void rejectsUnauthenticatedHeartbeat() throws Exception {
+    mockMvc
+        .perform(
+            post("/api/enterprise/heartbeat")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("deviceId", "device-1"))))
+        .andExpect(status().isUnauthorized());
+  }
+
+  /** Updates a quota and reads the stored allowance back. */
+  @Test
+  void updatesQuota() throws Exception {
+    User admin = adminUser();
+    mockMvc
+        .perform(
+            put("/api/admin/enterprise/quotas/" + admin.getId())
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("monthlyTokens", 50000000, "monthlyCost", 2000))))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.monthlyTokens").value(50000000));
+
+    mockMvc
+        .perform(get("/api/admin/enterprise/quotas").with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.defaults.monthlyTokens").value(30000000));
+  }
+
+  /** Returns the organization directory and member assignments. */
+  @Test
+  void readsOrganizationDirectory() throws Exception {
+    mockMvc
+        .perform(get("/api/admin/enterprise/org").with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.totalMembers").isNumber());
+
+    mockMvc
+        .perform(get("/api/admin/enterprise/org/members").with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].username").exists());
+  }
+
+  /** Publishes release metadata and applies the channel rollout to each installation. */
+  @Test
+  void publishesUpdateMetadataAndEvaluatesRollout() throws Exception {
+    saveUpdates(updateRow(100, false));
+    mockMvc
+        .perform(get("/api/enterprise/config").with(admin()).header("x-dsh-device-id", "device-1"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.updateChannel.channel").value("stable"))
+        .andExpect(jsonPath("$.updateChannel.version").value("0.2.4"))
+        .andExpect(jsonPath("$.updateChannel.mandatory").value(true))
+        .andExpect(jsonPath("$.updateChannel.publishedAt").value("2026-12-05"))
+        .andExpect(jsonPath("$.updateChannel.deadline").value("2026-12-08"))
+        .andExpect(jsonPath("$.updateChannel.releaseNotes[0]").value("修复长时间会话内存增长"))
+        .andExpect(jsonPath("$.updateChannel.eligible").value(true));
+
+    saveUpdates(updateRow(50, false));
+    List<Boolean> eligibility = new ArrayList<>();
+    for (int index = 0; index < 12; index++) {
+      eligibility.add(readClientConfig("device-" + index).get("updateChannel").get("eligible").asBoolean());
+    }
+    assertThat(eligibility).contains(true);
+    assertThat(eligibility).contains(false);
+
+    mockMvc
+        .perform(get("/api/enterprise/config").with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.updateChannel.eligible").value(false));
+
+    saveUpdates(updateRow(100, true));
+    mockMvc
+        .perform(get("/api/enterprise/config").with(admin()).header("x-dsh-device-id", "device-1"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.updateChannel.paused").value(true))
+        .andExpect(jsonPath("$.updateChannel.eligible").value(false));
+  }
+
+  /** Classifies installations below the published release as pending or paused. */
+  @Test
+  void classifiesDeviceUpdateStatus() throws Exception {
+    saveUpdates(updateRow(100, false));
+    heartbeat("device-pending", "0.2.3");
+    mockMvc
+        .perform(get("/api/admin/enterprise/clients").with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.clients[0].updateStatus").value("PENDING"));
+
+    heartbeat("device-pending", "0.2.4");
+    mockMvc
+        .perform(get("/api/admin/enterprise/clients").with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.clients[0].updateStatus").value("CURRENT"));
+
+    saveUpdates(updateRow(100, true));
+    heartbeat("device-pending", "0.2.3");
+    mockMvc
+        .perform(get("/api/admin/enterprise/clients").with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.clients[0].updateStatus").value("PAUSED"));
+  }
+
+  /** Applies organization-scoped model visibility to the signed-in client. */
+  @Test
+  void appliesModelScopesAndReportsProviders() throws Exception {
+    User admin = adminUser();
+    String previousDepartment = admin.getDepartment();
+    try {
+      mockMvc
+          .perform(
+              patch("/api/admin/enterprise/users/" + admin.getId() + "/org")
+                  .with(admin())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(
+                      objectMapper.writeValueAsString(
+                          Map.of("department", "研发中心", "team", "平台组"))))
+          .andExpect(status().isNoContent());
+
+      mockMvc
+          .perform(
+              put("/api/admin/enterprise/config")
+                  .with(admin())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(
+                      objectMapper.writeValueAsString(
+                          Map.of(
+                              "providers",
+                              List.of(
+                                  Map.of(
+                                      "id", "deepseek",
+                                      "name", "DeepSeek 私有网关",
+                                      "endpoint", "https://llm.example.com/v1",
+                                      "credentialRef", "vault://deepseek",
+                                      "enabled", true)),
+                              "models",
+                              List.of(
+                                  Map.of(
+                                      "id", "deepseek-v4.1",
+                                      "name", "DeepSeek-V4.1",
+                                      "providerId", "deepseek",
+                                      "provider", "DeepSeek 私有网关",
+                                      "capabilities", List.of("推理", "工具"),
+                                      "enabled", true,
+                                      "contextWindow", 128000,
+                                      "inputPrice", 2,
+                                      "outputPrice", 8),
+                                  Map.of(
+                                      "id", "qwen2.5-72b",
+                                      "name", "Qwen2.5-72B",
+                                      "providerId", "local",
+                                      "provider", "本地推理",
+                                      "capabilities", List.of("通用"),
+                                      "enabled", true,
+                                      "contextWindow", 32768,
+                                      "inputPrice", 0.8,
+                                      "outputPrice", 2)),
+                              "modelScopes",
+                              List.of(
+                                  Map.of(
+                                      "scope", "研发中心",
+                                      "modelIds", List.of("deepseek-v4.1"),
+                                      "defaultModel", "deepseek-v4.1"))))))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.providers[0].name").value("DeepSeek 私有网关"))
+          .andExpect(jsonPath("$.models[0].capabilities[1]").value("工具"));
+
+      mockMvc
+          .perform(get("/api/enterprise/config").with(admin()))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.models.length()").value(1))
+          .andExpect(jsonPath("$.models[0].id").value("deepseek-v4.1"))
+          .andExpect(jsonPath("$.defaultModel").value("deepseek-v4.1"))
+          .andExpect(jsonPath("$.clientPolicy.allowExternalEndpoints").value(false));
+    } finally {
+      User restored = adminUser();
+      restored.setDepartment(previousDepartment);
+      users.save(restored);
+    }
+  }
+
+  /** Applies a department quota to members without an explicit account quota. */
+  @Test
+  void appliesDepartmentQuotaToMembersWithoutExplicitQuota() throws Exception {
+    User admin = adminUser();
+    String previousDepartment = admin.getDepartment();
+    try {
+      mockMvc
+          .perform(
+              patch("/api/admin/enterprise/users/" + admin.getId() + "/org")
+                  .with(admin())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(
+                      objectMapper.writeValueAsString(
+                          Map.of("department", "research", "team", "platform"))))
+          .andExpect(status().isNoContent());
+
+      mockMvc
+          .perform(
+              put("/api/admin/enterprise/quotas/orgs/research")
+                  .with(admin())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(
+                      objectMapper.writeValueAsString(
+                          Map.of(
+                              "monthlyTokens", 1000,
+                              "monthlyCost", 10,
+                              "overLimitAction", "DEGRADE",
+                              "degradeModel", "qwen2.5-72b"))))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.department").value("research"))
+          .andExpect(jsonPath("$.overLimitAction").value("DEGRADE"))
+          .andExpect(jsonPath("$.members").value(1));
+
+      reportUsage("qwen2.5-72b", 600, 600, "0");
+
+      JsonNode organizations =
+          objectMapper
+              .readTree(
+                  mockMvc
+                      .perform(get("/api/admin/enterprise/quotas").with(admin()))
+                      .andExpect(status().isOk())
+                      .andReturn()
+                      .getResponse()
+                      .getContentAsString())
+              .get("organizations");
+      JsonNode research = null;
+      for (JsonNode row : organizations) {
+        if (row.get("department").asText().equals("research")) {
+          research = row;
+        }
+      }
+      assertThat(research).isNotNull();
+      assertThat(research.get("usedTokens").asLong()).isEqualTo(1200);
+
+      mockMvc
+          .perform(get("/api/enterprise/config").with(admin()))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.monthlyTokens").value(1000))
+          .andExpect(jsonPath("$.overLimit").value(true))
+          .andExpect(jsonPath("$.overLimitAction").value("DEGRADE"))
+          .andExpect(jsonPath("$.degradeModel").value("qwen2.5-72b"));
+    } finally {
+      User restored = adminUser();
+      restored.setDepartment(previousDepartment);
+      users.save(restored);
+    }
+  }
+
+  /** Filters audit records by text, action, and outcome. */
+  @Test
+  void filtersAuditRecords() throws Exception {
+    auditLogs.deleteAll();
+    AuditLog matching = new AuditLog();
+    matching.setActor("filter-actor");
+    matching.setAction("LOGIN_SUCCESS");
+    matching.setOutcome("SUCCESS");
+    matching.setIpAddress("10.0.0.9");
+    matching.setDetail("filter-target");
+    auditLogs.save(matching);
+    AuditLog other = new AuditLog();
+    other.setActor("someone-else");
+    other.setAction("USER_CREATED");
+    other.setOutcome("FAILURE");
+    auditLogs.save(other);
+
+    mockMvc
+        .perform(
+            get("/api/admin/audit")
+                .param("query", "filter-actor")
+                .param("action", "LOGIN_SUCCESS")
+                .param("outcome", "SUCCESS")
+                .with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.total").value(1))
+        .andExpect(jsonPath("$.items[0].actor").value("filter-actor"));
+    mockMvc
+        .perform(get("/api/admin/audit").param("action", "USER_CREATED").with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.total").value(1))
+        .andExpect(jsonPath("$.items[0].actor").value("someone-else"));
+    mockMvc
+        .perform(get("/api/admin/audit").param("action", "NOT_AN_ACTION").with(admin()))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("INVALID_AUDIT_ACTION"));
+  }
+
+  /** Issues a SCIM token and syncs users and departments through the SCIM 2.0 endpoints. */
+  @Test
+  void syncsDirectoryThroughScim() throws Exception {
+    mockMvc
+        .perform(get("/scim/v2/ServiceProviderConfig"))
+        .andExpect(status().isUnauthorized());
+    String rotated =
+        mockMvc
+            .perform(post("/api/admin/enterprise/scim/token").with(admin()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.token").isNotEmpty())
+            .andExpect(jsonPath("$.status.configured").value(true))
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    String token = objectMapper.readTree(rotated).get("token").asText();
+
+    mockMvc
+        .perform(
+            get("/scim/v2/ServiceProviderConfig")
+                .header("Authorization", "Bearer " + token))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.patch.supported").value(true));
+
+    String created =
+        mockMvc
+            .perform(
+                post("/scim/v2/Users")
+                    .header("Authorization", "Bearer " + token)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(
+                        objectMapper.writeValueAsString(
+                            Map.of(
+                                "schemas", List.of("urn:ietf:params:scim:schemas:core:2.0:User"),
+                                "userName", "scim.alice",
+                                "displayName", "SCIM Alice",
+                                "emails", List.of(Map.of("value", "scim.alice@example.com", "primary", true)),
+                                "active", true,
+                                "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User",
+                                Map.of("department", "研发中心")))))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.userName").value("scim.alice"))
+            .andExpect(jsonPath("$.active").value(true))
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    String userId = objectMapper.readTree(created).get("id").asText();
+
+    mockMvc
+        .perform(
+            get("/scim/v2/Users")
+                .header("Authorization", "Bearer " + token)
+                .param("filter", "userName eq \"scim.alice\""))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.totalResults").value(1))
+        .andExpect(jsonPath("$.Resources[0].id").value(userId));
+
+    JsonNode groups =
+        objectMapper.readTree(
+            mockMvc
+                .perform(
+                    get("/scim/v2/Groups").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString());
+    boolean groupContainsUser = false;
+    for (JsonNode group : groups.get("Resources")) {
+      if (!"研发中心".equals(group.get("displayName").asText())) continue;
+      for (JsonNode member : group.get("members")) {
+        groupContainsUser |= userId.equals(member.get("value").asText());
+      }
+    }
+    assertThat(groupContainsUser).isTrue();
+
+    mockMvc
+        .perform(
+            patch("/scim/v2/Users/" + userId)
+                .header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    objectMapper.writeValueAsString(
+                        Map.of(
+                            "schemas", List.of("urn:ietf:params:scim:api:messages:2.0:PatchOp"),
+                            "Operations", List.of(Map.of("op", "replace", "path", "active", "value", false))))))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.active").value(false));
+
+    mockMvc
+        .perform(
+            delete("/scim/v2/Users/" + userId)
+                .header("Authorization", "Bearer " + token))
+        .andExpect(status().isNoContent());
+    mockMvc
+        .perform(
+            get("/scim/v2/Users/" + userId).header("Authorization", "Bearer " + token))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.active").value(false));
+    users.deleteById(UUID.fromString(userId));
+  }
+
+  /** Compares client-recorded custom-model usage with received reports. */
+  @Test
+  void reconcilesCustomModelUsage() throws Exception {
+    reportUsage("ollama/qwen2.5-coder", 60, 40, "0");
+    LocalDate today = LocalDate.now();
+    mockMvc
+        .perform(
+            post("/api/enterprise/local-usage")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    objectMapper.writeValueAsString(
+                        List.of(
+                            Map.of(
+                                "deviceId", "device-reconcile",
+                                "usageDate", today.toString(),
+                                "model", "ollama/qwen2.5-coder",
+                                "tokens", 90,
+                                "requests", 2),
+                            Map.of(
+                                "deviceId", "device-reconcile",
+                                "usageDate", today.toString(),
+                                "model", "deepseek-flash",
+                                "tokens", 500,
+                                "requests", 5)))))
+        .andExpect(status().isNoContent());
+    mockMvc
+        .perform(
+            get("/api/admin/enterprise/usage/reconciliation")
+                .param("days", "7")
+                .with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.rows.length()").value(1))
+        .andExpect(jsonPath("$.rows[0].model").value("ollama/qwen2.5-coder"))
+        .andExpect(jsonPath("$.rows[0].localTokens").value(90))
+        .andExpect(jsonPath("$.rows[0].reportedTokens").value(100))
+        .andExpect(jsonPath("$.rows[0].diffPercent").value(11.1))
+        .andExpect(jsonPath("$.rows[0].status").value("MISMATCH"))
+        .andExpect(jsonPath("$.mismatches").value(1));
+  }
+
+  /** Exports audit records as a UTF-8 CSV attachment. */
+  @Test
+  void exportsAuditCsv() throws Exception {
+    var response =
+        mockMvc
+            .perform(get("/api/admin/audit/export").with(admin()))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse();
+    assertThat(response.getContentType()).contains("text/csv");
+    assertThat(response.getHeader("Content-Disposition")).contains("audit.csv");
+    assertThat(response.getContentAsString())
+        .contains("time,actor,action,targetType,targetId,outcome,ipAddress,detail");
+  }
+
+  /** Publishes a release into history and rolls the channel back to it. */
+  @Test
+  void publishesAndRollsBackUpdateRelease() throws Exception {
+    String created =
+        mockMvc
+            .perform(
+                post("/api/admin/enterprise/updates/publish")
+                    .with(admin())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(
+                        objectMapper.writeValueAsString(
+                            Map.of(
+                                "channel", "stable",
+                                "version", "0.2.4",
+                                "rolloutPercent", 35,
+                                "mandatory", true,
+                                "paused", false,
+                                "publishedAt", "2026-12-06",
+                                "deadline", "2026-12-08",
+                                "notes", "灰度",
+                                "releaseNotes", List.of("修复内存增长", "离线插件导入")))))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.version").value("0.2.4"))
+            .andExpect(jsonPath("$.createdBy").value("admin"))
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    String releaseId = objectMapper.readTree(created).get("id").asText();
+
+    mockMvc
+        .perform(get("/api/enterprise/config").with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.updateChannel.version").value("0.2.4"))
+        .andExpect(jsonPath("$.updateChannel.rolloutPercent").value(35));
+
+    mockMvc
+        .perform(get("/api/admin/enterprise/updates/history").with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].id").value(releaseId))
+        .andExpect(jsonPath("$[0].releaseNotes[1]").value("离线插件导入"));
+
+    mockMvc
+        .perform(
+            post("/api/admin/enterprise/updates/" + releaseId + "/rollback")
+                .with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.version").value("0.2.4"))
+        .andExpect(jsonPath("$.rolloutPercent").value(100))
+        .andExpect(jsonPath("$.notes").value(org.hamcrest.Matchers.containsString("回滚")));
+
+    mockMvc
+        .perform(get("/api/admin/enterprise/updates/history").with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.length()").value(2));
+  }
+
+  /** Exports usage totals as a UTF-8 CSV attachment. */
+  @Test
+  void exportsUsageCsv() throws Exception {
+    var response =
+        mockMvc
+            .perform(get("/api/admin/enterprise/usage/export").with(admin()))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse();
+    assertThat(response.getContentType()).contains("text/csv");
+    assertThat(response.getContentAsString())
+        .contains("summary,inputTokens,outputTokens,tokens,requests,cost");
+  }
+
+  /** Stores and clears a provider credential without exposing its value. */
+  @Test
+  void managesProviderCredentials() throws Exception {
+    mockMvc
+        .perform(get("/api/admin/enterprise/providers/credentials").with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].providerId").value("deepseek"))
+        .andExpect(jsonPath("$[0].configured").value(false))
+        .andExpect(jsonPath("$[0].apiKey").doesNotExist());
+
+    mockMvc
+        .perform(
+            put("/api/admin/enterprise/providers/deepseek/credential")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("apiKey", "sk-upstream-test"))))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.configured").value(true))
+        .andExpect(jsonPath("$.apiKey").doesNotExist());
+
+    mockMvc
+        .perform(get("/api/admin/enterprise/providers/credentials").with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].configured").value(true));
+
+    mockMvc
+        .perform(
+            delete("/api/admin/enterprise/providers/deepseek/credential").with(admin()))
+        .andExpect(status().isNoContent());
+
+    mockMvc
+        .perform(get("/api/admin/enterprise/providers/credentials").with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].configured").value(false));
+  }
+
+  /** Proxies an authorized model request with the stored upstream credential. */
+  @Test
+  void proxiesAuthorizedModelRequests() throws Exception {
+    AtomicReference<String> upstreamKey = new AtomicReference<>();
+    AtomicReference<String> upstreamPath = new AtomicReference<>();
+    AtomicReference<String> upstreamBody = new AtomicReference<>();
+    HttpServer upstream = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    upstream.createContext(
+        "/v1/messages",
+        exchange -> {
+          upstreamKey.set(exchange.getRequestHeaders().getFirst("x-api-key"));
+          upstreamPath.set(exchange.getRequestURI().getPath());
+          upstreamBody.set(
+              new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+          byte[] responseBody = "{\"ok\":true}".getBytes(StandardCharsets.UTF_8);
+          exchange.getResponseHeaders().add("Content-Type", "application/json");
+          exchange.sendResponseHeaders(200, responseBody.length);
+          exchange.getResponseBody().write(responseBody);
+          exchange.close();
+        });
+    upstream.start();
+    try {
+      String endpoint = "http://127.0.0.1:" + upstream.getAddress().getPort();
+      mockMvc
+          .perform(
+              put("/api/admin/enterprise/config")
+                  .with(admin())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(
+                      objectMapper.writeValueAsString(
+                          Map.of(
+                              "providers",
+                              List.of(
+                                  Map.of(
+                                      "id", "deepseek",
+                                      "name", "DeepSeek",
+                                      "endpoint", endpoint,
+                                      "credentialRef", "DEEPSEEK_API_KEY",
+                                      "enabled", true)),
+                              "models",
+                              List.of(
+                                  Map.of(
+                                      "id", "deepseek-v4.1",
+                                      "name", "DeepSeek-V4.1",
+                                      "providerId", "deepseek",
+                                      "provider", "DeepSeek",
+                                      "capabilities", List.of("推理"),
+                                      "enabled", true,
+                                      "contextWindow", 128000,
+                                      "inputPrice", 2,
+                                      "outputPrice", 8))))))
+          .andExpect(status().isOk());
+
+      Map<String, Object> request =
+          Map.of(
+              "model", "deepseek-v4.1",
+              "max_tokens", 16,
+              "messages", List.of(Map.of("role", "user", "content", "hi")));
+
+      mockMvc
+          .perform(
+              post("/api/enterprise/llm/v1/messages")
+                  .with(admin())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(objectMapper.writeValueAsString(request)))
+          .andExpect(status().isServiceUnavailable());
+
+      mockMvc
+          .perform(
+              put("/api/admin/enterprise/providers/deepseek/credential")
+                  .with(admin())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(
+                      objectMapper.writeValueAsString(Map.of("apiKey", "sk-upstream-test"))))
+          .andExpect(status().isOk());
+
+      mockMvc
+          .perform(
+              post("/api/enterprise/llm/v1/messages")
+                  .with(admin())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(objectMapper.writeValueAsString(request)))
+          .andExpect(status().isOk())
+          .andExpect(content().string("{\"ok\":true}"));
+      assertThat(upstreamKey.get()).isEqualTo("sk-upstream-test");
+      assertThat(upstreamPath.get()).isEqualTo("/v1/messages");
+      assertThat(upstreamBody.get()).contains("\"model\":\"deepseek-v4.1\"");
+
+      mockMvc
+          .perform(
+              post("/api/enterprise/llm/v1/messages")
+                  .with(admin())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(
+                      objectMapper.writeValueAsString(Map.of("model", "gpt-9", "messages", List.of()))))
+          .andExpect(status().isForbidden());
+    } finally {
+      upstream.stop(0);
+    }
+  }
+
+  /** Distributes approved enterprise plugins with their required, recommended, or optional level. */
+  @Test
+  void distributesApprovedPluginsToClients() throws Exception {
+    mockMvc
+        .perform(
+            post("/api/admin/enterprise/plugins")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    objectMapper.writeValueAsString(
+                        Map.of(
+                            "name", "@acme/guard",
+                            "title", "数据导出守卫",
+                            "version", "0.9.1",
+                            "spec", "@acme/guard@0.9.1",
+                            "description", "阻断敏感外发",
+                            "distribution", "REQUIRED",
+                            "status", "APPROVED"))))
+        .andExpect(status().isCreated());
+    mockMvc
+        .perform(
+            post("/api/admin/enterprise/plugins")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    objectMapper.writeValueAsString(
+                        Map.of(
+                            "name", "@acme/review",
+                            "title", "待审核插件",
+                            "version", "1.0.0",
+                            "spec", "@acme/review@1.0.0",
+                            "distribution", "REQUIRED",
+                            "status", "REVIEW"))))
+        .andExpect(status().isCreated());
+
+    mockMvc
+        .perform(get("/api/enterprise/config").with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.plugins.length()").value(1))
+        .andExpect(jsonPath("$.plugins[0].name").value("@acme/guard"))
+        .andExpect(jsonPath("$.plugins[0].title").value("数据导出守卫"))
+        .andExpect(jsonPath("$.plugins[0].spec").value("@acme/guard@0.9.1"))
+        .andExpect(jsonPath("$.plugins[0].distribution").value("REQUIRED"));
+  }
+
+  /** Blocks, degrades, or warns on model requests after the account allowance is used up. */
+  @Test
+  void enforcesQuotaOnModelRequests() throws Exception {
+    AtomicReference<String> upstreamBody = new AtomicReference<>();
+    HttpServer upstream = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    upstream.createContext(
+        "/v1/messages",
+        exchange -> {
+          upstreamBody.set(
+              new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+          byte[] responseBody = "{\"ok\":true}".getBytes(StandardCharsets.UTF_8);
+          exchange.getResponseHeaders().add("Content-Type", "application/json");
+          exchange.sendResponseHeaders(200, responseBody.length);
+          exchange.getResponseBody().write(responseBody);
+          exchange.close();
+        });
+    upstream.start();
+    try {
+      String endpoint = "http://127.0.0.1:" + upstream.getAddress().getPort();
+      mockMvc
+          .perform(
+              put("/api/admin/enterprise/config")
+                  .with(admin())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(
+                      objectMapper.writeValueAsString(
+                          Map.of(
+                              "providers",
+                              List.of(
+                                  Map.of(
+                                      "id", "deepseek",
+                                      "name", "DeepSeek",
+                                      "endpoint", endpoint,
+                                      "credentialRef", "DEEPSEEK_API_KEY",
+                                      "enabled", true)),
+                              "models",
+                              List.of(
+                                  Map.of(
+                                      "id", "deepseek-v4.1",
+                                      "name", "DeepSeek-V4.1",
+                                      "providerId", "deepseek",
+                                      "provider", "DeepSeek",
+                                      "enabled", true,
+                                      "contextWindow", 128000),
+                                  Map.of(
+                                      "id", "deepseek-v4-pro",
+                                      "name", "DeepSeek-V4-Pro",
+                                      "providerId", "deepseek",
+                                      "provider", "DeepSeek",
+                                      "enabled", true,
+                                      "contextWindow", 128000)),
+                              "quotaDefaults",
+                              Map.of(
+                                  "monthlyTokens", 1000,
+                                  "monthlyCost", 10,
+                                  "overLimitAction", "DEGRADE",
+                                  "degradeModel", "deepseek-v4-pro")))))
+          .andExpect(status().isOk());
+      mockMvc
+          .perform(
+              put("/api/admin/enterprise/providers/deepseek/credential")
+                  .with(admin())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(objectMapper.writeValueAsString(Map.of("apiKey", "sk-upstream-test"))))
+          .andExpect(status().isOk());
+
+      Map<String, Object> request =
+          Map.of(
+              "model", "deepseek-v4.1",
+              "max_tokens", 16,
+              "messages", List.of(Map.of("role", "user", "content", "hi")));
+
+      reportUsage("deepseek-v4.1", 600, 600, "0");
+      mockMvc
+          .perform(
+              post("/api/enterprise/llm/v1/messages")
+                  .with(admin())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(objectMapper.writeValueAsString(request)))
+          .andExpect(status().isOk())
+          .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+              .string("x-dsh-quota-action", "degrade"))
+          .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+              .string("x-dsh-quota-model", "deepseek-v4-pro"));
+      assertThat(upstreamBody.get()).contains("\"model\":\"deepseek-v4-pro\"");
+
+      saveQuotaAction(endpoint, "WARN", "");
+      mockMvc
+          .perform(
+              post("/api/enterprise/llm/v1/messages")
+                  .with(admin())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(objectMapper.writeValueAsString(request)))
+          .andExpect(status().isOk())
+          .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+              .string("x-dsh-quota-action", "warn"));
+      assertThat(upstreamBody.get()).contains("\"model\":\"deepseek-v4.1\"");
+
+      saveQuotaAction(endpoint, "BLOCK", "");
+      mockMvc
+          .perform(
+              post("/api/enterprise/llm/v1/messages")
+                  .with(admin())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(objectMapper.writeValueAsString(request)))
+          .andExpect(status().isTooManyRequests())
+          .andExpect(jsonPath("$.code").value("QUOTA_EXHAUSTED"));
+
+      saveQuotaAction(endpoint, "DEGRADE", "");
+      mockMvc
+          .perform(
+              post("/api/enterprise/llm/v1/messages")
+                  .with(admin())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(objectMapper.writeValueAsString(request)))
+          .andExpect(status().isTooManyRequests())
+          .andExpect(jsonPath("$.code").value("QUOTA_EXHAUSTED"));
+    } finally {
+      upstream.stop(0);
+    }
+  }
+
+  private void saveQuotaAction(String endpoint, String action, String degradeModel) throws Exception {
+    mockMvc
+        .perform(
+            put("/api/admin/enterprise/config")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    objectMapper.writeValueAsString(
+                        Map.of(
+                            "providers",
+                            List.of(
+                                Map.of(
+                                    "id", "deepseek",
+                                    "name", "DeepSeek",
+                                    "endpoint", endpoint,
+                                    "credentialRef", "DEEPSEEK_API_KEY",
+                                    "enabled", true)),
+                            "models",
+                            List.of(
+                                Map.of(
+                                    "id", "deepseek-v4.1",
+                                    "name", "DeepSeek-V4.1",
+                                    "providerId", "deepseek",
+                                    "provider", "DeepSeek",
+                                    "enabled", true,
+                                    "contextWindow", 128000),
+                                Map.of(
+                                    "id", "deepseek-v4-pro",
+                                    "name", "DeepSeek-V4-Pro",
+                                    "providerId", "deepseek",
+                                    "provider", "DeepSeek",
+                                    "enabled", true,
+                                    "contextWindow", 128000)),
+                            "quotaDefaults",
+                            Map.of(
+                                "monthlyTokens", 1000,
+                                "monthlyCost", 10,
+                                "overLimitAction", action,
+                                "degradeModel", degradeModel)))))
+        .andExpect(status().isOk());
+  }
+
+  /** Reports rollout progress by department and the checks shown before publishing. */
+  @Test
+  void reportsUpdateRolloutProgress() throws Exception {
+    saveUpdates(updateRow(35, false));
+    heartbeat("device-rollout", "0.2.3");
+    mockMvc
+        .perform(get("/api/admin/enterprise/updates/rollout").with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.update.version").value("0.2.4"))
+        .andExpect(jsonPath("$.batches").isArray())
+        .andExpect(jsonPath("$.batches[0].department").exists())
+        .andExpect(jsonPath("$.checks[0].id").value("VERSION"))
+        .andExpect(jsonPath("$.checks[0].status").value("PASS"))
+        .andExpect(jsonPath("$.checks[1].status").value("PASS"))
+        .andExpect(jsonPath("$.checks[2].id").value("ROLLBACK"))
+        .andExpect(jsonPath("$.checks[2].status").value("WARN"))
+        .andExpect(jsonPath("$.checks[3].id").value("SIGNING"))
+        .andExpect(jsonPath("$.checks[3].status").value("WARN"));
+  }
+
+  /** Probes provider endpoints without exposing credentials. */
+  @Test
+  void probesProviderHealth() throws Exception {
+    HttpServer upstream = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    upstream.createContext(
+        "/v1",
+        exchange -> {
+          exchange.sendResponseHeaders(204, -1);
+          exchange.close();
+        });
+    upstream.start();
+    try {
+      String endpoint = "http://127.0.0.1:" + upstream.getAddress().getPort() + "/v1";
+      mockMvc
+          .perform(
+              put("/api/admin/enterprise/config")
+                  .with(admin())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(
+                      objectMapper.writeValueAsString(
+                          Map.of(
+                              "providers",
+                              List.of(
+                                  Map.of(
+                                      "id", "up",
+                                      "name", "Upstream",
+                                      "endpoint", endpoint,
+                                      "credentialRef", "KEY",
+                                      "enabled", true),
+                                  Map.of(
+                                      "id", "broken",
+                                      "name", "Broken",
+                                      "endpoint", "not-a-url",
+                                      "credentialRef", "",
+                                      "enabled", true))))))
+          .andExpect(status().isOk());
+      mockMvc
+          .perform(
+              put("/api/admin/enterprise/providers/up/credential")
+                  .with(admin())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(objectMapper.writeValueAsString(Map.of("apiKey", "sk-upstream-test"))))
+          .andExpect(status().isOk());
+
+      mockMvc
+          .perform(get("/api/admin/enterprise/providers/health").with(admin()))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$[0].providerId").value("up"))
+          .andExpect(jsonPath("$[0].credentialConfigured").value(true))
+          .andExpect(jsonPath("$[0].reachable").value(true))
+          .andExpect(jsonPath("$[0].statusCode").value(204))
+          .andExpect(jsonPath("$[0].error").value(org.hamcrest.Matchers.nullValue()))
+          .andExpect(jsonPath("$[1].providerId").value("broken"))
+          .andExpect(jsonPath("$[1].reachable").value(false))
+          .andExpect(jsonPath("$[1].error").value("供应商地址无效"))
+          .andExpect(jsonPath("$[0].apiKey").doesNotExist());
+    } finally {
+      upstream.stop(0);
+    }
+  }
+
+  /** Creates a custom role and enforces its permission set on administration endpoints. */
+  @Test
+  void enforcesCustomRolePermissions() throws Exception {
+    String createdRole =
+        mockMvc
+            .perform(
+                post("/api/admin/enterprise/roles")
+                    .with(admin())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(
+                        objectMapper.writeValueAsString(
+                            Map.of(
+                                "name", "AUDITOR",
+                                "description", "组织只读",
+                                "dataScope", "ALL",
+                                "permissions", List.of("org.read")))))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.name").value("AUDITOR"))
+            .andExpect(jsonPath("$.builtIn").value(false))
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    UUID roleId = UUID.fromString(objectMapper.readTree(createdRole).get("id").asText());
+
+    String createdUser =
+        mockMvc
+            .perform(
+                post("/api/admin/users")
+                    .with(admin())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(
+                        objectMapper.writeValueAsString(
+                            Map.of(
+                                "username", "rbac.auditor",
+                                "password", "StrongPass123!",
+                                "displayName", "RBAC Auditor",
+                                "email", "rbac@example.com",
+                                "roles", List.of("AUDITOR")))))
+            .andExpect(status().isCreated())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    UUID userId = UUID.fromString(objectMapper.readTree(createdUser).get("id").asText());
+    try {
+      User auditor = users.findById(userId).orElseThrow();
+      RequestPostProcessor limited = userToken(auditor);
+      mockMvc
+          .perform(get("/api/admin/enterprise/org").with(limited))
+          .andExpect(status().isOk());
+      mockMvc
+          .perform(get("/api/admin/enterprise/quotas").with(limited))
+          .andExpect(status().isForbidden())
+          .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+      mockMvc
+          .perform(get("/api/admin/enterprise/config").with(limited))
+          .andExpect(status().isForbidden());
+      mockMvc
+          .perform(get("/api/admin/audit").with(limited))
+          .andExpect(status().isForbidden());
+    } finally {
+      users.deleteById(userId);
+      mockMvc
+          .perform(
+              delete("/api/admin/enterprise/roles/" + roleId).with(admin()))
+          .andExpect(status().isNoContent());
+    }
+  }
+
+  private RequestPostProcessor userToken(User user) {
+    return jwt()
+        .jwt(
+            token ->
+                token
+                    .subject(user.getId().toString())
+                    .claim("preferred_username", user.getUsername()));
+  }
+
+  /** Delivers a test webhook and reports the configured license state. */
+  @Test
+  void testsWebhookAndReportsLicense() throws Exception {
+    AtomicReference<String> received = new AtomicReference<>();
+    HttpServer hook = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    hook.createContext(
+        "/hook",
+        exchange -> {
+          received.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+          exchange.sendResponseHeaders(204, -1);
+          exchange.close();
+        });
+    hook.start();
+    try {
+      String url = "http://127.0.0.1:" + hook.getAddress().getPort() + "/hook";
+      mockMvc
+          .perform(
+              put("/api/admin/enterprise/config")
+                  .with(admin())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(
+                      objectMapper.writeValueAsString(
+                          Map.of(
+                              "system",
+                              Map.ofEntries(
+                                  Map.entry("orgName", "星云科技"),
+                                  Map.entry("adminEmail", "admin@example.com"),
+                                  Map.entry("sessionTtlMinutes", 480),
+                                  Map.entry("auditRetentionDays", 180),
+                                  Map.entry("diagnosticsUpload", true),
+                                  Map.entry("allowCustomModels", true),
+                                  Map.entry("ssoIssuer", ""),
+                                  Map.entry("webhookUrl", url),
+                                  Map.entry("webhookCrashAlerts", true),
+                                  Map.entry("webhookQuotaAlerts", true),
+                                  Map.entry("licenseSubject", "星云科技有限公司"),
+                                  Map.entry("licenseExpiresAt", "2027-06-30"),
+                                  Map.entry("licenseSeats", 1500))))))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.system.webhookUrl").value(url));
+
+      mockMvc
+          .perform(post("/api/admin/enterprise/webhook/test").with(admin()))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.delivered").value(true))
+          .andExpect(jsonPath("$.statusCode").value(204));
+      assertThat(received.get()).contains("\"event\":\"test\"");
+
+      mockMvc
+          .perform(get("/api/admin/enterprise/license").with(admin()))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.subject").value("星云科技有限公司"))
+          .andExpect(jsonPath("$.seats").value(1500))
+          .andExpect(jsonPath("$.status").value("VALID"));
+    } finally {
+      hook.stop(0);
+    }
+  }
+
+  private Map<String, Object> updateRow(int rolloutPercent, boolean paused) {
+    return Map.of(
+        "channel", "stable",
+        "version", "0.2.4",
+        "rolloutPercent", rolloutPercent,
+        "mandatory", true,
+        "paused", paused,
+        "publishedAt", "2026-12-05",
+        "deadline", "2026-12-08",
+        "notes", "灰度",
+        "releaseNotes", List.of("修复长时间会话内存增长", "插件市场支持离线包导入"));
+  }
+
+  private void saveUpdates(Map<String, Object> update) throws Exception {
+    mockMvc
+        .perform(
+            put("/api/admin/enterprise/config")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("updates", List.of(update)))))
+        .andExpect(status().isOk());
+  }
+
+  private JsonNode readClientConfig(String deviceId) throws Exception {
+    return objectMapper.readTree(
+        mockMvc
+            .perform(get("/api/enterprise/config").with(admin()).header("x-dsh-device-id", deviceId))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse()
+            .getContentAsString());
+  }
+
+  private void heartbeat(String deviceId, String appVersion) throws Exception {
+    mockMvc
+        .perform(
+            post("/api/enterprise/heartbeat")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    objectMapper.writeValueAsString(
+                        Map.of("deviceId", deviceId, "appVersion", appVersion))))
+        .andExpect(status().isOk());
+  }
+
+  /** Prices catalog models from the configured rates and keeps client cost for unknown models. */
+  @Test
+  void pricesUsageFromCatalog() throws Exception {
+    mockMvc
+        .perform(
+            put("/api/admin/enterprise/config")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    objectMapper.writeValueAsString(
+                        Map.of(
+                            "models",
+                            List.of(
+                                Map.of(
+                                    "id", "deepseek-v4.1",
+                                    "name", "DeepSeek-V4.1",
+                                    "provider", "DeepSeek",
+                                    "enabled", true,
+                                    "contextWindow", 128000,
+                                    "inputPrice", 2,
+                                    "outputPrice", 8))))))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.models[0].inputPrice").value(2))
+        .andExpect(jsonPath("$.models[0].outputPrice").value(8));
+
+    reportUsage("deepseek-v4.1", 1_000_000, 500_000, "0.99");
+    reportUsage("custom-model", 1_000, 1_000, "0.25");
+
+    mockMvc
+        .perform(get("/api/admin/enterprise/usage").param("days", "30").with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.summary.cost").value(6.25))
+        .andExpect(jsonPath("$.models[0].model").value("deepseek-v4.1"))
+        .andExpect(jsonPath("$.models[0].cost").value(6.0))
+        .andExpect(jsonPath("$.models[1].model").value("custom-model"))
+        .andExpect(jsonPath("$.models[1].cost").value(0.25));
+  }
+
+  /** Reports the configured over-limit action and whether the account exhausted its allowance. */
+  @Test
+  void reportsQuotaOverLimitState() throws Exception {
+    mockMvc
+        .perform(
+            put("/api/admin/enterprise/config")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    objectMapper.writeValueAsString(
+                        Map.of(
+                            "quotaDefaults",
+                            Map.of(
+                                "monthlyTokens", 1000,
+                                "monthlyCost", 10,
+                                "overLimitAction", "DEGRADE",
+                                "degradeModel", "qwen2.5-72b")))))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.quotaDefaults.overLimitAction").value("DEGRADE"));
+
+    mockMvc
+        .perform(get("/api/enterprise/config").with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.overLimit").value(false))
+        .andExpect(jsonPath("$.overLimitAction").value("DEGRADE"))
+        .andExpect(jsonPath("$.degradeModel").value("qwen2.5-72b"));
+
+    reportUsage("qwen2.5-72b", 600, 600, "0");
+
+    mockMvc
+        .perform(get("/api/enterprise/config").with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.usedTokens").value(1200))
+        .andExpect(jsonPath("$.overLimit").value(true))
+        .andExpect(jsonPath("$.overLimitAction").value("DEGRADE"));
+  }
+
+  private void reportUsage(String model, long inputTokens, long outputTokens, String cost) throws Exception {
+    mockMvc
+        .perform(
+            post("/api/enterprise/usage")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    objectMapper.writeValueAsString(
+                        Map.of(
+                            "model", model,
+                            "usageDate", LocalDate.now().toString(),
+                            "inputTokens", inputTokens,
+                            "outputTokens", outputTokens,
+                            "requests", 1,
+                            "cost", new java.math.BigDecimal(cost),
+                            "source", "test"))))
+        .andExpect(status().isNoContent());
+  }
+
+  private RequestPostProcessor admin() {
+    User admin = adminUser();
+    return jwt()
+        .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))
+        .jwt(
+            token ->
+                token
+                    .subject(admin.getId().toString())
+                    .claim("preferred_username", admin.getUsername()));
+  }
+
+  private User adminUser() {
+    return users.findByUsername("admin").orElseThrow(() -> new AssertionError("admin not seeded"));
+  }
+}

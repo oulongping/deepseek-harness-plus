@@ -3,8 +3,18 @@ import AppLayout from './components/AppLayout.vue'
 import { getAccessToken } from './oidc'
 import AuditView from './views/AuditView.vue'
 import CallbackView from './views/CallbackView.vue'
+import ClientsView from './views/ClientsView.vue'
 import InstancesView from './views/InstancesView.vue'
 import LoginView from './views/LoginView.vue'
+import ModelsView from './views/ModelsView.vue'
+import OrgView from './views/OrgView.vue'
+import OverviewView from './views/OverviewView.vue'
+import PluginsView from './views/PluginsView.vue'
+import QuotaView from './views/QuotaView.vue'
+import RolesView from './views/RolesView.vue'
+import SettingsView from './views/SettingsView.vue'
+import UpdatesView from './views/UpdatesView.vue'
+import UsageView from './views/UsageView.vue'
 import UsersView from './views/UsersView.vue'
 
 const router = createRouter({
@@ -16,13 +26,23 @@ const router = createRouter({
       path: '/',
       component: AppLayout,
       children: [
-        { path: '', redirect: '/users' },
+        { path: '', redirect: '/overview' },
+        { path: 'overview', component: OverviewView },
+        { path: 'usage', component: UsageView },
+        { path: 'org', component: OrgView },
         { path: 'users', component: UsersView },
-        { path: 'instances', component: InstancesView },
+        { path: 'roles', component: RolesView },
         { path: 'audit', component: AuditView },
+        { path: 'clients', component: ClientsView },
+        { path: 'instances', component: InstancesView },
+        { path: 'updates', component: UpdatesView },
+        { path: 'plugins', component: PluginsView },
+        { path: 'models', component: ModelsView },
+        { path: 'quota', component: QuotaView },
+        { path: 'settings', component: SettingsView },
       ],
     },
-    { path: '/:pathMatch(.*)*', redirect: '/users' },
+    { path: '/:pathMatch(.*)*', redirect: '/overview' },
   ],
 })
 

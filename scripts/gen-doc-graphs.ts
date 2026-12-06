@@ -603,6 +603,15 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Every DeepSeek API consumer names the credential kinds its API accepts; the service orders the API key and the account sign-in by billing, binds each to its deployment, and releases request headers.',
   },
   {
+    key: 'enterpriseSessions',
+    pkg: 'enterprise-auth',
+    title: 'Private-deployment browser sessions',
+    mode: 'service',
+    implementations: [],
+    consumers: ['client-ui-settings-enterprise'],
+    note: 'Exposes the most recently issued live OIDC browser session to trusted Host plugins that call the private deployment API for the signed-in user; access tokens never reach the browser through this service.',
+  },
+  {
     key: 'authorization',
     pkg: 'authorization',
     title: 'Authorization flow registry',

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "エンタープライズサインイン",
+    "description": "プライベートな DeepSeek Harness デプロイメント向けの OpenID Connect サインイン。"
+  }
+}

@@ -88,6 +88,8 @@ Point the model route at the private gateway and use the credential this plugin 
 
 The connection provider reads the session cookie on every required request and returns that session's owner Peer. The first authenticated request creates the Peer; sign-out, expiry, or the Host unloading disposes it. A request listener refreshes the access token shortly before expiry and retries later after a transient issuer failure. `/auth/me` returns `sub`, `email`, `name`, and the session expiry without any token.
 
+Host plugins may inject the `enterpriseSessions` service to read the most recently issued live browser session: `issuer` is the normalized issuer identifier, and `latest()` returns `subject`, `name`, `email`, `accessToken`, and `expiresAt`, or `undefined` when nobody is signed in. The service is for trusted same-process Host plugins only; its access token must never reach logs, configuration files, or browser state.
+
 ## Understand the implementation
 
 `src/oidc.ts` owns discovery, JWKS import, compact-JWS verification, code exchange, refresh, UserInfo fallback, and revocation. `src/session.ts` owns opaque sessions, cookies, pending sign-ins, expiry, and Peer disposal. `src/routes.ts` owns the browser routes and request listeners. `src/provider.ts` is the synchronous `AuthenticationProvider`; it reads only Host memory, so no network request runs on the request-authentication path. `src/config.ts` validates URLs, cookie names, and the per-user binding at load.

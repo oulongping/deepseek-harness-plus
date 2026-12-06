@@ -1,0 +1,90 @@
+/**
+ * Locale-aware formatting of enterprise policy values. The page renders
+ * formatted text only; raw counters never reach the DOM unformatted.
+ * @module @deepseek-ai/dsh-client-ui-settings-enterprise/src/client/presentation
+ */
+import type { EnterpriseCompliance, EnterpriseQuota } from '../types.ts'
+import type { EnterpriseLocaleKey } from './locales.ts'
+
+/**
+ * Compact display of token counts and other large integers.
+ * @param value - non-negative count.
+ * @returns the locale-formatted count.
+ */
+export function formatCount(value: number): string {
+  return new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 }).format(value)
+}
+
+/**
+ * Cost display in the deployment's currency.
+ * @param value - non-negative amount.
+ * @returns the locale-formatted amount.
+ */
+export function formatCost(value: number): string {
+  return new Intl.NumberFormat(undefined, { style: 'currency', currency: 'CNY', maximumFractionDigits: 2 }).format(value)
+}
+
+/**
+ * Whole-percent share of an allowance that has been used.
+ * @param used - consumed amount.
+ * @param limit - allowance; zero or less means unlimited and reports zero.
+ * @returns a percentage from 0 to 100.
+ */
+export function usagePercent(used: number, limit: number): number {
+  if (!(limit > 0)) return 0
+  return Math.min(100, Math.round((used / limit) * 100))
+}
+
+/**
+ * Locale list of platform identifiers.
+ * @param platforms - platform names in display order.
+ * @returns one localized list.
+ */
+export function formatPlatforms(platforms: readonly string[]): string {
+  return new Intl.ListFormat(undefined, { style: 'narrow', type: 'conjunction' }).format(platforms)
+}
+
+/**
+ * Localized explanation of every unmet client-policy requirement.
+ * @param compliance - evaluated device compliance.
+ * @param t - enterprise dictionary lookup.
+ * @returns one sentence per unmet requirement, joined for inline display.
+ */
+export function formatCompliance(
+  compliance: EnterpriseCompliance,
+  t: (key: EnterpriseLocaleKey, params?: Record<string, string>) => string,
+): string {
+  return compliance.issues.map((issue) => {
+    if (issue === 'platform') return t('compliancePlatform', { platform: compliance.platform })
+    if (issue === 'update') return t('complianceUpdate')
+    return compliance.version === ''
+      ? t('complianceVersionUnknown', { minVersion: compliance.minVersion })
+      : t('complianceVersion', { version: compliance.version, minVersion: compliance.minVersion })
+  }).join(' · ')
+}
+
+/**
+ * Localized over-limit notice for the configured action.
+ * @param quota - allowance, usage, and the deployment's over-limit action.
+ * @param t - enterprise dictionary lookup.
+ * @returns the notice text.
+ */
+export function formatQuotaAlert(
+  quota: EnterpriseQuota,
+  t: (key: EnterpriseLocaleKey, params?: Record<string, string>) => string,
+): string {
+  if (quota.overLimitAction === 'BLOCK') return t('quotaBlocked')
+  if (quota.overLimitAction === 'DEGRADE') {
+    return quota.degradeModel === '' ? t('quotaExceeded') : t('quotaDegraded', { model: quota.degradeModel })
+  }
+  return t('quotaWarning')
+}
+
+/**
+ * Localized date and time of one snapshot read.
+ * @param fetchedAt - Unix milliseconds.
+ * @returns the locale-formatted timestamp.
+ */
+export function formatTimestamp(fetchedAt: number): string {
+  return new Date(fetchedAt).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })
+}

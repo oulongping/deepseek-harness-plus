@@ -1,0 +1,178 @@
+/**
+ * The Plugins page's enterprise-market tab: the deployment's approved plugin
+ * catalog as installable cards, the profile's installed state, and one entry
+ * to the page's generic external-import dialog.
+ * @module @deepseek-ai/dsh-client-ui-settings-enterprise/src/client/EnterpriseMarketTab
+ */
+import { useEffect, type ReactNode } from 'react'
+import {
+  Button, IconDownloadOutlineRegular, IconRefreshOutlineRegular, PluginArtworkDefault, StateDot, Tag,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { EnterprisePlugin, EnterprisePluginDistribution } from '../types.ts'
+import type { EnterpriseMarketState } from './market-store.ts'
+import type { EnterprisePolicyState } from './policy-controller.ts'
+import css from './EnterpriseMarketTab.module.css'
+
+/** Policy and installed-bundle state the tab reads, plus its refresh action. */
+export interface EnterpriseMarketInjected {
+  readonly hooks: {
+    /** Latest deployment policy read. */
+    readonly policy: HostObservable<EnterprisePolicyState>
+    /** Latest installed-bundle read. */
+    readonly bundles: HostObservable<EnterpriseMarketState>
+  }
+  /** Read the policy and installed bundles when the tab opens. */
+  readonly ensure: () => Promise<void>
+  /** Read both again. */
+  readonly refresh: () => Promise<void>
+}
+
+/** Composed enterprise-market tab props. */
+export type EnterpriseMarketTabProps =
+  PropsRuntime<'plugins.tab'>
+  & PropsLocale<'settings.enterprise'>
+  & InjectFace<EnterpriseMarketInjected>
+
+type Translate = EnterpriseMarketTabProps['t']
+
+/** @param distribution - administrator-assigned level. @param t - localized copy. @returns its label. */
+function distributionLabel(distribution: EnterprisePluginDistribution, t: Translate): string {
+  switch (distribution) {
+    case 'REQUIRED': return t('pluginRequired')
+    case 'RECOMMENDED': return t('pluginRecommended')
+    case 'OPTIONAL': return t('pluginOptional')
+  }
+}
+
+/** What one card's action area offers, resolved from the catalog entry and installed bundle. */
+function cardAction(plugin: EnterprisePlugin, installed: {
+  readonly installed: boolean
+  readonly enabled: boolean
+  readonly version: string
+  readonly update: 'registry' | 'git' | undefined
+} | undefined, props: EnterpriseMarketTabProps): ReactNode {
+  if (installed?.installed === true) {
+    const outdated = plugin.version !== '' && installed.version !== '' && installed.version !== plugin.version
+    if (outdated && installed.update !== undefined) {
+      return (
+        <Button size="sm" onClick={() => { props.updatePackage(plugin.name) }}>
+          {props.t('marketUpdate')}
+        </Button>
+      )
+    }
+    if (!installed.enabled) {
+      return (
+        <Button size="sm" onClick={() => { props.openPackage(plugin.name) }}>
+          {props.t('marketManage')}
+        </Button>
+      )
+    }
+    return (
+      <>
+        <Tag tone="success">{props.t('marketEnabled')}</Tag>
+        <Button variant="outline" size="sm" onClick={() => { props.openPackage(plugin.name) }}>
+          {props.t('marketManage')}
+        </Button>
+      </>
+    )
+  }
+  return (
+    <Button size="sm" onClick={() => {
+      props.install({ spec: plugin.spec, title: plugin.title, version: plugin.version })
+    }}>
+      {props.t('marketInstall')}
+    </Button>
+  )
+}
+
+/**
+ * Render the enterprise market: approved plugins as cards, external import, and policy/bundle state.
+ * @param props - the Plugins page tab props, localized copy, and injected state.
+ * @returns the tab content.
+ */
+export function EnterpriseMarketTab(props: EnterpriseMarketTabProps): ReactNode {
+  const { t } = props
+  const policy = props.usePolicy(snapshot => snapshot)
+  const bundles = props.useBundles(snapshot => snapshot)
+  useEffect(() => { void props.ensure() }, [props.ensure])
+
+  const plugins = policy.policy?.plugins ?? []
+  return (
+    <div className={css.page} data-enterprise-market>
+      <div className={css.head}>
+        <div>
+          <h2 className={css.title}>{t('marketTab')}</h2>
+          <p className={css.intro}>{t('marketTabIntro')}</p>
+        </div>
+        <div className={css.actions}>
+          <Button variant="outline" size="sm" icon={<IconDownloadOutlineRegular size={13} />}
+            onClick={() => { props.openInstall() }}>
+            {t('externalImport')}
+          </Button>
+          <Button variant="outline" size="sm" icon={<IconRefreshOutlineRegular size={13} />}
+            disabled={policy.refreshing} onClick={() => { void props.refresh() }}>
+            {t('marketRefresh')}
+          </Button>
+        </div>
+      </div>
+      <p className={css.note}>{t('externalImportHint')}</p>
+      {policy.status === 'idle' || (policy.status === 'loading' && policy.policy === undefined)
+        ? <p className={css.status} role="status"><StateDot state="ongoing" />{t('marketLoading')}</p>
+        : null}
+      {policy.status === 'unavailable'
+        ? (
+          <div className={css.empty} role="status">
+            <span>{t('marketUnavailable')}</span>
+            <Button variant="outline" size="sm" onClick={() => { void props.refresh() }}>{t('retry')}</Button>
+          </div>
+        )
+        : null}
+      {policy.policy !== undefined && plugins.length === 0
+        ? <p className={css.empty}>{t('marketEmpty')}</p>
+        : null}
+      {plugins.length === 0 ? null : (
+        <ul className={css.cards}>
+          {plugins.map((plugin) => {
+            const bundle = bundles.bundles[plugin.name]
+            const installed = bundle === undefined ? undefined : {
+              installed: bundle.installed,
+              enabled: bundle.enabled,
+              version: bundle.version ?? '',
+              update: bundle.update,
+            }
+            return (
+              <li key={plugin.name} className={css.card} data-enterprise-plugin={plugin.name}>
+                <div className={css.cardHead}>
+                  <span className={css.icon} aria-hidden="true"><PluginArtworkDefault size={32} /></span>
+                  <div className={css.cardMain}>
+                    <div className={css.titleRow}>
+                      <span className={css.name}>{plugin.title}</span>
+                      <Tag tone={plugin.distribution === 'REQUIRED' ? 'info' : plugin.distribution === 'RECOMMENDED' ? 'success' : 'neutral'}>
+                        {distributionLabel(plugin.distribution, t)}
+                      </Tag>
+                      {plugin.distribution === 'REQUIRED' ? <Tag tone="neutral">{t('pluginLocked')}</Tag> : null}
+                      {bundle?.installed === true ? <Tag tone="success">{t('marketInstalled')}</Tag> : null}
+                    </div>
+                    <span className={css.version}>{plugin.version === '' ? plugin.name : `${plugin.name} · ${plugin.version}`}</span>
+                    {plugin.description !== '' ? <p className={css.description}>{plugin.description}</p> : null}
+                  </div>
+                </div>
+                <div className={css.cardFoot}>
+                  <span className={css.footNote}>
+                    {bundle?.installed === true
+                      ? (bundle.enabled ? t('marketEnabled') : t('pluginDisabled'))
+                      : t('marketAvailable')}
+                  </span>
+                  <span className={css.cardActions}>
+                    {cardAction(plugin, installed, props)}
+                  </span>
+                </div>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </div>
+  )
+}

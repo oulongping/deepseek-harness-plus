@@ -70,6 +70,9 @@ const TILE_SHADOW_GROUP = '<g filter="url(#filter0_d_1637_371)">'
 /** The whale group inside the tile; the only element a maskable icon scales. */
 const TILE_ARTWORK_GROUP = '<g filter="url(#filter1_ddi_1637_371)">'
 
+/** Corner edition badge, omitted from maskable artwork that a platform mask may crop. */
+const EDITION_BADGE_GROUP = /<g id="product-plus-badge">[\s\S]*?<\/g>/u
+
 /** One committed install icon: the manifest or link member it serves and its edge in pixels. */
 export interface AppIconVariant {
   /** File name inside `public/`. */
@@ -146,7 +149,8 @@ export function roundedDocument(source: string): string {
  * @returns an SVG document whose artwork survives a circular mask whole.
  */
 export function maskableDocument(source: string): string {
-  const relocated = reparent(source)
+  // The edition badge sits in the tile corner a platform mask may crop, so only the whale is scaled.
+  const relocated = reparent(source).replace(EDITION_BADGE_GROUP, '')
   return relocated.replace(
     TILE_ARTWORK_GROUP,
     `${TILE_ARTWORK_GROUP.slice(0, -1)} transform="${aboutCenter(MASKABLE_ARTWORK_SCALE)}">`,

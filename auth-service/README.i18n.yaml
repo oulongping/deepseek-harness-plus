@@ -1,0 +1,43 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write auth-service/README.md
+/dsh-authentication-service:
+  en: b645316f118add9d
+  zh: a04f15cfca533297
+/dsh-authentication-service/technology-stack:
+  en: e48f30d23be8be7d
+  zh: 8603bffd3212af13
+/dsh-authentication-service/repository-layout:
+  en: e0b878e218330b9f
+  zh: c5295d9510d025f5
+/dsh-authentication-service/protocol-capabilities:
+  en: 67f6c57befe5716e
+  zh: 110a5a9629ad7468
+/dsh-authentication-service/quick-start-docker-compose:
+  en: a192bec89d0af733
+  zh: 7b5aa3a59c4a5089
+/dsh-authentication-service/local-development:
+  en: b71828b5f6e9c7a4
+  zh: e3e335e6859a15d3
+/dsh-authentication-service/creating-users-and-connecting-a-dsh-host:
+  en: 9256c6b602d74945
+  zh: befc8bb7e75f5eb2
+/dsh-authentication-service/management-api:
+  en: b52d853c10f15b90
+  zh: 46057bd071985395
+/dsh-authentication-service/scim-directory-api:
+  en: f9fe92f3ed9d10e9
+  zh: d16c2f5f19949563
+/dsh-authentication-service/client-api:
+  en: 79c41d38d817df98
+  zh: 38139776560592bb
+/dsh-authentication-service/environment-variables:
+  en: 7f113b25a763131e
+  zh: b91674b9295e1d88
+/dsh-authentication-service/security-notes-and-known-limitations:
+  en: de6e284c61707536
+  zh: 1e9d8f3951ca7641
+/dsh-authentication-service/verification:
+  en: 80937328f4f7b240
+  zh: f88454c968d631e0

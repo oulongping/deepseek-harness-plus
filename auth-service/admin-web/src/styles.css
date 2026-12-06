@@ -19,6 +19,7 @@
     sans-serif;
 }
 
+/* css-selector-gate: universal box-sizing reset; it must apply to every element the admin console renders. */
 * {
   box-sizing: border-box;
 }

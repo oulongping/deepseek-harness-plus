@@ -1,9 +1,12 @@
 package com.dsh.auth.audit;
 
+import java.time.Instant;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 /** Persistence for security and administration records. */
 public interface AuditLogRepository extends JpaRepository<AuditLog, UUID> {
@@ -15,4 +18,38 @@ public interface AuditLogRepository extends JpaRepository<AuditLog, UUID> {
    * @return a page of records
    */
   Page<AuditLog> findAllByOrderByCreatedAtDesc(Pageable pageable);
+
+  /**
+   * Searches records by actor, target, IP, or detail text with optional action and outcome filters.
+   *
+   * @param action required action, or null for every action
+   * @param outcome required outcome, or null for every outcome
+   * @param query text matched against actor, target id, IP, and detail; empty matches every record
+   * @param pageable page request
+   * @return matching records newest first
+   */
+  @Query(
+      """
+      select entry from AuditLog entry
+      where (:action is null or entry.action = :action)
+        and (:outcome is null or entry.outcome = :outcome)
+        and (:query = '' or lower(entry.actor) like lower(concat('%', :query, '%'))
+          or lower(entry.targetId) like lower(concat('%', :query, '%'))
+          or lower(entry.ipAddress) like lower(concat('%', :query, '%'))
+          or lower(entry.detail) like lower(concat('%', :query, '%')))
+      order by entry.createdAt desc
+      """)
+  Page<AuditLog> search(
+      @Param("action") String action,
+      @Param("outcome") String outcome,
+      @Param("query") String query,
+      Pageable pageable);
+
+  /**
+   * Counts records created after an instant.
+   *
+   * @param after first included instant
+   * @return matching record count
+   */
+  long countByCreatedAtAfter(Instant after);
 }

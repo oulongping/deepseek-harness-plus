@@ -1,0 +1,24 @@
+package com.dsh.auth.enterprise;
+
+import java.util.List;
+import java.util.UUID;
+import org.springframework.data.jpa.repository.JpaRepository;
+
+/** Persistence for private-market catalog entries. */
+public interface PluginCatalogRepository extends JpaRepository<PluginCatalogEntry, UUID> {
+
+  /**
+   * Lists entries newest first.
+   *
+   * @return all catalog entries
+   */
+  List<PluginCatalogEntry> findAllByOrderByCreatedAtDesc();
+
+  /**
+   * Lists entries in one publication state.
+   *
+   * @param status publication state
+   * @return matching entries
+   */
+  List<PluginCatalogEntry> findByStatusOrderByCreatedAtDesc(PluginStatus status);
+}

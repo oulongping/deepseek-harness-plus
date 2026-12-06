@@ -4,6 +4,7 @@ import com.dsh.auth.audit.AuditAction;
 import com.dsh.auth.audit.AuditOutcome;
 import com.dsh.auth.audit.AuditService;
 import com.dsh.auth.config.AuthProperties;
+import com.dsh.auth.enterprise.EnterpriseRoleRepository;
 import com.dsh.auth.security.Actor;
 import com.dsh.auth.security.AuthorizationRevocationService;
 import com.dsh.auth.user.dto.CreateUserRequest;
@@ -37,6 +38,7 @@ public class UserService {
   private final AuthProperties properties;
   private final AuthorizationRevocationService revocations;
   private final AuditService audit;
+  private final EnterpriseRoleRepository roleDefinitions;
 
   /**
    * Creates the service.
@@ -46,18 +48,21 @@ public class UserService {
    * @param properties deployment settings
    * @param revocations authorization revocation
    * @param audit audit writer
+   * @param roleDefinitions administrator-defined role names
    */
   public UserService(
       UserRepository users,
       PasswordEncoder passwordEncoder,
       AuthProperties properties,
       AuthorizationRevocationService revocations,
-      AuditService audit) {
+      AuditService audit,
+      EnterpriseRoleRepository roleDefinitions) {
     this.users = users;
     this.passwordEncoder = passwordEncoder;
     this.properties = properties;
     this.revocations = revocations;
     this.audit = audit;
+    this.roleDefinitions = roleDefinitions;
   }
 
   /**
@@ -356,7 +361,7 @@ public class UserService {
         continue;
       }
       String normalized = role.trim().toUpperCase(Locale.ROOT);
-      if (!ALLOWED_ROLES.contains(normalized)) {
+      if (!ALLOWED_ROLES.contains(normalized) && !roleDefinitions.existsByName(normalized)) {
         throw new ApiException(
             HttpStatus.BAD_REQUEST, "INVALID_ROLE", "不支持的角色：" + role);
       }

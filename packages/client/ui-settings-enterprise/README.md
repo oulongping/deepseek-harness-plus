@@ -1,0 +1,106 @@
+---
+description: "Enterprise policy, quota, update channel, and private plugin market page for private DSH deployments."
+kind: "package-reference"
+---
+
+# @deepseek-ai/dsh-client-ui-settings-enterprise
+
+English | [中文](README.zh.md)
+
+## Summary
+
+**Settings → Enterprise** shows the signed-in account's organization, this installation's device identity, monthly allowance and local usage, model and client policy (including custom endpoint reach), the published client update with its release items, the private plugin market, the enterprise plugins distributed to this account, and a sanitized diagnostics export. **Plugins → Enterprise market**, the first tab, lists those plugins as installable cards and opens the page's install dialog, external specs included. The deployment policy itself is read-only; the Host re-enables installed required bundles. A private-deployment composition mounts it beside [`enterprise-auth`](../../account/enterprise-auth/README.md); official profiles never include it.
+
+## Table of Contents
+
+- [Use this package](#use-this-package)
+- [Understand the implementation](#understand-the-implementation)
+- [Further Exploration](#further-exploration)
+- [Model Experience](#model-experience)
+- [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
+- [Dev Note](#dev-note)
+
+-----
+
+<a id="use-this-package"></a>
+## Use this package
+
+Insert one row into the private profile after `enterprise-auth`:
+
+```yaml
+- insert:
+    - id: enterprise-settings
+      name: '@deepseek-ai/dsh-client-ui-settings-enterprise'
+      config:
+        pollIntervalMs: 60000
+        requestTimeoutMs: 10000
+        publishPluginIndex: true
+        clientVersion: 0.2.3
+```
+
+The Host half requires the `enterpriseSessions` service, which `enterprise-auth` provides, and a `webServer`. It reads `GET /api/enterprise/config` from the issuer with the current session's bearer token and this installation's id in `x-dsh-device-id`, caches the normalized policy for the browser, and answers `GET /api/enterprise/policy` for authenticated pages only. The deployment uses that id to place the installation inside or outside the published update rollout. With `publishPluginIndex`, each successful read also adds the deployment's `pluginIndexUrl` to the Host plugin market beside the user's own index sources; that needs the optional [`plugin-market`](../../boot/plugin-market/README.md) service, and the page still works without it. When the profile also mounts [`plugin-manager`](../../boot/plugin-manager/README.md), the Host reads each distributed plugin's installation state, re-enables installed bundles the policy marks required, and returns that state to the page.
+
+The page refreshes when it opens and on demand; a failed refresh keeps the last synchronized policy visible with a notice. Copying the index URL uses the browser clipboard.
+
+The browser half also contributes the `plugins.tab` entry `enterprise-market`, ordered before the page's own tabs. It correlates the policy's distributed plugins with the Host plugin manager's bundle list: a missing plugin offers Install with the approved spec, an outdated bundle with an update source offers Update through the page's update flow, and an installed bundle offers Manage. The header opens the page's generic install dialog for external npm, Git, tarball, or local specs; every path runs the Host's DSH-version and bundle requirement checks before installation. Bundle installs, updates, and removals reported by the page invalidate the tab's list, so the cards follow the profile without a manual refresh.
+
+While policy is readable, the Host reports this installation to `POST /api/enterprise/heartbeat` after each policy read: one device id persisted through the credential store, the host name, platform, architecture, `clientVersion`, and the policy version it applied. The management console uses those heartbeats for online status and policy acknowledgement; heartbeats continue independently of usage telemetry. When the profile's DeepSeek provider names `DSH_ENTERPRISE_GATEWAY_TOKEN` in `apiKeyEnv`, the Host also writes the current session access token under that reference and clears it after sign-out, so a deployment-owned model gateway authenticates each request without user configuration.
+
+The Host also evaluates the policy against this installation: a `clientVersion` below `minVersion`, an unknown version under a declared minimum, a platform outside `allowedPlatforms`, or an installation inside the rollout that missed a required update's deadline marks the device non-compliant. The policy route returns that evaluation, the settings page explains every unmet requirement, and a shell notice stays visible until an update or a policy change clears it. The console shows the same compliance state for every reported device.
+
+While the policy enables telemetry, the Host also reports each settled model call's token usage to `POST /api/enterprise/usage`, batched per model and retried after a failed report. The reported cost is zero; the deployment prices catalog models from its configured rates. The Host separately retains local per-day and per-model totals regardless of report delivery, sends them to `POST /api/enterprise/local-usage` for the console's custom-model reconciliation, and returns them so the page shows today's and this month's usage with seven daily buckets and the last accepted report time. The policy also reports whether this month's allowance is exhausted and the deployment's over-limit action (`WARN`, `BLOCK`, or `DEGRADE`) with any fallback model; the page shows that state beside the allowances, and the deployment's gateway enforces it on model requests.
+
+-----
+
+<a id="understand-the-implementation"></a>
+## Understand the implementation
+
+<details>
+<summary>Implementation details — click to expand</summary>
+
+The Host half validates the deployment response before anything reaches the browser: absent or mistyped model, client-policy, update (including publication date, required deadline, release items, pause state, and rollout eligibility), quota, and index fields are normalized or rejected. Reads are single-flight, polled on `pollIntervalMs`, and also triggered by the browser route when no snapshot exists or the page asks for a fresh read. One retained warning per failure class keeps the Host log quiet across polls. A changed index URL replaces the previously injected one instead of accumulating; a failure to write Settings is reported and retried on the next read.
+
+The browser half registers a `settings.section` entry with id `enterprise` and order `12`, plus its `settings.section.icon` glyph. It fetches the policy route relative to `document.baseURI`, so the deployment prefix and the Desktop `dsh-app://app/` origin keep working, and keeps the last successful snapshot across failed reads. It renders the distributed plugin levels and installation state, local usage totals, and a diagnostics export containing policy and device facts only. It also provides the optional `enterpriseDeployment` client service — the policy store plus an `ensure()` read — so the Models page tags deployment-published models as built-in and opens their provider read-only without a second policy read. The same half occupies the sidebar's `settings.notice` seat with a compact status button showing the organization, this month's token allowance or exhausted state, and an available client update; the button opens this section. Its `plugins.tab` entry keeps one bundle store fed by the plugin manager's `listBundles`, reads it when the tab first opens, and refreshes it on the forwarded `plugin-manager/changed` event and on connection reset.
+
+</details>
+
+-----
+
+<a id="further-exploration"></a>
+## Further Exploration
+
+- [Enterprise auth](../../account/enterprise-auth/README.md) — OIDC sign-in, sessions, and the `enterpriseSessions` service.
+- [Plugin market](../../boot/plugin-market/README.md) — Host index sources and the Discover page.
+- [Settings](../ui-settings/README.md) — settings section registration and slots.
+
+<a id="model-experience"></a>
+## Model Experience
+
+None, as this package only renders deployment policy in the browser and registers no prompt, tool, or Session event.
+
+#### KV Cache effect
+
+None; no model request content changes.
+
+## Known Limitations and Deferred Work
+
+<a id="known-limitations-and-deferred-work"></a>
+
+- **Deployment policy is read-only.** The page displays policy; changing it belongs to the management console. The Host only re-enables installed required bundles through the profile's plugin manager.
+- **Installation needs the Plugins page.** The enterprise market registers into `plugins.tab` and calls the page's dialogs; a profile without `ui-plugin-manager` shows the Settings section only, and its plugin rows stay informational.
+- **Signed-in session required.** Without a live `enterprise-auth` session the Host route answers `503`, and the page shows its unavailable state.
+- **In-memory policy.** The Host restarts with an empty cache and re-reads after the next sign-in or poll.
+- **Optional market integration.** The private index appears in Discover only while a profile mounts `plugin-market` and its Settings document is writable.
+- **Removal needs the index dialog.** A policy that stops publishing an index does not remove one an earlier Host process added; remove it under Manage index sources.
+- **Usage cost is deployment-side.** The Host reports token counts and a zero cost; the deployment prices those calls itself.
+- **Device identity needs a credential store.** Without a mounted credential provider the Host generates a per-process id, so the console shows a new device after each restart.
+- **Compliance is advisory on the client.** An outdated, unsupported, or overdue installation is reported and warned; refusing the session waits for the update-delivery integration.
+- **Update actions need the Desktop preload.** The update card opens the shell-owned updater when `dshDesktop.updates` is present; browser deployments show status only.
+- **Custom endpoint reach is reported, not enforced here.** `allowExternalEndpoints` states the deployment policy; the models settings page owns local endpoint validation.
+- **The model gateway is deployment-side.** This package keeps its access token current; the deployment owns the proxy and the upstream provider credentials.
+- **Version comes from the launcher.** `clientVersion` defaults to empty; a packaged application passes `DSH_CLIENT_VERSION`.
+
+<a id="dev-note"></a>
+### Dev Note
+
+None.

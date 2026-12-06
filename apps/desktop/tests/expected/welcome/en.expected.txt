@@ -1,6 +1,6 @@
-DeepSeek Harness
-DeepSeek Harness
-Welcome to DeepSeek Harness
+DeepSeek Harness Plus
+DeepSeek Harness Plus
+Welcome to DeepSeek Harness Plus
 Build potential. Explore intelligence.
 Sign in
 Add API Key

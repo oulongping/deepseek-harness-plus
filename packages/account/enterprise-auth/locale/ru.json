@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Корпоративный вход",
+    "description": "Вход через OpenID Connect для частных развёртываний DeepSeek Harness."
+  }
+}

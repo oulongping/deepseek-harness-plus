@@ -96,6 +96,8 @@ export interface ProviderEditorProps {
   credential?: CredentialInfo
   /** Redacted checks for the profile's named reference or the provider's native variables. */
   credentialChecks?: Readonly<Record<string, CredentialInfo>>
+  /** Model ids the deployment publishes; their catalog rows stay uneditable even in a writable card. */
+  lockedModelIds?: ReadonlySet<string>
   /** Section copy. */
   t: (key: keyof typeof en) => string
   /** Disable writes (read-only settings provider). */
@@ -542,6 +544,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
                 ? (
                   <DeepSeekModelsEditor
                     {...catalogProps}
+                    {...props.lockedModelIds === undefined ? {} : { lockedIds: props.lockedModelIds }}
                     defaultContextWindow={typeof defaultContextWindow === 'number'
                       ? defaultContextWindow
                       : undefined}
@@ -551,6 +554,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
                 : (
                   <ModelListEditor
                     {...catalogProps}
+                    {...props.lockedModelIds === undefined ? {} : { lockedIds: props.lockedModelIds }}
                     catalogProvider={props.declared === true ? undefined : props.provider}
                     reasoningLevels={reasoning.levels}
                     reasoningLevelsOnly={reasoning.levelsOnly}
