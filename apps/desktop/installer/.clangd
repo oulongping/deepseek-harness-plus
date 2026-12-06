@@ -1,0 +1,10 @@
+# Windows installer UI sources. They include the Windows SDK and Direct2D
+# headers, which exist only on Windows; the Windows CI build compiles them with
+# MSVC. Parsing them on macOS or Linux reports missing headers and unknown
+# Win32 types, so clangd reports nothing for this directory there.
+CompileFlags:
+  Add: [-ferror-limit=0, -Wno-everything]
+Diagnostics:
+  Suppress: "*"
+Index:
+  Background: Skip
