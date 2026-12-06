@@ -386,6 +386,10 @@ onMounted(load)
       </div>
 
       <div v-if="tab === 'providers'">
+        <div class="provider-toolbar">
+          <span class="provider-hint">已配置 {{ providers.length }} 个供应商</span>
+          <button type="button" class="btn btn-sm" @click="addProvider">+ 添加供应商</button>
+        </div>
         <div class="grid-3">
           <div v-if="providers.length === 0" class="panel empty">还没有供应商</div>
           <div v-for="(provider, index) in providers" :key="provider.id || index" class="panel provider-card">
@@ -464,25 +468,9 @@ onMounted(load)
             </div>
           </div>
           <button type="button" class="panel provider-card provider-add" @click="addProvider">
-            <div class="provider-head">
-              <div class="provider-name">OpenAI 兼容端点</div>
-              <span class="tag">未配置</span>
-            </div>
-            <div class="provider-endpoint">用于接入部门自建模型</div>
-            <div class="provider-metrics">
-              <div>
-                <div class="metric-label">P95 延迟</div>
-                <div class="metric-value">—</div>
-              </div>
-              <div>
-                <div class="metric-label">模型数</div>
-                <div class="metric-value">0</div>
-              </div>
-            </div>
-            <div class="provider-foot">
-              <span class="tag">接入新供应商</span>
-              <span class="provider-add-action">配置</span>
-            </div>
+            <span class="provider-add-icon" aria-hidden="true">+</span>
+            <span class="provider-add-title">添加供应商</span>
+            <span class="provider-add-hint">接入新的模型提供方</span>
           </button>
         </div>
 
@@ -759,16 +747,30 @@ onMounted(load)
   color: var(--primary);
   font-weight: 600;
 }
+.provider-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.provider-hint {
+  color: var(--muted);
+  font-size: 13px;
+}
 .provider-card {
   padding: 16px;
 }
 .provider-add {
   display: flex;
   flex-direction: column;
-  align-items: stretch;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 150px;
   border-style: dashed;
   background: transparent;
-  text-align: left;
+  text-align: center;
   cursor: pointer;
   font: inherit;
   color: var(--text);
@@ -777,8 +779,23 @@ onMounted(load)
   border-color: var(--primary);
   background: var(--primary-tint);
 }
-.provider-add-action {
+.provider-add-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 1px dashed var(--border);
+  border-radius: 50%;
   color: var(--primary);
+  font-size: 20px;
+  line-height: 1;
+}
+.provider-add-title {
+  font-weight: 600;
+}
+.provider-add-hint {
+  color: var(--muted);
   font-size: 12px;
 }
 .provider-head {

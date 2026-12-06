@@ -6,6 +6,8 @@ public enum PluginStatus {
   APPROVED,
   /** Awaiting administrator review. */
   REVIEW,
+  /** Reviewed and not accepted for distribution. */
+  REJECTED,
   /** Withheld from the public index. */
   DISABLED
 }

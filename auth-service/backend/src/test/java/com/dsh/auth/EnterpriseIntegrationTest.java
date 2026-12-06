@@ -234,6 +234,24 @@ class EnterpriseIntegrationTest {
                             "spec", "@acme/demo@1.0.0",
                             "description", "客户端提交",
                             "distribution", "OPTIONAL",
+                            "status", "REJECTED"))))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.status").value("REJECTED"));
+
+    mockMvc
+        .perform(
+            put("/api/admin/enterprise/plugins/{id}", id)
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    objectMapper.writeValueAsString(
+                        Map.of(
+                            "name", "@acme/demo",
+                            "title", "演示插件",
+                            "version", "1.0.0",
+                            "spec", "@acme/demo@1.0.0",
+                            "description", "客户端提交",
+                            "distribution", "OPTIONAL",
                             "status", "APPROVED"))))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.status").value("APPROVED"))

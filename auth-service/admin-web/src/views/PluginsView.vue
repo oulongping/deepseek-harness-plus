@@ -15,7 +15,7 @@ import {
 } from '../api'
 import { formatBytes, formatDate } from '../format'
 
-type PluginTab = 'ALL' | 'APPROVED' | 'REVIEW' | 'DISABLED'
+type PluginTab = 'ALL' | 'APPROVED' | 'REVIEW' | 'REJECTED' | 'DISABLED'
 
 const plugins = ref<PluginEntry[]>([])
 const departments = ref<string[]>([])
@@ -113,6 +113,7 @@ const counts = computed(() => ({
   ALL: plugins.value.length,
   APPROVED: plugins.value.filter((entry) => entry.status === 'APPROVED').length,
   REVIEW: plugins.value.filter((entry) => entry.status === 'REVIEW').length,
+  REJECTED: plugins.value.filter((entry) => entry.status === 'REJECTED').length,
   DISABLED: plugins.value.filter((entry) => entry.status === 'DISABLED').length,
 }))
 
@@ -134,6 +135,7 @@ const tabs: Array<{ id: PluginTab; label: string }> = [
   { id: 'ALL', label: '全部' },
   { id: 'APPROVED', label: '已上架' },
   { id: 'REVIEW', label: '审核中' },
+  { id: 'REJECTED', label: '未通过' },
   { id: 'DISABLED', label: '已停用' },
 ]
 
@@ -161,13 +163,14 @@ function distributionLabel(distribution: string): string {
 
 function statusLabel(status: PluginEntry['status']): string {
   if (status === 'APPROVED') return '已上架'
+  if (status === 'REJECTED') return '未通过'
   if (status === 'DISABLED') return '已停用'
   return '审核中'
 }
 
 function statusClass(status: PluginEntry['status']): string {
   if (status === 'APPROVED') return 'tag-ok'
-  if (status === 'DISABLED') return 'tag-bad'
+  if (status === 'REJECTED' || status === 'DISABLED') return 'tag-bad'
   return 'tag-warn'
 }
 
@@ -192,7 +195,11 @@ async function setStatus(entry: PluginEntry, status: PluginEntry['status']): Pro
   notice.value = ''
   try {
     await updatePlugin(entry.id, entryInput(entry, status))
-    notice.value = status === 'APPROVED' ? `${entry.title || entry.name} 已上架` : `${entry.title || entry.name} 已停用`
+    const name = entry.title || entry.name
+    if (status === 'APPROVED') notice.value = `${name} 已上架`
+    else if (status === 'REJECTED') notice.value = `${name} 已标记为未通过`
+    else if (status === 'DISABLED') notice.value = `${name} 已停用`
+    else notice.value = `${name} 已进入审核`
     await load()
   } catch (failure) {
     error.value = failure instanceof Error ? failure.message : String(failure)
@@ -275,22 +282,31 @@ async function downloadArtifact(entry: PluginEntry): Promise<void> {
   }
 }
 
-async function save(): Promise<void> {
+type PluginDecision = 'APPROVED' | 'REJECTED'
+
+async function save(decision?: PluginDecision): Promise<void> {
   saving.value = true
   error.value = ''
   notice.value = ''
+  const status = decision ?? form.value.status
   try {
     let saved: PluginEntry
     if (editingId.value) {
-      saved = await updatePlugin(editingId.value, form.value)
-      notice.value = '插件已更新'
+      saved = await updatePlugin(editingId.value, { ...form.value, status })
+      if (decision === 'APPROVED') notice.value = '插件已通过并上架'
+      else if (decision === 'REJECTED') notice.value = '插件已标记为未通过'
+      else notice.value = '插件已更新'
     } else {
-      saved = await createPlugin(form.value)
+      saved = await createPlugin({ ...form.value, status })
       notice.value = '插件已创建'
     }
     if (artifactFile.value) {
       saved = await uploadPluginArtifact(saved.id, artifactFile.value)
-      notice.value = '插件包已上传，条目进入待审核'
+      if (decision === undefined) {
+        notice.value = '插件包已上传，条目进入待审核'
+      } else {
+        await updatePlugin(saved.id, entryInput(saved, decision))
+      }
     }
     cancel()
     await load()
@@ -439,6 +455,7 @@ onMounted(load)
             <select v-model="form.status">
               <option value="APPROVED">已上架</option>
               <option value="REVIEW">审核中</option>
+              <option value="REJECTED">未通过</option>
               <option value="DISABLED">已停用</option>
             </select>
           </div>
@@ -490,7 +507,22 @@ onMounted(load)
           </div>
           <div class="plugin-save-actions">
             <button type="button" class="btn" @click="cancel">取消</button>
-            <button type="button" class="btn btn-primary" :disabled="saving" @click="save">
+            <template v-if="editingEntry && (editingEntry.status === 'REVIEW' || editingEntry.status === 'REJECTED')">
+              <button
+                v-if="editingEntry.status === 'REVIEW'"
+                type="button"
+                class="btn btn-danger"
+                :disabled="saving"
+                @click="save('REJECTED')"
+              >{{ saving ? '处理中…' : '不通过' }}</button>
+              <button
+                type="button"
+                class="btn btn-primary"
+                :disabled="saving"
+                @click="save('APPROVED')"
+              >{{ saving ? '处理中…' : editingEntry.status === 'REVIEW' ? '通过并上架' : '通过' }}</button>
+            </template>
+            <button v-else type="button" class="btn btn-primary" :disabled="saving" @click="save()">
               {{ saving ? '保存中…' : '保存插件' }}
             </button>
           </div>
@@ -555,18 +587,30 @@ onMounted(load)
               <td class="cell-muted">{{ formatDate(entry.updatedAt) }}</td>
               <td>
                 <div class="actions">
-                  <button
-                    v-if="entry.status === 'REVIEW'"
-                    type="button"
-                    class="btn btn-sm btn-primary"
-                    @click="setStatus(entry, 'APPROVED')"
-                  >批准</button>
+                  <template v-if="entry.status === 'REVIEW'">
+                    <button
+                      type="button"
+                      class="btn btn-sm btn-primary"
+                      @click="setStatus(entry, 'APPROVED')"
+                    >通过</button>
+                    <button
+                      type="button"
+                      class="btn btn-sm btn-danger"
+                      @click="setStatus(entry, 'REJECTED')"
+                    >不通过</button>
+                  </template>
                   <button
                     v-else-if="entry.status === 'DISABLED'"
                     type="button"
                     class="btn btn-sm"
                     @click="setStatus(entry, 'APPROVED')"
                   >恢复</button>
+                  <button
+                    v-else-if="entry.status === 'REJECTED'"
+                    type="button"
+                    class="btn btn-sm"
+                    @click="setStatus(entry, 'APPROVED')"
+                  >通过</button>
                   <button
                     v-else
                     type="button"

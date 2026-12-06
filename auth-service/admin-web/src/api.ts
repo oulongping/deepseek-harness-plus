@@ -681,7 +681,7 @@ export interface PluginEntry {
   tags: string | null
   visibility: string
   distribution: string
-  status: 'APPROVED' | 'REVIEW' | 'DISABLED'
+  status: 'APPROVED' | 'REVIEW' | 'REJECTED' | 'DISABLED'
   installs: number
   createdAt: string
   updatedAt: string
