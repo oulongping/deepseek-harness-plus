@@ -409,21 +409,25 @@ onMounted(load)
             <template v-for="group in groups" :key="group.key">
               <tr class="device-group-row">
                 <td class="nowrap">
-                  <div class="cell-main device-name-line">
-                    {{ group.primary.deviceName ?? '未上报' }}
-                    <span v-if="group.installationCount > 1" class="installation-count" :title="`${group.installationCount} 个历史安装实例`">
-                      {{ group.installationCount }} 个实例
-                    </span>
+                  <div class="cell-stack">
+                    <div class="cell-main device-name-line">
+                      {{ group.primary.deviceName ?? '未上报' }}
+                      <span v-if="group.installationCount > 1" class="installation-count" :title="`${group.installationCount} 个历史安装实例`">
+                        {{ group.installationCount }} 个实例
+                      </span>
+                    </div>
+                    <div class="cell-sub mono">{{ shortDeviceId(group.primary) }}</div>
                   </div>
-                  <div class="cell-sub mono">{{ shortDeviceId(group.primary) }}</div>
                 </td>
                 <td class="nowrap">
-                  <div class="cell-main">
-                    {{ group.primary.username }}
-                    <span v-if="group.primary.status !== 'ACTIVE'" class="tag tag-bad">禁用</span>
-                  </div>
-                  <div class="cell-sub">
-                    {{ group.primary.displayName }} · {{ group.primary.department ?? '未分组' }} / {{ group.primary.team ?? '未分组' }}
+                  <div class="cell-stack">
+                    <div class="cell-main">
+                      {{ group.primary.username }}
+                      <span v-if="group.primary.status !== 'ACTIVE'" class="tag tag-bad">禁用</span>
+                    </div>
+                    <div class="cell-sub">
+                      {{ group.primary.displayName }} · {{ group.primary.department ?? '未分组' }} / {{ group.primary.team ?? '未分组' }}
+                    </div>
                   </div>
                 </td>
                 <td class="nowrap">
@@ -437,17 +441,19 @@ onMounted(load)
                 </td>
                 <td><span class="tag">{{ group.primary.policyGroup ?? '默认' }}</span></td>
                 <td class="nowrap cell-muted">{{ formatRelative(group.primary.lastSeenAt) }}</td>
-                <td class="nowrap row-actions">
-                  <button
-                    v-if="group.installationCount > 1"
-                    type="button"
-                    class="link-btn history-toggle"
-                    :aria-expanded="isExpanded(group.key)"
-                    @click="toggleGroup(group.key)"
-                  >
-                    {{ isExpanded(group.key) ? '收起' : '历史' }}
-                  </button>
-                  <button type="button" class="link-btn" @click="selectedClient = group.primary">查看</button>
+                <td class="nowrap">
+                  <div class="row-actions">
+                    <button
+                      v-if="group.installationCount > 1"
+                      type="button"
+                      class="link-btn history-toggle"
+                      :aria-expanded="isExpanded(group.key)"
+                      @click="toggleGroup(group.key)"
+                    >
+                      {{ isExpanded(group.key) ? '收起' : '历史' }}
+                    </button>
+                    <button type="button" class="link-btn" @click="selectedClient = group.primary">查看</button>
+                  </div>
                 </td>
               </tr>
               <tr v-if="isExpanded(group.key)" class="installation-row">
@@ -664,6 +670,10 @@ onMounted(load)
 .link-btn:hover {
   text-decoration: underline;
 }
+.cell-stack {
+  min-width: 0;
+}
+
 .cell-main {
   font-size: 12.5px;
   font-weight: 500;
@@ -776,16 +786,55 @@ onMounted(load)
   gap: 6px;
 }
 @media (max-width: 1100px) {
-  .clients-table.data-table td:first-child:not([colspan]),
-  .clients-table.data-table td:last-child:not([colspan]),
+  .clients-table.data-table tbody {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .clients-table.data-table .device-group-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 24px;
+  }
+
+  .clients-table.data-table .device-group-row > td {
+    grid-template-columns: 88px minmax(0, 1fr);
+    align-content: center;
+    padding: 8px 0;
+  }
+
+  .clients-table.data-table .device-group-row > td:first-child {
+    display: block;
+    grid-column: 1 / -1;
+  }
+
+  .clients-table.data-table .device-group-row > td:nth-child(2) {
+    grid-column: 1 / -1;
+  }
+
+  .clients-table.data-table .device-group-row > td:last-child {
+    grid-column: 1 / -1;
+    display: flex;
+    justify-content: flex-end;
+    padding-top: 11px;
+  }
+
+  .clients-table.data-table .device-group-row > td:last-child::before {
+    display: none;
+  }
+
+  .clients-table .tag {
+    justify-self: start;
+    width: auto;
+  }
+
   .policy-groups-table.data-table td:last-child:not([colspan]) {
     display: block;
   }
-  .clients-table.data-table td:first-child::before,
-  .clients-table.data-table td:last-child::before,
+
   .policy-groups-table.data-table td:last-child::before {
     display: none;
   }
+
   .policy-groups-table.data-table td:first-child:not([colspan]) {
     display: grid;
     grid-template-columns: minmax(84px, 0.72fr) minmax(0, 1.6fr);
@@ -794,12 +843,15 @@ onMounted(load)
     border-bottom: 0;
     padding-bottom: 7px;
   }
+
   .policy-groups-table.data-table td:first-child::before {
     display: block;
   }
+
   .policy-groups-table td {
     min-width: 0;
   }
+
   .policy-groups-table .table-input,
   .policy-groups-table .table-input.wide {
     width: 100%;
@@ -816,6 +868,33 @@ onMounted(load)
   .clients-filters .toolbar-spacer {
     display: none;
   }
+
+  .clients-table.data-table .device-group-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .clients-table.data-table .device-group-row > td {
+    grid-template-columns: 88px minmax(0, 1fr);
+  }
+
+  .clients-table.data-table .device-group-row > td:first-child,
+  .clients-table.data-table .device-group-row > td:nth-child(2),
+  .clients-table.data-table .device-group-row > td:last-child {
+    grid-column: auto;
+  }
+
+  .clients-table.data-table .device-group-row > td:first-child::before {
+    display: none;
+  }
+
+  .clients-table.data-table .device-group-row > td:last-child .row-actions {
+    justify-content: flex-start;
+  }
+
+  .clients-table.data-table .device-group-row .cell-sub {
+    margin-top: 3px;
+  }
+
   .policy-groups-table.data-table td:first-child:not([colspan]),
   .policy-groups-table.data-table td:not(:first-child):not([colspan]) {
     display: block;
@@ -1025,6 +1104,9 @@ onMounted(load)
 .device-footer {
   justify-content: flex-start;
   gap: 8px 18px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--border);
+  line-height: 1.5;
 }
 
 .device-footer span + span::before {
