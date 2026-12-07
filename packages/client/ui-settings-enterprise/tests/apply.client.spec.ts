@@ -27,6 +27,7 @@ it('registers the five enterprise sections, their icons, and the market tab, and
     slots.register({
       name: 'root',
       children: {
+        'settings.launcher': { kind: 'single', scope: 'root' },
         'settings.section': { kind: 'list', scope: 'root' },
         'settings.section.icon': { kind: 'list', scope: 'root', inline: true },
         'plugins.tab': { kind: 'list', scope: 'root' },
@@ -39,6 +40,9 @@ it('registers the five enterprise sections, their icons, and the market tab, and
     expect(deployment).toBeDefined()
     expect(deployment?.policy.getSnapshot().status).toBe('idle')
     expect(typeof deployment?.ensure).toBe('function')
+    const launcher = slots.entries('settings.launcher')
+    expect(launcher).toHaveLength(1)
+    expect(typeof operation(launcher[0]!.inject!(), 'signOut')).toBe('function')
     const sections = slots.entries('settings.section')
     expect(sections.map(entry => entry.options.id)).toEqual([
       'account-device', 'enterprise-policy', 'enterprise-usage', 'enterprise-update', 'enterprise-diagnostics',
@@ -71,6 +75,7 @@ it('registers the five enterprise sections, their icons, and the market tab, and
     await signIn()
     await fiber.dispose()
     expect(ctx.get('enterpriseDeployment')).toBeUndefined()
+    expect(slots.entries('settings.launcher')).toHaveLength(0)
     expect(slots.entries('settings.section')).toHaveLength(0)
     expect(slots.entries('settings.section.icon')).toHaveLength(0)
     expect(slots.entries('plugins.tab')).toHaveLength(0)
@@ -99,6 +104,7 @@ it('delegates reauthentication to the Desktop private-auth bridge', async () => 
     slots.register({
       name: 'root',
       children: {
+        'settings.launcher': { kind: 'single', scope: 'root' },
         'settings.section': { kind: 'list', scope: 'root' },
         'settings.section.icon': { kind: 'list', scope: 'root', inline: true },
         'plugins.tab': { kind: 'list', scope: 'root' },

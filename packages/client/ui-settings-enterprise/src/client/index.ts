@@ -18,6 +18,7 @@ import type { Context } from '@deepseek-ai/cordis'
 // Type-only: declares the shell.overlay slot.
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import { ComplianceBanner, type ComplianceBannerInjected } from './ComplianceBanner.tsx'
+import { EnterpriseAccountMenu, type EnterpriseAccountMenuInjected } from './EnterpriseAccountMenu.tsx'
 import { EnterpriseSubmitAction, type EnterpriseSubmitInjected } from './EnterpriseSubmitAction.tsx'
 import {
   AccountDeviceIcon, DiagnosticsIcon, EnterpriseIcon, UpdateIcon, UsageIcon,
@@ -157,29 +158,36 @@ export function apply(ctx: Context): void {
       },
     }),
   }, EnterpriseSubmitAction))
+  const signIn = async (): Promise<void> => {
+    if (desktopAuth !== undefined && await desktopAuth.signIn()) return
+    window.location.assign(new URL('auth/login', document.baseURI).href)
+  }
+  const signOut = async (): Promise<void> => {
+    if (desktopAuth !== undefined && await desktopAuth.signOut()) return
+    const response = await fetch(new URL('auth/logout', document.baseURI), {
+      method: 'POST',
+      credentials: 'same-origin',
+      redirect: 'manual',
+    })
+    if (response.ok || response.status === 0) {
+      window.location.assign(new URL('/', document.baseURI).href)
+      return
+    }
+    await response.body?.cancel()
+    throw new Error(`ui-settings-enterprise: sign-out failed with HTTP ${String(response.status)}`)
+  }
   const operations = (view: EnterpriseSettingsView): EnterpriseSectionInjected => ({
     hooks: { policy: controller.state },
     view,
     reload: refresh => controller.load(refresh),
-    signIn: async () => {
-      if (desktopAuth !== undefined && await desktopAuth.signIn()) return
-      window.location.assign(new URL('auth/login', document.baseURI).href)
-    },
-    signOut: async () => {
-      if (desktopAuth !== undefined && await desktopAuth.signOut()) return
-      const response = await fetch(new URL('auth/logout', document.baseURI), {
-        method: 'POST',
-        credentials: 'same-origin',
-        redirect: 'manual',
-      })
-      if (response.ok || response.status === 0) {
-        window.location.assign(new URL('/', document.baseURI).href)
-        return
-      }
-      await response.body?.cancel()
-      throw new Error(`ui-settings-enterprise: sign-out failed with HTTP ${String(response.status)}`)
-    },
+    signIn,
+    signOut,
   })
+  ctx.slots.inject('settings.launcher', () => ctx.slots.register({
+    name: 'settings.launcher',
+    locale: NS,
+    inject: (): EnterpriseAccountMenuInjected => ({ hooks: { policy: controller.state }, signOut }),
+  }, EnterpriseAccountMenu))
   const compliance: ComplianceBannerInjected = { hooks: { policy: controller.state } }
   const ensurePolicy = async (): Promise<void> => {
     const state = controller.state.getSnapshot()
