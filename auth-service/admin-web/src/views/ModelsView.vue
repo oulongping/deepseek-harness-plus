@@ -485,7 +485,7 @@ onMounted(load)
             </button>
           </div>
           <div class="table-wrap">
-            <table>
+            <table v-table-labels>
               <thead>
                 <tr><th>供应商</th><th>状态</th><th>凭据</th><th>P95 延迟</th><th>HTTP</th><th>最后检查</th></tr>
               </thead>
@@ -526,7 +526,7 @@ onMounted(load)
           <button type="button" class="btn btn-sm" @click="addModel">添加模型</button>
         </div>
         <div class="table-wrap">
-          <table>
+          <table class="editor-table">
             <thead>
               <tr>
                 <th>模型别名</th>
@@ -681,7 +681,7 @@ onMounted(load)
               <option v-for="department in departments" :key="department" :value="department" />
             </datalist>
             <div class="table-wrap">
-              <table>
+              <table class="editor-table">
                 <thead>
                   <tr><th>范围</th><th>默认模型</th><th>可用模型</th><th></th></tr>
                 </thead>
@@ -916,6 +916,10 @@ onMounted(load)
   height: 15px;
   accent-color: var(--primary);
 }
+.editor-table {
+  min-width: 880px;
+}
+
 .price-cell {
   display: flex;
   gap: 6px;
@@ -1015,5 +1019,81 @@ onMounted(load)
   gap: 4px;
   font-size: 12px;
   color: var(--text-secondary);
+}
+
+@media (max-width: 1100px) {
+  .provider-endpoint {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .provider-foot {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .credential-row {
+    flex-wrap: wrap;
+  }
+
+  .credential-row .table-input {
+    flex: 1 1 180px;
+  }
+
+  .credential-row .btn {
+    flex: 0 0 auto;
+  }
+
+  .switch-row {
+    align-items: flex-start;
+  }
+}
+
+@media (max-width: 760px) {
+  .page-actions .btn {
+    flex: 1 1 auto;
+  }
+
+  .provider-toolbar,
+  .provider-head,
+  .panel-head {
+    flex-wrap: wrap;
+  }
+
+  .provider-field {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 5px;
+  }
+
+  .provider-editor-actions {
+    flex-wrap: wrap;
+  }
+
+  .provider-editor-actions .grow {
+    display: none;
+  }
+
+  .provider-editor-actions .btn {
+    flex: 1;
+  }
+
+  .price-cell {
+    min-width: 0;
+    flex-direction: column;
+  }
+
+  .model-actions {
+    flex-wrap: wrap;
+  }
+
+  .table-input {
+    min-width: 0;
+  }
+}
+
+@media (pointer: coarse) {
+  .table-input {
+    font-size: 16px;
+  }
 }
 </style>

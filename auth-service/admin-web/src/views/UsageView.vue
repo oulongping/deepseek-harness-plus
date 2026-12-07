@@ -50,6 +50,11 @@ function dayLabel(value: string): string {
   return value.slice(5)
 }
 
+function showXLabel(index: number, count: number): boolean {
+  const step = Math.max(1, Math.ceil(count / 6))
+  return index === 0 || index === count - 1 || (index % step === 0 && count - 1 - index >= step)
+}
+
 const maxDeptTokens = computed(() => {
   const rows = data.value?.departments ?? []
   return Math.max(1, ...rows.map((row) => row.tokens))
@@ -147,7 +152,7 @@ onMounted(load)
           </div>
           <div class="panel-body">
             <div v-if="data.departments.length === 0" class="empty-state">暂无部门用量</div>
-            <div v-else class="dept-chart">
+            <div v-else class="dept-chart" tabindex="0" role="region" aria-label="部门用量图，可横向滚动">
               <div v-for="row in data.departments" :key="row.department" class="dept-bar-col">
                 <div class="dept-bar-value">{{ formatNumber(row.tokens) }}</div>
                 <div class="dept-bar-track">
@@ -173,14 +178,26 @@ onMounted(load)
                 <span>{{ formatNumber(Math.round(maxDayTokens / 2)) }}</span>
                 <span>0</span>
               </div>
-              <svg viewBox="0 0 720 230" preserveAspectRatio="none" class="line-svg" aria-hidden="true">
-                <line v-for="y in [40, 110, 180]" :key="y" x1="40" :y1="y" x2="680" :y2="y" class="grid-line" />
-                <polygon :points="tokenAreaPoints" class="area-token" />
-                <polyline :points="tokenLinePoints" class="line-token" />
-                <polyline :points="requestLinePoints" class="line-request" />
-              </svg>
-              <div class="line-x">
-                <span v-for="day in data.days" :key="day.date">{{ dayLabel(day.date) }}</span>
+              <div class="chart-scroll" tabindex="0" role="region" aria-label="每日用量趋势图，可横向滚动">
+                <div class="chart-canvas">
+                  <svg viewBox="0 0 720 230" preserveAspectRatio="none" class="line-svg" aria-hidden="true">
+                    <line v-for="y in [40, 125, 210]" :key="y" x1="40" :y1="y" x2="680" :y2="y" class="grid-line" />
+                    <polygon :points="tokenAreaPoints" class="area-token" />
+                    <polyline :points="tokenLinePoints" class="line-token" />
+                    <polyline :points="requestLinePoints" class="line-request" />
+                  </svg>
+                  <div class="line-x">
+                    <template v-for="(day, index) in data.days" :key="day.date">
+                      <span
+                        v-if="showXLabel(index, data.days.length)"
+                        :style="{
+                          left: `${data.days.length <= 1 ? 0 : (index / (data.days.length - 1)) * 100}%`,
+                          transform: index === 0 ? 'none' : index === data.days.length - 1 ? 'translateX(-100%)' : 'translateX(-50%)',
+                        }"
+                      >{{ dayLabel(day.date) }}</span>
+                    </template>
+                  </div>
+                </div>
               </div>
               <div class="chart-legend">
                 <span><i class="legend-token" />Token</span>
@@ -194,12 +211,12 @@ onMounted(load)
       <div class="panel mt-12">
         <div class="panel-head"><div class="panel-title">按模型</div><span class="tag">Token 占比</span></div>
         <div class="table-wrap">
-          <table>
+          <table v-table-labels>
             <thead><tr><th>模型</th><th>Token</th><th>请求</th><th>成本</th></tr></thead>
             <tbody>
               <tr v-if="data.models.length === 0"><td colspan="4" class="empty">暂无模型用量</td></tr>
               <tr v-for="row in data.models" :key="row.model">
-                <td class="cell-strong">{{ row.model }}</td>
+                <td class="cell-strong model-name" :title="row.model">{{ row.model }}</td>
                 <td>{{ formatNumber(row.tokens) }}</td>
                 <td>{{ formatNumber(row.requests) }}</td>
                 <td>{{ formatCurrency(row.cost) }}</td>
@@ -216,7 +233,7 @@ onMounted(load)
           </span>
         </div>
         <div class="table-wrap">
-          <table>
+          <table v-table-labels>
             <thead>
               <tr><th>成员</th><th>客户端</th><th>自定义模型</th><th>本地记录</th><th>已上报</th><th>差异</th><th>最后上报</th><th>状态</th></tr>
             </thead>
@@ -227,8 +244,8 @@ onMounted(load)
                   <div class="cell-strong">{{ row.displayName }}</div>
                   <div class="cell-muted">{{ row.username }}</div>
                 </td>
-                <td class="cell-muted">{{ row.deviceNames || '—' }}</td>
-                <td class="mono">{{ row.model }}</td>
+                <td class="cell-muted device-name" :title="row.deviceNames || ''">{{ row.deviceNames || '—' }}</td>
+                <td class="mono model-name" :title="row.model">{{ row.model }}</td>
                 <td>{{ formatNumber(row.localTokens) }}</td>
                 <td>{{ formatNumber(row.reportedTokens) }}</td>
                 <td>{{ row.diffPercent }}%</td>
@@ -248,9 +265,36 @@ onMounted(load)
 </template>
 
 <style scoped>
+.page-head > :first-child,
+.panel-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.kpi-foot {
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.chart-scroll,
+.dept-chart {
+  outline-offset: 3px;
+}
+.chart-scroll:focus-visible,
+.dept-chart:focus-visible {
+  outline: 2px solid var(--primary);
+}
 .line-chart {
   position: relative;
   padding-top: 4px;
+}
+.chart-scroll {
+  min-width: 0;
+  margin-left: 38px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-gutter: stable;
+}
+.chart-canvas {
+  min-width: 520px;
 }
 .line-svg {
   display: block;
@@ -281,22 +325,41 @@ onMounted(load)
 }
 .line-y {
   position: absolute;
-  top: 4px;
-  bottom: 34px;
+  top: 39px;
   left: 0;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
+  z-index: 1;
+  width: 34px;
+  height: 148px;
   color: var(--muted);
+  background: var(--surface);
   font-size: 9.5px;
   pointer-events: none;
 }
+.line-y span {
+  position: absolute;
+  right: 0;
+  transform: translateY(-50%);
+}
+.line-y span:nth-child(1) {
+  top: 0;
+}
+.line-y span:nth-child(2) {
+  top: 50%;
+}
+.line-y span:nth-child(3) {
+  top: 100%;
+}
 .line-x {
-  display: flex;
-  justify-content: space-between;
-  padding: 0 4px 0 34px;
+  position: relative;
+  height: 18px;
+  margin: 0 5.5556%;
   color: var(--muted);
   font-size: 9px;
+}
+.line-x span {
+  position: absolute;
+  top: 0;
+  white-space: nowrap;
 }
 .chart-legend {
   display: flex;
@@ -329,11 +392,14 @@ onMounted(load)
   gap: 12px;
   min-height: 210px;
   padding: 8px 4px 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
 }
 .dept-bar-col {
   display: flex;
-  flex: 1 1 0;
-  min-width: 0;
+  flex: 1 1 72px;
+  min-width: 72px;
+  max-width: 132px;
   flex-direction: column;
   align-items: center;
   gap: 6px;
@@ -365,5 +431,42 @@ onMounted(load)
   font-size: 10.5px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.model-name {
+  overflow-wrap: anywhere;
+}
+.device-name {
+  max-width: 240px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 760px) {
+  .page-actions {
+    width: 100%;
+  }
+  .page-actions select,
+  .page-actions .btn {
+    flex: 1 1 auto;
+    min-height: 36px;
+  }
+  .panel-head {
+    flex-wrap: wrap;
+  }
+  .dept-chart {
+    justify-content: flex-start;
+  }
+}
+@media (max-width: 420px) {
+  .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+  }
+  .kpi-card {
+    padding: 13px;
+  }
+  .kpi-value {
+    font-size: 21px;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
 }
 </style>

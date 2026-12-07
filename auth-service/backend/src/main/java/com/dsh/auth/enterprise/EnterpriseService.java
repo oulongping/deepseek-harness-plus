@@ -18,6 +18,7 @@ import com.dsh.auth.enterprise.EnterpriseDtos.ClientRelease;
 import com.dsh.auth.enterprise.EnterpriseDtos.ClientRow;
 import com.dsh.auth.enterprise.EnterpriseDtos.ClientUpdate;
 import com.dsh.auth.enterprise.EnterpriseDtos.ClientsResponse;
+import com.dsh.auth.enterprise.EnterpriseDtos.DeviceCleanupResponse;
 import com.dsh.auth.enterprise.EnterpriseDtos.DailyUsage;
 import com.dsh.auth.enterprise.EnterpriseDtos.DepartmentUsage;
 import com.dsh.auth.enterprise.EnterpriseDtos.HeartbeatRequest;
@@ -80,6 +81,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Comparator;
@@ -1226,6 +1228,58 @@ public class EnterpriseService {
     return new QuotaLedgerResponse(target.toString(), rows, totalTokens, totalCost);
   }
 
+  /**
+   * Builds a UTF-8 CSV of one month's quota ledger rows.
+   *
+   * @param month `YYYY-MM`, defaulting to the current month when blank
+   * @return CSV text with a spreadsheet byte-order mark
+   */
+  @Transactional(readOnly = true)
+  public String quotaLedgerCsv(String month) {
+    QuotaLedgerResponse ledger = quotaLedger(month);
+    Map<UUID, String> departments =
+        users.findAllByOrderByUsernameAsc().stream()
+            .collect(
+                Collectors.toMap(
+                    User::getId,
+                    user -> blankTo(user.getDepartment(), UNASSIGNED),
+                    (left, right) -> left));
+    StringBuilder csv = new StringBuilder("\uFEFF");
+    csv.append("date,userId,username,displayName,department,model,inputTokens,outputTokens,tokens,requests,cost\n");
+    for (QuotaLedgerRow row : ledger.rows()) {
+      csv.append(row.date())
+          .append(',')
+          .append(row.userId())
+          .append(',')
+          .append(csvLedgerField(row.username()))
+          .append(',')
+          .append(csvLedgerField(row.displayName()))
+          .append(',')
+          .append(csvLedgerField(departments.getOrDefault(row.userId(), UNASSIGNED)))
+          .append(',')
+          .append(csvLedgerField(row.model()))
+          .append(',')
+          .append(row.inputTokens())
+          .append(',')
+          .append(row.outputTokens())
+          .append(',')
+          .append(row.tokens())
+          .append(',')
+          .append(row.requests())
+          .append(',')
+          .append(row.cost())
+          .append('\n');
+    }
+    return csv.toString();
+  }
+
+  private static String csvLedgerField(String value) {
+    if (value != null && !value.isEmpty() && "=+-@".indexOf(value.charAt(0)) >= 0) {
+      return csvField("'" + value);
+    }
+    return csvField(value);
+  }
+
   private static boolean contains(String value, String needle) {
     return value != null && value.toLowerCase(Locale.ROOT).contains(needle);
   }
@@ -1312,6 +1366,70 @@ public class EnterpriseService {
               null));
     }
     return new ClientsResponse(rows, policy.clientPolicy());
+  }
+
+  /**
+   * Removes one offline installation record within the administrator's data scope.
+   *
+   * @param actor administrator performing the removal
+   * @param userId account owning the installation
+   * @param deviceId installation identifier
+   */
+  @Transactional
+  public void deleteClientDevice(String actor, UUID userId, String deviceId) {
+    User user = requireUser(userId);
+    if (!visible(dataScope(), user)) {
+      throw new ApiException(HttpStatus.FORBIDDEN, "DEVICE_SCOPE_DENIED", "无权删除该成员的客户端记录");
+    }
+    ClientDevice device =
+        devices.findByUserIdAndDeviceId(userId, deviceId)
+            .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "DEVICE_NOT_FOUND", "客户端安装记录不存在"));
+    if (!device.getLastSeenAt().isBefore(Instant.now().minus(ONLINE_WINDOW))) {
+      throw new ApiException(HttpStatus.CONFLICT, "DEVICE_ONLINE", "在线客户端不能删除，请等待其离线后再清理");
+    }
+    devices.delete(device);
+    audit.record(
+        actor,
+        AuditAction.CLIENT_DEVICE_DELETED,
+        "CLIENT_DEVICE",
+        userId + ":" + deviceId,
+        AuditOutcome.SUCCESS,
+        "lastSeenAt=" + device.getLastSeenAt());
+  }
+
+  /**
+   * Removes installation records that have stayed offline beyond the retention window.
+   *
+   * @param actor administrator performing the cleanup
+   * @param days offline retention days, clamped to 1-365
+   * @return number of removed records
+   */
+  @Transactional
+  public DeviceCleanupResponse cleanupClientDevices(String actor, int days) {
+    int retentionDays = Math.min(Math.max(days, 1), 365);
+    Instant cutoff = Instant.now().minus(retentionDays, ChronoUnit.DAYS);
+    DataScope scope = dataScope();
+    Map<UUID, User> usersById =
+        users.findAllByOrderByUsernameAsc().stream()
+            .collect(Collectors.toMap(User::getId, Function.identity(), (left, right) -> left));
+    List<ClientDevice> stale =
+        devices.findByLastSeenAtBefore(cutoff).stream()
+            .filter(device -> {
+              User user = usersById.get(device.getUserId());
+              return user != null && visible(scope, user);
+            })
+            .toList();
+    devices.deleteAll(stale);
+    if (!stale.isEmpty()) {
+      audit.record(
+          actor,
+          AuditAction.CLIENT_DEVICE_DELETED,
+          "CLIENT_DEVICE",
+          null,
+          AuditOutcome.SUCCESS,
+          "offlineDays=" + retentionDays + ", deleted=" + stale.size());
+    }
+    return new DeviceCleanupResponse(stale.size());
   }
 
   /**
@@ -1589,6 +1707,9 @@ public class EnterpriseService {
     Map<UUID, UserQuota> saved =
         quotas.findAll().stream()
             .collect(Collectors.toMap(UserQuota::getUserId, Function.identity(), (l, r) -> l));
+    Map<String, OrgQuota> savedOrg =
+        orgQuotas.findAllByOrderByDepartmentAsc().stream()
+            .collect(Collectors.toMap(OrgQuota::getDepartment, Function.identity(), (l, r) -> l));
     Map<UUID, UsageTotals> month = currentMonthUsageByUser();
     Map<UUID, String> mainModels = mainModels(currentMonthUsage());
     List<QuotaRow> rows =
@@ -1599,6 +1720,7 @@ public class EnterpriseService {
                     quotaRow(
                         user,
                         saved.get(user.getId()),
+                        savedOrg.get(blankTo(user.getDepartment(), "")),
                         month.getOrDefault(user.getId(), UsageTotals.EMPTY),
                         policy.quotaDefaults(),
                         mainModels.getOrDefault(user.getId(), "")))
@@ -1665,12 +1787,15 @@ public class EnterpriseService {
 
   private List<OrgQuotaRow> orgQuotaRows(EnterpriseConfig policy) {
     Map<UUID, UsageTotals> month = currentMonthUsageByUser();
-    Map<String, Long> members = new TreeMap<>();
+    Map<UUID, UserQuota> personalQuotas =
+        quotas.findAll().stream()
+            .collect(Collectors.toMap(UserQuota::getUserId, Function.identity(), (l, r) -> l));
+    Map<String, List<User>> departmentUsers = new TreeMap<>();
     Map<String, Long> usedTokens = new TreeMap<>();
     Map<String, BigDecimal> usedCost = new TreeMap<>();
     for (User user : users.findAllByOrderByUsernameAsc()) {
       String department = blankTo(user.getDepartment(), UNASSIGNED);
-      members.merge(department, 1L, Long::sum);
+      departmentUsers.computeIfAbsent(department, key -> new ArrayList<>()).add(user);
       UsageTotals used = month.getOrDefault(user.getId(), UsageTotals.EMPTY);
       usedTokens.merge(department, used.tokens(), Long::sum);
       usedCost.merge(department, used.cost(), BigDecimal::add);
@@ -1678,7 +1803,7 @@ public class EnterpriseService {
     Map<String, OrgQuota> saved =
         orgQuotas.findAllByOrderByDepartmentAsc().stream()
             .collect(Collectors.toMap(OrgQuota::getDepartment, Function.identity(), (l, r) -> l));
-    Set<String> departments = new TreeSet<>(members.keySet());
+    Set<String> departments = new TreeSet<>(departmentUsers.keySet());
     departments.addAll(saved.keySet());
     return departments.stream()
         .map(
@@ -1696,6 +1821,20 @@ public class EnterpriseService {
                       : blankTo(quota.getDegradeModel(), "");
               long tokens = usedTokens.getOrDefault(department, 0L);
               BigDecimal cost = usedCost.getOrDefault(department, BigDecimal.ZERO);
+              long nearLimitMembers = 0;
+              long overLimitMembers = 0;
+              for (User user : departmentUsers.getOrDefault(department, List.of())) {
+                UsageTotals used = month.getOrDefault(user.getId(), UsageTotals.EMPTY);
+                UserQuota personal = personalQuotas.get(user.getId());
+                long memberTokens = personal == null ? monthlyTokens : personal.getMonthlyTokens();
+                BigDecimal memberCost = personal == null ? monthlyCost : personal.getMonthlyCost();
+                if (quotaOverLimit(used, memberTokens, memberCost)) {
+                  overLimitMembers++;
+                } else if (quotaNearLimit(used, memberTokens, memberCost)) {
+                  nearLimitMembers++;
+                }
+              }
+              long members = departmentUsers.getOrDefault(department, List.of()).size();
               return new OrgQuotaRow(
                   department,
                   monthlyTokens,
@@ -1706,9 +1845,37 @@ public class EnterpriseService {
                   scaleCost(cost),
                   percent(tokens, monthlyTokens),
                   percent(cost, monthlyCost),
-                  members.getOrDefault(department, 0L));
+                  members,
+                  quota != null,
+                  nearLimitMembers,
+                  overLimitMembers);
             })
         .toList();
+  }
+
+  private static boolean quotaOverLimit(
+      UsageTotals used, long monthlyTokens, BigDecimal monthlyCost) {
+    return (monthlyTokens > 0 && used.tokens() >= monthlyTokens)
+        || (monthlyCost != null
+            && monthlyCost.signum() > 0
+            && used.cost().compareTo(monthlyCost) >= 0);
+  }
+
+  private static boolean quotaNearLimit(
+      UsageTotals used, long monthlyTokens, BigDecimal monthlyCost) {
+    boolean tokenNear =
+        monthlyTokens > 0
+            && BigDecimal.valueOf(used.tokens())
+                .multiply(BigDecimal.valueOf(100))
+                .compareTo(BigDecimal.valueOf(monthlyTokens).multiply(BigDecimal.valueOf(80)))
+                >= 0;
+    boolean costNear =
+        monthlyCost != null
+            && monthlyCost.signum() > 0
+            && used.cost().multiply(BigDecimal.valueOf(100))
+                .compareTo(monthlyCost.multiply(BigDecimal.valueOf(80)))
+                >= 0;
+    return tokenNear || costNear;
   }
 
   private static String normalizedOverLimitAction(String value) {
@@ -1751,9 +1918,12 @@ public class EnterpriseService {
         AuditOutcome.SUCCESS,
         "monthlyTokens=" + request.monthlyTokens());
     EnterpriseConfig policy = config();
+    OrgQuota orgQuota =
+        user.getDepartment() == null ? null : orgQuotas.findById(user.getDepartment()).orElse(null);
     UsageTotals used =
         currentMonthUsageByUser().getOrDefault(userId, UsageTotals.EMPTY);
-    return quotaRow(user, quota, used, policy.quotaDefaults(), mainModelFor(user.getId()));
+    return quotaRow(
+        user, quota, orgQuota, used, policy.quotaDefaults(), mainModelFor(user.getId()));
   }
 
   /**
@@ -2672,11 +2842,7 @@ public class EnterpriseService {
         saved == null && orgQuota != null
             ? blankTo(orgQuota.getDegradeModel(), "")
             : policy.quotaDefaults().degradeModel();
-    boolean overLimit =
-        (monthlyTokens > 0 && used.tokens() >= monthlyTokens)
-            || (monthlyCost != null
-                && monthlyCost.signum() > 0
-                && used.cost().compareTo(monthlyCost) >= 0);
+    boolean overLimit = quotaOverLimit(used, monthlyTokens, monthlyCost);
     return new EffectiveQuota(
         monthlyTokens, monthlyCost, overLimitAction, degradeModel, used.tokens(), used.cost(), overLimit);
   }
@@ -3246,12 +3412,20 @@ public class EnterpriseService {
   private static QuotaRow quotaRow(
       User user,
       UserQuota quota,
+      OrgQuota orgQuota,
       UsageTotals used,
       QuotaDefaults defaults,
       String mainModel) {
-    long monthlyTokens = quota == null ? defaults.monthlyTokens() : quota.getMonthlyTokens();
+    boolean personal = quota != null;
+    boolean department = !personal && orgQuota != null;
+    long monthlyTokens =
+        personal
+            ? quota.getMonthlyTokens()
+            : department ? orgQuota.getMonthlyTokens() : defaults.monthlyTokens();
     BigDecimal monthlyCost =
-        quota == null ? defaults.monthlyCost() : quota.getMonthlyCost();
+        personal
+            ? quota.getMonthlyCost()
+            : department ? orgQuota.getMonthlyCost() : defaults.monthlyCost();
     BigDecimal tokenPercent = percent(used.tokens(), monthlyTokens);
     BigDecimal costPercent = percent(used.cost(), monthlyCost);
     return new QuotaRow(
@@ -3265,7 +3439,8 @@ public class EnterpriseService {
         used.cost(),
         tokenPercent,
         costPercent,
-        mainModel);
+        mainModel,
+        personal ? "USER" : department ? "DEPARTMENT" : "DEFAULT");
   }
 
   private static Map<UUID, String> mainModels(List<UsageDaily> rows) {

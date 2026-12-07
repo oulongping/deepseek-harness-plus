@@ -12,7 +12,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.dsh.auth.enterprise.ClientDevice;
 import com.dsh.auth.enterprise.ClientDeviceRepository;
+import com.dsh.auth.audit.AuditAction;
 import com.dsh.auth.audit.AuditLog;
 import com.dsh.auth.audit.AuditLogRepository;
 import com.dsh.auth.enterprise.EnterpriseSettingRepository;
@@ -35,7 +37,9 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -312,7 +316,7 @@ class EnterpriseIntegrationTest {
                     objectMapper.writeValueAsString(
                         Map.of(
                             "model", "deepseek-v4.1-flash",
-                            "usageDate", LocalDate.now().toString(),
+                            "usageDate", LocalDate.now(ZoneOffset.UTC).toString(),
                             "inputTokens", 1200,
                             "outputTokens", 800,
                             "requests", 2,
@@ -397,6 +401,63 @@ class EnterpriseIntegrationTest {
         .andExpect(jsonPath("$.clients[0].policyUpToDate").value(false));
 
     assertThat(devices.count()).isEqualTo(1);
+  }
+
+  /** Deletes only offline installations and audits individual and bulk cleanup. */
+  @Test
+  void deletesOnlyOfflineClientDevices() throws Exception {
+    User admin = adminUser();
+    Instant now = Instant.now();
+    saveDevice(admin.getId(), "online-device", now.minusSeconds(60));
+    saveDevice(admin.getId(), "stale-device", now.minus(40, java.time.temporal.ChronoUnit.DAYS));
+    saveDevice(admin.getId(), "recent-device", now.minus(2, java.time.temporal.ChronoUnit.DAYS));
+
+    mockMvc
+        .perform(
+            delete("/api/admin/enterprise/clients/" + admin.getId() + "/devices/online-device")
+                .with(admin()))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("DEVICE_ONLINE"));
+
+    mockMvc
+        .perform(
+            delete("/api/admin/enterprise/clients/" + admin.getId() + "/devices/stale-device")
+                .with(admin()))
+        .andExpect(status().isNoContent());
+
+    mockMvc
+        .perform(
+            delete("/api/admin/enterprise/clients/devices")
+                .param("days", "30")
+                .with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.deleted").value(0));
+
+    saveDevice(admin.getId(), "another-stale-device", now.minus(60, java.time.temporal.ChronoUnit.DAYS));
+    mockMvc
+        .perform(
+            delete("/api/admin/enterprise/clients/devices")
+                .param("days", "30")
+                .with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.deleted").value(1));
+
+    assertThat(devices.findAll())
+        .extracting(ClientDevice::getDeviceId)
+        .containsExactlyInAnyOrder("online-device", "recent-device");
+    assertThat(auditLogs.findAll())
+        .anyMatch(entry -> AuditAction.CLIENT_DEVICE_DELETED.name().equals(entry.getAction()));
+  }
+
+  private void saveDevice(UUID userId, String deviceId, Instant lastSeenAt) {
+    ClientDevice device = new ClientDevice();
+    device.setUserId(userId);
+    device.setDeviceId(deviceId);
+    device.setFirstSeenAt(lastSeenAt.minusSeconds(60));
+    device.setLastSeenAt(lastSeenAt);
+    device.setDeviceName("MacBook Pro");
+    device.setPlatform("macOS");
+    devices.save(device);
   }
 
   /** Reports every unmet client-policy requirement for an outdated device. */
@@ -867,6 +928,18 @@ class EnterpriseIntegrationTest {
       }
       assertThat(research).isNotNull();
       assertThat(research.get("usedTokens").asLong()).isEqualTo(1200);
+      assertThat(research.get("configured").asBoolean()).isTrue();
+      assertThat(research.get("overLimitMembers").asLong()).isEqualTo(1);
+
+      mockMvc
+          .perform(get("/api/admin/enterprise/quotas").with(admin()))
+          .andExpect(status().isOk())
+          .andExpect(
+              jsonPath("$.rows[?(@.username == 'admin')].monthlyTokens")
+                  .value(org.hamcrest.Matchers.contains(1000)))
+          .andExpect(
+              jsonPath("$.rows[?(@.username == 'admin')].quotaSource")
+                  .value(org.hamcrest.Matchers.contains("DEPARTMENT")));
 
       mockMvc
           .perform(get("/api/enterprise/config").with(admin()))
@@ -1025,7 +1098,7 @@ class EnterpriseIntegrationTest {
   @Test
   void reconcilesCustomModelUsage() throws Exception {
     reportUsage("ollama/qwen2.5-coder", 60, 40, "0");
-    LocalDate today = LocalDate.now();
+    LocalDate today = LocalDate.now(ZoneOffset.UTC);
     mockMvc
         .perform(
             post("/api/enterprise/local-usage")
@@ -1703,6 +1776,16 @@ class EnterpriseIntegrationTest {
         .andExpect(jsonPath("$.month").value(month))
         .andExpect(jsonPath("$.rows[0].tokens").value(150))
         .andExpect(jsonPath("$.totalTokens").value(150));
+
+    mockMvc
+        .perform(
+            get("/api/admin/enterprise/quotas/ledger/export")
+                .param("month", month)
+                .with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(content().contentTypeCompatibleWith(MediaType.parseMediaType("text/csv")))
+        .andExpect(content().string(org.hamcrest.Matchers.containsString("date,userId,username")))
+        .andExpect(content().string(org.hamcrest.Matchers.containsString("deepseek-flash")));
   }
 
   /** Uploads an administrator-built package and returns the entry to review. */
@@ -1946,7 +2029,7 @@ class EnterpriseIntegrationTest {
                     objectMapper.writeValueAsString(
                         Map.of(
                             "model", model,
-                            "usageDate", LocalDate.now().toString(),
+                            "usageDate", LocalDate.now(ZoneOffset.UTC).toString(),
                             "inputTokens", inputTokens,
                             "outputTokens", outputTokens,
                             "requests", 1,

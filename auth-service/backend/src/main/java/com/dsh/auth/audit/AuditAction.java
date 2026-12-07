@@ -24,6 +24,8 @@ public enum AuditAction {
   SESSIONS_REVOKED,
   /** Enterprise policy or organization settings updated. */
   ENTERPRISE_CONFIG_UPDATED,
+  /** An offline client installation record was removed. */
+  CLIENT_DEVICE_DELETED,
   /** Department created. */
   ORG_DEPARTMENT_CREATED,
   /** Department renamed. */

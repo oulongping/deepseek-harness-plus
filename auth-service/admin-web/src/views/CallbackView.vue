@@ -19,6 +19,10 @@ onMounted(async () => {
 <template>
   <main class="centered">
     <div class="auth-card">
+      <div class="auth-brand">
+        <span class="auth-mark">DS</span>
+        <span>DeepSeek Harness</span>
+      </div>
       <h1>正在完成登录</h1>
       <template v-if="error">
         <div class="alert alert-error" role="alert">{{ error }}</div>

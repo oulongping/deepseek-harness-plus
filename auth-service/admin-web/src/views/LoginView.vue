@@ -32,7 +32,14 @@ onMounted(begin)
 <template>
   <main class="centered">
     <div class="auth-card">
-      <h1>管理控制台</h1>
+      <div class="auth-brand">
+        <span class="auth-mark">DS</span>
+        <span>DeepSeek Harness</span>
+      </div>
+      <div class="auth-heading">
+        <h1>管理控制台</h1>
+        <p>统一管理成员、客户端、模型与企业额度</p>
+      </div>
       <template v-if="error">
         <div class="alert alert-error" role="alert">{{ error }}</div>
         <button type="button" class="btn btn-primary" @click="begin">重新登录</button>

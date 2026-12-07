@@ -409,6 +409,36 @@ public class EnterpriseAdminController {
   }
 
   /**
+   * Removes offline installations older than the retention window.
+   *
+   * @param authentication validated bearer token
+   * @param days offline retention days
+   * @return number of removed records
+   */
+  @DeleteMapping("/clients/devices")
+  public EnterpriseDtos.DeviceCleanupResponse cleanupClientDevices(
+      JwtAuthenticationToken authentication,
+      @RequestParam(defaultValue = "30") int days) {
+    return enterprise.cleanupClientDevices(Actor.from(authentication).name(), days);
+  }
+
+  /**
+   * Removes one offline installation of one account.
+   *
+   * @param authentication validated bearer token
+   * @param userId account UUID
+   * @param deviceId installation identifier
+   */
+  @DeleteMapping("/clients/{userId}/devices/{deviceId}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void deleteClientDevice(
+      JwtAuthenticationToken authentication,
+      @PathVariable UUID userId,
+      @PathVariable String deviceId) {
+    enterprise.deleteClientDevice(Actor.from(authentication).name(), userId, deviceId);
+  }
+
+  /**
    * Lists quotas and current-month usage.
    *
    * @return quota data
@@ -427,6 +457,32 @@ public class EnterpriseAdminController {
   @GetMapping("/quotas/ledger")
   public QuotaLedgerResponse quotaLedger(@RequestParam(defaultValue = "") String month) {
     return enterprise.quotaLedger(month);
+  }
+
+  /**
+   * Exports one month of quota ledger rows as UTF-8 CSV.
+   *
+   * @param authentication validated bearer token
+   * @param month `YYYY-MM`, defaulting to the current month when absent
+   * @return CSV attachment
+   */
+  @GetMapping("/quotas/ledger/export")
+  public ResponseEntity<byte[]> exportQuotaLedger(
+      JwtAuthenticationToken authentication,
+      @RequestParam(defaultValue = "") String month) {
+    audit.record(
+        Actor.from(authentication).name(),
+        AuditAction.USAGE_EXPORTED,
+        "QUOTA_LEDGER",
+        month,
+        AuditOutcome.SUCCESS,
+        "month=" + month);
+    return ResponseEntity.ok()
+        .header(
+            HttpHeaders.CONTENT_DISPOSITION,
+            ContentDisposition.attachment().filename("quota-ledger.csv").build().toString())
+        .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
+        .body(enterprise.quotaLedgerCsv(month).getBytes(StandardCharsets.UTF_8));
   }
 
   /**

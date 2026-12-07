@@ -361,7 +361,7 @@ onMounted(load)
                 @keydown.enter="selectUnit(unit.department)"
               >
                 <svg class="tree-icon"><use href="#i-chevron" /></svg>
-                <span class="tree-label">{{ unit.department }}</span>
+                <span class="tree-label" :title="unit.department">{{ unit.department }}</span>
                 <span class="count">{{ unit.members }}</span>
                 <span v-if="unit.department !== '未分组'" class="tree-actions">
                   <button type="button" title="新建团队" @click.stop="openCreateTeam(unit.department)">+</button>
@@ -379,7 +379,7 @@ onMounted(load)
                 @click.stop="selectUnit(unit.department, team.team)"
                 @keydown.enter.stop="selectUnit(unit.department, team.team)"
               >
-                <span class="tree-label">{{ team.team }}</span>
+                <span class="tree-label" :title="team.team">{{ team.team }}</span>
                 <span class="count">{{ team.members }}</span>
                 <span v-if="unit.department !== '未分组' && team.team !== '未分组'" class="tree-actions">
                   <button type="button" title="重命名团队" @click.stop="openRenameTeam(unit.department, team.team)">✎</button>
@@ -416,7 +416,7 @@ onMounted(load)
           </div>
         </div>
         <div class="table-wrap">
-          <table>
+          <table v-table-labels>
             <thead>
               <tr>
                 <th>成员</th>
@@ -438,7 +438,7 @@ onMounted(load)
                       {{ initials(member.displayName) }}
                     </span>
                     <div>
-                      <div class="cell-strong">{{ member.displayName }}</div>
+                      <div class="cell-strong" :title="member.displayName">{{ member.displayName }}</div>
                       <div class="cell-muted">{{ member.username }}</div>
                     </div>
                   </div>
@@ -467,7 +467,9 @@ onMounted(load)
                   </div>
                 </td>
                 <td>
-                  <span v-for="role in member.roles" :key="role" class="tag" style="margin-right: 4px">{{ role }}</span>
+                  <div class="role-tags">
+                    <span v-for="role in member.roles" :key="role" class="tag">{{ role }}</span>
+                  </div>
                 </td>
                 <td class="cell-mono nowrap">{{ member.dshInstance ?? '—' }}</td>
                 <td>
@@ -525,13 +527,13 @@ onMounted(load)
         </div>
         <div v-if="scimToken" class="form-row">
           <label>新令牌</label>
-          <div style="display: flex; gap: 8px; flex: 1">
-            <input :value="scimToken" readonly class="mono" />
+          <div class="token-row">
+            <input :value="scimToken" readonly class="mono scim-token-input" aria-label="新 SCIM 令牌" />
             <button type="button" class="btn btn-sm" @click="copyScim">复制</button>
           </div>
         </div>
         <p v-if="scimToken" class="cell-muted">令牌仅显示这一次；重新生成会使旧令牌立即失效。</p>
-        <div class="page-actions" style="justify-content: flex-end">
+        <div class="page-actions scim-actions">
           <button type="button" class="btn btn-primary" :disabled="scimBusy" @click="rotateScim">
             {{ scimBusy ? '生成中…' : scim?.configured ? '重新生成令牌' : '生成 SCIM 令牌' }}
           </button>
@@ -578,9 +580,14 @@ onMounted(load)
 </template>
 
 <style scoped>
+.form-row input,
+.form-row select {
+  min-width: 0;
+}
 .inline-input {
-  width: 96px;
-  height: 30px;
+  width: 104px;
+  min-width: 0;
+  height: 32px;
   padding: 0 6px;
   border: 1px solid #d0d3d9;
   border-radius: 7px;
@@ -591,7 +598,22 @@ onMounted(load)
 }
 .org-inputs {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
+  min-width: 0;
+}
+.org-layout > .panel,
+.page-head > :first-child,
+.panel-title,
+.member-cell > div {
+  min-width: 0;
+}
+.page-head > :first-child,
+.panel-title {
+  overflow-wrap: anywhere;
+}
+.panel-head {
+  flex-wrap: wrap;
 }
 .inline-input:focus {
   outline: none;
@@ -632,15 +654,18 @@ onMounted(load)
   font-variant-numeric: tabular-nums;
 }
 .tree-label {
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .tree-actions {
   display: flex;
-  gap: 1px;
+  flex: 0 0 auto;
+  gap: 2px;
   margin-left: 4px;
-  opacity: 0.45;
+  opacity: 0.72;
   transition: opacity 120ms ease;
 }
 .tree-item:hover .tree-actions,
@@ -650,8 +675,8 @@ onMounted(load)
 .tree-actions button {
   display: grid;
   place-items: center;
-  width: 19px;
-  height: 19px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border: 0;
   border-radius: 5px;
@@ -767,6 +792,34 @@ onMounted(load)
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+}
+.member-cell .cell-strong,
+.member-cell .cell-muted {
+  overflow-wrap: anywhere;
+}
+.role-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+.token-row {
+  display: flex;
+  flex: 1 1 auto;
+  gap: 8px;
+  min-width: 0;
+}
+.scim-token-input {
+  flex: 1 1 180px;
+  width: auto;
+  min-width: 0;
+}
+.token-row .btn {
+  flex: 0 0 auto;
+}
+.scim-actions {
+  justify-content: flex-end;
 }
 .avatar-sm {
   width: 27px;
@@ -797,9 +850,76 @@ onMounted(load)
 .table-wrap th:last-child {
   background: var(--surface-muted);
 }
+@media (max-width: 1100px) {
+  .table-wrap th:last-child,
+  .table-wrap td:last-child {
+    position: static;
+    box-shadow: none;
+  }
+  .table-wrap tbody tr:hover td:last-child {
+    background: transparent;
+  }
+  .table-wrap td:last-child .btn {
+    width: 100%;
+    min-height: 34px;
+  }
+}
 @media (max-width: 1000px) {
   .org-layout {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .org-tree {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 6px;
+  }
+  .tree-item {
+    flex: 1 1 220px;
+    min-width: 0;
+  }
+  .tree-indent,
+  .tree-indent-2 {
+    padding-left: 10px;
+  }
+  .tree-summary {
+    flex: 1 1 100%;
+  }
+}
+@media (max-width: 760px) {
+  .page-actions {
+    width: 100%;
+  }
+  .page-actions .btn {
+    flex: 1 1 auto;
+  }
+  .filter-chips {
+    flex-wrap: wrap;
+  }
+  .org-inputs {
+    width: 100%;
+  }
+  .inline-input {
+    flex: 1 1 132px;
+    width: 100%;
+    min-height: 36px;
+    font-size: 16px;
+  }
+  .token-row {
+    flex-wrap: wrap;
+  }
+  .token-row .btn {
+    min-height: 34px;
+  }
+  .scim-actions {
+    justify-content: stretch;
+  }
+  .scim-actions .btn {
+    width: 100%;
+  }
+}
+@media (pointer: coarse) {
+  .inline-input {
+    font-size: 16px;
   }
 }
 </style>

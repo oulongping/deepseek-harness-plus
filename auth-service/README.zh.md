@@ -146,9 +146,12 @@ npm run dev
 | POST / PATCH / DELETE | `/api/admin/enterprise/org/departments/{department}/teams[/{team}]` | 新建、重命名或删除团队 |
 | GET | `/api/admin/enterprise/scim` | SCIM 令牌状态、地址与最近同步 |
 | POST | `/api/admin/enterprise/scim/token` | 轮换 SCIM Bearer 令牌，仅显示一次 |
-| GET | `/api/admin/enterprise/clients` | 客户端与客户端策略 |
-| GET | `/api/admin/enterprise/quotas` | 成员额度与本月用量 |
+| GET | `/api/admin/enterprise/clients` | 客户端与客户端策略；列表按成员和设备聚合展示安装实例 |
+| DELETE | `/api/admin/enterprise/clients/devices?days=30` | 清理超过指定天数未活跃的安装记录并记录审计，不影响账号与用量数据 |
+| DELETE | `/api/admin/enterprise/clients/{userId}/devices/{deviceId}` | 删除一条离线安装记录；在线记录返回冲突错误 |
+| GET | `/api/admin/enterprise/quotas` | 成员本月用量、生效额度来源（个人/部门/全局默认）与部门风险人数；部门额度是成员个人上限，不是部门共享总池 |
 | GET | `/api/admin/enterprise/quotas/ledger?month=` | 额度面板背后的按成员用量明细 |
+| GET | `/api/admin/enterprise/quotas/ledger/export?month=` | 导出指定月份的额度流水 CSV，并记录导出审计 |
 | PUT | `/api/admin/enterprise/quotas/{userId}` | 更新成员额度 |
 | GET | `/api/admin/enterprise/quotas/orgs` | 部门额度与本月用量 |
 | PUT | `/api/admin/enterprise/quotas/orgs/{department}` | 更新部门额度与超额动作 |

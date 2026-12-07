@@ -1,5 +1,6 @@
 package com.dsh.auth.enterprise;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -23,4 +24,12 @@ public interface ClientDeviceRepository extends JpaRepository<ClientDevice, UUID
    * @return device rows ordered by last heartbeat
    */
   List<ClientDevice> findAllByOrderByLastSeenAtDesc();
+
+  /**
+   * Finds installations whose latest heartbeat predates the cutoff.
+   *
+   * @param cutoff earliest heartbeat time to retain
+   * @return stale device rows
+   */
+  List<ClientDevice> findByLastSeenAtBefore(Instant cutoff);
 }

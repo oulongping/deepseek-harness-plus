@@ -16,6 +16,7 @@ const ACTION_LABELS: Record<string, string> = {
   USER_DELETED: '删除用户',
   SESSIONS_REVOKED: '撤销会话',
   ENTERPRISE_CONFIG_UPDATED: '企业配置变更',
+  CLIENT_DEVICE_DELETED: '清理客户端记录',
   ORG_DEPARTMENT_CREATED: '新建部门',
   ORG_DEPARTMENT_UPDATED: '重命名部门',
   ORG_DEPARTMENT_DELETED: '删除部门',
@@ -155,7 +156,7 @@ onMounted(load)
 
     <div v-if="error" class="alert alert-error" role="alert">{{ error }}</div>
 
-    <div class="filter-bar">
+    <div class="filter-bar audit-filters">
       <input v-model="query" placeholder="搜索操作人 / 对象 / IP / 详情"
         aria-label="搜索审计日志" @keyup.enter="applyFilters" />
       <select v-model="action" aria-label="动作类型" @change="applyFilters">
@@ -173,7 +174,7 @@ onMounted(load)
 
     <div class="panel">
       <div class="table-wrap">
-        <table>
+        <table v-table-labels class="audit-table">
           <thead>
             <tr>
               <th>时间</th>
@@ -193,23 +194,25 @@ onMounted(load)
               <td colspan="7" class="empty">暂无审计记录</td>
             </tr>
             <tr v-for="entry in items" :key="entry.id">
-              <td class="cell-muted nowrap">{{ formatTime(entry.createdAt) }}</td>
-              <td>{{ entry.actor }}</td>
+              <td class="cell-muted nowrap cell-main">{{ formatTime(entry.createdAt) }}</td>
+              <td class="break-text">{{ entry.actor }}</td>
               <td>
                 <span class="tag" :class="actionTone(entry.action)">{{ actionLabel(entry.action) }}</span>
               </td>
-              <td>
-                <div class="cell-mono">{{ entry.targetId ?? '—' }}</div>
-                <div v-if="entry.targetType" class="cell-muted">{{ entry.targetType }}</div>
+              <td class="target-cell">
+                <div class="cell-mono break-text">{{ entry.targetId ?? '—' }}</div>
+                <div v-if="entry.targetType" class="cell-muted break-text">{{ entry.targetType }}</div>
               </td>
-              <td class="cell-mono">{{ entry.ipAddress ?? '—' }}</td>
+              <td class="cell-mono break-text">{{ entry.ipAddress ?? '—' }}</td>
               <td>
                 <span
                   class="tag"
                   :class="entry.outcome === 'SUCCESS' ? 'tag-ok' : 'tag-bad'"
                 >{{ entry.outcome === 'SUCCESS' ? '成功' : '失败' }}</span>
               </td>
-              <td class="cell-muted">{{ entry.detail ?? '—' }}</td>
+              <td class="cell-muted audit-detail-cell">
+                <div class="audit-detail">{{ entry.detail ?? '—' }}</div>
+              </td>
             </tr>
           </tbody>
         </table>
@@ -238,5 +241,100 @@ onMounted(load)
 <style scoped>
 .nowrap {
   white-space: nowrap;
+}
+
+.audit-filters select {
+  flex: 1 1 150px;
+}
+
+.audit-filters .btn {
+  min-height: 33px;
+}
+
+.audit-table {
+  min-width: 1000px;
+  table-layout: fixed;
+}
+
+.audit-table th:nth-child(1) {
+  width: 126px;
+}
+
+.audit-table th:nth-child(2) {
+  width: 120px;
+}
+
+.audit-table th:nth-child(3) {
+  width: 112px;
+}
+
+.audit-table th:nth-child(4) {
+  width: 190px;
+}
+
+.audit-table th:nth-child(5) {
+  width: 132px;
+}
+
+.audit-table th:nth-child(6) {
+  width: 76px;
+}
+
+.break-text,
+.audit-detail {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.target-cell,
+.audit-detail-cell {
+  min-width: 0;
+}
+
+.audit-detail {
+  max-width: 360px;
+  line-height: 1.55;
+  white-space: normal;
+}
+
+.audit-table .tag {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 1100px) {
+  .audit-table {
+    min-width: 0;
+    table-layout: auto;
+  }
+
+  .audit-table.data-table td.cell-main {
+    display: block;
+  }
+
+  .audit-table.data-table td.audit-detail-cell:last-child::before {
+    display: block;
+  }
+
+  .audit-detail {
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 760px) {
+  .audit-filters select {
+    flex: 1 1 calc(50% - 8px);
+    min-width: 0;
+  }
+
+  .audit-filters .btn {
+    flex: 1 1 80px;
+    min-height: 38px;
+  }
+
+  .audit-table .nowrap {
+    white-space: normal;
+  }
 }
 </style>

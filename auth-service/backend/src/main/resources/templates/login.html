@@ -13,40 +13,59 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      background: #f4f5f7;
-      color: #1f2329;
+      padding: 20px;
+      background:
+        radial-gradient(circle at 50% 0%, rgba(36, 70, 111, 0.08), transparent 42%),
+        #f4f6f8;
+      color: #121a24;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
     }
     .card {
-      width: min(380px, calc(100vw - 32px));
+      position: relative;
+      width: min(400px, 100%);
       padding: 32px;
+      overflow: hidden;
       background: #ffffff;
-      border: 1px solid #e5e6eb;
-      border-radius: 14px;
-      box-shadow: 0 12px 32px rgba(31, 35, 41, 0.08);
+      border: 1px solid #e4e8ed;
+      border-radius: 16px;
+      box-shadow: 0 1px 2px rgba(16, 28, 36, 0.05), 0 18px 44px -18px rgba(16, 28, 36, 0.18);
     }
-    .brand { display: flex; align-items: center; gap: 10px; margin-bottom: 24px; }
+    .card::before {
+      position: absolute;
+      inset: 0 0 auto;
+      height: 3px;
+      background: linear-gradient(90deg, #16857a, #24466f);
+      content: "";
+    }
+    .brand { display: flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 10px; }
     .mark {
-      width: 32px; height: 32px; border-radius: 8px;
-      background: #1f6feb; color: #fff;
+      width: 32px; height: 32px; border-radius: 9px;
+      background: linear-gradient(145deg, #2f4f7a, #1a3352); color: #fff;
       display: flex; align-items: center; justify-content: center;
-      font-weight: 700; font-size: 15px;
+      font-weight: 600; font-size: 12px;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24);
     }
-    h1 { margin: 0; font-size: 20px; font-weight: 600; }
-    .subtitle { margin: 6px 0 24px; color: #646a73; font-size: 13px; }
+    h1 { margin: 0; font-size: 19px; font-weight: 600; letter-spacing: -0.02em; }
+    .subtitle { margin: 0 0 24px; color: #5d6a7a; font-size: 12.5px; line-height: 1.6; text-align: center; }
     label { display: block; margin: 16px 0 6px; font-size: 13px; font-weight: 500; color: #333; }
     input {
       width: 100%; height: 40px; padding: 0 12px;
       border: 1px solid #d0d3d9; border-radius: 8px;
       font-size: 14px; outline: none; transition: border-color .15s;
     }
-    input:focus { border-color: #1f6feb; box-shadow: 0 0 0 3px rgba(31, 111, 235, .12); }
+    input:focus { outline: none; border-color: #24466f; box-shadow: 0 0 0 3px rgba(36, 70, 111, .14); }
     button {
-      width: 100%; height: 40px; margin-top: 24px;
-      border: 0; border-radius: 8px; background: #1f6feb; color: #fff;
+      width: 100%; height: 42px; margin-top: 24px;
+      border: 1px solid #193552; border-radius: 9px;
+      background: linear-gradient(180deg, #127067, #24466f); color: #fff;
       font-size: 14px; font-weight: 600; cursor: pointer;
+      box-shadow: 0 1px 2px rgba(10, 74, 68, .22);
     }
-    button:hover { background: #1a5fce; }
+    button:hover { background: linear-gradient(180deg, #0f6259, #193552); }
+    button:focus-visible { outline: 2px solid #24466f; outline-offset: 2px; }
+    @media (max-width: 480px) {
+      .card { padding: 26px 22px; }
+    }
     .alert { padding: 10px 12px; border-radius: 8px; font-size: 13px; margin-bottom: 8px; }
     .alert-error { background: #fef0f0; color: #d93026; border: 1px solid #fbc4c0; }
     .alert-info { background: #eef5ff; color: #1a5fce; border: 1px solid #c7dcff; }

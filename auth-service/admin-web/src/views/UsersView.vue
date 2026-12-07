@@ -270,7 +270,7 @@ onMounted(load)
 
     <div class="panel">
       <div class="table-wrap">
-        <table>
+        <table v-table-labels class="users-table">
           <thead>
             <tr>
               <th>用户</th>
@@ -290,24 +290,34 @@ onMounted(load)
               <td colspan="7" class="empty">暂无用户</td>
             </tr>
             <tr v-for="user in items" :key="user.id">
-              <td>
-                <div class="cell-strong">{{ user.username }}</div>
-                <div class="cell-muted">{{ user.displayName }}</div>
+              <td class="cell-main">
+                <div class="user-cell">
+                  <span class="user-avatar" aria-hidden="true">
+                    {{ (user.displayName || user.username).slice(0, 1).toUpperCase() }}
+                  </span>
+                  <span class="user-identity">
+                    <span class="cell-strong">{{ user.username }}</span>
+                    <span class="cell-muted">{{ user.displayName }}</span>
+                  </span>
+                </div>
               </td>
-              <td class="cell-muted">{{ user.email ?? '—' }}</td>
+              <td class="cell-muted break-text">{{ user.email ?? '—' }}</td>
               <td>
-                <span
-                  v-for="role in user.roles"
-                  :key="role"
-                  class="tag"
-                  :class="role === 'ADMIN' ? 'tag-info' : ''"
-                  style="margin-right: 4px"
-                >{{ role }}</span>
+                <div class="role-list">
+                  <span
+                    v-for="role in user.roles"
+                    :key="role"
+                    class="tag"
+                    :class="role === 'ADMIN' ? 'tag-info' : ''"
+                  >{{ role }}</span>
+                </div>
               </td>
-              <td>
-                <div v-if="user.dshInstance" class="cell-mono">{{ user.dshInstance }}</div>
-                <div v-else class="cell-muted">未绑定</div>
-                <div v-if="user.hostUrl" class="cell-muted">{{ user.hostUrl }}</div>
+              <td class="instance-cell">
+                <div class="cell-stack">
+                  <div v-if="user.dshInstance" class="cell-mono break-text">{{ user.dshInstance }}</div>
+                  <div v-else class="cell-muted">未绑定</div>
+                  <div v-if="user.hostUrl" class="cell-muted break-text">{{ user.hostUrl }}</div>
+                </div>
               </td>
               <td>
                 <span
@@ -315,9 +325,9 @@ onMounted(load)
                   :class="user.status === 'ACTIVE' ? 'tag-ok' : 'tag-bad'"
                 >{{ user.status === 'ACTIVE' ? '启用' : '禁用' }}</span>
               </td>
-              <td class="cell-muted">{{ new Date(user.createdAt).toLocaleString('zh-CN') }}</td>
-              <td>
-                <div class="actions">
+              <td class="cell-muted break-text">{{ new Date(user.createdAt).toLocaleString('zh-CN') }}</td>
+              <td class="row-action-cell">
+                <div class="actions user-actions">
                   <button type="button" class="btn-link" @click="openEdit(user)">编辑</button>
                   <button type="button" class="btn-link" @click="openReset(user)">重置密码</button>
                   <button type="button" class="btn-link" @click="toggleStatus(user)">
@@ -403,11 +413,11 @@ onMounted(load)
             </div>
             <div class="field span-2">
               <label>角色</label>
-              <div style="display: flex; flex-wrap: wrap; gap: 6px 16px; padding-top: 4px">
-                <label v-for="role in roleOptions" :key="role.name" class="checkbox">
+              <div class="role-options">
+                <label v-for="role in roleOptions" :key="role.name" class="checkbox role-option">
                   <input v-model="createForm.roles" type="checkbox" :value="role.name">
-                  {{ role.name }}
-                  <span class="cell-muted">{{ role.description }}</span>
+                  <span class="role-name">{{ role.name }}</span>
+                  <span class="cell-muted role-description">{{ role.description }}</span>
                 </label>
               </div>
             </div>
@@ -459,10 +469,10 @@ onMounted(load)
             </div>
             <div class="field span-2">
               <label>角色</label>
-              <div style="display: flex; flex-wrap: wrap; gap: 6px 16px; padding-top: 4px">
-                <label v-for="role in roleOptions" :key="role.name" class="checkbox">
+              <div class="role-options">
+                <label v-for="role in roleOptions" :key="role.name" class="checkbox role-option">
                   <input v-model="editForm.roles" type="checkbox" :value="role.name">
-                  {{ role.name }}
+                  <span class="role-name">{{ role.name }}</span>
                 </label>
               </div>
             </div>
@@ -472,7 +482,7 @@ onMounted(load)
             </label>
           </div>
         </div>
-        <footer class="modal-footer">
+        <footer class="modal-footer edit-user-footer">
           <button type="button" class="btn btn-danger" @click="revoke(editing)">撤销会话</button>
           <div class="toolbar-spacer"></div>
           <button type="button" class="btn" @click="editing = null">取消</button>
@@ -516,3 +526,172 @@ onMounted(load)
     </div>
   </section>
 </template>
+
+<style scoped>
+.filter-bar .btn {
+  min-height: 33px;
+}
+
+.user-cell {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.user-avatar {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 auto;
+  border-radius: 9px;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.user-identity {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  line-height: 1.35;
+}
+
+.user-identity > span,
+.break-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cell-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.instance-cell {
+  max-width: 250px;
+}
+
+.role-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.role-list .tag {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.role-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 8px 16px;
+  padding-top: 4px;
+}
+
+.role-option {
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.role-option input {
+  margin-top: 3px;
+}
+
+.role-name {
+  flex: 0 0 auto;
+}
+
+.role-description {
+  min-width: 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.user-actions .btn-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+}
+
+@media (max-width: 1100px) {
+  .users-table.data-table td.cell-main,
+  .users-table.data-table td.row-action-cell {
+    display: block;
+  }
+
+  .users-table.data-table td.cell-main::before,
+  .users-table.data-table td.row-action-cell::before {
+    display: none;
+  }
+
+  .users-table.data-table td.row-action-cell {
+    padding-top: 12px;
+  }
+
+  .user-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .user-actions .btn-link {
+    justify-content: center;
+    min-height: 38px;
+    padding: 7px 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 760px) {
+  .filter-bar .btn {
+    flex: 1 1 80px;
+    min-height: 38px;
+  }
+
+  .modal-footer .btn {
+    flex: 1 1 120px;
+    min-height: 40px;
+  }
+
+  .edit-user-footer .toolbar-spacer {
+    display: none;
+  }
+
+  .edit-user-footer .btn-danger {
+    flex-basis: 100%;
+  }
+}
+
+@media (max-width: 480px) {
+  .role-options {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .role-option {
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr);
+    gap: 2px 8px;
+  }
+
+  .role-option input {
+    grid-row: 1;
+    grid-column: 1;
+  }
+
+  .role-name,
+  .role-description {
+    grid-column: 2;
+  }
+}
+</style>

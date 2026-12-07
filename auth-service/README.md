@@ -146,9 +146,12 @@ Every endpoint requires `Authorization: Bearer <access_token>`; the account's ro
 | POST / PATCH / DELETE | `/api/admin/enterprise/org/departments/{department}/teams[/{team}]` | Create, rename, or delete teams |
 | GET | `/api/admin/enterprise/scim` | SCIM token state, endpoint, and last sync |
 | POST | `/api/admin/enterprise/scim/token` | Rotate the SCIM bearer token; shown once |
-| GET | `/api/admin/enterprise/clients` | Clients and client policy |
-| GET | `/api/admin/enterprise/quotas` | Member quotas and current-month usage |
+| GET | `/api/admin/enterprise/clients` | Clients and policy; installation rows are grouped by member and physical device |
+| DELETE | `/api/admin/enterprise/clients/devices?days=30` | Delete installations offline beyond the retention window, with an audit record; accounts and usage remain intact |
+| DELETE | `/api/admin/enterprise/clients/{userId}/devices/{deviceId}` | Delete one offline installation; online records are rejected with a conflict |
+| GET | `/api/admin/enterprise/quotas` | Current-month member usage, effective personal/department/default quota source, and department risk counts |
 | GET | `/api/admin/enterprise/quotas/ledger?month=` | Per-account usage rows behind the quota dashboard |
+| GET | `/api/admin/enterprise/quotas/ledger/export?month=` | Export the selected month's quota ledger as CSV with an export audit record |
 | PUT | `/api/admin/enterprise/quotas/{userId}` | Update a member quota |
 | GET | `/api/admin/enterprise/quotas/orgs` | Department quotas and current-month usage |
 | PUT | `/api/admin/enterprise/quotas/orgs/{department}` | Update a department quota and over-limit action |

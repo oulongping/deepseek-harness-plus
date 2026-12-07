@@ -2,6 +2,7 @@ package com.dsh.auth.enterprise;
 
 import com.dsh.auth.audit.AuditEntryResponse;
 import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -226,6 +227,9 @@ public final class EnterpriseDtos {
   /** Client management dashboard. */
   public record ClientsResponse(List<ClientRow> clients, EnterpriseConfig.ClientPolicy policy) {}
 
+  /** Result of removing stale client installations. */
+  public record DeviceCleanupResponse(long deleted) {}
+
   /** One account's quota and current usage. */
   public record QuotaRow(
       UUID userId,
@@ -238,9 +242,10 @@ public final class EnterpriseDtos {
       BigDecimal usedCost,
       BigDecimal tokenPercent,
       BigDecimal costPercent,
-      String mainModel) {}
+      String mainModel,
+      String quotaSource) {}
 
-  /** One department's quota and this month's usage. */
+  /** One department's quota and this month's aggregate usage. */
   public record OrgQuotaRow(
       String department,
       long monthlyTokens,
@@ -251,12 +256,15 @@ public final class EnterpriseDtos {
       BigDecimal usedCost,
       BigDecimal tokenPercent,
       BigDecimal costPercent,
-      long members) {}
+      long members,
+      boolean configured,
+      long nearLimitMembers,
+      long overLimitMembers) {}
 
   /** Department quota update. */
   public record OrgQuotaUpdateRequest(
       @Min(0) long monthlyTokens,
-      @NotNull @DecimalMin("0") BigDecimal monthlyCost,
+      @NotNull @DecimalMin("0") @Digits(integer = 12, fraction = 2) BigDecimal monthlyCost,
       String overLimitAction,
       String degradeModel) {}
 
@@ -310,7 +318,8 @@ public final class EnterpriseDtos {
 
   /** Per-account quota request. */
   public record QuotaUpdateRequest(
-      @Min(0) long monthlyTokens, @NotNull @DecimalMin("0") BigDecimal monthlyCost) {}
+      @Min(0) long monthlyTokens,
+      @NotNull @DecimalMin("0") @Digits(integer = 12, fraction = 2) BigDecimal monthlyCost) {}
 
   /** One client heartbeat. */
   public record HeartbeatRequest(

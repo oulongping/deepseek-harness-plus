@@ -11,6 +11,7 @@ import OrgView from './views/OrgView.vue'
 import OverviewView from './views/OverviewView.vue'
 import PluginsView from './views/PluginsView.vue'
 import QuotaView from './views/QuotaView.vue'
+import QuotaLedgerView from './views/QuotaLedgerView.vue'
 import RolesView from './views/RolesView.vue'
 import SettingsView from './views/SettingsView.vue'
 import UpdatesView from './views/UpdatesView.vue'
@@ -39,6 +40,7 @@ const router = createRouter({
         { path: 'plugins', component: PluginsView },
         { path: 'models', component: ModelsView },
         { path: 'quota', component: QuotaView },
+        { path: 'quota/ledger', component: QuotaLedgerView },
         { path: 'settings', component: SettingsView },
       ],
     },

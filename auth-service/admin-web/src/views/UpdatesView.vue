@@ -287,7 +287,7 @@ onMounted(load)
             </div>
           </div>
           <div class="panel-body">
-            <div class="row-between" style="margin-bottom: 8px">
+            <div class="row-between rollout-summary" style="margin-bottom: 8px">
               <span class="cell-muted">受管设备 {{ rollout.target }} 台 · 已升级 {{ rollout.upgraded }} 台</span>
               <span class="cell-muted">目标灰度 {{ rollout.update.rolloutPercent }}%</span>
             </div>
@@ -295,7 +295,7 @@ onMounted(load)
               <span :style="{ width: `${Math.max(2, rolloutPercent())}%` }" />
             </div>
             <div class="table-wrap mt-12">
-              <table>
+              <table v-table-labels>
                 <thead><tr><th>批次</th><th>部门</th><th>目标</th><th>已升级</th><th>状态</th></tr></thead>
                 <tbody>
                   <tr v-if="rollout.batches.length === 0"><td colspan="5" class="empty">还没有受管设备</td></tr>
@@ -317,9 +317,9 @@ onMounted(load)
             <span class="tag">{{ rollout.update.version }}</span>
           </div>
           <div class="panel-body">
-            <div v-for="check in rollout.checks" :key="check.id" class="row-between"
+            <div v-for="check in rollout.checks" :key="check.id" class="row-between release-check"
               style="padding: 9px 0; border-bottom: 1px solid #f0f1f3">
-              <div>
+              <div class="release-check-copy">
                 <div class="cell-strong">{{ check.title }}</div>
                 <div class="cell-muted">{{ check.detail }}</div>
               </div>
@@ -330,9 +330,9 @@ onMounted(load)
       </div>
 
       <div id="update-channels" class="panel">
-        <div class="panel-head">
+        <div class="panel-head channel-panel-head">
           <div class="panel-title">更新通道</div>
-          <div class="row" style="display: flex; gap: 8px; align-items: center">
+          <div class="row panel-actions" style="display: flex; gap: 8px; align-items: center">
             <button type="button" class="btn btn-sm" @click="addChannel">新增通道</button>
             <button type="button" class="btn btn-sm btn-primary" :disabled="saving" @click="save">
               {{ saving ? '保存中…' : '保存通道' }}
@@ -405,7 +405,7 @@ onMounted(load)
           <span class="tag">{{ history.length }} 条</span>
         </div>
         <div class="table-wrap">
-          <table>
+          <table v-table-labels class="history-table">
             <thead>
               <tr>
                 <th>发布时间</th>
@@ -486,20 +486,26 @@ onMounted(load)
   padding: 16px;
 }
 .channel-title {
+  min-width: 0;
   font-size: 13px;
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
-.channel-version {
+.channel-card .row-between {
+  align-items: flex-start;
+}
+.channel-card .channel-version {
   margin-top: 9px;
   font-size: 26px;
   font-weight: 700;
   letter-spacing: -0.02em;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .channel-sub {
   margin-top: 2px;
   color: var(--muted);
   font-size: 11.5px;
+  line-height: 1.5;
 }
 .channel-foot {
   margin-top: 5px;
@@ -524,8 +530,61 @@ onMounted(load)
   gap: 12px;
   align-items: start;
 }
+.rollout-grid .panel-head,
+.rollout-summary,
+.release-check {
+  flex-wrap: wrap;
+}
+.rollout-grid .panel-head > :first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.release-check-copy {
+  min-width: 0;
+  flex: 1 1 220px;
+}
+.release-check-copy .cell-muted {
+  margin-top: 3px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.history-table td {
+  overflow-wrap: anywhere;
+}
+@media (min-width: 1101px) {
+  .history-table td {
+    max-width: 300px;
+  }
+}
+@media (max-width: 1280px) {
+  .channel-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 1100px) {
+  .channel-editor-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .rollout-grid .data-table td:first-child:not([colspan]),
+  .rollout-grid .data-table td:last-child:not([colspan]),
+  .history-table.data-table td:first-child:not([colspan]),
+  .history-table.data-table td:last-child:not([colspan]) {
+    display: block;
+  }
+  .rollout-grid .data-table td:first-child {
+    padding-bottom: 7px;
+    border-bottom: 0;
+  }
+  .rollout-grid .data-table td:first-child::before {
+    display: block;
+  }
+  .history-table.data-table td:first-child::before,
+  .history-table.data-table td:last-child::before,
+  .rollout-grid .data-table td:last-child::before {
+    display: none;
+  }
+}
 @media (max-width: 1000px) {
-  .channel-grid,
   .rollout-grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -549,10 +608,15 @@ onMounted(load)
   gap: 8px;
 }
 .channel-name {
+  flex: 1 1 130px;
   width: 130px;
 }
-.channel-version {
-  width: 150px;
+.channel-editor-head > .channel-version {
+  flex: 2 1 170px;
+  width: 170px;
+}
+.channel-editor-head > .tag {
+  flex: 0 0 auto;
 }
 .channel-spacer {
   flex: 1;
@@ -601,6 +665,53 @@ onMounted(load)
   }
   .field.checkbox {
     padding-top: 0;
+  }
+}
+@media (max-width: 760px) {
+  .channel-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rollout-grid .panel-head,
+  .channel-panel-head {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+  .panel-actions {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+  .panel-actions .btn {
+    flex: 1 1 auto;
+  }
+  .channel-editor,
+  .channel-list {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+  .channel-editor-head > .channel-name,
+  .channel-editor-head > .channel-version {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+  .channel-spacer {
+    display: none;
+  }
+  .channel-editor-head > .btn {
+    flex: 1 1 88px;
+  }
+  .inline-field {
+    flex-wrap: wrap;
+  }
+  .inline-field .table-input {
+    flex-basis: 150px;
+  }
+  .history-table td:last-child .btn {
+    width: 100%;
+  }
+}
+@media (pointer: coarse) {
+  .channel-editor .table-input {
+    font-size: 16px;
   }
 }
 </style>

@@ -108,7 +108,7 @@ onMounted(load)
 </script>
 
 <template>
-  <section>
+  <section class="settings-page">
     <div class="page-head">
       <div>
         <h1 class="page-title">系统设置</h1>
@@ -154,7 +154,9 @@ onMounted(load)
         </div>
 
         <div class="panel">
-          <div class="panel-head"><div class="panel-title">通知与 Webhook</div></div>
+          <div class="panel-head">
+            <div class="panel-title">通知与 Webhook</div>
+          </div>
           <div class="panel-body">
             <div class="form-row">
               <label>Webhook 地址</label>
@@ -162,17 +164,17 @@ onMounted(load)
             </div>
             <div class="form-row">
               <label>告警类型</label>
-              <div style="display: flex; gap: 16px">
+              <div class="checkbox-group webhook-alerts">
                 <label class="switch-line"><input v-model="system.webhookCrashAlerts" type="checkbox" />客户端崩溃</label>
                 <label class="switch-line"><input v-model="system.webhookQuotaAlerts" type="checkbox" />额度预警</label>
               </div>
             </div>
             <p class="page-sub">更新发布、插件上架、额度超限会向该地址发送 JSON 事件；保存后生效。</p>
-            <div class="row" style="display: flex; gap: 8px; align-items: center; margin-top: 8px">
+            <div class="row webhook-test-row">
               <button type="button" class="btn btn-sm" :disabled="testingWebhook" @click="runWebhookTest">
                 {{ testingWebhook ? '发送中…' : '发送测试' }}
               </button>
-              <span v-if="webhookResult" class="cell-muted">
+              <span v-if="webhookResult" class="cell-muted webhook-result">
                 {{ webhookResult.delivered ? `成功 · HTTP ${webhookResult.statusCode} · ${webhookResult.latencyMs} ms` : webhookResult.error }}
               </span>
             </div>
@@ -285,13 +287,102 @@ onMounted(load)
 </template>
 
 <style scoped>
+.settings-page .panel-head {
+  flex-wrap: wrap;
+}
+
+.settings-page .form-row > * {
+  min-width: 0;
+}
+
+.settings-page .form-row > input,
+.settings-page .form-row > select {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
 .identity-value {
   display: block;
   min-width: 0;
-  overflow: hidden;
   font-family: var(--mono);
   font-size: 11px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.checkbox-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  min-width: 0;
+}
+
+.webhook-alerts .switch-line {
+  min-height: 32px;
+}
+
+.webhook-test-row {
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+
+.webhook-test-row .btn {
+  min-height: 33px;
+}
+
+.webhook-result {
+  flex: 1 1 200px;
+  min-width: 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 1100px) {
+  .settings-page .grid-2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (pointer: coarse) {
+  .settings-page .form-row > input,
+  .settings-page .form-row > select {
+    font-size: 16px;
+  }
+}
+
+@media (max-width: 760px) {
+  .settings-page .page-actions {
+    width: 100%;
+  }
+
+  .settings-page .page-actions .btn {
+    flex: 1 1 160px;
+    min-height: 40px;
+  }
+
+  .settings-page .form-row > input,
+  .settings-page .form-row > select,
+  .webhook-test-row .btn {
+    min-height: 38px;
+  }
+
+  .webhook-alerts {
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .webhook-alerts .switch-line {
+    min-height: 38px;
+  }
+
+  .webhook-test-row .btn {
+    flex: 0 0 auto;
+  }
+
+  .webhook-result {
+    flex-basis: 100%;
+  }
 }
 </style>

@@ -71,6 +71,7 @@ const labels: Record<string, string> = {
   '/plugins': '插件市场',
   '/models': '模型配置',
   '/quota': '额度与计费',
+  '/quota/ledger': '额度流水',
   '/settings': '系统设置',
 }
 
@@ -548,5 +549,66 @@ async function signOut(): Promise<void> {
   padding: 12px;
   color: var(--muted);
   font-size: 12px;
+}
+
+@media (max-width: 760px) {
+  .shell-bar {
+    gap: 10px;
+    padding: 0 14px;
+  }
+
+  .shell-brand {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .shell-name {
+    overflow: hidden;
+    font-size: 13px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .shell-sub,
+  .mode-switch,
+  .env-chip,
+  .shell-user-meta {
+    display: none;
+  }
+
+  .shell-right {
+    margin-left: 0;
+    gap: 6px;
+  }
+
+  .shell-avatar {
+    width: 29px;
+    height: 29px;
+  }
+
+  .console-top {
+    height: auto;
+    min-height: 52px;
+    flex: 0 0 auto;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px 14px;
+  }
+
+  .console-crumb {
+    flex: 1 0 100%;
+    font-size: 11.5px;
+  }
+
+  .console-search {
+    width: 100%;
+    height: 32px;
+    flex: 1 0 100%;
+    margin-left: 0;
+  }
+
+  .console-top-right {
+    display: none;
+  }
 }
 </style>

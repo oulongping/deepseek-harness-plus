@@ -49,6 +49,10 @@ function hiddenPermissionCount(role: RoleDefinition): number {
   return Math.max(0, role.permissions.length - VISIBLE_PERMISSIONS)
 }
 
+function allPermissionLabels(role: RoleDefinition): string {
+  return role.permissions.map((permission) => permissionLabel(permission)).join('、')
+}
+
 function groupAccess(role: RoleDefinition, prefixes: string[]): { label: string; tone: string } {
   const canWrite = prefixes.some((prefix) => role.permissions.includes(`${prefix}.write`))
   if (canWrite) return { label: '管理', tone: 'tag-ok' }
@@ -156,14 +160,14 @@ onMounted(load)
     <div v-if="error" class="alert alert-error" role="alert">{{ error }}</div>
     <div v-if="notice" class="alert alert-success" role="status">{{ notice }}</div>
 
-    <div v-if="creating || editing" class="panel mt-12">
+    <div v-if="creating || editing" class="panel role-editor mt-12">
       <div class="panel-head">
         <div class="panel-title">{{ editing ? `编辑角色 ${editing.name}` : '新建角色' }}</div>
         <button type="button" class="btn btn-sm" @click="cancel">取消</button>
       </div>
       <div class="panel-body">
-        <div class="grid-2">
-          <div>
+        <div class="grid-2 editor-grid">
+          <div class="editor-fields">
             <div class="form-row">
               <label>角色名</label>
               <input v-model="form.name" :disabled="editing !== null" placeholder="AUDITOR" class="mono" />
@@ -179,16 +183,17 @@ onMounted(load)
               <input v-model="form.description" placeholder="只读访问审计与用量" />
             </div>
           </div>
-          <div>
-            <div class="cell-strong" style="margin-bottom: 8px">权限</div>
-            <label v-for="permission in permissions" :key="permission.id"
-              style="display: flex; align-items: center; gap: 8px; padding: 3px 0; font-size: 12.5px">
-              <input v-model="form.permissions" type="checkbox" :value="permission.id" />
-              {{ permission.label }}
-            </label>
+          <div class="permission-editor">
+            <div class="cell-strong permission-editor-title">权限</div>
+            <div class="permission-options">
+              <label v-for="permission in permissions" :key="permission.id" class="permission-option">
+                <input v-model="form.permissions" type="checkbox" :value="permission.id" />
+                <span>{{ permission.label }}</span>
+              </label>
+            </div>
           </div>
         </div>
-        <div class="page-actions" style="justify-content: flex-end">
+        <div class="page-actions editor-actions">
           <button type="button" class="btn btn-primary" :disabled="saving" @click="save">
             {{ saving ? '保存中…' : '保存角色' }}
           </button>
@@ -199,18 +204,26 @@ onMounted(load)
     <div v-if="loading && roles.length === 0" class="card empty">加载中…</div>
     <div v-else class="role-grid mt-12">
       <div v-for="role in roles" :key="role.name" class="role-card">
-        <div class="row" style="display: flex; align-items: center; justify-content: space-between">
-          <div>
-            <div class="role-name">{{ role.name }}</div>
+        <div class="row role-card-head">
+          <div class="role-heading">
+            <div class="role-name" :title="role.name">{{ role.name }}</div>
             <div class="role-count">{{ role.userCount }} 名成员 · {{ scopeLabel(role.dataScope) }}</div>
           </div>
           <span class="tag" :class="role.builtIn ? 'tag-info' : 'tag-ok'">
             {{ role.builtIn ? '内置' : '自定义' }}
           </span>
         </div>
-        <div class="role-desc">{{ role.description }}</div>
-        <div class="permission-list">
-          <span v-for="permission in visiblePermissions(role)" :key="permission" class="tag">
+        <div class="role-desc">{{ role.description || '未设置说明' }}</div>
+        <div
+          class="permission-list"
+          :title="role.permissions.length > VISIBLE_PERMISSIONS ? allPermissionLabels(role) : undefined"
+        >
+          <span
+            v-for="permission in visiblePermissions(role)"
+            :key="permission"
+            class="tag"
+            :title="permissionLabel(permission)"
+          >
             {{ permissionLabel(permission) }}
           </span>
           <span v-if="role.permissions.length === 0" class="tag tag-warn">未授予管理权限</span>
@@ -218,17 +231,17 @@ onMounted(load)
             +{{ hiddenPermissionCount(role) }} 项
           </span>
         </div>
-        <div v-if="!role.builtIn" class="row" style="display: flex; gap: 8px; margin-top: 10px">
+        <div v-if="!role.builtIn" class="row role-actions">
           <button type="button" class="btn btn-sm" @click="startEdit(role)">编辑</button>
           <button type="button" class="btn btn-sm btn-danger" @click="remove(role)">删除</button>
         </div>
       </div>
     </div>
 
-    <div class="panel mt-14">
+    <div class="panel mt-12 matrix-panel">
       <div class="panel-head"><div class="panel-title">权限矩阵</div><span class="tag">功能权限 × 角色</span></div>
-      <div class="table-wrap">
-        <table>
+      <div class="table-wrap matrix-wrap">
+        <table v-table-labels class="matrix-table">
           <thead>
             <tr>
               <th>功能</th>
@@ -252,26 +265,218 @@ onMounted(load)
 </template>
 
 <style scoped>
+.page-head > :first-child,
+.panel-title,
+.role-heading {
+  min-width: 0;
+}
+.page-head > :first-child,
+.panel-title {
+  overflow-wrap: anywhere;
+}
+.panel-head {
+  flex-wrap: wrap;
+}
 .role-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
 }
-
-@media (max-width: 1000px) {
+.role-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.role-card-head {
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.role-name,
+.role-desc {
+  overflow-wrap: anywhere;
+}
+.role-count {
+  line-height: 1.5;
+}
+.role-card .permission-list {
+  align-content: flex-start;
+}
+.permission-list .tag {
+  max-width: 100%;
+  line-height: 1.45;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.role-actions {
+  flex-wrap: wrap;
+  margin-top: auto;
+  padding-top: 12px;
+}
+.editor-grid {
+  align-items: start;
+}
+.editor-fields,
+.permission-editor {
+  min-width: 0;
+}
+.editor-fields .form-row input,
+.editor-fields .form-row select {
+  min-width: 0;
+}
+.permission-editor {
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-muted);
+}
+.permission-editor-title {
+  margin-bottom: 8px;
+}
+.permission-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px 12px;
+  max-height: 320px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.permission-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.permission-option input {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  accent-color: var(--primary);
+}
+.permission-option span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.editor-actions {
+  justify-content: flex-end;
+  margin-top: 14px;
+}
+.matrix-wrap {
+  overscroll-behavior-x: contain;
+}
+.matrix-panel .matrix-table {
+  width: max-content;
+  min-width: 100%;
+}
+.matrix-panel .matrix-table th:first-child,
+.matrix-panel .matrix-table td:first-child {
+  min-width: 150px;
+  border-right: 1px solid var(--border);
+  text-align: left;
+}
+.matrix-panel .matrix-table th:first-child {
+  left: 0;
+  z-index: 3;
+  background: var(--surface-muted);
+}
+.matrix-panel .matrix-table td:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--surface);
+}
+.matrix-panel .matrix-table tbody tr:hover td:first-child {
+  background: var(--primary-tint);
+}
+.matrix-panel .matrix-table th:not(:first-child),
+.matrix-panel .matrix-table td:not(:first-child) {
+  text-align: center;
+  white-space: nowrap;
+}
+@media (max-width: 1100px) {
   .role-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  .matrix-panel .matrix-table {
+    display: table;
+    min-width: 100%;
+  }
+  .matrix-panel .matrix-table thead {
+    display: table-header-group;
+  }
+  .matrix-panel .matrix-table tbody {
+    display: table-row-group;
+    padding: 0;
+    background: transparent;
+  }
+  .matrix-panel .matrix-table tr {
+    display: table-row;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+  .matrix-panel .matrix-table th,
+  .matrix-panel .matrix-table td {
+    display: table-cell;
+    width: auto;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    text-align: center;
+  }
+  .matrix-panel .matrix-table td {
+    white-space: nowrap;
+  }
+  .matrix-panel .matrix-table td::before {
+    display: none;
+    content: none;
+  }
+  .matrix-panel .matrix-table td:first-child {
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--border);
+  }
+  .matrix-panel .matrix-table td:last-child {
+    padding-top: 10px;
+  }
+  .matrix-panel .matrix-table tbody tr:hover {
+    background: var(--primary-tint);
+  }
 }
-
-@media (max-width: 700px) {
+@media (max-width: 760px) {
   .role-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+  .page-actions {
+    width: 100%;
+  }
+  .page-actions .btn {
+    flex: 1 1 auto;
+  }
 }
-
-.role-card .permission-list {
-  max-height: 62px;
-  overflow: hidden;
+@media (max-width: 560px) {
+  .permission-options {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .editor-actions {
+    justify-content: stretch;
+  }
+  .editor-actions .btn {
+    width: 100%;
+  }
+  .role-actions .btn {
+    flex: 1 1 auto;
+    min-height: 34px;
+  }
+}
+@media (pointer: coarse) {
+  .permission-option input {
+    width: 18px;
+    height: 18px;
+  }
 }
 </style>

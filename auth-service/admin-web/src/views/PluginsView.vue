@@ -549,7 +549,7 @@ onMounted(load)
 
     <div v-if="viewMode === 'list'" class="panel">
       <div class="table-wrap">
-        <table>
+        <table v-table-labels>
           <thead>
             <tr>
               <th>插件</th>
@@ -1017,5 +1017,81 @@ onMounted(load)
 .meta-submitted {
   background: var(--primary-soft);
   color: var(--primary);
+}
+
+@media (max-width: 900px) {
+  .plugin-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 10px;
+    padding-bottom: 12px;
+  }
+
+  .plugin-tabs {
+    width: 100%;
+    overflow-x: auto;
+  }
+
+  .plugin-tab {
+    flex: 0 0 auto;
+  }
+
+  .panel-tools {
+    width: 100%;
+    padding-bottom: 0;
+  }
+
+  .panel-tools .table-input {
+    flex: 1 1 180px;
+    width: auto;
+    min-width: 0;
+  }
+
+  .plugin-modal-footer {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .plugin-manage-actions,
+  .plugin-save-actions {
+    flex-wrap: wrap;
+  }
+
+  .plugin-save-actions {
+    margin-left: 0;
+  }
+
+  .plugin-save-actions .btn {
+    flex: 1 1 auto;
+  }
+}
+
+@media (max-width: 560px) {
+  .plugin-card {
+    padding: 14px;
+  }
+
+  .plugin-card-head {
+    flex-wrap: wrap;
+  }
+
+  .plugin-card-head > .tag {
+    margin-left: 48px;
+  }
+
+  .spec-field {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .plugin-manage-actions .btn {
+    flex: 1;
+  }
+}
+
+@media (pointer: coarse) {
+  .panel-tools .table-input {
+    font-size: 16px;
+  }
 }
 </style>

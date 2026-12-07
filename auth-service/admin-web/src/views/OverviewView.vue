@@ -86,13 +86,17 @@ const attention = computed<Attention[]>(() => {
       detail: '在“插件市场”完成审核、签名与上架。',
     })
   }
-  const nearLimit = quotas.value.filter((row) => row.monthlyTokens > 0 && row.tokenPercent >= 80)
+  const nearLimit = quotas.value.filter(
+    (row) => row.overLimitMembers + row.nearLimitMembers > 0,
+  )
   if (nearLimit.length > 0) {
     rows.push({
       tone: 'warn',
       label: '提示',
-      title: `${nearLimit.length} 个部门额度使用超过 80%`,
-      detail: nearLimit.map((row) => `${row.department} ${row.tokenPercent}%`).join('、'),
+      title: `${nearLimit.length} 个部门有成员额度达到 80%`,
+      detail: nearLimit
+        .map((row) => `${row.department} ${row.overLimitMembers} 人超额、${row.nearLimitMembers} 人接近上限`)
+        .join('；'),
     })
   }
   return rows.slice(0, 5)
@@ -168,6 +172,11 @@ const donutBackground = computed(() => {
 
 function dayLabel(value: string): string {
   return value.slice(5)
+}
+
+function showXLabel(index: number, count: number): boolean {
+  const step = Math.max(1, Math.ceil(count / 6))
+  return index === 0 || index === count - 1 || (index % step === 0 && count - 1 - index >= step)
 }
 
 async function load(): Promise<void> {
@@ -262,7 +271,7 @@ onMounted(load)
           <div class="kpi-foot">绑定实例的账号</div>
         </div>
         <div class="kpi-card">
-          <div class="kpi-label">今日模型调用</div>
+          <div class="kpi-label">本月模型调用</div>
           <div class="kpi-value">{{ formatNumber(data.usage.requests) }}</div>
           <div class="kpi-foot">本月累计调用</div>
         </div>
@@ -299,14 +308,26 @@ onMounted(load)
                 <span>{{ formatNumber(Math.round(maxTrendTokens / 2)) }}</span>
                 <span>0</span>
               </div>
-              <svg viewBox="0 0 720 230" preserveAspectRatio="none" class="line-svg" aria-hidden="true">
-                <line v-for="y in [40, 110, 180]" :key="y" x1="40" :y1="y" x2="680" :y2="y" class="grid-line" />
-                <polygon :points="tokenAreaPoints" class="area-token" />
-                <polyline :points="tokenLinePoints" class="line-token" />
-                <polyline :points="requestLinePoints" class="line-request" />
-              </svg>
-              <div class="line-x">
-                <span v-for="day in usage.days" :key="day.date">{{ dayLabel(day.date) }}</span>
+              <div class="chart-scroll" tabindex="0" role="region" aria-label="Token 与请求趋势图，可横向滚动">
+                <div class="chart-canvas">
+                  <svg viewBox="0 0 720 230" preserveAspectRatio="none" class="line-svg" aria-hidden="true">
+                    <line v-for="y in [40, 125, 210]" :key="y" x1="40" :y1="y" x2="680" :y2="y" class="grid-line" />
+                    <polygon :points="tokenAreaPoints" class="area-token" />
+                    <polyline :points="tokenLinePoints" class="line-token" />
+                    <polyline :points="requestLinePoints" class="line-request" />
+                  </svg>
+                  <div class="line-x">
+                    <template v-for="(day, index) in usage.days" :key="day.date">
+                      <span
+                        v-if="showXLabel(index, usage.days.length)"
+                        :style="{
+                          left: `${usage.days.length <= 1 ? 0 : (index / (usage.days.length - 1)) * 100}%`,
+                          transform: index === 0 ? 'none' : index === usage.days.length - 1 ? 'translateX(-100%)' : 'translateX(-50%)',
+                        }"
+                      >{{ dayLabel(day.date) }}</span>
+                    </template>
+                  </div>
+                </div>
               </div>
               <div class="chart-legend">
                 <span><i class="legend-token" />Token</span>
@@ -332,7 +353,7 @@ onMounted(load)
               <div class="donut-legend">
                 <div v-for="(model, index) in modelShares" :key="model.model" class="donut-legend-row">
                   <i :style="{ background: donutColors[index % donutColors.length] }" />
-                  <span class="grow">{{ model.model }}</span>
+                  <span class="grow model-name" :title="model.model">{{ model.model }}</span>
                   <strong>{{ model.percent }}%</strong>
                 </div>
               </div>
@@ -352,8 +373,8 @@ onMounted(load)
             <div v-else class="share-list">
               <div v-for="row in versionRows" :key="row.version" class="share-row">
                 <div class="share-head">
-                  <span class="cell-strong mono">{{ row.version }}</span>
-                  <span class="cell-muted">{{ row.online }} 在线 / {{ row.total }} 台</span>
+                  <span class="cell-strong mono version-name" :title="row.version">{{ row.version }}</span>
+                  <span class="cell-muted share-meta">{{ row.online }} 在线 / {{ row.total }} 台</span>
                 </div>
                 <div class="progress">
                   <span :style="{ width: `${Math.max(2, Math.round((row.total / clients.length) * 100))}%` }" />
@@ -389,7 +410,16 @@ onMounted(load)
 
 <style scoped>
 .kpi-grid.six {
-  grid-template-columns: repeat(auto-fit, minmax(168px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(158px, 1fr));
+}
+.page-head > :first-child,
+.panel-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.kpi-foot {
+  line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 .grid-2-1 {
   display: grid;
@@ -399,6 +429,20 @@ onMounted(load)
 .line-chart {
   position: relative;
   padding-top: 4px;
+}
+.chart-scroll {
+  min-width: 0;
+  margin-left: 38px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-gutter: stable;
+}
+.chart-scroll:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 3px;
+}
+.chart-canvas {
+  min-width: 520px;
 }
 .line-svg {
   display: block;
@@ -429,24 +473,44 @@ onMounted(load)
 }
 .line-y {
   position: absolute;
-  top: 4px;
-  bottom: 34px;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
+  top: 39px;
+  left: 0;
+  z-index: 1;
+  width: 34px;
+  height: 148px;
   color: var(--muted);
+  background: var(--surface);
   font-size: 9.5px;
   pointer-events: none;
+}
+.line-y span {
+  position: absolute;
+  right: 0;
+  transform: translateY(-50%);
+}
+.line-y span:nth-child(1) {
+  top: 0;
+}
+.line-y span:nth-child(2) {
+  top: 50%;
+}
+.line-y span:nth-child(3) {
+  top: 100%;
 }
 .line-y.left {
   left: 0;
 }
 .line-x {
-  display: flex;
-  justify-content: space-between;
-  padding: 0 4px 0 34px;
+  position: relative;
+  height: 18px;
+  margin: 0 5.5556%;
   color: var(--muted);
   font-size: 9px;
+}
+.line-x span {
+  position: absolute;
+  top: 0;
+  white-space: nowrap;
 }
 .chart-legend {
   display: flex;
@@ -523,7 +587,15 @@ onMounted(load)
   flex: 0 0 auto;
 }
 .donut-legend-row strong {
+  flex: 0 0 auto;
   font-variant-numeric: tabular-nums;
+}
+.model-name,
+.version-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .share-list {
   display: flex;
@@ -540,6 +612,9 @@ onMounted(load)
   align-items: baseline;
   justify-content: space-between;
   gap: 12px;
+}
+.share-meta {
+  flex: 0 0 auto;
 }
 .attention-list {
   display: flex;
@@ -558,10 +633,62 @@ onMounted(load)
 }
 .attention-main {
   min-width: 0;
+  overflow-wrap: anywhere;
+}
+.attention-row > .tag {
+  flex: 0 0 auto;
+}
+@media (max-width: 1100px) {
+  .kpi-grid.six {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 @media (max-width: 900px) {
   .grid-2-1 {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 760px) {
+  .page-actions {
+    width: 100%;
+  }
+  .page-actions .btn {
+    flex: 1 1 auto;
+  }
+  .panel-head {
+    flex-wrap: wrap;
+  }
+  .donut-wrap {
+    align-items: stretch;
+  }
+  .donut {
+    align-self: center;
+  }
+  .share-head {
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+  }
+  .share-meta {
+    white-space: normal;
+  }
+}
+@media (max-width: 420px) {
+  .kpi-grid.six {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+  }
+  .kpi-card {
+    padding: 13px;
+  }
+  .kpi-value {
+    font-size: 21px;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  .attention-row {
+    flex-wrap: wrap;
+    gap: 6px;
   }
 }
 </style>

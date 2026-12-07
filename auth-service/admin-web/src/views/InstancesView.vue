@@ -22,7 +22,7 @@ onMounted(load)
 </script>
 
 <template>
-  <section>
+  <section class="instances-page">
     <div class="page-head">
       <div>
         <h1 class="page-title">实例绑定</h1>
@@ -64,7 +64,7 @@ onMounted(load)
         <span class="tag">{{ items.length }} 个实例</span>
       </div>
       <div class="table-wrap">
-        <table>
+        <table v-table-labels class="instances-table">
           <thead>
             <tr>
               <th>用户</th>
@@ -81,18 +81,26 @@ onMounted(load)
               <td colspan="4" class="empty">还没有绑定实例的账号</td>
             </tr>
             <tr v-for="instance in items" :key="instance.userId">
-              <td>
-                <div class="cell-strong">{{ instance.username }}</div>
-                <div class="cell-muted">{{ instance.displayName }}</div>
+              <td class="cell-main">
+                <div class="cell-stack">
+                  <div class="cell-strong break-text">{{ instance.username }}</div>
+                  <div class="cell-muted break-text">{{ instance.displayName }}</div>
+                </div>
               </td>
-              <td class="cell-mono">{{ instance.dshInstance }}</td>
-              <td class="cell-muted">
-                <a v-if="instance.hostUrl" :href="instance.hostUrl" target="_blank" rel="noreferrer">
+              <td class="cell-mono break-text">{{ instance.dshInstance }}</td>
+              <td class="cell-muted url-cell">
+                <a
+                  v-if="instance.hostUrl"
+                  class="instance-link"
+                  :href="instance.hostUrl"
+                  target="_blank"
+                  rel="noreferrer"
+                >
                   {{ instance.hostUrl }}
                 </a>
                 <template v-else>—</template>
               </td>
-              <td>
+              <td class="status-cell">
                 <span
                   class="tag"
                   :class="instance.status === 'ACTIVE' ? 'tag-ok' : 'tag-bad'"
@@ -105,3 +113,91 @@ onMounted(load)
     </div>
   </section>
 </template>
+
+<style scoped>
+.panel-head {
+  flex-wrap: wrap;
+}
+
+.instances-table {
+  table-layout: fixed;
+}
+
+.instances-table th:nth-child(1) {
+  width: 22%;
+}
+
+.instances-table th:nth-child(2) {
+  width: 28%;
+}
+
+.instances-table th:nth-child(4) {
+  width: 88px;
+}
+
+.cell-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.break-text,
+.instance-link {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.url-cell {
+  max-width: 380px;
+}
+
+.instance-link {
+  display: inline;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.instance-link:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+
+@media (max-width: 1100px) {
+  .instances-table {
+    table-layout: auto;
+  }
+
+  .instances-table.data-table td.cell-main {
+    display: block;
+  }
+
+  .instances-table.data-table td.cell-main::before {
+    display: none;
+  }
+
+  .instances-table.data-table td.status-cell:last-child::before {
+    display: block;
+  }
+
+  .url-cell {
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 480px) {
+  .instances-page .kpi-grid {
+    gap: 9px;
+  }
+
+  .instances-page .kpi-card {
+    padding: 13px;
+  }
+
+  .instances-page .kpi-foot {
+    line-height: 1.45;
+  }
+}
+</style>

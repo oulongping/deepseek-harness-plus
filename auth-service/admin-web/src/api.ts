@@ -641,6 +641,7 @@ export interface QuotaRow {
   tokenPercent: number
   costPercent: number
   mainModel: string
+  quotaSource: 'USER' | 'DEPARTMENT' | 'DEFAULT'
 }
 
 export interface OrgQuotaRow {
@@ -654,6 +655,9 @@ export interface OrgQuotaRow {
   tokenPercent: number
   costPercent: number
   members: number
+  configured: boolean
+  nearLimitMembers: number
+  overLimitMembers: number
 }
 
 export interface OrgQuotaInput {
@@ -873,6 +877,20 @@ export function fetchClients(): Promise<ClientsResponse> {
   return request<ClientsResponse>('/api/admin/enterprise/clients')
 }
 
+export function deleteClientDevice(userId: string, deviceId: string): Promise<void> {
+  return request<void>(
+    `/api/admin/enterprise/clients/${encodeURIComponent(userId)}/devices/${encodeURIComponent(deviceId)}`,
+    { method: 'DELETE' },
+  )
+}
+
+export function cleanupClientDevices(days: number): Promise<{ deleted: number }> {
+  return request<{ deleted: number }>(
+    `/api/admin/enterprise/clients/devices?days=${encodeURIComponent(String(days))}`,
+    { method: 'DELETE' },
+  )
+}
+
 export function fetchQuotas(): Promise<QuotaResponse> {
   return request<QuotaResponse>('/api/admin/enterprise/quotas')
 }
@@ -881,6 +899,29 @@ export function fetchQuotaLedger(month: string): Promise<QuotaLedgerResponse> {
   return request<QuotaLedgerResponse>(
     `/api/admin/enterprise/quotas/ledger?month=${encodeURIComponent(month)}`,
   )
+}
+
+export async function exportQuotaLedger(month: string): Promise<Blob> {
+  const token = await getAccessToken()
+  if (!token) {
+    redirectToLogin()
+    throw new Error('登录已过期，请重新登录')
+  }
+  const response = await fetch(
+    `${API_BASE}/api/admin/enterprise/quotas/ledger/export?month=${encodeURIComponent(month)}`,
+    { headers: { Authorization: `Bearer ${token}` } },
+  )
+  if (!response.ok) {
+    let message = `导出失败（HTTP ${response.status}）`
+    try {
+      const failure = (await response.json()) as { message?: string }
+      if (failure.message) message = failure.message
+    } catch {
+      // Keep the status-only message when the error response is not JSON.
+    }
+    throw new Error(message)
+  }
+  return response.blob()
 }
 
 export function updateQuota(
