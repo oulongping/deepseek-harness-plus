@@ -15,6 +15,7 @@ import type {} from '@deepseek-ai/dsh-api-remotes/client'
 // Type-only: the Plugins page tab contract.
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type { Context } from '@deepseek-ai/cordis'
+import type { ModelSignInService } from '@deepseek-ai/dsh-client-ui-conversation/client'
 // Type-only: declares the shell.overlay slot.
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import { ComplianceBanner, type ComplianceBannerInjected } from './ComplianceBanner.tsx'
@@ -73,6 +74,10 @@ interface DesktopPrivateAuthCarrier {
   readonly privateAuth?: {
     signIn(): Promise<boolean>
     signOut(): Promise<boolean>
+    /** Observe the sign-in window's outcome; absent on an older shell. */
+    onSettled?(this: void, listener: (signedIn: boolean) => void): () => void
+    /** Observe a completed deployment sign-out; absent on an older shell. */
+    onSignedOut?(this: void, listener: () => void): () => void
   }
 }
 
@@ -96,6 +101,51 @@ export function apply(ctx: Context): void {
       if (controller.state.getSnapshot().policy === undefined) await controller.load(false)
     },
   })
+  // Model work needs the deployment session, so the composer holds a message
+  // until sign-in succeeds. The Desktop shell reports the window's outcome in
+  // place; a browser deployment completes sign-in by leaving this document.
+  const modelSignIn: ModelSignInService = {
+    required: () => {
+      const state = controller.state.getSnapshot()
+      return state.policy === undefined && state.status === 'unavailable'
+    },
+    request: async () => {
+      if (!modelSignIn.required()) return true
+      const bridge = desktopAuth
+      const onSettled = bridge?.onSettled
+      if (bridge === undefined || onSettled === undefined) {
+        window.location.assign(new URL('auth/login', document.baseURI).href)
+        return false
+      }
+      let off = (): void => {}
+      const settled = new Promise<boolean>((resolve) => {
+        off = onSettled((signedIn) => { off(); resolve(signedIn) })
+      })
+      const opened = await bridge.signIn().catch(() => false)
+      if (!opened) {
+        off()
+        return false
+      }
+      if (!await settled) return false
+      await controller.load(true).catch(() => undefined)
+      return true
+    },
+  }
+  ctx.provide('modelSignIn', modelSignIn)
+  const onSignInSettled = desktopAuth?.onSettled
+  if (onSignInSettled !== undefined) {
+    ctx.effect(() => onSignInSettled((signedIn) => {
+      if (signedIn) void controller.load(true).catch(() => undefined)
+    }), 'ui-settings-enterprise: policy refresh after sign-in')
+  }
+  const onSignedOut = desktopAuth?.onSignedOut
+  if (onSignedOut !== undefined) {
+    ctx.effect(() => onSignedOut(() => {
+      // The workspace stays; only the deployment identity goes away.
+      controller.reset()
+      void controller.load(false).catch(() => undefined)
+    }), 'ui-settings-enterprise: signed-out state')
+  }
   const market = new EnterpriseMarketController(async () => {
     const manager = ctx.get('remote.pluginManager') as typeof ctx.remote.pluginManager | undefined
     if (manager === undefined) throw new Error('ui-settings-enterprise: the Plugins page is not mounted')
@@ -186,7 +236,7 @@ export function apply(ctx: Context): void {
   ctx.slots.inject('settings.launcher', () => ctx.slots.register({
     name: 'settings.launcher',
     locale: NS,
-    inject: (): EnterpriseAccountMenuInjected => ({ hooks: { policy: controller.state }, signOut }),
+    inject: (): EnterpriseAccountMenuInjected => ({ hooks: { policy: controller.state }, signIn, signOut }),
   }, EnterpriseAccountMenu))
   const compliance: ComplianceBannerInjected = { hooks: { policy: controller.state } }
   const ensurePolicy = async (): Promise<void> => {

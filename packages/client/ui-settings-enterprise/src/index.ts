@@ -201,6 +201,9 @@ export function apply(ctx: Context, config: Config): void {
     path: POLICY_PATH,
     auth: 'required',
     resource: async (request) => {
+      // Every authenticated policy read copies the current session token before answering,
+      // so a message sent right after sign-in finds the gateway credential already stored.
+      await gatewayToken.sync()
       const refresh = new URL(request.url).searchParams.get('refresh') === '1'
       if (policies.current() === undefined || refresh) await policies.refresh()
       const deviceId = await identity.id().catch(() => '')

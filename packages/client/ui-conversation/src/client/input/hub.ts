@@ -354,12 +354,30 @@ export class InputHub implements SessionInputResolver {
   }
 
   /**
-   * Default sink: prompt while the composer holds the sent draft. The session
-   * is always a real host entity (materialized when its workspace was picked),
-   * so there is exactly one path; a refused or failed prompt is an ordinary
-   * prompt failure (banner via promptError, draft kept in the composer).
+   * Default sink: prompt while the composer holds the sent draft. A deployment
+   * that gates model work behind sign-in answers first, so the held message
+   * goes out after a verified session. The session is always a real host entity
+   * (materialized when its workspace was picked), so there is exactly one path;
+   * a refused or failed prompt is an ordinary prompt failure (banner via
+   * promptError, draft kept in the composer).
    */
   private sink(
+    session: SessionFace,
+    text: string,
+    attachmentIds: readonly DraftAttachmentId[],
+    mode: InputSubmitMode,
+    signal: AbortSignal,
+    accept: () => void,
+  ): Promise<SubmitOutcome> {
+    const signIn = this.rootCtx.get('modelSignIn')
+    if (signIn?.required() !== true) return this.deliver(session, text, attachmentIds, mode, signal, accept)
+    return signIn.request().then(signedIn => signedIn
+      ? this.deliver(session, text, attachmentIds, mode, signal, accept)
+      : { kind: 'error' as const })
+  }
+
+  /** Send one held message to its Session. */
+  private deliver(
     session: SessionFace,
     text: string,
     attachmentIds: readonly DraftAttachmentId[],

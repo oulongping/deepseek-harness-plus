@@ -49,6 +49,9 @@
         audience: dsh:instance-local
         expectedSubject: 51efe1b0-5ccb-4444-b354-04edbc1253cc
         allowLoopbackHttp: true
+        # The model route below reads this reference; writing it during the OIDC
+        # callback makes the gateway credential available before sign-in returns.
+        inferenceCredential: DSH_ENTERPRISE_GATEWAY_TOKEN
 
     - id: enterprise-settings
       name: '@deepseek-ai/dsh-client-ui-settings-enterprise'

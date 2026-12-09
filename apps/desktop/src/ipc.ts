@@ -23,6 +23,8 @@ export const DESKTOP_IPC = {
   enterWorkspace: 'dsh-desktop:enter-workspace',
   privateAuthSignIn: 'dsh-desktop:private-auth-sign-in',
   privateAuthSignOut: 'dsh-desktop:private-auth-sign-out',
+  privateAuthSettled: 'dsh-desktop:private-auth-settled',
+  privateAuthSignedOut: 'dsh-desktop:private-auth-signed-out',
   onboardingActive: 'dsh-desktop:onboarding-active',
   onboardingApiKey: 'dsh-desktop:onboarding-api-key',
   bootFailed: 'dsh-desktop:boot-failed',
@@ -115,6 +117,18 @@ export interface DshDesktopProductApi {
      * @returns whether this build uses private authentication.
      */
     signOut(): Promise<boolean>
+    /**
+     * Observe the sign-in window's outcome.
+     * @param listener - true after a verified session replaces the Desktop credential; false when the window closes unsigned.
+     * @returns subscription disposer.
+     */
+    onSettled(listener: (signedIn: boolean) => void): () => void
+    /**
+     * Observe a completed deployment sign-out; the workspace keeps its Desktop admission.
+     * @param listener - called after the deployment session cookies are gone.
+     * @returns subscription disposer.
+     */
+    onSignedOut(listener: () => void): () => void
   }
   /**
    * Local machine description for the feedback questionnaire.

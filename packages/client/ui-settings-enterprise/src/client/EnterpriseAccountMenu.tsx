@@ -6,7 +6,7 @@
  */
 import { useState, type ReactNode } from 'react'
 import {
-  ICON_REGULAR_STROKE, IconSettingsOutlineRegular, IconUserOutlineRegular, Menu, Toast,
+  ICON_REGULAR_STROKE, IconSettingsOutlineRegular, IconUserOutlineRegular, Menu, Toast, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -17,6 +17,11 @@ import css from './EnterpriseAccountMenu.module.css'
 export interface EnterpriseAccountMenuInjected {
   /** Latest deployment policy read; its identity names the signed-in account. */
   hooks: { policy: HostObservable<EnterprisePolicyState> }
+  /**
+   * Start deployment sign-in through the Desktop bridge or Host login route.
+   * @returns fulfillment after the sign-in request settles.
+   */
+  signIn: () => Promise<void>
   /**
    * End the deployment session and open the signed-out page.
    * @returns fulfillment after the sign-out request settles.
@@ -39,28 +44,50 @@ function SignOutIcon() {
 
 /**
  * Render the enterprise account launcher and its menu.
- * @param props - sidebar geometry, settings navigation, localized copy, policy state, and sign-out.
- * @returns the account trigger, its menu, and a failed sign-out notice.
+ * @param props - sidebar geometry, settings navigation, localized copy, policy state, and authentication actions.
+ * @returns the account trigger, its menu, and failed authentication notices.
  */
 export function EnterpriseAccountMenu({
-  wide, openSettings, settingsShortcut, usePolicy, signOut, t,
+  wide, openSettings, settingsShortcut, usePolicy, signIn, signOut, t,
 }: EnterpriseAccountMenuProps): ReactNode {
-  const policy = usePolicy(snapshot => snapshot.policy)
+  const state = usePolicy(snapshot => snapshot)
+  const policy = state.policy
+  const signedIn = policy !== undefined
+  const showSignIn = !signedIn && state.status === 'unavailable'
   const identity = policy?.identity
   const name = identity?.name || identity?.email || t('account')
   const initial = Array.from(name)[0]
   const [open, setOpen] = useState(false)
   const [signOutFailed, setSignOutFailed] = useState(false)
+  const [signInFailed, setSignInFailed] = useState(false)
+  const [signingIn, setSigningIn] = useState(false)
+  const beginSignIn = (): void => {
+    setSignInFailed(false)
+    setSigningIn(true)
+    void signIn().catch(() => { setSignInFailed(true) }).finally(() => { setSigningIn(false) })
+  }
   const select = (id: string): void => {
     setOpen(false)
     if (id === 'settings') openSettings()
     else if (id === 'account') openSettings('account-device')
     else void signOut().catch(() => { setSignOutFailed(true) })
   }
+  // Without a readable identity the launcher is the sign-in action; an account
+  // menu there would duplicate the same empty identity row.
+  if (showSignIn) return <div className={css.root} data-inset={wide}>
+    {signInFailed && <Toast text={t('signInFailed')} onDone={() => { setSignInFailed(false) }} />}
+    <Tooltip label={t('signIn')} delayMs={500} disabled={wide}>
+      <button type="button" className={css.trigger} data-signed-out="true" data-collapsed={!wide}
+        aria-label={t('signIn')} disabled={signingIn} onClick={beginSignIn}>
+        <IconUserOutlineRegular size={16} />
+        {wide && <span className={css.label}>{t('signIn')}</span>}
+      </button>
+    </Tooltip>
+  </div>
   return <div className={css.root} data-inset={wide}>
     {signOutFailed && <Toast text={t('signOutFailed')} onDone={() => { setSignOutFailed(false) }} />}
     <Menu open={open} side="top" portal autoFocus className={css.anchor}
-      anchor={<button type="button" className={css.trigger} data-collapsed={!wide} aria-label={t('menu')}
+      anchor={<button type="button" className={css.trigger} data-collapsed={!wide} data-signed-out={!signedIn} aria-label={t('menu')}
         aria-haspopup="menu" aria-expanded={open} onClick={() => { setOpen(value => !value) }}>
         <span className={css.avatar} aria-hidden="true">
           {identity === undefined ? <IconUserOutlineRegular size={14} /> : initial}

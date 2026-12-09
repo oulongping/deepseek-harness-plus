@@ -51,6 +51,7 @@ vi.mock('../src/crash-report.ts', async importOriginal => ({
 }))
 vi.mock('electron', () => ({
   clipboard: { writeText: state.copy },
+  shell: { openExternal: vi.fn(async () => {}) },
   app: {
     isPackaged: false,
     name: 'Harness',
@@ -178,7 +179,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-it.each([false, true])('starts welcome onboarding without carrying update focus into login or skip (Windows update=%s)', async (updated) => {
+it.each([false, true])('opens the workspace before Welcome and keeps later sign-out flows (Windows update=%s)', async (updated) => {
   vi.resetModules()
   vi.clearAllMocks()
   state.preference = 'zh'
@@ -215,24 +216,31 @@ it.each([false, true])('starts welcome onboarding without carrying update focus 
     activate()
     expect(state.showWorkspace).not.toHaveBeenCalled()
     reading.resolve(undefined)
-    await vi.waitFor(() => { expect(state.beforeWelcome).toHaveBeenCalledOnce() })
-    activate()
-    expect(state.showWorkspace).not.toHaveBeenCalled()
+    await vi.waitFor(() => { expect(state.showWorkspace).toHaveBeenCalledOnce() })
+    expect(state.beforeWelcome).not.toHaveBeenCalled()
   } finally {
     reading.resolve(undefined)
     loading.resolve(undefined)
   }
-  await vi.waitFor(() => { expect(state.operations).toBeDefined() })
   expect(state.startHost).toHaveBeenCalledOnce()
   expect(state.loadWorkspace).toHaveBeenCalledExactlyOnceWith('dsh-app://app/')
-  expect(state.showWorkspace).not.toHaveBeenCalled()
+  expect(state.showWorkspace).toHaveBeenCalledOnce()
+  expect(state.moveTopWorkspace).toHaveBeenCalledTimes(updated ? 1 : 0)
   state.loadWorkspace.mockClear()
-  expect(state.welcomeLocale).toMatchObject({ id: 'zh-CN' })
-  expect(await state.operations!.takeNotice()).toBeUndefined()
+  state.showWorkspace.mockClear()
+  state.moveTopWorkspace.mockClear()
+  state.focusWorkspace.mockClear()
   expect(state.dialogLocale!().id).toBe('zh-CN')
   const attemptId = 'login' as NonNullable<AccountView['attempt']>['id']
   const account: AccountView = { status: 'signed-out', links: { usageUrl: '', topUpUrl: '' },
     attempt: { id: attemptId, phase: 'waiting-browser', authorizeUrl: 'https://example.test/login' } }
+  // A later credential loss still owns the blocking Welcome window and its IPC operations.
+  state.accountListener!({ ...account, status: 'credential-stored', attempt: null })
+  state.accountListener!(account)
+  await vi.waitFor(() => { expect(state.beforeWelcome).toHaveBeenCalledOnce() })
+  expect(state.welcomeLocale).toMatchObject({ id: 'zh-CN' })
+  await vi.waitFor(() => { expect(state.operations).toBeDefined() })
+  expect(await state.operations!.takeNotice()).toBeUndefined()
   state.accountState.mockResolvedValue(account)
   await state.operations!.copySignInLink(attemptId)
   expect(state.copy).toHaveBeenCalledExactlyOnceWith('https://example.test/login?theme=light')

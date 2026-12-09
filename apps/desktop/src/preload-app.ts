@@ -38,6 +38,16 @@ function createProductApi(): DshDesktopProductApi {
     privateAuth: {
       signIn: () => ipcRenderer.invoke(DESKTOP_IPC.privateAuthSignIn) as Promise<boolean>,
       signOut: () => ipcRenderer.invoke(DESKTOP_IPC.privateAuthSignOut) as Promise<boolean>,
+      onSettled: (listener) => {
+        const handle = (_event: Electron.IpcRendererEvent, signedIn: boolean): void => { listener(signedIn) }
+        ipcRenderer.on(DESKTOP_IPC.privateAuthSettled, handle)
+        return () => { ipcRenderer.off(DESKTOP_IPC.privateAuthSettled, handle) }
+      },
+      onSignedOut: (listener) => {
+        const handle = (): void => { listener() }
+        ipcRenderer.on(DESKTOP_IPC.privateAuthSignedOut, handle)
+        return () => { ipcRenderer.off(DESKTOP_IPC.privateAuthSignedOut, handle) }
+      },
     },
     keyboard: {
       closeWindow: revision => ipcRenderer.invoke(DESKTOP_IPC.shortcutsCloseWindow, revision) as Promise<void>,

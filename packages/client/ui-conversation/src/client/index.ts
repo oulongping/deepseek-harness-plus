@@ -108,12 +108,25 @@ export type {
 export type { ArbitrateKey, ArbitrateOutcome, DraftInput, DraftQuote, DraftReference, DraftSnapshot, ReferenceInsert, TokenSpan } from './contract/draft-editor.ts'
 export type { ComposerBlock, ComposerBlocks } from './contract/composer-blocks.ts'
 
+/** Interactive sign-in a deployment requires before any model work. */
+export interface ModelSignInService {
+  /** @returns whether model work currently requires an interactive sign-in. */
+  required(): boolean
+  /**
+   * Open the deployment sign-in flow and wait for its outcome.
+   * @returns whether the account became usable, so the held message may be sent.
+   */
+  request(): Promise<boolean>
+}
+
 declare module '@deepseek-ai/cordis' {
   interface Context {
     /** Scope-addressed Conversation actions and per-Session input registry. */
     conversation: import('./service.ts').IConversation
     /** Target-neutral Conversation registries and per-Session assembly. */
     uiConversation: import('./conversation/assembly.ts').UiConversation
+    /** Deployment-owned sign-in gate the composer awaits before prompting; absent when model work needs no session. */
+    modelSignIn: ModelSignInService
   }
 }
 

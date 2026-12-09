@@ -51,15 +51,16 @@ function fixture(options: {
   name?: string | undefined
   email?: string | undefined
   signedIn?: boolean
+  status?: EnterprisePolicyState['status']
   wide?: boolean
   shortcut?: boolean
   signOut?: () => Promise<void>
 } = {}) {
   const name = 'name' in options ? options.name : 'Alice'
   const email = 'email' in options ? options.email : 'alice@example.com'
-  const { signedIn = true, wide = true, shortcut = false } = options
+  const { signedIn = true, status = signedIn ? 'ready' : 'unavailable', wide = true, shortcut = false } = options
   const store = createSnapshotStore<EnterprisePolicyState>({
-    status: signedIn ? 'ready' : 'unavailable',
+    status,
     policy: signedIn ? { ...policy, identity: { ...policy.identity, name, email } } : undefined,
     compliance: undefined,
     failed: false,
@@ -68,6 +69,7 @@ function fixture(options: {
     localUsage: undefined,
   })
   const openSettings = vi.fn()
+  const signIn = vi.fn(async () => {})
   const signOut = vi.fn(options.signOut ?? (async () => {}))
   const props = {
     wide,
@@ -77,10 +79,11 @@ function fixture(options: {
     openOnboarding: vi.fn(),
     usePolicy: bindSnapshotSelector(store),
     hooks: { policy: store },
+    signIn,
     signOut,
     t: (key: string): string => key in en ? en[key as keyof typeof en] : key,
   }
-  return { props, openSettings, signOut }
+  return { props, openSettings, signIn, signOut }
 }
 
 it('shows the signed-in name and initial, and opens Settings from the menu', () => {
@@ -133,14 +136,43 @@ it('falls back to the email and then the localized account label', () => {
   expect(screen.getByText('A')).toBeTruthy()
 })
 
-it('shows a person glyph before the policy arrives and hides the label in the rail', () => {
+it('replaces the account menu with one sign-in row while signed out and hides the rail label', () => {
   const signedOut = fixture({ signedIn: false })
   const first = render(<EnterpriseAccountMenu {...globals} {...signedOut.props} />)
-  const trigger = screen.getByRole('button', { name: en.menu })
+  expect(screen.queryByRole('button', { name: en.menu })).toBeNull()
+  const trigger = screen.getByRole('button', { name: en.signIn })
   expect(trigger.querySelector('svg')).toBeTruthy()
-  expect(screen.getByText(en.account)).toBeTruthy()
+  expect(screen.getByText(en.signIn)).toBeTruthy()
   first.unmount()
   const rail = fixture({ wide: false })
   render(<EnterpriseAccountMenu {...globals} {...rail.props} />)
   expect(screen.queryByText('Alice')).toBeNull()
+})
+
+it('offers sign-in only after the first policy read settles as unavailable', () => {
+  const { props } = fixture({ signedIn: false, status: 'loading' })
+  const view = render(<EnterpriseAccountMenu {...globals} {...props} />)
+  expect(screen.queryByRole('button', { name: en.signIn })).toBeNull()
+  view.rerender(<EnterpriseAccountMenu {...globals} {...fixture({ signedIn: false }).props} />)
+  expect(screen.getByRole('button', { name: en.signIn })).toBeTruthy()
+})
+
+it('starts sign-in directly from the sidebar and reports a failed attempt', async () => {
+  vi.useFakeTimers()
+  const { props, signIn } = fixture({ signedIn: false })
+  const view = render(<EnterpriseAccountMenu {...globals} {...props} />)
+  fireEvent.click(screen.getByRole('button', { name: en.signIn }))
+  expect(signIn).toHaveBeenCalledOnce()
+  expect(screen.getByRole('button', { name: en.signIn }).hasAttribute('disabled')).toBe(true)
+  await act(async () => {})
+  expect(screen.getByRole('button', { name: en.signIn }).hasAttribute('disabled')).toBe(false)
+  view.unmount()
+
+  const failed = fixture({ signedIn: false })
+  failed.signIn.mockRejectedValueOnce(new Error('unavailable'))
+  render(<EnterpriseAccountMenu {...globals} {...failed.props} />)
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: en.signIn })) })
+  expect(screen.getByText(en.signInFailed)).toBeTruthy()
+  act(() => { vi.advanceTimersByTime(4000) })
+  expect(screen.queryByText(en.signInFailed)).toBeNull()
 })

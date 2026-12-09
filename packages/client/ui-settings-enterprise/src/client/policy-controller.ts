@@ -245,6 +245,23 @@ export class EnterprisePolicyController {
     })
   }
 
+  /** Forget the signed-in snapshot after the deployment session ends. */
+  reset(): void {
+    this.revision++
+    this.abort?.abort()
+    this.abort = undefined
+    this.state.update((state) => {
+      state.status = 'idle'
+      state.policy = undefined
+      state.compliance = undefined
+      delete state.device
+      state.pluginStates = []
+      state.localUsage = undefined
+      state.failed = false
+      state.refreshing = false
+    })
+  }
+
   /** Abort the in-flight read and ignore its result. */
   dispose(): void {
     this.disposed = true

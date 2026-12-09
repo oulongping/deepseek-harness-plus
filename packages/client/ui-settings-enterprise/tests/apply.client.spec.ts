@@ -5,6 +5,7 @@ import { expect, it, vi } from 'vitest'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
+import type { ModelSignInService } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { apply, inject } from '../src/client/index.ts'
 import type { EnterpriseMarketInjected } from '../src/client/EnterpriseMarketTab.tsx'
 
@@ -42,6 +43,7 @@ it('registers the five enterprise sections, their icons, and the market tab, and
     expect(typeof deployment?.ensure).toBe('function')
     const launcher = slots.entries('settings.launcher')
     expect(launcher).toHaveLength(1)
+    expect(typeof operation(launcher[0]!.inject!(), 'signIn')).toBe('function')
     expect(typeof operation(launcher[0]!.inject!(), 'signOut')).toBe('function')
     const sections = slots.entries('settings.section')
     expect(sections.map(entry => entry.options.id)).toEqual([
@@ -129,6 +131,149 @@ it('delegates reauthentication to the Desktop private-auth bridge', async () => 
     await fiber.dispose()
   } finally {
     delete (globalThis as { dshDesktop?: unknown }).dshDesktop
+    vi.unstubAllGlobals()
+    await ctx.fiber.dispose()
+  }
+})
+
+/** A complete `ready` policy answer for the gate's post-sign-in read. */
+const READY_POLICY = {
+  status: 'ready',
+  policy: {
+    fetchedAt: 1, policyVersion: 'p', identity: {
+      subject: 's', name: 'n', email: '', department: '', team: '', roles: [], instance: 'i',
+    },
+    organization: 'o', models: [], defaultModel: '', reasoningEffort: 'high',
+    clientPolicy: {
+      minVersion: '0.0.0', updateChannel: 'stable', telemetryEnabled: false,
+      allowedPlatforms: [], allowExternalEndpoints: false, diagnosticsUpload: false,
+    },
+    update: null,
+    quota: {
+      monthlyTokens: 0, monthlyCost: 0, usedTokens: 0, usedCost: 0,
+      overLimit: false, overLimitAction: 'WARN', degradeModel: '',
+    },
+    allowCustomModels: false, pluginIndexUrl: null, plugins: [], lastSeenAt: null, updateHistory: [],
+  },
+  compliance: { compliant: true, issues: [], platform: 'darwin', version: '1', minVersion: '0.0.0' },
+  device: { id: 'd', name: 'n', platform: 'darwin', arch: 'arm64' },
+  pluginStates: [],
+  localUsage: { todayTokens: 0, monthTokens: 0, models: [], days: [], lastReportedAt: null },
+}
+
+it('gates model work behind Desktop sign-in and refreshes the policy after it succeeds', async () => {
+  const listeners = new Set<(signedIn: boolean) => void>()
+  const onSettled = vi.fn((listener: (signedIn: boolean) => void) => {
+    listeners.add(listener)
+    return () => { listeners.delete(listener) }
+  })
+  const settle = (signedIn: boolean): void => { for (const listener of [...listeners]) listener(signedIn) }
+  const signedOutListeners = new Set<() => void>()
+  const onSignedOut = vi.fn((listener: () => void) => {
+    signedOutListeners.add(listener)
+    return () => { signedOutListeners.delete(listener) }
+  })
+  const signIn = vi.fn(async () => true)
+  Object.defineProperty(globalThis, 'dshDesktop', {
+    value: { protocolVersion: 1, privateAuth: { signIn, signOut: vi.fn(async () => true), onSettled, onSignedOut } },
+    configurable: true,
+  })
+  const ctx = new Context()
+  try {
+    await ctx.plugin(SlotRegistry).await()
+    ctx.provide('locale', new LocaleRuntime(ctx))
+    new TestRemote(ctx, { pluginManager: { listBundles: vi.fn(async () => ({ ok: true as const, value: [] })) } })
+    const fetchMock = vi.fn(async () => new Response(null, { status: 503 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const slots = ctx.get('slots') as SlotRegistry
+    slots.register({ name: 'root', children: { 'settings.launcher': { kind: 'single', scope: 'root' } } } as never, () => null)
+    const fiber = ctx.plugin({ inject, apply })
+    await fiber.await()
+    const gate = ctx.get('modelSignIn') as ModelSignInService
+    expect(gate.required()).toBe(false)
+    await expect(gate.request()).resolves.toBe(true)
+    expect(signIn).not.toHaveBeenCalled()
+    await ctx.get('enterpriseDeployment')!.ensure()
+    expect(gate.required()).toBe(true)
+
+    const cancelled = gate.request()
+    await vi.waitFor(() => { expect(signIn).toHaveBeenCalledOnce() })
+    settle(false)
+    await expect(cancelled).resolves.toBe(false)
+
+    signIn.mockResolvedValueOnce(false)
+    await expect(gate.request()).resolves.toBe(false)
+
+    signIn.mockResolvedValueOnce(true)
+    const accepted = gate.request()
+    await vi.waitFor(() => { expect(signIn).toHaveBeenCalledTimes(3) })
+    settle(true)
+    await expect(accepted).resolves.toBe(true)
+    expect(onSettled).toHaveBeenCalledTimes(4)
+
+    fetchMock.mockResolvedValueOnce(Response.json(READY_POLICY))
+    await ctx.get('enterpriseDeployment')!.ensure()
+    expect(gate.required()).toBe(false)
+    await expect(gate.request()).resolves.toBe(true)
+
+    // Signing out clears the signed-in snapshot without leaving the workspace.
+    fetchMock.mockResolvedValue(new Response(null, { status: 503 }))
+    for (const listener of [...signedOutListeners]) listener()
+    await vi.waitFor(() => { expect(gate.required()).toBe(true) })
+
+    await fiber.dispose()
+    expect(ctx.get('modelSignIn')).toBeUndefined()
+  } finally {
+    delete (globalThis as { dshDesktop?: unknown }).dshDesktop
+    vi.unstubAllGlobals()
+    await ctx.fiber.dispose()
+  }
+})
+
+it('treats a shell without sign-in events as a browser sign-in', async () => {
+  Object.defineProperty(globalThis, 'dshDesktop', {
+    value: { protocolVersion: 1, privateAuth: { signIn: vi.fn(async () => true), signOut: vi.fn(async () => true) } },
+    configurable: true,
+  })
+  const ctx = new Context()
+  try {
+    await ctx.plugin(SlotRegistry).await()
+    ctx.provide('locale', new LocaleRuntime(ctx))
+    new TestRemote(ctx, { pluginManager: { listBundles: vi.fn(async () => ({ ok: true as const, value: [] })) } })
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 503 })))
+    const slots = ctx.get('slots') as SlotRegistry
+    slots.register({ name: 'root', children: { 'settings.launcher': { kind: 'single', scope: 'root' } } } as never, () => null)
+    const fiber = ctx.plugin({ inject, apply })
+    await fiber.await()
+    const gate = ctx.get('modelSignIn') as ModelSignInService
+    await ctx.get('enterpriseDeployment')!.ensure()
+    expect(gate.required()).toBe(true)
+    await expect(gate.request()).resolves.toBe(false)
+    await fiber.dispose()
+  } finally {
+    delete (globalThis as { dshDesktop?: unknown }).dshDesktop
+    vi.unstubAllGlobals()
+    await ctx.fiber.dispose()
+  }
+})
+
+it('sends a signed-out browser composer to the deployment login route', async () => {
+  const ctx = new Context()
+  try {
+    await ctx.plugin(SlotRegistry).await()
+    ctx.provide('locale', new LocaleRuntime(ctx))
+    new TestRemote(ctx, { pluginManager: { listBundles: vi.fn(async () => ({ ok: true as const, value: [] })) } })
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 503 })))
+    const slots = ctx.get('slots') as SlotRegistry
+    slots.register({ name: 'root', children: { 'settings.launcher': { kind: 'single', scope: 'root' } } } as never, () => null)
+    const fiber = ctx.plugin({ inject, apply })
+    await fiber.await()
+    const gate = ctx.get('modelSignIn') as ModelSignInService
+    await ctx.get('enterpriseDeployment')!.ensure()
+    expect(gate.required()).toBe(true)
+    await expect(gate.request()).resolves.toBe(false)
+    await fiber.dispose()
+  } finally {
     vi.unstubAllGlobals()
     await ctx.fiber.dispose()
   }

@@ -86,6 +86,22 @@ it('exposes private-deployment sign-in controls only to the application document
     [DESKTOP_IPC.privateAuthSignIn],
     [DESKTOP_IPC.privateAuthSignOut],
   ])
+  const listener = vi.fn()
+  const dispose = api.privateAuth.onSettled(listener)
+  const handler = electron.ipcRenderer.on.mock.calls.find(([channel]) => channel === DESKTOP_IPC.privateAuthSettled)?.[1] as
+    (event: unknown, signedIn: boolean) => void
+  handler({}, true)
+  expect(listener).toHaveBeenCalledWith(true)
+  dispose()
+  expect(electron.ipcRenderer.off).toHaveBeenCalledWith(DESKTOP_IPC.privateAuthSettled, handler)
+  const signedOut = vi.fn()
+  const stopSignedOut = api.privateAuth.onSignedOut(signedOut)
+  const signedOutHandler = electron.ipcRenderer.on.mock.calls
+    .find(([channel]) => channel === DESKTOP_IPC.privateAuthSignedOut)?.[1] as () => void
+  signedOutHandler()
+  expect(signedOut).toHaveBeenCalledOnce()
+  stopSignedOut()
+  expect(electron.ipcRenderer.off).toHaveBeenCalledWith(DESKTOP_IPC.privateAuthSignedOut, signedOutHandler)
 })
 
 it.each(['dsh-app://shell/plugin-manager.html', 'dsh-app://other/index.html', 'https://shell/startup.html', 'http://example.com/'])('exposes only the carrier marker to %s', async (url) => {

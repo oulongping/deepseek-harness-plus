@@ -249,6 +249,52 @@ describe('prompt rejection through the assembled composer', () => {
     })
     await runtime.dispose()
   })
+
+  it('holds the first message until deployment sign-in succeeds, then sends it', async () => {
+    const runtime = await SlotTestRuntime.create()
+    const openSession = provideWorkspaceNavigation(runtime)
+    runtime.ctx.provide('configForms', { developerTools: { enabled: createSnapshotStore(true) }, get: () => stubConfigForm().scope } as never)
+    const locale = new LocaleRuntime(runtime.ctx)
+    runtime.ctx.provide('locale', locale)
+    runtime.slots.installLocale(locale)
+    runtime.ctx.provide('shortcuts', { catalog: createSnapshotStore([]) })
+    await runtime.mount({ inject: [...injectMenus], apply: applyMenus }, syncedConfig({ resolutionTimeoutMs: 1000 }))
+    const prompt = vi.fn<ISession['prompt']>(async () => ({
+      ok: false,
+      error: new RemoteError('session/agent-busy', 'prompt rejected before acceptance', { reason: 'busy' }),
+    }))
+    await runtime.sessions.add({
+      id: SID,
+      summary: { title: 'S', displayTitle: 'S', cwd: '/proj' },
+      session: { prompt, loadOlder: vi.fn<ISession['loadOlder']>() },
+    })
+    openSession(SID)
+    await runtime.root.declare(LAYOUT_CHILDREN, AppRoot)
+    await runtime.mount({ inject: [...inject], apply }, syncedConfig({ busyEnter: 'queue', maxConcurrentFileUploads: 2 }))
+    let allowed = true
+    const request = vi.fn(async () => allowed)
+    runtime.ctx.provide('modelSignIn', { required: () => true, request })
+    const view = runtime.renderRoot()
+    const composer = view.container.querySelector<HTMLDivElement>('[data-composer-input]')!
+    const conversation = runtime.ctx.get('conversation') as { input: unknown }
+    const shell = (conversation.input as InputHub).shell(SID)
+
+    act(() => { shell.setDraft('send after sign-in') })
+    fireEvent.keyDown(composer, { key: 'Enter' })
+    await waitFor(() => {
+      expect(request).toHaveBeenCalledOnce()
+      expect(prompt).toHaveBeenCalledOnce()
+    })
+    expect(request.mock.invocationCallOrder[0]!).toBeLessThan(prompt.mock.invocationCallOrder[0]!)
+
+    allowed = false
+    fireEvent.keyDown(composer, { key: 'Enter' })
+    await waitFor(() => { expect(request).toHaveBeenCalledTimes(2) })
+    await waitFor(() => { expect(shell.snapshot.phase).toBe('plain') })
+    expect(prompt).toHaveBeenCalledOnce()
+    expect(shell.snapshot.draft).toBe('send after sign-in')
+    await runtime.dispose()
+  })
 })
 
 describe('title projection across assembled surfaces', () => {

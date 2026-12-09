@@ -513,6 +513,7 @@ async function main(): Promise<void> {
   const applicationUrl = `${SCHEME}://app/`
   let hostUrl: string | undefined
   let hostCookie: string | undefined
+  let desktopCookie: string | undefined
   const browserGuests = new DesktopBrowserGuests(() => hostUrl)
   let injections: readonly unknown[] = []
   let welcomeBackend: DesktopWelcomeBackend | undefined
@@ -595,10 +596,14 @@ async function main(): Promise<void> {
         if (ready.injections === undefined) throw new Error('Desktop Host did not provide boot injections')
         injections = ready.injections
         if (privateAuth !== undefined) {
-          // The enterprise-auth session, not the Desktop secret, admits Host requests.
+          // The Desktop credential admits the local shell before enterprise sign-in. A live
+          // enterprise session replaces it so Host actions run for the signed-in identity.
           const cookies = await session.defaultSession.cookies.get({ url: privateAuth.origin })
-          const cookie = privateAuthCookieHeader(cookies)
-          hostCookie = cookie !== undefined && await validatePrivateAuthSession(privateAuth.origin, cookie) ? cookie : undefined
+          const enterpriseCookie = privateAuthCookieHeader(cookies)
+          hostCookie = enterpriseCookie !== undefined && await validatePrivateAuthSession(privateAuth.origin, enterpriseCookie)
+            ? enterpriseCookie
+            : ready.authenticationCookie
+          desktopCookie = ready.authenticationCookie
           return
         }
         const cookie = ready.authenticationCookie
@@ -1516,6 +1521,10 @@ async function main(): Promise<void> {
     }
   }
   let openingWelcome: Promise<void> | undefined
+  const notifyPrivateAuthSettled = (signedIn: boolean): void => {
+    if (mainWindow === undefined || mainWindow.isDestroyed()) return
+    mainWindow.webContents.send(DESKTOP_IPC.privateAuthSettled, signedIn)
+  }
   const openPrivateAuthWindow = (origin: string): BrowserWindow => {
     const window = new BrowserWindow({
       width: 520,
@@ -1538,6 +1547,17 @@ async function main(): Promise<void> {
         if (isSettled() || isQuitting() || window.isDestroyed()) return
         settled = true
         hostCookie = cookie
+        if (enteredWorkspace) {
+          // The open workspace keeps its document: the replacement credential admits new
+          // requests, and the composer resumes the message its sign-in gate held.
+          notifyPrivateAuthSettled(true)
+          if (!window.isDestroyed()) window.close()
+          if (!isQuitting()) {
+            mainWindow?.show()
+            mainWindow?.focus()
+          }
+          return
+        }
         // The document loaded before sign-in cannot reconnect; navigate again with the session Cookie.
         navigation = undefined
         await enterWorkspace()
@@ -1547,6 +1567,9 @@ async function main(): Promise<void> {
         setTimeout(() => { void settle(attempt + 1) }, 200)
       }
     }
+    window.once('closed', () => {
+      if (!settled && enteredWorkspace && !quitting) notifyPrivateAuthSettled(false)
+    })
     window.webContents.on('did-navigate', (_event, url) => {
       const destination = new URL(url)
       if (destination.origin === origin && (destination.pathname === '/' || destination.pathname === '/index.html')) {
@@ -1571,6 +1594,21 @@ async function main(): Promise<void> {
     })
     return window
   }
+  const privateWorkspaceActive = (): boolean => enteredWorkspace && !quitting && !recovery.active
+  const restorePrivateAuthWorkspace = async (): Promise<void> => {
+    if (privateAuth === undefined || desktopCookie === undefined || !privateWorkspaceActive()) return
+    const cookies = await session.defaultSession.cookies.get({ url: privateAuth.origin })
+    const enterpriseCookie = privateAuthCookieHeader(cookies)
+    const liveEnterprise = enterpriseCookie !== undefined
+      && await validatePrivateAuthSession(privateAuth.origin, enterpriseCookie)
+    if (!privateWorkspaceActive()) return
+    const nextCookie = liveEnterprise ? enterpriseCookie : desktopCookie
+    if (nextCookie === hostCookie) return
+    hostCookie = nextCookie
+    // The existing document holds streams admitted by the previous credential.
+    navigation = undefined
+    await enterWorkspace()
+  }
   const showPrivateAuth = (): Promise<void> => {
     if (quitting || privateAuth === undefined) return Promise.resolve()
     if (welcomeWindow !== undefined && !welcomeWindow.isDestroyed()) {
@@ -1583,33 +1621,25 @@ async function main(): Promise<void> {
       welcomeWindow = window
       window.once('closed', () => {
         if (welcomeWindow === window) welcomeWindow = undefined
-        if (enteredWorkspace || quitting || recovery.active) return
+        if (quitting || recovery.active) return
+        if (enteredWorkspace) {
+          void restorePrivateAuthWorkspace().catch((error: unknown) => { console.error(error) })
+          return
+        }
         if (process.platform === 'darwin') mainWindow?.destroy()
         else app.quit()
       })
-      mainWindow?.hide()
+      if (!enteredWorkspace) mainWindow?.hide()
     }).finally(() => { openingWelcome = undefined })
     return openingWelcome
   }
-  const clearPrivateAuthState = async (clearCookies: boolean): Promise<void> => {
-    hostCookie = undefined
-    enteredWorkspace = false
-    if (!clearCookies || privateAuth === undefined) return
-    const cookies = await session.defaultSession.cookies.get({ url: privateAuth.origin })
-    await Promise.all(cookies.map(cookie =>
-      session.defaultSession.cookies.remove(privateAuth.origin, cookie.name).catch((error: unknown) => {
-        console.warn('desktop private auth: clearing a session cookie failed', error)
-      })))
-  }
-  const reopenPrivateAuth = async (clearCookies: boolean): Promise<boolean> => {
-    if (privateAuth === undefined) return false
-    await clearPrivateAuthState(clearCookies)
-    await showPrivateAuth()
-    return true
-  }
   ipcMain.handle(DESKTOP_IPC.privateAuthSignIn, async (event) => {
     assertMainApplication(event)
-    return reopenPrivateAuth(false)
+    if (privateAuth === undefined) return false
+    // An explicit sign-in from the workspace keeps its Desktop admission so cancelling
+    // OIDC returns to the chat instead of quitting or leaving the document disconnected.
+    await showPrivateAuth()
+    return true
   })
   ipcMain.handle(DESKTOP_IPC.privateAuthSignOut, async (event) => {
     assertMainApplication(event)
@@ -1623,11 +1653,22 @@ async function main(): Promise<void> {
         })
         await response.body?.cancel()
       } catch (error) {
-        // The local cookie clear below still ends the Desktop session when the Host is unreachable.
+        // The local cookie clear below still ends the deployment session when the Host is unreachable.
         console.warn('desktop private auth: sign-out request failed', error)
       }
     }
-    return reopenPrivateAuth(true)
+    // End only the deployment session. The Desktop credential keeps the workspace admitted,
+    // so the sidebar shows its signed-out state instead of opening sign-in.
+    const cookies = await session.defaultSession.cookies.get({ url: privateAuth.origin })
+    await Promise.all(cookies.map(cookie =>
+      session.defaultSession.cookies.remove(privateAuth.origin, cookie.name).catch((error: unknown) => {
+        console.warn('desktop private auth: clearing a session cookie failed', error)
+      })))
+    hostCookie = desktopCookie
+    if (mainWindow !== undefined && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send(DESKTOP_IPC.privateAuthSignedOut)
+    }
+    return true
   })
   const showWelcome = (): Promise<void> => {
     if (quitting) return Promise.resolve()
@@ -1696,13 +1737,9 @@ async function main(): Promise<void> {
     if (privateAuth !== undefined) {
       if (isQuitting() || backend.state.phase !== 'ready') return
       refreshApplicationMenu()
-      if (!enteredWorkspace && hostCookie === undefined) {
-        // A later sign-in must retain its own activation policy instead of replaying startup focus.
-        raiseAfterUpdate = false
-        await showWelcome()
-      } else {
-        await enterWorkspace()
-      }
+      // The desktop credential admits the shell even before enterprise sign-in.
+      // Its account menu starts the deployment OIDC flow when the user asks for it.
+      await enterWorkspace()
       return
     }
     const state = await readWelcomeState()
@@ -1712,13 +1749,9 @@ async function main(): Promise<void> {
     writeDesktopLocaleCache(app.getPath('userData'), locale.id)
     windowsLanguage = locale.id
     refreshApplicationMenu()
-    if (!enteredWorkspace && needsWelcome({ loggedIn: state.loggedIn, hasApiKey: state.hasApiKey })) {
-      // A later login must retain its own activation policy instead of replaying startup focus.
-      raiseAfterUpdate = false
-      await showWelcome()
-    } else {
-      await enterWorkspace()
-    }
+    // First launch opens the workspace without forcing the welcome window. The account
+    // launcher offers sign-in; only a later credential loss interrupts the workspace.
+    await enterWorkspace()
   }
   focusPrimaryWindow = () => {
     if (quitting) return
