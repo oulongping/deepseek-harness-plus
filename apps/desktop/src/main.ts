@@ -1652,6 +1652,21 @@ async function main(): Promise<void> {
           redirect: 'manual',
         })
         await response.body?.cancel()
+        const location = response.headers.get('location')
+        // The Host answers with the issuer's end-session URL when the deployment can end its own
+        // session too; load it through this session's cookie jar before clearing the cookies.
+        if (location !== null) {
+          const endSession = new URL(location, hostUrl)
+          if (endSession.origin === privateAuth.origin) {
+            try {
+              const ended = await session.defaultSession.fetch(endSession.href, { redirect: 'manual' })
+              await ended.body?.cancel()
+            } catch (error) {
+              // The local cookie clear below still signs this Desktop shell out.
+              console.warn('desktop private auth: ending the issuer session failed', error)
+            }
+          }
+        }
       } catch (error) {
         // The local cookie clear below still ends the deployment session when the Host is unreachable.
         console.warn('desktop private auth: sign-out request failed', error)

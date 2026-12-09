@@ -71,8 +71,15 @@ it('registers the five enterprise sections, their icons, and the market tab, and
     await expect(signOut()).rejects.toThrow('403')
     const request = rejected.mock.calls[0]!
     expect(request[0].href).toContain('auth/logout')
-    expect(request[1]).toMatchObject({ method: 'POST', credentials: 'same-origin', redirect: 'manual' })
-    vi.stubGlobal('fetch', vi.fn(async (_input: URL, _init: RequestInit) => new Response(null, { status: 200 })))
+    expect(request[1]).toMatchObject({
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { accept: 'application/json' },
+    })
+    vi.stubGlobal('fetch', vi.fn(async (_input: URL, _init: RequestInit) => new Response(
+      JSON.stringify({ location: '/' }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    )))
     await signOut()
     await signIn()
     await fiber.dispose()

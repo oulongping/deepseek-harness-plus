@@ -103,6 +103,10 @@ Issuer 发布 `/.well-known/openid-configuration`，包含 `issuer`、`authoriza
 6. Host 比对 state Cookie，交换授权码，校验 ID Token，应用 subject 和 instance 绑定，并设置 `__Host-dsh_session`。
 7. Host 重定向到同源返回路径。之后的每个请求、API 调用和 WebSocket upgrade 都读取不透明会话 Cookie。
 
+### 登出
+
+`POST /auth/logout` 清除 Host 会话。issuer 发布 `end_session_endpoint` 时，浏览器继续打开该端点，携带保留的 ID Token 作为 `id_token_hint`、绝对化的 `postLogoutRedirectUri` 作为 `post_logout_redirect_uri`；issuer 自己的浏览器会话随之结束，立即再次访问会回到登录页，而不是静默重新登录。issuer 必须为该客户端注册这个登出后跳回地址。没有该端点时，浏览器直接打开 `postLogoutRedirectUri`，issuer 会话仍然保留。Desktop Shell 提交同一个请求，并在清除部署 Cookie 之前通过自己的 Cookie 存储加载返回的登出端点地址。
+
 ### 配置
 
 ```yaml

@@ -103,6 +103,10 @@ The identity service exposes an authenticated admin API for users, groups, roles
 6. The Host compares the state cookie, exchanges the code, validates the ID token, applies the subject and instance binding, and sets `__Host-dsh_session`.
 7. The Host redirects to the same-origin return path. Every later request, API call, and WebSocket upgrade reads the opaque session cookie.
 
+### Sign-out
+
+`POST /auth/logout` clears the Host session. When the issuer publishes `end_session_endpoint`, the browser continues to that endpoint with the retained ID token as `id_token_hint` and the absolute `postLogoutRedirectUri` as `post_logout_redirect_uri`; the issuer's own browser session ends, so an immediate revisit reaches its sign-in page instead of silently signing back in. The issuer must register that URL as a post-logout redirect for the client. Without the endpoint, the browser opens `postLogoutRedirectUri` directly and the issuer session remains. The Desktop shell submits the same request and loads the returned end-session URL through its own cookie jar before clearing the deployment cookies.
+
 ### Configuration
 
 ```yaml

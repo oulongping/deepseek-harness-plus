@@ -149,6 +149,27 @@ describe('OidcClient', () => {
     await expect(client.discover()).resolves.toBe(first)
   })
 
+  it('builds the issuer end-session URL and reports an issuer without one', async () => {
+    const enabled = await clientFor()
+    enabled.issuer.discoveryBody = discoveryBody(enabled.issuer, {
+      end_session_endpoint: `${enabled.issuer.origin}/logout`,
+    })
+    const url = new URL(String(await enabled.client.endSessionUrl({
+      idTokenHint: 'header.payload.signature',
+      postLogoutRedirectUri: 'http://127.0.0.1:3080/',
+    })))
+    expect(url.origin).toBe(enabled.issuer.origin)
+    expect(url.pathname).toBe('/logout')
+    expect(url.searchParams.get('id_token_hint')).toBe('header.payload.signature')
+    expect(url.searchParams.get('post_logout_redirect_uri')).toBe('http://127.0.0.1:3080/')
+
+    const absent = await clientFor()
+    await expect(absent.client.endSessionUrl({
+      idTokenHint: 'header.payload.signature',
+      postLogoutRedirectUri: 'http://127.0.0.1:3080/',
+    })).resolves.toBeUndefined()
+  })
+
   it('rejects malformed, oversized, and unknown-key tokens', async () => {
     const { issuer, client } = await clientFor()
     await expect(client.verifyIdToken('x'.repeat(17_000), {})).rejects.toMatchObject({ code: 'ID_TOKEN_INVALID' })

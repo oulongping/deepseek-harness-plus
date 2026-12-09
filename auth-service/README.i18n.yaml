@@ -24,8 +24,8 @@
   en: 9256c6b602d74945
   zh: befc8bb7e75f5eb2
 /dsh-authentication-service/management-api:
-  en: cf65320c80ce1481
-  zh: 7627d0cd9490d3d3
+  en: c2fb80f53a076613
+  zh: 2e21ca3173901f27
 /dsh-authentication-service/scim-directory-api:
   en: f9fe92f3ed9d10e9
   zh: d16c2f5f19949563
@@ -33,8 +33,8 @@
   en: 53a25cc58572903a
   zh: 7df97e46108adeda
 /dsh-authentication-service/environment-variables:
-  en: 0dfc4663d0e1872f
-  zh: 10a4b35784bd975f
+  en: 86808bbe503e767f
+  zh: f3d353b80bf3468d
 /dsh-authentication-service/security-notes-and-known-limitations:
   en: 0fed8bbceaaefa23
   zh: e52233b9cc8751e7

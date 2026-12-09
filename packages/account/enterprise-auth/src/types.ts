@@ -101,6 +101,8 @@ export interface EnterpriseSession {
   accessTokenExpiresAt: number
   /** Current rotating refresh token. */
   refreshToken: string | undefined
+  /** Current ID token, retained as the hint that ends the issuer's own session. */
+  idToken: string | undefined
   /** Earliest time the Host should refresh the access token. */
   refreshAt: number
   /** Peer this session speaks for, created on first authenticated request. */

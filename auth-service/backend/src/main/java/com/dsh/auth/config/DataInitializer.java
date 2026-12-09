@@ -112,6 +112,7 @@ public class DataInitializer implements ApplicationRunner {
             .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
             .authorizationGrantType(AuthorizationGrantType.REFRESH_TOKEN)
             .redirectUris(uris -> uris.addAll(properties.dshRedirectUris()))
+            .postLogoutRedirectUris(uris -> uris.addAll(properties.dshPostLogoutRedirectUris()))
             .scope(OidcScopes.OPENID)
             .scope(OidcScopes.PROFILE)
             .scope(OidcScopes.EMAIL)

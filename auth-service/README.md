@@ -201,6 +201,7 @@ The console issues a bearer token under Organization; only its SHA-256 hash is s
 | `AUTH_ADMIN_EMAIL` | `admin@example.com` | Administrator email |
 | `DSH_OIDC_CLIENT_SECRET` | `change-me-dsh-secret` | `dsh-web` client secret |
 | `DSH_OIDC_REDIRECT_URIS` | `http://localhost:8787/auth/callback` | DSH Host callback allowlist, comma-separated |
+| `DSH_OIDC_POST_LOGOUT_REDIRECT_URIS` | origin root of each `DSH_OIDC_REDIRECT_URIS` entry | DSH Host post-logout allowlist, comma-separated |
 | `ADMIN_OIDC_REDIRECT_URIS` | `http://localhost:5173/callback,http://localhost:5173/login` | Admin callback and logout allowlist |
 | `ADMIN_CONSOLE_ORIGINS` | `http://localhost:5173` | Admin console CORS origins |
 | `AUTH_COOKIE_SECURE` | `false` | Set to `true` for HTTPS deployments |

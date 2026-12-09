@@ -49,13 +49,15 @@ function text(res: ServerResponse, status: number, body: string, cookies?: reado
   res.end(body)
 }
 
-/** Write one JSON response. */
-function json(res: ServerResponse, status: number, value: unknown): void {
-  res.writeHead(status, {
+/** Write one JSON response, optionally setting cookies. */
+function json(res: ServerResponse, status: number, value: unknown, cookies?: readonly string[]): void {
+  const headers: Record<string, string | string[]> = {
     'cache-control': 'no-store',
     'content-type': 'application/json; charset=utf-8',
     'referrer-policy': 'no-referrer',
-  })
+  }
+  if (cookies !== undefined && cookies.length > 0) headers['set-cookie'] = [...cookies]
+  res.writeHead(status, headers)
   res.end(JSON.stringify(value))
 }
 
@@ -69,6 +71,12 @@ function redirect(res: ServerResponse, location: string, cookies?: readonly stri
   if (cookies !== undefined && cookies.length > 0) headers['set-cookie'] = [...cookies]
   res.writeHead(302, headers)
   res.end()
+}
+
+/** Whether the caller accepts a JSON answer carrying the browser destination instead of a redirect. */
+function acceptsJson(req: IncomingMessage): boolean {
+  const accept = req.headers.accept
+  return typeof accept === 'string' && accept.includes('application/json')
 }
 
 /** Same-origin path a post-login redirect may open, never another authority or auth endpoint. */
@@ -186,7 +194,7 @@ async function handleCallback(options: RouteOptions, req: IncomingMessage, res: 
   ])
 }
 
-/** Remove the local session and the issuer's refresh token. */
+/** Remove the local session and, when the issuer supports it, the issuer's own session. */
 async function handleLogout(options: RouteOptions, req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (req.method !== 'POST') {
     text(res, 405, 'Use POST to sign out.\n')
@@ -200,6 +208,7 @@ async function handleLogout(options: RouteOptions, req: IncomingMessage, res: Se
     return
   }
   const session = options.sessions.fromRequest({ headers: req.headers })
+  let location = options.config.postLogoutRedirectUri
   if (session !== undefined) {
     if (session.refreshToken !== undefined) {
       try {
@@ -215,11 +224,27 @@ async function handleLogout(options: RouteOptions, req: IncomingMessage, res: Se
     } catch (error) {
       options.ctx.logger.warn('enterprise-auth: clearing the inference credential failed', error)
     }
+    if (session.idToken !== undefined) {
+      try {
+        const endSession = await options.oidc.endSessionUrl({
+          idTokenHint: session.idToken,
+          postLogoutRedirectUri: new URL(options.config.postLogoutRedirectUri, options.config.authority).href,
+        })
+        if (endSession !== undefined) location = endSession
+      } catch (error) {
+        // Leaving this Host still succeeds; an unreachable issuer keeps its own session.
+        report(options, 'logout', error)
+      }
+    }
   }
-  redirect(res, options.config.postLogoutRedirectUri, [
-    options.sessions.clearSessionCookie(),
-    options.sessions.clearPendingCookie(),
-  ])
+  const cookies = [options.sessions.clearSessionCookie(), options.sessions.clearPendingCookie()]
+  if (acceptsJson(req)) {
+    // A fetch that handles redirects manually cannot read the Location header, so the
+    // destination travels in the body and the caller navigates to it itself.
+    json(res, 200, { location }, cookies)
+    return
+  }
+  redirect(res, location, cookies)
 }
 
 /** Report the current user without returning any token. */

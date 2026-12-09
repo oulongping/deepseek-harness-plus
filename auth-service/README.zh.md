@@ -201,6 +201,7 @@ npm run dev
 | `AUTH_ADMIN_EMAIL` | `admin@example.com` | 管理员邮箱 |
 | `DSH_OIDC_CLIENT_SECRET` | `change-me-dsh-secret` | `dsh-web` 客户端密钥 |
 | `DSH_OIDC_REDIRECT_URIS` | `http://localhost:8787/auth/callback` | DSH Host 回调白名单，逗号分隔 |
+| `DSH_OIDC_POST_LOGOUT_REDIRECT_URIS` | 每个 `DSH_OIDC_REDIRECT_URIS` 的源根地址 | DSH Host 登出后跳回的白名单，逗号分隔 |
 | `ADMIN_OIDC_REDIRECT_URIS` | `http://localhost:5173/callback,http://localhost:5173/login` | 管理端回调与登出白名单 |
 | `ADMIN_CONSOLE_ORIGINS` | `http://localhost:5173` | 管理端 CORS 来源 |
 | `AUTH_COOKIE_SECURE` | `false` | HTTPS 部署时设为 `true` |

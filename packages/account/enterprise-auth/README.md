@@ -66,7 +66,7 @@ Each DSH Host serves one user. The deployment binds the Host to an expected subj
 | `jwksMaxAgeMs` | `600000` | Signing-key cache lifetime. |
 | `allowLoopbackHttp` | `false` | Permit HTTP for loopback development issuers and callbacks. |
 | `inferenceCredential` | unset | Credential reference that receives the current access token. |
-| `postLogoutRedirectUri` | `/` | Same-origin URL opened after local logout. |
+| `postLogoutRedirectUri` | `/` | Same-origin URL opened after local logout, and registered with the issuer as the post-logout destination. |
 
 ### Replace the default sign-in providers
 
@@ -87,6 +87,8 @@ Point the model route at the private gateway and use the credential this plugin 
 `GET /auth/login` creates a random state, nonce, and PKCE verifier, stores the pending request in Host memory, sets the state cookie, and redirects to the issuer's authorization endpoint. The callback compares the state cookie, exchanges the code with the verifier and client secret, validates the ID token by signature, issuer, audience, lifetime, and nonce, applies the subject and instance binding, and sets the session cookie before redirecting to the same-origin return path.
 
 The connection provider reads the session cookie on every required request and returns that session's owner Peer. The first authenticated request creates the Peer; sign-out, expiry, or the Host unloading disposes it. A request listener refreshes the access token shortly before expiry and retries later after a transient issuer failure. `/auth/me` returns `sub`, `email`, `name`, and the session expiry without any token.
+
+`POST /auth/logout` clears the Host session. When the issuer publishes an `end_session_endpoint`, the browser then opens it with the retained ID token as `id_token_hint` and `postLogoutRedirectUri` as `post_logout_redirect_uri`, so the issuer's own browser session ends as well and the next visit shows its sign-in page again; without that endpoint the browser goes to `postLogoutRedirectUri` directly. The issuer must register the absolute form of that URL for post-logout redirects. A caller that sends `Accept: application/json` receives `{ "location": … }` instead of a redirect, because a fetch that handles redirects manually cannot read the target.
 
 Host plugins may inject the `enterpriseSessions` service to read the most recently issued live browser session: `issuer` is the normalized issuer identifier, and `latest()` returns `subject`, `name`, `email`, `accessToken`, and `expiresAt`, or `undefined` when nobody is signed in. The service is for trusted same-process Host plugins only; its access token must never reach logs, configuration files, or browser state.
 

@@ -50,6 +50,7 @@ auth:
   admin-email: ${AUTH_ADMIN_EMAIL:admin@example.com}
   dsh-client-secret: ${DSH_OIDC_CLIENT_SECRET:change-me-dsh-secret}
   dsh-redirect-uris: ${DSH_OIDC_REDIRECT_URIS:http://localhost:8787/auth/callback}
+  dsh-post-logout-redirect-uris: ${DSH_OIDC_POST_LOGOUT_REDIRECT_URIS:}
   admin-client-redirect-uris: ${ADMIN_OIDC_REDIRECT_URIS:http://localhost:5173/callback,http://localhost:5173/login}
   admin-console-origins: ${ADMIN_CONSOLE_ORIGINS:http://localhost:5173}
   access-token-ttl: ${AUTH_ACCESS_TOKEN_TTL:PT15M}

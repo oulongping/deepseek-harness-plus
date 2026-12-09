@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.3/enterprise-signout-issuer-session/guide.md
+/:
+  en: abcd63fa6d0f5fa5
+  zh: 3ed46fb55a8b1192
+/deployment-sign-out-ends-the-issuer-session:
+  en: db35d930c4b8863a
+  zh: eb09b1e95ae81bac
+/deployment-sign-out-ends-the-issuer-session/change:
+  en: 8ef77fbfd5cb300d
+  zh: db9a45cce982b449
+/deployment-sign-out-ends-the-issuer-session/migration:
+  en: e0645a8baad8af79
+  zh: 32f606bc7aafc261

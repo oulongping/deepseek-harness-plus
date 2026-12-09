@@ -46,6 +46,7 @@ interface RequestOptions {
   readonly cookie?: string | undefined
   readonly origin?: string | undefined
   readonly site?: string | undefined
+  readonly accept?: string | undefined
 }
 
 /** Request with a fixed Host header. */
@@ -58,6 +59,7 @@ function request(url: string, options: RequestOptions = {}): IncomingMessage {
       ...(options.cookie === undefined ? {} : { cookie: options.cookie }),
       ...(options.origin === undefined ? {} : { origin: options.origin }),
       ...(options.site === undefined ? {} : { 'sec-fetch-site': options.site }),
+      ...(options.accept === undefined ? {} : { accept: options.accept }),
     },
     socket: { destroyed: false },
   } as IncomingMessage
@@ -295,6 +297,44 @@ describe('enterprise-auth plugin', () => {
     expect(logout.state.headers.location).toBe('/')
     expect(providers[0]?.authenticate({ headers: { host: '127.0.0.1:3080', cookie: session } })).toBeUndefined()
     await vi.waitFor(() => { expect(peer.signal.aborted).toBe(true) })
+  })
+
+  it('ends the issuer session through its end-session endpoint', async () => {
+    const result = await mounted()
+    result.issuer.includeEndSession = true
+    const session = await signIn(result)
+    const logout = response()
+    await route(result.routes, '/auth/logout', request('/auth/logout', {
+      method: 'POST',
+      cookie: session,
+      origin: 'http://127.0.0.1:3080',
+    }), logout.res)
+    expect(logout.state.status).toBe(302)
+    const location = new URL(String(logout.state.headers.location))
+    expect(location.origin).toBe(result.issuer.origin)
+    expect(location.pathname).toBe('/logout')
+    expect(location.searchParams.get('id_token_hint')).toMatch(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/u)
+    expect(location.searchParams.get('post_logout_redirect_uri')).toBe('http://127.0.0.1:3080/')
+    expect(cookieFrom(logout.state, 'dsh_session')).toBe('dsh_session=')
+    expect(result.providers[0]?.authenticate({ headers: { host: '127.0.0.1:3080', cookie: session } })).toBeUndefined()
+  })
+
+  it('answers a JSON sign-out caller with the browser destination', async () => {
+    const result = await mounted()
+    result.issuer.includeEndSession = true
+    const session = await signIn(result)
+    const logout = response()
+    await route(result.routes, '/auth/logout', request('/auth/logout', {
+      method: 'POST',
+      cookie: session,
+      origin: 'http://127.0.0.1:3080',
+      accept: 'application/json',
+    }), logout.res)
+    expect(logout.state.status).toBe(200)
+    const answer = JSON.parse(logout.state.body ?? '{}') as { location?: string }
+    expect(answer.location).toBeDefined()
+    expect(new URL(String(answer.location)).origin).toBe(result.issuer.origin)
+    expect(cookieFrom(logout.state, 'dsh_session')).toBe('dsh_session=')
   })
 
   it('refuses a cross-origin sign-out', async () => {

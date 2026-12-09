@@ -214,17 +214,23 @@ export function apply(ctx: Context): void {
   }
   const signOut = async (): Promise<void> => {
     if (desktopAuth !== undefined && await desktopAuth.signOut()) return
+    // The Host answers with the browser destination because a fetch that handles
+    // redirects manually cannot read the Location header.
     const response = await fetch(new URL('auth/logout', document.baseURI), {
       method: 'POST',
       credentials: 'same-origin',
-      redirect: 'manual',
+      headers: { accept: 'application/json' },
     })
-    if (response.ok || response.status === 0) {
-      window.location.assign(new URL('/', document.baseURI).href)
-      return
+    if (!response.ok) {
+      await response.body?.cancel()
+      throw new Error(`ui-settings-enterprise: sign-out failed with HTTP ${String(response.status)}`)
     }
-    await response.body?.cancel()
-    throw new Error(`ui-settings-enterprise: sign-out failed with HTTP ${String(response.status)}`)
+    const answer: unknown = await response.json()
+    const location = typeof answer === 'object' && answer !== null && 'location' in answer
+      && typeof answer.location === 'string' && answer.location.length > 0
+      ? answer.location
+      : '/'
+    window.location.assign(new URL(location, document.baseURI).href)
   }
   const operations = (view: EnterpriseSettingsView): EnterpriseSectionInjected => ({
     hooks: { policy: controller.state },

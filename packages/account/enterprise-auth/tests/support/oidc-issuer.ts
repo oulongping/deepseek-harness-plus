@@ -30,6 +30,7 @@ export class MockIssuer {
   omitKid = false
   claims: MockClaims = { sub: 'user-1' }
   includeIdToken = true
+  includeEndSession = false
   omitSub = false
   revokedRefreshToken = 'revoked-refresh'
   discoveryStatus = 200
@@ -139,6 +140,7 @@ export class MockIssuer {
         jwks_uri: `${this.origin}/jwks`,
         userinfo_endpoint: `${this.origin}/userinfo`,
         revocation_endpoint: `${this.origin}/revoke`,
+        ...(this.includeEndSession ? { end_session_endpoint: `${this.origin}/logout` } : {}),
         id_token_signing_alg_values_supported: [this.algorithm],
       })
       return

@@ -365,6 +365,24 @@ export class OidcClient {
     }
   }
 
+  /**
+   * Build the browser URL that ends the issuer's own session.
+   * @param input - ID token identifying the issuer session, and the registered post-logout destination.
+   * @returns the absolute end-session URL, or undefined when the issuer publishes no logout endpoint.
+   * @throws {EnterpriseAuthError} `DISCOVERY_FAILED` when discovery is unavailable.
+   */
+  async endSessionUrl(input: {
+    readonly idTokenHint: string
+    readonly postLogoutRedirectUri: string
+  }): Promise<string | undefined> {
+    const discovery = await this.discover()
+    if (discovery.endSessionEndpoint === undefined) return undefined
+    const url = new URL(discovery.endSessionEndpoint)
+    url.searchParams.set('id_token_hint', input.idTokenHint)
+    url.searchParams.set('post_logout_redirect_uri', input.postLogoutRedirectUri)
+    return url.href
+  }
+
   /** Load and validate one discovery document. */
   private async loadDiscovery(): Promise<OidcDiscovery> {
     const response = await this.request(

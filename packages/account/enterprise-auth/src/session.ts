@@ -202,6 +202,7 @@ export class SessionStore {
       accessToken: tokens.accessToken,
       accessTokenExpiresAt,
       refreshToken: tokens.refreshToken,
+      idToken: tokens.idToken,
       refreshAt,
       peer: undefined,
       refreshing: undefined,
@@ -257,6 +258,7 @@ export class SessionStore {
     session.accessToken = tokens.accessToken
     session.accessTokenExpiresAt = now + (tokens.expiresIn ?? 600) * 1000
     session.refreshToken = tokens.refreshToken ?? session.refreshToken
+    session.idToken = tokens.idToken ?? session.idToken
     session.refreshAt = session.refreshToken === undefined
       ? session.accessTokenExpiresAt
       : Math.max(now + 30_000, session.accessTokenExpiresAt - 60_000)

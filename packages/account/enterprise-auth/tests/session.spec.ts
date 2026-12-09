@@ -91,12 +91,15 @@ describe('SessionStore', () => {
 
   it('applies refreshed tokens and keeps a missing refresh token', () => {
     const { sessions, advance } = store()
-    const session = sessions.createSession(claims, tokens())
+    const session = sessions.createSession(claims, { ...tokens(), idToken: 'id-1' })
     advance(30_000)
     sessions.applyTokens(session, { ...tokens('access-2'), refreshToken: undefined })
     expect(session.accessToken).toBe('access-2')
     expect(session.refreshToken).toBe('refresh-1')
+    expect(session.idToken).toBe('id-1')
     expect(session.refreshAt).toBeGreaterThan(sessions.nowMs())
+    sessions.applyTokens(session, { ...tokens('access-3'), idToken: 'id-2' })
+    expect(session.idToken).toBe('id-2')
   })
 
   it('serializes cookie clearing and pending cookies', () => {

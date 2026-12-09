@@ -123,6 +123,36 @@ class OidcFlowIntegrationTest {
     assertThat(replay.getResponse().getStatus()).isEqualTo(400);
   }
 
+  /** Ends the issuer session and returns the browser to the registered post-logout URL. */
+  @Test
+  void endsIssuerSessionAtTheRegisteredPostLogoutUri() throws Exception {
+    String username = "dsh-logout";
+    String password = "Secret123!";
+    createUser(username, password, "dsh:instance-logout", Set.of("USER"), "Logout");
+
+    MockHttpSession session = login(username, password);
+    String verifier = randomVerifier();
+    String code =
+        authorize(
+            session,
+            "dsh-web",
+            DSH_REDIRECT_URI,
+            "openid profile email",
+            "state-logout",
+            "nonce-logout",
+            s256(verifier));
+    JsonNode tokens = exchangeCode("dsh-web", "test-client-secret", code, DSH_REDIRECT_URI, verifier);
+
+    mockMvc
+        .perform(
+            get("/connect/logout")
+                .queryParam("id_token_hint", tokens.get("id_token").asText())
+                .queryParam("post_logout_redirect_uri", "http://127.0.0.1:8787/")
+                .session(session))
+        .andExpect(status().is3xxRedirection())
+        .andExpect(header().string(HttpHeaders.LOCATION, "http://127.0.0.1:8787/"));
+  }
+
   /** Verifies the public admin-console flow, role gate, CORS, and account creation. */
   @Test
   void adminConsoleCanReadAndMutateAccounts() throws Exception {

@@ -66,7 +66,7 @@ kind: "package-reference"
 | `jwksMaxAgeMs` | `600000` | 签名密钥缓存生命周期。 |
 | `allowLoopbackHttp` | `false` | 允许回环开发 issuer 和回调使用 HTTP。 |
 | `inferenceCredential` | 未设置 | 接收当前访问令牌的凭据引用。 |
-| `postLogoutRedirectUri` | `/` | 本地登出后打开的同源 URL。 |
+| `postLogoutRedirectUri` | `/` | 本地登出后打开的同源 URL，同时作为登出后跳回地址注册到 issuer。 |
 
 ### 替换默认登录提供方
 
@@ -87,6 +87,8 @@ kind: "package-reference"
 `GET /auth/login` 生成随机 state、nonce 和 PKCE verifier，把待处理请求存入 Host 内存，设置 state Cookie，并跳转到 issuer 的授权端点。回调会比对 state Cookie，携带 verifier 和 client secret 交换授权码，按签名、issuer、audience、生命周期和 nonce 校验 ID Token，应用 subject 和 instance 绑定，设置会话 Cookie，然后跳转到同源返回路径。
 
 连接提供方在每个 required 请求上读取会话 Cookie，并返回该会话的 owner Peer。首个已认证请求创建 Peer；登出、过期或 Host 卸载会销毁它。请求监听器会在访问令牌过期前刷新，并在 issuer 暂时失败后稍后重试。`/auth/me` 返回 `sub`、`email`、`name` 和会话过期时间，不返回任何令牌。
+
+`POST /auth/logout` 清除 Host 会话。issuer 发布 `end_session_endpoint` 时，浏览器随后携带保留的 ID Token 作为 `id_token_hint`、`postLogoutRedirectUri` 作为 `post_logout_redirect_uri` 打开该端点，issuer 自己的浏览器会话一并结束，再次访问会回到它的登录页；没有该端点时直接跳转到 `postLogoutRedirectUri`。issuer 必须把该 URL 的绝对形式注册为登出后跳回地址。发送 `Accept: application/json` 的调用方会收到 `{ "location": … }` 而不是重定向，因为手动处理重定向的 fetch 读不到目标地址。
 
 Host 插件可通过注入 `enterpriseSessions` 服务读取最近一次签发且仍有效的浏览器会话：`issuer` 是规范化后的 issuer 标识，`latest()` 返回 `subject`、`name`、`email`、`accessToken` 和 `expiresAt`，无人登录时返回 `undefined`。该服务只面向同进程内受信任的 Host 插件；访问令牌不得写入日志、配置文件或浏览器状态。
 

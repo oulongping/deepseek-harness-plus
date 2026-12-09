@@ -41,6 +41,9 @@
 /enterprise-authentication/dsh-integration/login-flow:
   en: 6133d0e1842571d8
   zh: ef995d244462627b
+/enterprise-authentication/dsh-integration/sign-out:
+  en: 3d0f1bd577bfebdf
+  zh: 9a82e6d43e5ba41d
 /enterprise-authentication/dsh-integration/configuration:
   en: f7c02dfc289106eb
   zh: 96e908b45307111f
