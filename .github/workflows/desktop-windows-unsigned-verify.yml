@@ -1,0 +1,60 @@
+name: Verify Desktop · Windows · unsigned
+
+on:
+  push:
+    branches: [verify/windows-unsigned]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 180
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      DSH_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Enable long paths
+        run: git config --system core.longpaths true
+      - uses: pnpm/action-setup@v5.0.0
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: '24.22.3'
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Write local packaging configuration
+        run: |
+          @'
+          DSH_DESKTOP_APP_ID=com.deepseek.dsh
+          DSH_DESKTOP_AUTO_UPDATE_ENV=test
+          DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN=https://example.com
+          DSH_DESKTOP_MANDATORY_UPDATE_CONFIG='{"allowedAuthOrigins":["https://example.com"]}'
+          DSH_DESKTOP_WINDOWS_COMPRESSION_LEVEL=3
+          '@ | Set-Content -Encoding utf8 apps/desktop/.env.windows
+      - name: Check packaging configuration and toolchain
+        run: pnpm run package:desktop:win:x64:unsigned --check
+      - name: Build unsigned installer
+        run: pnpm run package:desktop:win:x64:unsigned
+      - name: Upload installer
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: dsh-desktop-win-x64-unsigned
+          path: apps/desktop/.desktop-build/targets/win-x64/unsigned-artifacts/**
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload packaging logs
+        if: always()
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: dsh-desktop-win-x64-unsigned-logs
+          path: apps/desktop/.desktop-build/packaging-runs/
+          if-no-files-found: warn
+          retention-days: 7
