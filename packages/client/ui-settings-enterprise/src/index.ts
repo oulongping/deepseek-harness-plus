@@ -9,6 +9,7 @@ import Schema from '@deepseek-ai/schemastery'
 import type {} from '@deepseek-ai/dsh-credentials'
 import type {} from '@deepseek-ai/dsh-enterprise-auth'
 import type {} from '@deepseek-ai/dsh-host-webserver'
+import { APP_IDENTITY } from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-plugin-manager'
 import type {} from '@deepseek-ai/dsh-plugin-market'
 import type {} from '@deepseek-ai/dsh-session'
@@ -39,7 +40,11 @@ export interface Config {
   requestTimeoutMs: number
   /** Whether a successful read adds the deployment's plugin index to the Host plugin market. */
   publishPluginIndex: boolean
-  /** Running client version reported in heartbeats; empty when the launcher provides none. */
+  /**
+   * Running client version reported in heartbeats; empty when the launcher provides none,
+   * and then this harness release's own version is reported. The client policy treats an
+   * unknown version as below any declared minimum.
+   */
   clientVersion: string
 }
 
@@ -60,6 +65,16 @@ export const inject = ['enterpriseSessions', 'webServer']
 const POLICY_PATH = '/api/enterprise/policy'
 /** Browser route accepting one installed plugin package for administrator review. */
 const SUBMISSION_PATH = '/api/enterprise/plugin-submissions'
+
+/**
+ * Running client version reported to the deployment.
+ * @param configured - launcher-provided version, empty when the launcher supplies none.
+ * @returns the configured version, or this harness release's own version.
+ */
+export function resolveClientVersion(configured: string): string {
+  const value = configured.trim()
+  return value.length === 0 ? APP_IDENTITY.version : value
+}
 
 /** @param body - JSON answer body. @param status - HTTP status. @returns the JSON response. */
 function json(body: unknown, status: number): Response {
@@ -119,7 +134,7 @@ export function apply(ctx: Context, config: Config): void {
       ? undefined
       : { listIndexes: () => service.listIndexes(), setIndexes: urls => service.setIndexes(urls) }
   })()
-  const environment = hostDeviceEnvironment(config.clientVersion)
+  const environment = hostDeviceEnvironment(resolveClientVersion(config.clientVersion))
   const identity = new DeviceIdentity(ctx.get('credentials'))
   const policies = new EnterprisePolicySync({
     sessions: ctx.enterpriseSessions,
