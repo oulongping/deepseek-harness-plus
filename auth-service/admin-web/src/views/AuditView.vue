@@ -103,7 +103,7 @@ function actionTone(action: string): string {
     action === 'SESSIONS_REVOKED' ||
     action === 'QUOTA_UPDATED'
   ) {
-    return 'tag-warn'
+    return 'badge-warn'
   }
   if (
     action === 'ENTERPRISE_CONFIG_UPDATED' ||
@@ -112,7 +112,7 @@ function actionTone(action: string): string {
     action.startsWith('ORG_') ||
     action.startsWith('PLUGIN_')
   ) {
-    return 'tag-info'
+    return 'badge-info'
   }
   return ''
 }
@@ -142,37 +142,45 @@ onMounted(load)
 </script>
 
 <template>
-  <section>
+  <section class="page">
     <div class="page-head">
       <div>
         <h1 class="page-title">审计日志</h1>
         <p class="page-sub">登录、权限变更、配置下发、插件安装与数据导出均记录在案。</p>
       </div>
       <div class="page-actions">
-        <button type="button" class="btn" @click="downloadExport">导出</button>
+        <button type="button" class="btn" @click="downloadExport">
+          <svg viewBox="0 0 24 24"><use href="#i-download" /></svg>
+          导出
+        </button>
         <RouterLink to="/settings" class="btn">保留策略</RouterLink>
       </div>
     </div>
 
     <div v-if="error" class="alert alert-error" role="alert">{{ error }}</div>
 
-    <div class="filter-bar audit-filters">
-      <input v-model="query" placeholder="搜索操作人 / 对象 / IP / 详情"
-        aria-label="搜索审计日志" @keyup.enter="applyFilters" />
-      <select v-model="action" aria-label="动作类型" @change="applyFilters">
-        <option value="">全部动作</option>
-        <option v-for="name in actions" :key="name" :value="name">{{ ACTION_LABELS[name] }}</option>
-      </select>
-      <select v-model="outcome" aria-label="结果" @change="applyFilters">
-        <option value="">全部结果</option>
-        <option value="SUCCESS">成功</option>
-        <option value="FAILURE">失败</option>
-      </select>
-      <button type="button" class="btn btn-sm" @click="resetFilters">重置</button>
-      <span class="filter-count">共 {{ total }} 条</span>
-    </div>
+    <article class="card">
+      <div class="filter-bar">
+        <input
+          v-model="query"
+          class="input search"
+          placeholder="搜索操作人 / 对象 / IP / 详情"
+          aria-label="搜索审计日志"
+          @keyup.enter="applyFilters"
+        >
+        <select v-model="action" class="select" aria-label="动作类型" @change="applyFilters">
+          <option value="">全部动作</option>
+          <option v-for="name in actions" :key="name" :value="name">{{ ACTION_LABELS[name] }}</option>
+        </select>
+        <select v-model="outcome" class="select" aria-label="结果" @change="applyFilters">
+          <option value="">全部结果</option>
+          <option value="SUCCESS">成功</option>
+          <option value="FAILURE">失败</option>
+        </select>
+        <button type="button" class="btn btn-sm" @click="resetFilters">重置</button>
+        <span class="filter-count">共 {{ total }} 条</span>
+      </div>
 
-    <div class="panel">
       <div class="table-wrap">
         <table v-table-labels class="audit-table">
           <thead>
@@ -188,27 +196,41 @@ onMounted(load)
           </thead>
           <tbody>
             <tr v-if="loading">
-              <td colspan="7" class="empty">加载中…</td>
+              <td colspan="7">
+                <div class="loading-row"><span class="spinner" aria-hidden="true"></span>加载中…</div>
+              </td>
             </tr>
             <tr v-else-if="items.length === 0">
-              <td colspan="7" class="empty">暂无审计记录</td>
+              <td colspan="7">
+                <div class="empty">
+                  <span class="empty-icon">
+                    <svg viewBox="0 0 24 24"><use href="#i-file" /></svg>
+                  </span>
+                  <span class="empty-title">暂无审计记录</span>
+                  <span class="empty-sub">调整筛选条件，或等待新的操作写入日志。</span>
+                </div>
+              </td>
             </tr>
             <tr v-for="entry in items" :key="entry.id">
-              <td class="cell-muted nowrap cell-main">{{ formatTime(entry.createdAt) }}</td>
+              <td class="cell-mono nowrap">{{ formatTime(entry.createdAt) }}</td>
               <td class="break-text">{{ entry.actor }}</td>
               <td>
-                <span class="tag" :class="actionTone(entry.action)">{{ actionLabel(entry.action) }}</span>
+                <span class="badge" :class="actionTone(entry.action)">{{ actionLabel(entry.action) }}</span>
               </td>
-              <td class="target-cell">
-                <div class="cell-mono break-text">{{ entry.targetId ?? '—' }}</div>
-                <div v-if="entry.targetType" class="cell-muted break-text">{{ entry.targetType }}</div>
+              <td class="cell-mono target-cell">
+                <div class="cell-stack">
+                  <span class="break-text">{{ entry.targetId ?? '—' }}</span>
+                  <span v-if="entry.targetType" class="cell-sub break-text">{{ entry.targetType }}</span>
+                </div>
               </td>
               <td class="cell-mono break-text">{{ entry.ipAddress ?? '—' }}</td>
               <td>
                 <span
-                  class="tag"
-                  :class="entry.outcome === 'SUCCESS' ? 'tag-ok' : 'tag-bad'"
-                >{{ entry.outcome === 'SUCCESS' ? '成功' : '失败' }}</span>
+                  class="badge"
+                  :class="entry.outcome === 'SUCCESS' ? 'badge-ok' : 'badge-bad'"
+                >
+                  <span class="dot"></span>{{ entry.outcome === 'SUCCESS' ? '成功' : '失败' }}
+                </span>
               </td>
               <td class="cell-muted audit-detail-cell">
                 <div class="audit-detail">{{ entry.detail ?? '—' }}</div>
@@ -234,23 +256,11 @@ onMounted(load)
           </button>
         </div>
       </div>
-    </div>
+    </article>
   </section>
 </template>
 
 <style scoped>
-.nowrap {
-  white-space: nowrap;
-}
-
-.audit-filters select {
-  flex: 1 1 150px;
-}
-
-.audit-filters .btn {
-  min-height: 33px;
-}
-
 .audit-table {
   min-width: 1000px;
   table-layout: fixed;
@@ -280,10 +290,9 @@ onMounted(load)
   width: 76px;
 }
 
-.break-text,
-.audit-detail {
-  min-width: 0;
-  overflow-wrap: anywhere;
+.audit-table .badge {
+  max-width: 100%;
+  overflow: hidden;
 }
 
 .target-cell,
@@ -294,13 +303,8 @@ onMounted(load)
 .audit-detail {
   max-width: 360px;
   line-height: 1.55;
-  white-space: normal;
-}
-
-.audit-table .tag {
-  max-width: 100%;
-  white-space: normal;
   overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 @media (max-width: 1100px) {
@@ -309,32 +313,8 @@ onMounted(load)
     table-layout: auto;
   }
 
-  .audit-table.data-table td.cell-main {
-    display: block;
-  }
-
-  .audit-table.data-table td.audit-detail-cell:last-child::before {
-    display: block;
-  }
-
   .audit-detail {
     max-width: 100%;
-  }
-}
-
-@media (max-width: 760px) {
-  .audit-filters select {
-    flex: 1 1 calc(50% - 8px);
-    min-width: 0;
-  }
-
-  .audit-filters .btn {
-    flex: 1 1 80px;
-    min-height: 38px;
-  }
-
-  .audit-table .nowrap {
-    white-space: normal;
   }
 }
 </style>

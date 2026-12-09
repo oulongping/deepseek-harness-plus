@@ -2,7 +2,7 @@ import { createApp, type Directive } from 'vue'
 import App from './App.vue'
 import router from './router'
 import './styles.css'
-import './enterprise.css'
+import './console.css'
 
 function applyTableLabels(table: HTMLTableElement): void {
   table.classList.add('data-table', 'responsive-cards')

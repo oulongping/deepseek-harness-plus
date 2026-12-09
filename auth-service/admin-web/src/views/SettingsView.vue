@@ -93,10 +93,10 @@ function licenseLabel(value: string): string {
 }
 
 function licenseTone(value: string): string {
-  if (value === 'VALID') return 'tag-ok'
-  if (value === 'WARNING') return 'tag-warn'
-  if (value === 'UNLICENSED') return 'tag'
-  return 'tag-bad'
+  if (value === 'VALID') return 'badge-ok'
+  if (value === 'WARNING') return 'badge-warn'
+  if (value === 'UNLICENSED') return 'badge-outline'
+  return 'badge-bad'
 }
 
 function licensePercent(): number {
@@ -108,7 +108,7 @@ onMounted(load)
 </script>
 
 <template>
-  <section class="settings-page">
+  <section class="page">
     <div class="page-head">
       <div>
         <h1 class="page-title">系统设置</h1>
@@ -123,266 +123,269 @@ onMounted(load)
 
     <div v-if="error" class="alert alert-error" role="alert">{{ error }}</div>
     <div v-if="notice" class="alert alert-success" role="status">{{ notice }}</div>
-    <div v-if="loading" class="card empty">加载中…</div>
+    <div v-if="loading" class="card">
+      <div class="loading-row"><span class="spinner" aria-hidden="true"></span>加载中…</div>
+    </div>
 
     <template v-else-if="system && quota">
-      <div class="grid-2">
-        <div v-if="identity" class="panel">
-          <div class="panel-head">
-            <div class="panel-title">身份服务</div>
-            <span class="tag">部署配置 · 只读</span>
+      <div class="grid-2 settings-grid">
+        <article v-if="identity" class="card">
+          <header class="card-head">
+            <div>
+              <div class="card-title">身份服务</div>
+            </div>
+            <span class="badge badge-outline">部署配置 · 只读</span>
+          </header>
+          <div class="card-body">
+            <dl class="kv">
+              <dt>Issuer</dt>
+              <dd><div class="code-field">{{ identity.issuer }}</div></dd>
+              <dt>Desktop 回调</dt>
+              <dd>
+                <div class="code-field" :title="identity.dshRedirectUris.join('\n')">
+                  {{ identity.dshRedirectUris.join(' · ') }}
+                </div>
+              </dd>
+              <dt>管理端回调</dt>
+              <dd>
+                <div class="code-field" :title="identity.adminRedirectUris.join('\n')">
+                  {{ identity.adminRedirectUris.join(' · ') }}
+                </div>
+              </dd>
+              <dt>CORS 来源</dt>
+              <dd>
+                <div class="code-field" :title="identity.adminConsoleOrigins.join('\n')">
+                  {{ identity.adminConsoleOrigins.join(' · ') }}
+                </div>
+              </dd>
+            </dl>
+            <p class="field-hint settings-note">修改身份服务配置需调整部署环境变量并重启认证服务。</p>
           </div>
-          <div class="panel-body">
-            <div class="form-row">
-              <label>Issuer</label>
-              <input :value="identity.issuer" readonly class="mono" />
-            </div>
-            <div class="form-row">
-              <label>Desktop 回调</label>
-              <span class="cell-muted identity-value" :title="identity.dshRedirectUris.join('\n')">{{ identity.dshRedirectUris.join(' · ') }}</span>
-            </div>
-            <div class="form-row">
-              <label>管理端回调</label>
-              <span class="cell-muted identity-value" :title="identity.adminRedirectUris.join('\n')">{{ identity.adminRedirectUris.join(' · ') }}</span>
-            </div>
-            <div class="form-row">
-              <label>CORS 来源</label>
-              <span class="cell-muted identity-value" :title="identity.adminConsoleOrigins.join('\n')">{{ identity.adminConsoleOrigins.join(' · ') }}</span>
-            </div>
-            <p class="page-sub">修改身份服务配置需调整部署环境变量并重启认证服务。</p>
-          </div>
-        </div>
+        </article>
 
-        <div class="panel">
-          <div class="panel-head">
-            <div class="panel-title">通知与 Webhook</div>
-          </div>
-          <div class="panel-body">
-            <div class="form-row">
-              <label>Webhook 地址</label>
-              <input v-model="system.webhookUrl" placeholder="https://hooks.example.com/dsh" class="mono" />
+        <article class="card">
+          <header class="card-head">
+            <div>
+              <div class="card-title">通知与 Webhook</div>
             </div>
+          </header>
+          <div class="card-body">
             <div class="form-row">
-              <label>告警类型</label>
-              <div class="checkbox-group webhook-alerts">
-                <label class="switch-line"><input v-model="system.webhookCrashAlerts" type="checkbox" />客户端崩溃</label>
-                <label class="switch-line"><input v-model="system.webhookQuotaAlerts" type="checkbox" />额度预警</label>
+              <label for="webhook-url">Webhook 地址</label>
+              <div class="form-control">
+                <input
+                  id="webhook-url"
+                  v-model="system.webhookUrl"
+                  class="input mono"
+                  placeholder="https://hooks.example.com/dsh"
+                >
               </div>
             </div>
-            <p class="page-sub">更新发布、插件上架、额度超限会向该地址发送 JSON 事件；保存后生效。</p>
-            <div class="row webhook-test-row">
+            <div class="form-row">
+              <span class="field-label">告警类型</span>
+              <div class="form-control">
+                <div class="checkbox-group">
+                  <label class="checkbox">
+                    <input v-model="system.webhookCrashAlerts" type="checkbox">
+                    <span>客户端崩溃</span>
+                  </label>
+                  <label class="checkbox">
+                    <input v-model="system.webhookQuotaAlerts" type="checkbox">
+                    <span>额度预警</span>
+                  </label>
+                </div>
+              </div>
+            </div>
+            <p class="field-hint settings-note">更新发布、插件上架、额度超限会向该地址发送 JSON 事件；保存后生效。</p>
+            <div class="row row-wrap webhook-test">
               <button type="button" class="btn btn-sm" :disabled="testingWebhook" @click="runWebhookTest">
                 {{ testingWebhook ? '发送中…' : '发送测试' }}
               </button>
-              <span v-if="webhookResult" class="cell-muted webhook-result">
+              <span v-if="webhookResult" class="small subtle break-text webhook-result">
                 {{ webhookResult.delivered ? `成功 · HTTP ${webhookResult.statusCode} · ${webhookResult.latencyMs} ms` : webhookResult.error }}
               </span>
             </div>
           </div>
-        </div>
+        </article>
       </div>
 
-      <div class="grid-2 mt-12">
-        <div class="panel">
-          <div class="panel-head">
-            <div class="panel-title">许可证</div>
-            <span class="tag" :class="licenseTone(license?.status ?? 'UNLICENSED')">
+      <div class="grid-2 settings-grid">
+        <article class="card">
+          <header class="card-head">
+            <div>
+              <div class="card-title">许可证</div>
+            </div>
+            <span class="badge" :class="licenseTone(license?.status ?? 'UNLICENSED')">
               {{ licenseLabel(license?.status ?? 'UNLICENSED') }}
             </span>
-          </div>
-          <div class="panel-body">
+          </header>
+          <div class="card-body">
             <div class="form-row">
-              <label>授权主体</label>
-              <input v-model="system.licenseSubject" placeholder="星云科技有限公司" />
+              <label for="license-subject">授权主体</label>
+              <div class="form-control">
+                <input id="license-subject" v-model="system.licenseSubject" class="input" placeholder="星云科技有限公司">
+              </div>
             </div>
             <div class="form-row">
-              <label>到期日期</label>
-              <input v-model="system.licenseExpiresAt" type="date" />
+              <label for="license-expires">到期日期</label>
+              <div class="form-control">
+                <input id="license-expires" v-model="system.licenseExpiresAt" class="input" type="date">
+              </div>
             </div>
             <div class="form-row">
-              <label>席位数（0 为不限）</label>
-              <input v-model.number="system.licenseSeats" type="number" min="0" />
+              <label for="license-seats">席位数（0 为不限）</label>
+              <div class="form-control">
+                <input id="license-seats" v-model.number="system.licenseSeats" class="input num" type="number" min="0">
+              </div>
             </div>
-            <div v-if="license" class="mt-12">
+            <div v-if="license" class="license-usage">
               <div class="progress">
                 <span :style="{ width: `${licensePercent()}%` }" />
               </div>
-              <div class="cell-muted" style="margin-top: 6px">
+              <div class="small muted license-foot">
                 已用 {{ license.usedSeats }} / {{ license.seats > 0 ? license.seats : '不限' }} 席位
                 <span v-if="license.expiresAt"> · {{ license.daysRemaining }} 天后到期</span>
               </div>
             </div>
           </div>
-        </div>
+        </article>
 
-        <div class="panel">
-          <div class="panel-head"><div class="panel-title">会话与审计</div></div>
-          <div class="panel-body">
+        <article class="card">
+          <header class="card-head">
+            <div>
+              <div class="card-title">会话与审计</div>
+            </div>
+          </header>
+          <div class="card-body">
             <div class="form-row">
-              <label>会话有效期（分钟）</label>
-              <input v-model.number="system.sessionTtlMinutes" type="number" min="1" />
+              <label for="session-ttl">会话有效期（分钟）</label>
+              <div class="form-control">
+                <input id="session-ttl" v-model.number="system.sessionTtlMinutes" class="input num" type="number" min="1">
+              </div>
             </div>
             <div class="form-row">
-              <label>审计保留（天）</label>
-              <input v-model.number="system.auditRetentionDays" type="number" min="1" />
+              <label for="audit-retention">审计保留（天）</label>
+              <div class="form-control">
+                <input id="audit-retention" v-model.number="system.auditRetentionDays" class="input num" type="number" min="1">
+              </div>
             </div>
             <div class="form-row">
-              <label>用量明细保留（天）</label>
-              <input v-model.number="system.usageRetentionDays" type="number" min="1" />
+              <label for="usage-retention">用量明细保留（天）</label>
+              <div class="form-control">
+                <input id="usage-retention" v-model.number="system.usageRetentionDays" class="input num" type="number" min="1">
+              </div>
             </div>
-            <div class="form-row">
-              <label>诊断日志上传</label>
-              <label class="switch-line">
-                <input v-model="system.diagnosticsUpload" type="checkbox" />
-                允许客户端上传脱敏诊断日志
+            <div class="switch-row">
+              <div>
+                <div class="switch-title">诊断日志上传</div>
+                <div class="switch-sub">允许客户端上传脱敏诊断日志</div>
+              </div>
+              <label class="switch">
+                <input v-model="system.diagnosticsUpload" type="checkbox" aria-label="诊断日志上传">
               </label>
             </div>
           </div>
-        </div>
+        </article>
       </div>
 
-      <div class="grid-2 mt-12">
-        <div class="panel">
-          <div class="panel-head"><div class="panel-title">组织信息</div></div>
-          <div class="panel-body">
+      <div class="grid-2 settings-grid">
+        <article class="card">
+          <header class="card-head">
+            <div>
+              <div class="card-title">组织信息</div>
+            </div>
+          </header>
+          <div class="card-body">
             <div class="form-row">
-              <label>组织名称</label>
-              <input v-model="system.orgName" />
+              <label for="org-name">组织名称</label>
+              <div class="form-control">
+                <input id="org-name" v-model="system.orgName" class="input">
+              </div>
             </div>
             <div class="form-row">
-              <label>管理员邮箱</label>
-              <input v-model="system.adminEmail" type="email" />
+              <label for="admin-email">管理员邮箱</label>
+              <div class="form-control">
+                <input id="admin-email" v-model="system.adminEmail" class="input" type="email">
+              </div>
             </div>
             <div class="form-row">
-              <label>SSO Issuer</label>
-              <input v-model="system.ssoIssuer" placeholder="https://auth.example.com" />
+              <label for="sso-issuer">SSO Issuer</label>
+              <div class="form-control">
+                <input id="sso-issuer" v-model="system.ssoIssuer" class="input" placeholder="https://auth.example.com">
+              </div>
             </div>
           </div>
-        </div>
+        </article>
 
-        <div class="panel">
-          <div class="panel-head"><div class="panel-title">模型与默认额度</div></div>
-          <div class="panel-body">
-            <div class="form-row">
-              <label>允许自定义模型</label>
-              <label class="switch-line">
-                <input v-model="system.allowCustomModels" type="checkbox" />
-                允许成员使用本地自定义模型
+        <article class="card">
+          <header class="card-head">
+            <div>
+              <div class="card-title">模型与默认额度</div>
+            </div>
+          </header>
+          <div class="card-body">
+            <div class="switch-row">
+              <div>
+                <div class="switch-title">允许自定义模型</div>
+                <div class="switch-sub">允许成员使用本地自定义模型</div>
+              </div>
+              <label class="switch">
+                <input v-model="system.allowCustomModels" type="checkbox" aria-label="允许自定义模型">
               </label>
             </div>
             <div class="form-row">
-              <label>月度 Token 额度</label>
-              <input v-model.number="quota.monthlyTokens" type="number" min="0" />
+              <label for="monthly-tokens">月度 Token 额度</label>
+              <div class="form-control">
+                <input id="monthly-tokens" v-model.number="quota.monthlyTokens" class="input num" type="number" min="0">
+              </div>
             </div>
             <div class="form-row">
-              <label>月度成本额度</label>
-              <input v-model.number="quota.monthlyCost" type="number" min="0" />
+              <label for="monthly-cost">月度成本额度</label>
+              <div class="form-control">
+                <input id="monthly-cost" v-model.number="quota.monthlyCost" class="input num" type="number" min="0">
+              </div>
             </div>
-            <p class="page-sub">成员单独配置的额度优先于默认值；模型白名单在“模型配置”中维护。</p>
+            <p class="field-hint settings-note">成员单独配置的额度优先于默认值；模型白名单在“模型配置”中维护。</p>
           </div>
-        </div>
+        </article>
       </div>
     </template>
   </section>
 </template>
 
 <style scoped>
-.settings-page .panel-head {
-  flex-wrap: wrap;
-}
-
-.settings-page .form-row > * {
-  min-width: 0;
-}
-
-.settings-page .form-row > input,
-.settings-page .form-row > select {
-  width: 100%;
-  min-width: 0;
-  max-width: 100%;
-}
-
-.identity-value {
-  display: block;
-  min-width: 0;
-  font-family: var(--mono);
-  font-size: 11px;
-  line-height: 1.55;
-  overflow-wrap: anywhere;
-  white-space: normal;
+.settings-note {
+  margin-top: 12px;
 }
 
 .checkbox-group {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 18px;
+  gap: 6px 18px;
   min-width: 0;
 }
 
-.webhook-alerts .switch-line {
-  min-height: 32px;
-}
-
-.webhook-test-row {
-  flex-wrap: wrap;
-  margin-top: 10px;
-}
-
-.webhook-test-row .btn {
-  min-height: 33px;
+.webhook-test {
+  margin-top: 12px;
 }
 
 .webhook-result {
   flex: 1 1 200px;
   min-width: 0;
   line-height: 1.5;
-  overflow-wrap: anywhere;
+}
+
+.license-usage {
+  margin-top: 14px;
+}
+
+.license-foot {
+  margin-top: 6px;
 }
 
 @media (max-width: 1100px) {
-  .settings-page .grid-2 {
+  .settings-grid {
     grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-@media (pointer: coarse) {
-  .settings-page .form-row > input,
-  .settings-page .form-row > select {
-    font-size: 16px;
-  }
-}
-
-@media (max-width: 760px) {
-  .settings-page .page-actions {
-    width: 100%;
-  }
-
-  .settings-page .page-actions .btn {
-    flex: 1 1 160px;
-    min-height: 40px;
-  }
-
-  .settings-page .form-row > input,
-  .settings-page .form-row > select,
-  .webhook-test-row .btn {
-    min-height: 38px;
-  }
-
-  .webhook-alerts {
-    flex-direction: column;
-    gap: 2px;
-  }
-
-  .webhook-alerts .switch-line {
-    min-height: 38px;
-  }
-
-  .webhook-test-row .btn {
-    flex: 0 0 auto;
-  }
-
-  .webhook-result {
-    flex-basis: 100%;
   }
 }
 </style>

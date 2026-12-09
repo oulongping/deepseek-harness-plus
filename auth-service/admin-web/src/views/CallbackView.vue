@@ -17,7 +17,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <main class="centered">
+  <main class="auth">
     <div class="auth-card">
       <div class="auth-brand">
         <span class="auth-mark">DS</span>
@@ -26,7 +26,7 @@ onMounted(async () => {
       <h1>正在完成登录</h1>
       <template v-if="error">
         <div class="alert alert-error" role="alert">{{ error }}</div>
-        <a class="btn btn-primary" href="/login">返回登录</a>
+        <a class="btn btn-primary btn-block" href="/login">返回登录</a>
       </template>
       <template v-else>
         <div class="spinner" aria-hidden="true"></div>

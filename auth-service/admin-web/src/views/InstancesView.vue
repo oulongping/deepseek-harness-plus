@@ -1,10 +1,14 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { listInstances, type InstanceInfo } from '../api'
 
 const items = ref<InstanceInfo[]>([])
 const loading = ref(false)
 const error = ref('')
+
+const activeCount = computed(() => items.value.filter((instance) => instance.status === 'ACTIVE').length)
+const disabledCount = computed(() => items.value.filter((instance) => instance.status !== 'ACTIVE').length)
+const hostUrlCount = computed(() => items.value.filter((instance) => instance.hostUrl !== null).length)
 
 async function load(): Promise<void> {
   loading.value = true
@@ -22,7 +26,7 @@ onMounted(load)
 </script>
 
 <template>
-  <section class="instances-page">
+  <section class="page">
     <div class="page-head">
       <div>
         <h1 class="page-title">实例绑定</h1>
@@ -35,34 +39,60 @@ onMounted(load)
 
     <div v-if="error" class="alert alert-error" role="alert">{{ error }}</div>
 
-    <div class="kpi-grid">
-      <div class="kpi-card">
-        <div class="kpi-label">已绑定实例</div>
-        <div class="kpi-value">{{ items.length }}</div>
-        <div class="kpi-foot">账号与专属 Host 的绑定</div>
-      </div>
-      <div class="kpi-card">
-        <div class="kpi-label">启用</div>
-        <div class="kpi-value">{{ items.filter((instance) => instance.status === 'ACTIVE').length }}</div>
-        <div class="kpi-foot">可正常连接 Host</div>
-      </div>
-      <div class="kpi-card">
-        <div class="kpi-label">禁用</div>
-        <div class="kpi-value">{{ items.filter((instance) => instance.status !== 'ACTIVE').length }}</div>
-        <div class="kpi-foot">已停止实例访问</div>
-      </div>
-      <div class="kpi-card">
-        <div class="kpi-label">Host URL</div>
-        <div class="kpi-value">{{ items.filter((instance) => instance.hostUrl !== null).length }}</div>
-        <div class="kpi-foot">已配置访问地址</div>
-      </div>
+    <div class="stat-grid cols-4">
+      <article class="stat">
+        <div class="stat-head">
+          <span class="stat-label">已绑定实例</span>
+          <span class="stat-icon">
+            <svg viewBox="0 0 24 24"><use href="#i-server" /></svg>
+          </span>
+        </div>
+        <div class="stat-value">{{ items.length }}</div>
+        <div class="stat-foot">账号与专属 Host 的绑定</div>
+      </article>
+
+      <article class="stat">
+        <div class="stat-head">
+          <span class="stat-label">启用</span>
+          <span class="stat-icon ok">
+            <svg viewBox="0 0 24 24"><use href="#i-shield" /></svg>
+          </span>
+        </div>
+        <div class="stat-value">{{ activeCount }}</div>
+        <div class="stat-foot">可正常连接 Host</div>
+      </article>
+
+      <article class="stat">
+        <div class="stat-head">
+          <span class="stat-label">禁用</span>
+          <span class="stat-icon bad">
+            <svg viewBox="0 0 24 24"><use href="#i-shield" /></svg>
+          </span>
+        </div>
+        <div class="stat-value">{{ disabledCount }}</div>
+        <div class="stat-foot">已停止实例访问</div>
+      </article>
+
+      <article class="stat">
+        <div class="stat-head">
+          <span class="stat-label">Host URL</span>
+          <span class="stat-icon info">
+            <svg viewBox="0 0 24 24"><use href="#i-monitor" /></svg>
+          </span>
+        </div>
+        <div class="stat-value">{{ hostUrlCount }}</div>
+        <div class="stat-foot">已配置访问地址</div>
+      </article>
     </div>
 
-    <div class="panel mt-12">
-      <div class="panel-head">
-        <div class="panel-title">实例列表</div>
-        <span class="tag">{{ items.length }} 个实例</span>
-      </div>
+    <article class="card">
+      <header class="card-head">
+        <div>
+          <div class="card-title">实例列表</div>
+          <div class="card-sub">账号、实例标识与 Host 访问地址</div>
+        </div>
+        <span class="badge">{{ items.length }} 个实例</span>
+      </header>
       <div class="table-wrap">
         <table v-table-labels class="instances-table">
           <thead>
@@ -75,16 +105,26 @@ onMounted(load)
           </thead>
           <tbody>
             <tr v-if="loading">
-              <td colspan="4" class="empty">加载中…</td>
+              <td colspan="4">
+                <div class="loading-row"><span class="spinner" aria-hidden="true"></span>加载中…</div>
+              </td>
             </tr>
             <tr v-else-if="items.length === 0">
-              <td colspan="4" class="empty">还没有绑定实例的账号</td>
+              <td colspan="4">
+                <div class="empty">
+                  <span class="empty-icon">
+                    <svg viewBox="0 0 24 24"><use href="#i-server" /></svg>
+                  </span>
+                  <span class="empty-title">还没有绑定实例的账号</span>
+                  <span class="empty-sub">在“用户管理”中为账号填写实例标识与 Host URL 后，这里会显示绑定关系。</span>
+                </div>
+              </td>
             </tr>
             <tr v-for="instance in items" :key="instance.userId">
               <td class="cell-main">
                 <div class="cell-stack">
-                  <div class="cell-strong break-text">{{ instance.username }}</div>
-                  <div class="cell-muted break-text">{{ instance.displayName }}</div>
+                  <span class="cell-title break-text">{{ instance.username }}</span>
+                  <span class="cell-sub break-text">{{ instance.displayName }}</span>
                 </div>
               </td>
               <td class="cell-mono break-text">{{ instance.dshInstance }}</td>
@@ -100,25 +140,23 @@ onMounted(load)
                 </a>
                 <template v-else>—</template>
               </td>
-              <td class="status-cell">
+              <td>
                 <span
-                  class="tag"
-                  :class="instance.status === 'ACTIVE' ? 'tag-ok' : 'tag-bad'"
-                >{{ instance.status === 'ACTIVE' ? '启用' : '禁用' }}</span>
+                  class="badge"
+                  :class="instance.status === 'ACTIVE' ? 'badge-ok' : 'badge-bad'"
+                >
+                  <span class="dot"></span>{{ instance.status === 'ACTIVE' ? '启用' : '禁用' }}
+                </span>
               </td>
             </tr>
           </tbody>
         </table>
       </div>
-    </div>
+    </article>
   </section>
 </template>
 
 <style scoped>
-.panel-head {
-  flex-wrap: wrap;
-}
-
 .instances-table {
   table-layout: fixed;
 }
@@ -135,32 +173,20 @@ onMounted(load)
   width: 88px;
 }
 
-.cell-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-}
-
-.break-text,
-.instance-link {
-  min-width: 0;
-  overflow-wrap: anywhere;
-  word-break: break-word;
-}
-
 .url-cell {
   max-width: 380px;
 }
 
 .instance-link {
-  display: inline;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
   text-decoration: underline;
   text-underline-offset: 2px;
 }
 
 .instance-link:focus-visible {
-  outline: 2px solid var(--primary);
+  outline: 2px solid var(--brand);
   outline-offset: 3px;
   border-radius: 2px;
 }
@@ -170,34 +196,8 @@ onMounted(load)
     table-layout: auto;
   }
 
-  .instances-table.data-table td.cell-main {
-    display: block;
-  }
-
-  .instances-table.data-table td.cell-main::before {
-    display: none;
-  }
-
-  .instances-table.data-table td.status-cell:last-child::before {
-    display: block;
-  }
-
   .url-cell {
     max-width: 100%;
-  }
-}
-
-@media (max-width: 480px) {
-  .instances-page .kpi-grid {
-    gap: 9px;
-  }
-
-  .instances-page .kpi-card {
-    padding: 13px;
-  }
-
-  .instances-page .kpi-foot {
-    line-height: 1.45;
   }
 }
 </style>

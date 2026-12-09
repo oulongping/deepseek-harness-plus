@@ -258,10 +258,10 @@ function complianceLabel(client: ClientRow): string {
 }
 
 function clientStatus(client: ClientRow): { label: string; tone: string } {
-  if (!client.compliant) return { label: '不合规', tone: 'tag-bad' }
-  if (client.updateStatus === 'PENDING') return { label: '待更新', tone: 'tag-warn' }
-  if (client.updateStatus === 'PAUSED') return { label: '灰度暂停', tone: 'tag-warn' }
-  if (client.online) return { label: '在线', tone: 'tag-ok' }
+  if (!client.compliant) return { label: '不合规', tone: 'badge-bad' }
+  if (client.updateStatus === 'PENDING') return { label: '待更新', tone: 'badge-warn' }
+  if (client.updateStatus === 'PAUSED') return { label: '灰度暂停', tone: 'badge-warn' }
+  if (client.online) return { label: '在线', tone: 'badge-ok' }
   return { label: '离线', tone: '' }
 }
 
@@ -302,7 +302,7 @@ onMounted(load)
 </script>
 
 <template>
-  <section>
+  <section class="page">
     <div class="page-head">
       <div>
         <h1 class="page-title">客户端管理</h1>
@@ -317,69 +317,90 @@ onMounted(load)
     <div v-if="error" class="alert alert-error" role="alert">{{ error }}</div>
     <div v-if="notice" class="alert alert-success" role="status">{{ notice }}</div>
 
-    <div class="kpi-grid">
-      <div class="kpi-card">
-        <div class="kpi-label">设备 / 安装实例</div>
-        <div class="kpi-value">{{ overviewGroups.length }}<small class="kpi-unit"> / {{ totalInstallations }}</small></div>
-        <div class="kpi-foot">按成员与设备合并展示</div>
-      </div>
-      <div class="kpi-card">
-        <div class="kpi-label">在线</div>
-        <div class="kpi-value">{{ onlineDevices }}</div>
-        <div class="kpi-foot">{{ offlineInstallations }} 个离线安装实例</div>
-      </div>
-      <div class="kpi-card">
-        <div class="kpi-label">待更新</div>
-        <div class="kpi-value">{{ pendingUpdateDevices }}</div>
-        <div class="kpi-foot">当前要求 {{ minVersion || '—' }}</div>
-      </div>
-      <div class="kpi-card">
-        <div class="kpi-label">异常设备</div>
-        <div class="kpi-value">{{ nonCompliantDevices }}</div>
-        <div class="kpi-foot">版本或平台不符合策略</div>
-      </div>
+    <div class="stat-grid cols-4">
+      <article class="stat">
+        <div class="stat-head">
+          <span class="stat-label">设备 / 安装实例</span>
+          <span class="stat-icon">
+            <svg viewBox="0 0 24 24"><use href="#i-monitor" /></svg>
+          </span>
+        </div>
+        <div class="stat-value">
+          {{ overviewGroups.length }}<span class="stat-unit"> / {{ totalInstallations }}</span>
+        </div>
+        <div class="stat-foot">按成员与设备合并展示</div>
+      </article>
+
+      <article class="stat">
+        <div class="stat-head">
+          <span class="stat-label">在线</span>
+          <span class="stat-icon ok">
+            <svg viewBox="0 0 24 24"><use href="#i-server" /></svg>
+          </span>
+        </div>
+        <div class="stat-value">{{ onlineDevices }}</div>
+        <div class="stat-foot">{{ offlineInstallations }} 个离线安装实例</div>
+      </article>
+
+      <article class="stat">
+        <div class="stat-head">
+          <span class="stat-label">待更新</span>
+          <span class="stat-icon" :class="pendingUpdateDevices > 0 ? 'warn' : 'ok'">
+            <svg viewBox="0 0 24 24"><use href="#i-download" /></svg>
+          </span>
+        </div>
+        <div class="stat-value">{{ pendingUpdateDevices }}</div>
+        <div class="stat-foot">当前要求 {{ minVersion || '—' }}</div>
+      </article>
+
+      <article class="stat">
+        <div class="stat-head">
+          <span class="stat-label">异常设备</span>
+          <span class="stat-icon" :class="nonCompliantDevices > 0 ? 'bad' : 'ok'">
+            <svg viewBox="0 0 24 24"><use href="#i-shield" /></svg>
+          </span>
+        </div>
+        <div class="stat-value">{{ nonCompliantDevices }}</div>
+        <div class="stat-foot">版本或平台不符合策略</div>
+      </article>
     </div>
 
-    <div class="toolbar filter-bar clients-filters mt-12">
-      <div class="field">
-        <input v-model="query" placeholder="搜索成员 / 设备 / 实例" aria-label="搜索客户端" />
-      </div>
-      <div class="field">
-        <select v-model="departmentFilter" aria-label="部门">
+    <article class="card">
+      <div class="filter-bar">
+        <input
+          v-model="query"
+          class="input search"
+          placeholder="搜索成员 / 设备 / 实例"
+          aria-label="搜索客户端"
+        >
+        <select v-model="departmentFilter" class="select" aria-label="部门">
           <option value="">全部部门</option>
           <option v-for="department in departments" :key="department" :value="department">{{ department }}</option>
         </select>
-      </div>
-      <div class="field">
-        <select v-model="statusFilter" aria-label="在线状态">
+        <select v-model="statusFilter" class="select" aria-label="在线状态">
           <option value="ALL">全部状态</option>
           <option value="ONLINE">在线</option>
           <option value="OFFLINE">离线</option>
           <option value="NONCOMPLIANT">不合规</option>
         </select>
-      </div>
-      <div class="field">
-        <select v-model="versionFilter" aria-label="版本">
+        <select v-model="versionFilter" class="select" aria-label="版本">
           <option value="">全部版本</option>
           <option v-for="version in versions" :key="version" :value="version">{{ version }}</option>
         </select>
+        <span class="filter-count">{{ filtered.length }} / {{ clients.length }} 台</span>
       </div>
-      <span class="toolbar-spacer" />
-      <span class="muted filter-count">{{ filtered.length }} / {{ clients.length }} 台</span>
-    </div>
 
-    <div class="panel mt-12 device-panel">
-      <div class="panel-head device-panel-head">
+      <header class="card-head">
         <div>
-          <div class="panel-title">设备与安装实例</div>
-          <div class="panel-sub">同一成员、设备名和系统合并展示；每次启动生成的安装 ID 保留在历史实例中</div>
+          <div class="card-title">设备与安装实例</div>
+          <div class="card-sub">同一成员、设备名和系统合并展示；每次启动生成的安装 ID 保留在历史实例中</div>
         </div>
         <div class="device-tools">
-          <label class="show-installations">
-            <input v-model="showInstallations" type="checkbox" />
-            显示全部安装实例
+          <label class="checkbox">
+            <input v-model="showInstallations" type="checkbox">
+            <span>显示全部安装实例</span>
           </label>
-          <select v-model.number="cleanupDays" aria-label="离线清理天数" class="cleanup-days">
+          <select v-model.number="cleanupDays" class="select select-sm cleanup-days" aria-label="离线清理天数">
             <option :value="7">7 天未活跃</option>
             <option :value="30">30 天未活跃</option>
             <option :value="90">90 天未活跃</option>
@@ -389,238 +410,315 @@ onMounted(load)
             {{ cleaningDevices ? '清理中…' : '清理离线记录' }}
           </button>
         </div>
-      </div>
-      <div class="table-wrap">
-        <table v-table-labels class="clients-table">
-          <thead>
-            <tr>
-              <th>设备</th>
-              <th>用户 / 组织</th>
-              <th>系统</th>
-              <th>版本</th>
-              <th>状态</th>
-              <th>策略组</th>
-              <th>最后活跃</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-if="groups.length === 0"><td colspan="8" class="empty">没有匹配的客户端</td></tr>
-            <template v-for="group in groups" :key="group.key">
-              <tr class="device-group-row">
-                <td class="nowrap">
-                  <div class="cell-stack">
-                    <div class="cell-main device-name-line">
-                      {{ group.primary.deviceName ?? '未上报' }}
-                      <span v-if="group.installationCount > 1" class="installation-count" :title="`${group.installationCount} 个历史安装实例`">
-                        {{ group.installationCount }} 个实例
-                      </span>
-                    </div>
-                    <div class="cell-sub mono">{{ shortDeviceId(group.primary) }}</div>
-                  </div>
-                </td>
-                <td class="nowrap">
-                  <div class="cell-stack">
-                    <div class="cell-main">
-                      {{ group.primary.username }}
-                      <span v-if="group.primary.status !== 'ACTIVE'" class="tag tag-bad">禁用</span>
-                    </div>
-                    <div class="cell-sub">
-                      {{ group.primary.displayName }} · {{ group.primary.department ?? '未分组' }} / {{ group.primary.team ?? '未分组' }}
-                    </div>
-                  </div>
-                </td>
-                <td class="nowrap">
-                  {{ [group.primary.platform, group.primary.arch].filter(Boolean).join(' · ') || '—' }}
-                </td>
-                <td class="mono nowrap">{{ group.primary.version ?? '—' }}</td>
-                <td class="nowrap">
-                  <span class="tag" :class="clientStatus(group.primary).tone" :title="complianceLabel(group.primary)">
-                    {{ clientStatus(group.primary).label }}
-                  </span>
-                </td>
-                <td><span class="tag">{{ group.primary.policyGroup ?? '默认' }}</span></td>
-                <td class="nowrap cell-muted">{{ formatRelative(group.primary.lastSeenAt) }}</td>
-                <td class="nowrap">
-                  <div class="row-actions">
-                    <button
-                      v-if="group.installationCount > 1"
-                      type="button"
-                      class="link-btn history-toggle"
-                      :aria-expanded="isExpanded(group.key)"
-                      @click="toggleGroup(group.key)"
-                    >
-                      {{ isExpanded(group.key) ? '收起' : '历史' }}
-                    </button>
-                    <button type="button" class="link-btn" @click="selectedClient = group.primary">查看</button>
-                  </div>
-                </td>
+      </header>
+
+      <div class="card-body flush">
+        <div class="table-wrap">
+          <table v-table-labels class="clients-table">
+            <thead>
+              <tr>
+                <th>设备</th>
+                <th>用户 / 组织</th>
+                <th>系统</th>
+                <th>版本</th>
+                <th>状态</th>
+                <th>策略组</th>
+                <th>最后活跃</th>
+                <th class="num">操作</th>
               </tr>
-              <tr v-if="isExpanded(group.key)" class="installation-row">
+            </thead>
+            <tbody>
+              <tr v-if="groups.length === 0">
                 <td colspan="8">
-                  <div class="installation-panel">
-                    <div class="installation-head">
-                      <strong>安装实例历史</strong>
-                      <span>删除旧记录不会注销账号，也不会删除用量数据；客户端下次心跳会重新登记</span>
-                    </div>
-                    <div v-for="row in group.rows" :key="row.deviceId ?? row.userId" class="installation-item">
-                      <div class="installation-id">
-                        <span class="installation-dot" :class="{ online: row.online }" />
-                        <code :title="row.deviceId ?? ''">{{ row.deviceId ?? '—' }}</code>
-                        <span v-if="row === group.primary" class="tag tag-info">最近活跃</span>
-                      </div>
-                      <div class="installation-time">
-                        最后活跃 {{ row.lastSeenAt ? formatDate(row.lastSeenAt) : '—' }}
-                      </div>
-                      <button
-                        type="button"
-                        class="btn btn-sm btn-danger"
-                        :disabled="row.online || deletingDevice === row.deviceId || row.deviceId === null"
-                        :title="row.online ? '在线设备不能删除' : '删除这条离线安装记录'"
-                        @click="removeInstallation(row)"
-                      >
-                        {{ deletingDevice === row.deviceId ? '删除中…' : '删除记录' }}
-                      </button>
-                    </div>
+                  <div class="empty">
+                    <span class="empty-icon">
+                      <svg viewBox="0 0 24 24"><use href="#i-monitor" /></svg>
+                    </span>
+                    <span class="empty-title">没有匹配的客户端</span>
+                    <span class="empty-sub">调整上方的搜索与筛选条件，或等待客户端下次心跳上报。</span>
                   </div>
                 </td>
               </tr>
-            </template>
-          </tbody>
-        </table>
+              <template v-for="group in groups" :key="group.key">
+                <tr class="device-group-row">
+                  <td class="cell-main">
+                    <div class="cell-stack">
+                      <div class="cell-title device-name-line">
+                        {{ group.primary.deviceName ?? '未上报' }}
+                        <span
+                          v-if="group.installationCount > 1"
+                          class="badge badge-brand"
+                          :title="`${group.installationCount} 个历史安装实例`"
+                        >{{ group.installationCount }} 个实例</span>
+                      </div>
+                      <div class="cell-sub mono break-text">{{ shortDeviceId(group.primary) }}</div>
+                    </div>
+                  </td>
+                  <td>
+                    <div class="cell-stack">
+                      <div class="cell-title device-name-line">
+                        {{ group.primary.username }}
+                        <span v-if="group.primary.status !== 'ACTIVE'" class="badge badge-bad">禁用</span>
+                      </div>
+                      <div class="cell-sub">
+                        {{ group.primary.displayName }} · {{ group.primary.department ?? '未分组' }} / {{ group.primary.team ?? '未分组' }}
+                      </div>
+                    </div>
+                  </td>
+                  <td class="nowrap">
+                    {{ [group.primary.platform, group.primary.arch].filter(Boolean).join(' · ') || '—' }}
+                  </td>
+                  <td class="cell-mono nowrap">{{ group.primary.version ?? '—' }}</td>
+                  <td class="nowrap">
+                    <span
+                      class="badge"
+                      :class="clientStatus(group.primary).tone"
+                      :title="complianceLabel(group.primary)"
+                    >
+                      <span class="dot"></span>{{ clientStatus(group.primary).label }}
+                    </span>
+                  </td>
+                  <td><span class="badge badge-outline">{{ group.primary.policyGroup ?? '默认' }}</span></td>
+                  <td class="nowrap cell-muted">{{ formatRelative(group.primary.lastSeenAt) }}</td>
+                  <td>
+                    <div class="table-actions">
+                      <button
+                        v-if="group.installationCount > 1"
+                        type="button"
+                        class="btn-link"
+                        :aria-expanded="isExpanded(group.key)"
+                        @click="toggleGroup(group.key)"
+                      >
+                        {{ isExpanded(group.key) ? '收起' : '历史' }}
+                      </button>
+                      <button type="button" class="btn-link" @click="selectedClient = group.primary">查看</button>
+                    </div>
+                  </td>
+                </tr>
+                <tr v-if="isExpanded(group.key)" class="installation-row">
+                  <td colspan="8">
+                    <div class="installation-history">
+                      <div class="installation-head">
+                        <strong class="small">安装实例历史</strong>
+                        <span class="muted tiny">删除旧记录不会注销账号，也不会删除用量数据；客户端下次心跳会重新登记</span>
+                      </div>
+                      <div v-for="row in group.rows" :key="row.deviceId ?? row.userId" class="installation-item">
+                        <div class="installation-id">
+                          <span class="installation-dot" :class="{ online: row.online }" />
+                          <code :title="row.deviceId ?? ''">{{ row.deviceId ?? '—' }}</code>
+                          <span v-if="row === group.primary" class="badge badge-info">最近活跃</span>
+                        </div>
+                        <div class="installation-time">
+                          最后活跃 {{ row.lastSeenAt ? formatDate(row.lastSeenAt) : '—' }}
+                        </div>
+                        <button
+                          type="button"
+                          class="btn btn-sm btn-danger"
+                          :disabled="row.online || deletingDevice === row.deviceId || row.deviceId === null"
+                          :title="row.online ? '在线设备不能删除' : '删除这条离线安装记录'"
+                          @click="removeInstallation(row)"
+                        >
+                          {{ deletingDevice === row.deviceId ? '删除中…' : '删除记录' }}
+                        </button>
+                      </div>
+                    </div>
+                  </td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
       </div>
-      <div class="table-footer device-footer">
+
+      <div class="table-foot">
         <span>{{ groups.length }} 个设备组 · {{ totalInstallations }} 条安装实例</span>
         <span>在线状态以最近 5 分钟心跳为准；长期离线记录可按天数批量清理</span>
       </div>
-    </div>
+    </article>
 
-    <div id="client-policy" class="panel mt-12">
-      <div class="panel-head">
-        <div class="panel-title">客户端策略</div>
-        <span class="tag tag-info">下发给客户端</span>
-      </div>
-      <div class="panel-body">
+    <article id="client-policy" class="card">
+      <header class="card-head">
+        <div>
+          <div class="card-title">客户端策略</div>
+          <div class="card-sub">全局默认值；策略组可按部门覆盖</div>
+        </div>
+        <span class="badge badge-info">下发给客户端</span>
+      </header>
+      <div class="card-body">
         <div class="form-row">
-          <label>最低版本</label>
-          <input v-model="minVersion" placeholder="例如 0.2.3" />
+          <label for="policy-min-version">最低版本</label>
+          <div class="form-control">
+            <input id="policy-min-version" v-model="minVersion" class="input" placeholder="例如 0.2.3">
+          </div>
         </div>
         <div class="form-row">
-          <label>更新通道</label>
-          <select v-model="updateChannel">
-            <option v-for="channel in config?.updates ?? []" :key="channel.channel" :value="channel.channel">
-              {{ channel.channel }}
-            </option>
-          </select>
+          <label for="policy-update-channel">更新通道</label>
+          <div class="form-control">
+            <select id="policy-update-channel" v-model="updateChannel" class="select">
+              <option v-for="channel in config?.updates ?? []" :key="channel.channel" :value="channel.channel">
+                {{ channel.channel }}
+              </option>
+            </select>
+          </div>
         </div>
         <div class="form-row">
-          <label>用量上报</label>
-          <label class="switch-line">
-            <input v-model="telemetryEnabled" type="checkbox" />
-            允许客户端上报用量与成本
-          </label>
+          <label for="policy-telemetry">用量上报</label>
+          <div class="form-control">
+            <label class="switch">
+              <input id="policy-telemetry" v-model="telemetryEnabled" type="checkbox">
+              <span>允许客户端上报用量与成本</span>
+            </label>
+          </div>
         </div>
         <div class="form-row">
           <label>允许平台</label>
-          <span class="muted">{{ config?.clientPolicy.allowedPlatforms.join('、') ?? '—' }}</span>
-        </div>
-        <div class="policy-save">
-          <button type="button" class="btn btn-primary" :disabled="saving" @click="savePolicy">
-            {{ saving ? '保存中…' : '保存策略' }}
-          </button>
+          <div class="form-control">
+            <span class="muted">{{ config?.clientPolicy.allowedPlatforms.join('、') ?? '—' }}</span>
+          </div>
         </div>
       </div>
-    </div>
-
-    <div class="panel mt-12">
-      <div class="panel-head">
-        <div>
-          <div class="panel-title">策略组</div>
-          <div class="panel-sub">按部门覆盖最低版本、更新通道与用量上报；未设置的项继承全局策略</div>
-        </div>
-        <button type="button" class="btn btn-sm" @click="addPolicyGroup">新增策略组</button>
-      </div>
-      <div class="table-wrap">
-        <table v-table-labels class="policy-groups-table">
-          <thead>
-            <tr>
-              <th>名称</th>
-              <th>部门（逗号分隔，ALL 表示全部）</th>
-              <th>最低版本</th>
-              <th>更新通道</th>
-              <th>用量上报</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-if="policyGroups.length === 0">
-              <td colspan="6" class="empty">未设置策略组，全部客户端使用全局策略</td>
-            </tr>
-            <tr v-for="(group, index) in policyGroups" :key="index">
-              <td><input v-model="group.name" class="table-input" placeholder="研发-标准" /></td>
-              <td><input v-model="group.departmentsText" class="table-input wide" placeholder="研发中心, 平台组" /></td>
-              <td><input v-model="group.minVersion" class="table-input" placeholder="继承全局" /></td>
-              <td>
-                <select v-model="group.updateChannel" class="table-input">
-                  <option value="">继承全局</option>
-                  <option v-for="channel in config?.updates ?? []" :key="channel.channel" :value="channel.channel">
-                    {{ channel.channel }}
-                  </option>
-                </select>
-              </td>
-              <td>
-                <select v-model="group.telemetry" class="table-input">
-                  <option value="inherit">继承全局</option>
-                  <option value="on">允许</option>
-                  <option value="off">禁止</option>
-                </select>
-              </td>
-              <td><button type="button" class="link-btn danger" @click="removePolicyGroup(index)">删除</button></td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <div class="panel-body policy-groups-foot">
-        <span class="cell-muted">与上方全局策略一起保存；客户端下次心跳读取新策略。</span>
+      <div class="card-foot">
+        <span class="grow"></span>
         <button type="button" class="btn btn-primary" :disabled="saving" @click="savePolicy">
           {{ saving ? '保存中…' : '保存策略' }}
         </button>
       </div>
-    </div>
+    </article>
+
+    <article class="card">
+      <header class="card-head">
+        <div>
+          <div class="card-title">策略组</div>
+          <div class="card-sub">按部门覆盖最低版本、更新通道与用量上报；未设置的项继承全局策略</div>
+        </div>
+        <button type="button" class="btn btn-sm" @click="addPolicyGroup">新增策略组</button>
+      </header>
+      <div class="card-body flush">
+        <div class="table-wrap">
+          <table v-table-labels class="policy-groups-table">
+            <thead>
+              <tr>
+                <th>名称</th>
+                <th>部门（逗号分隔，ALL 表示全部）</th>
+                <th>最低版本</th>
+                <th>更新通道</th>
+                <th>用量上报</th>
+                <th class="num">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-if="policyGroups.length === 0">
+                <td colspan="6">
+                  <div class="empty">
+                    <span class="empty-icon">
+                      <svg viewBox="0 0 24 24"><use href="#i-sliders" /></svg>
+                    </span>
+                    <span class="empty-title">未设置策略组</span>
+                    <span class="empty-sub">全部客户端使用全局策略；点击“新增策略组”按部门覆盖。</span>
+                  </div>
+                </td>
+              </tr>
+              <tr v-for="(group, index) in policyGroups" :key="index">
+                <td><input v-model="group.name" class="input input-sm" placeholder="研发-标准" aria-label="策略组名称"></td>
+                <td>
+                  <input
+                    v-model="group.departmentsText"
+                    class="input input-sm"
+                    placeholder="研发中心, 平台组"
+                    aria-label="策略组部门"
+                  >
+                </td>
+                <td><input v-model="group.minVersion" class="input input-sm" placeholder="继承全局" aria-label="策略组最低版本"></td>
+                <td>
+                  <select v-model="group.updateChannel" class="select select-sm" aria-label="策略组更新通道">
+                    <option value="">继承全局</option>
+                    <option v-for="channel in config?.updates ?? []" :key="channel.channel" :value="channel.channel">
+                      {{ channel.channel }}
+                    </option>
+                  </select>
+                </td>
+                <td>
+                  <select v-model="group.telemetry" class="select select-sm" aria-label="策略组用量上报">
+                    <option value="inherit">继承全局</option>
+                    <option value="on">允许</option>
+                    <option value="off">禁止</option>
+                  </select>
+                </td>
+                <td>
+                  <div class="table-actions">
+                    <button type="button" class="btn-link danger" @click="removePolicyGroup(index)">删除</button>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div class="card-foot">
+        <span>与上方全局策略一起保存；客户端下次心跳读取新策略。</span>
+        <button type="button" class="btn btn-primary" :disabled="saving" @click="savePolicy">
+          {{ saving ? '保存中…' : '保存策略' }}
+        </button>
+      </div>
+    </article>
 
     <div v-if="selectedClient" class="modal-backdrop" @click.self="selectedClient = null">
       <div class="modal" role="dialog" aria-modal="true" aria-label="客户端详情">
         <header class="modal-header">
-          <h2>客户端详情</h2>
+          <div>
+            <h2>客户端详情</h2>
+            <p>{{ selectedClient.deviceName ?? '未上报' }} · {{ selectedClient.username }}</p>
+          </div>
           <button type="button" class="modal-close" aria-label="关闭" @click="selectedClient = null">×</button>
         </header>
         <div class="modal-body">
-          <div class="detail-grid">
-            <div><span>设备</span><strong>{{ selectedClient.deviceName ?? '未上报' }}</strong></div>
-            <div><span>设备 ID</span><strong class="mono">{{ selectedClient.deviceId ?? '—' }}</strong></div>
-            <div><span>成员</span><strong>{{ selectedClient.displayName }} · {{ selectedClient.username }}</strong></div>
-            <div><span>组织</span><strong>{{ selectedClient.department ?? '未分组' }} / {{ selectedClient.team ?? '未分组' }}</strong></div>
-            <div><span>系统</span><strong>{{ [selectedClient.platform, selectedClient.arch].filter(Boolean).join(' · ') || '—' }}</strong></div>
-            <div><span>版本</span><strong class="mono">{{ selectedClient.version ?? '—' }}</strong></div>
-            <div><span>状态</span><strong>
-              <span class="tag" :class="clientStatus(selectedClient).tone">{{ clientStatus(selectedClient).label }}</span>
-            </strong></div>
-            <div><span>策略组</span><strong>{{ selectedClient.policyGroup ?? '默认' }}</strong></div>
-            <div><span>策略同步</span><strong>
-              <span class="tag" :class="selectedClient.policyUpToDate ? 'tag-ok' : 'tag-bad'">
-                {{ selectedClient.policyUpToDate ? '已同步' : '待同步' }}
-              </span>
-            </strong></div>
-            <div><span>实例</span><strong class="mono">{{ selectedClient.dshInstance }}</strong></div>
-            <div><span>最后活跃</span><strong>{{ formatRelative(selectedClient.lastSeenAt) }}</strong></div>
+          <div class="detail-group">
+            <div class="section-title">设备与成员</div>
+            <dl class="kv">
+              <dt>设备</dt>
+              <dd>{{ selectedClient.deviceName ?? '未上报' }}</dd>
+              <dt>设备 ID</dt>
+              <dd class="mono">{{ selectedClient.deviceId ?? '—' }}</dd>
+              <dt>成员</dt>
+              <dd>{{ selectedClient.displayName }} · {{ selectedClient.username }}</dd>
+              <dt>组织</dt>
+              <dd>{{ selectedClient.department ?? '未分组' }} / {{ selectedClient.team ?? '未分组' }}</dd>
+              <dt>系统</dt>
+              <dd>{{ [selectedClient.platform, selectedClient.arch].filter(Boolean).join(' · ') || '—' }}</dd>
+              <dt>版本</dt>
+              <dd class="mono">{{ selectedClient.version ?? '—' }}</dd>
+            </dl>
           </div>
-          <div class="detail-checks">
-            <div class="detail-label">合规检查</div>
-            <div class="checks">
-              <span class="tag" :class="selectedClient.compliant ? 'tag-ok' : 'tag-bad'">
-                {{ selectedClient.compliant ? '符合客户端策略' : '不符合客户端策略' }}
+          <div class="detail-group">
+            <div class="section-title">策略与状态</div>
+            <dl class="kv">
+              <dt>状态</dt>
+              <dd>
+                <span class="badge" :class="clientStatus(selectedClient).tone">
+                  <span class="dot"></span>{{ clientStatus(selectedClient).label }}
+                </span>
+              </dd>
+              <dt>策略组</dt>
+              <dd>{{ selectedClient.policyGroup ?? '默认' }}</dd>
+              <dt>策略同步</dt>
+              <dd>
+                <span class="badge" :class="selectedClient.policyUpToDate ? 'badge-ok' : 'badge-bad'">
+                  <span class="dot"></span>{{ selectedClient.policyUpToDate ? '已同步' : '待同步' }}
+                </span>
+              </dd>
+              <dt>实例</dt>
+              <dd class="mono">{{ selectedClient.dshInstance }}</dd>
+              <dt>最后活跃</dt>
+              <dd>{{ formatRelative(selectedClient.lastSeenAt) }}</dd>
+            </dl>
+          </div>
+          <div class="detail-group">
+            <div class="section-title">合规检查</div>
+            <div class="row-wrap">
+              <span class="badge" :class="selectedClient.compliant ? 'badge-ok' : 'badge-bad'">
+                <span class="dot"></span>{{ selectedClient.compliant ? '符合客户端策略' : '不符合客户端策略' }}
               </span>
-              <span v-for="issue in selectedClient.complianceIssues" :key="issue" class="tag tag-bad">
+              <span v-for="issue in selectedClient.complianceIssues" :key="issue" class="badge badge-bad">
                 {{ issue === 'VERSION' ? '版本低于最低要求' : issue === 'PLATFORM' ? '平台不受支持' : issue }}
               </span>
             </div>
@@ -635,423 +733,48 @@ onMounted(load)
 </template>
 
 <style scoped>
-.table-input {
-  width: 130px;
-  max-width: 100%;
-  height: 30px;
-  padding: 0 8px;
-  border: 1px solid #d0d3d9;
-  border-radius: 7px;
-  background: var(--surface);
-  color: var(--text);
-  font-size: 12px;
-  font-family: inherit;
-}
-.table-input.wide {
-  width: 220px;
-}
-.table-input:focus {
-  outline: none;
-  border-color: var(--primary);
-  box-shadow: 0 0 0 3px rgba(31, 111, 235, 0.1);
-}
-.link-btn.danger {
-  color: var(--danger, #c0392b);
-}
-.link-btn {
-  border: 0;
-  background: none;
-  padding: 0;
-  color: var(--primary);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-.link-btn:hover {
-  text-decoration: underline;
-}
-.cell-stack {
-  min-width: 0;
-}
-
-.cell-main {
-  font-size: 12.5px;
-  font-weight: 500;
-  overflow-wrap: anywhere;
-  white-space: normal;
-}
-.cell-sub {
-  margin-top: 2px;
-  color: var(--muted);
-  font-size: 11px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-  white-space: normal;
-}
-.clients-table td.mono {
-  overflow-wrap: anywhere;
-  white-space: normal;
-}
-.clients-filters {
-  margin-bottom: 0;
-}
-.clients-filters .field {
-  flex: 0 1 160px;
-  min-width: 0;
-}
-.clients-filters .field:first-child {
-  flex: 1 1 220px;
-}
-.clients-filters input,
-.clients-filters select {
-  width: 100%;
-  height: 36px;
-  min-width: 0;
-  padding: 0 10px;
-  border: 1px solid #d0d7df;
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
-  font-size: 12.5px;
-}
-@media (min-width: 1101px) {
-  .clients-table td {
-    max-width: 280px;
-  }
-}
-.panel-head {
-  flex-wrap: wrap;
-}
-.panel-head > div {
-  min-width: 0;
-}
-.policy-save {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 14px;
-}
-.policy-groups-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-.policy-groups-foot > span {
-  min-width: 0;
-  line-height: 1.5;
-}
-.detail-grid strong {
-  min-width: 0;
-  overflow-wrap: anywhere;
-  white-space: normal;
-}
-.mono {
-  font-family: var(--mono);
-  font-size: 11.5px;
-}
-.detail-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px 18px;
-}
-.detail-grid > div {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  gap: 3px;
-}
-.detail-grid span {
-  color: var(--muted);
-  font-size: 11.5px;
-}
-.detail-grid strong {
-  font-size: 12.5px;
-  font-weight: 500;
-}
-.detail-checks {
-  margin-top: 18px;
-  padding-top: 14px;
-  border-top: 1px solid var(--border);
-}
-.detail-label {
-  margin-bottom: 8px;
-  color: var(--muted);
-  font-size: 11.5px;
-}
-.checks {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-@media (max-width: 1100px) {
-  .clients-table.data-table tbody {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .clients-table.data-table .device-group-row {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0 24px;
-  }
-
-  .clients-table.data-table .device-group-row > td {
-    grid-template-columns: 88px minmax(0, 1fr);
-    align-content: center;
-    padding: 8px 0;
-  }
-
-  .clients-table.data-table .device-group-row > td:first-child {
-    display: block;
-    grid-column: 1 / -1;
-  }
-
-  .clients-table.data-table .device-group-row > td:nth-child(2) {
-    grid-column: 1 / -1;
-  }
-
-  .clients-table.data-table .device-group-row > td:last-child {
-    grid-column: 1 / -1;
-    display: flex;
-    justify-content: flex-end;
-    padding-top: 11px;
-  }
-
-  .clients-table.data-table .device-group-row > td:last-child::before {
-    display: none;
-  }
-
-  .clients-table .tag {
-    justify-self: start;
-    width: auto;
-  }
-
-  .policy-groups-table.data-table td:last-child:not([colspan]) {
-    display: block;
-  }
-
-  .policy-groups-table.data-table td:last-child::before {
-    display: none;
-  }
-
-  .policy-groups-table.data-table td:first-child:not([colspan]) {
-    display: grid;
-    grid-template-columns: minmax(84px, 0.72fr) minmax(0, 1.6fr);
-    align-items: center;
-    gap: 10px;
-    border-bottom: 0;
-    padding-bottom: 7px;
-  }
-
-  .policy-groups-table.data-table td:first-child::before {
-    display: block;
-  }
-
-  .policy-groups-table td {
-    min-width: 0;
-  }
-
-  .policy-groups-table .table-input,
-  .policy-groups-table .table-input.wide {
-    width: 100%;
-  }
-}
-@media (max-width: 760px) {
-  .clients-filters .field,
-  .clients-filters .field:first-child {
-    flex: 1 1 calc(50% - 8px);
-  }
-  .clients-filters .field:first-child {
-    flex-basis: 100%;
-  }
-  .clients-filters .toolbar-spacer {
-    display: none;
-  }
-
-  .clients-table.data-table .device-group-row {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .clients-table.data-table .device-group-row > td {
-    grid-template-columns: 88px minmax(0, 1fr);
-  }
-
-  .clients-table.data-table .device-group-row > td:first-child,
-  .clients-table.data-table .device-group-row > td:nth-child(2),
-  .clients-table.data-table .device-group-row > td:last-child {
-    grid-column: auto;
-  }
-
-  .clients-table.data-table .device-group-row > td:first-child::before {
-    display: none;
-  }
-
-  .clients-table.data-table .device-group-row > td:last-child .row-actions {
-    justify-content: flex-start;
-  }
-
-  .clients-table.data-table .device-group-row .cell-sub {
-    margin-top: 3px;
-  }
-
-  .policy-groups-table.data-table td:first-child:not([colspan]),
-  .policy-groups-table.data-table td:not(:first-child):not([colspan]) {
-    display: block;
-    padding: 7px 0;
-  }
-  .policy-groups-table.data-table td::before {
-    display: block;
-    margin-bottom: 5px;
-  }
-  .policy-groups-table .table-input {
-    height: 36px;
-  }
-  .policy-save .btn,
-  .policy-groups-foot .btn {
-    width: 100%;
-  }
-  .policy-groups-foot {
-    align-items: stretch;
-    flex-direction: column;
-  }
-}
-@media (max-width: 700px) {
-  .detail-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-@media (max-width: 560px) {
-  .page-head > div:first-child {
-    flex: 1 1 100%;
-  }
-  .page-actions {
-    width: 100%;
-  }
-  .page-actions .btn {
-    flex: 1 1 auto;
-  }
-}
-@media (pointer: coarse) {
-  .clients-filters input,
-  .clients-filters select,
-  .policy-groups-table .table-input {
-    font-size: 16px;
-  }
-}
-.table-wrap th,
-.table-wrap td {
-  padding-left: 10px;
-  padding-right: 10px;
-}
-.nowrap {
-  white-space: nowrap;
-}
-
-.kpi-unit {
-  color: var(--muted);
+.stat-unit {
+  color: var(--ink-3);
   font-size: 13px;
   font-weight: 400;
   letter-spacing: 0;
-}
-
-.device-panel-head {
-  align-items: flex-start;
 }
 
 .device-tools {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px;
   flex-wrap: wrap;
-}
-
-.show-installations {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 30px;
-  color: var(--text-secondary);
-  font-size: 11.5px;
-  white-space: nowrap;
-}
-
-.show-installations input {
-  width: 15px;
-  height: 15px;
-  accent-color: var(--primary);
+  gap: 8px;
 }
 
 .cleanup-days {
-  height: 30px;
-  padding: 0 8px;
-  border: 1px solid #d0d7df;
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--text-secondary);
-  font: inherit;
-  font-size: 11.5px;
+  width: auto;
+  flex: 0 0 auto;
 }
 
 .device-name-line {
   display: flex;
   align-items: center;
-  gap: 7px;
   flex-wrap: wrap;
+  gap: 7px;
 }
 
-.installation-count {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: var(--primary-soft);
-  color: var(--primary);
-  font-size: 10px;
-  font-weight: 500;
-  white-space: nowrap;
-}
-
-.row-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 10px;
-}
-
-.history-toggle {
-  color: var(--text-secondary);
-}
-
-.installation-row > td {
+.clients-table tr.installation-row > td {
   padding: 0;
-  border-bottom: 1px solid var(--border);
-  background: var(--surface-muted);
-  white-space: normal;
+  background: var(--surface-2);
 }
 
-.installation-panel {
+.installation-history {
   padding: 13px 16px 14px;
 }
 
 .installation-head {
   display: flex;
   align-items: baseline;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 4px 10px;
   margin-bottom: 9px;
-}
-
-.installation-head strong {
-  flex: 0 0 auto;
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.installation-head span {
-  color: var(--muted);
-  font-size: 10.5px;
-  line-height: 1.5;
 }
 
 .installation-item {
@@ -1060,7 +783,7 @@ onMounted(load)
   align-items: center;
   gap: 12px;
   padding: 9px 0;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--line);
 }
 
 .installation-id {
@@ -1072,9 +795,9 @@ onMounted(load)
 
 .installation-id code {
   overflow: hidden;
-  color: var(--text-secondary);
-  font-family: var(--mono);
-  font-size: 10.5px;
+  color: var(--ink-2);
+  font-family: var(--font-mono);
+  font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1084,16 +807,16 @@ onMounted(load)
   height: 6px;
   flex: 0 0 auto;
   border-radius: 50%;
-  background: var(--muted);
+  background: var(--ink-4);
 }
 
 .installation-dot.online {
-  background: var(--success);
+  background: var(--ok);
 }
 
 .installation-time {
-  color: var(--muted);
-  font-size: 10.5px;
+  color: var(--ink-3);
+  font-size: 11.5px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1101,30 +824,57 @@ onMounted(load)
   min-width: 78px;
 }
 
-.device-footer {
-  justify-content: flex-start;
-  gap: 8px 18px;
-  padding: 12px 16px;
-  border-top: 1px solid var(--border);
-  line-height: 1.5;
+.detail-group + .detail-group {
+  margin-top: 16px;
 }
 
-.device-footer span + span::before {
-  margin-right: 18px;
-  color: var(--border);
-  content: '·';
+.detail-group .section-title {
+  margin-bottom: 10px;
+}
+
+@media (min-width: 1101px) {
+  .clients-table td {
+    max-width: 280px;
+  }
 }
 
 @media (max-width: 1100px) {
-  .installation-row.data-table td[colspan] {
-    display: block;
-    width: 100%;
-    padding: 0;
-    border: 0;
-    border-radius: 0;
+  .clients-table tr.installation-row {
+    grid-column: 1 / -1;
   }
 
-  .installation-row.data-table td[colspan]::before {
+  .clients-table tr.device-group-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 24px;
+  }
+
+  .clients-table tr.device-group-row > td {
+    grid-template-columns: 88px minmax(0, 1fr);
+    align-content: center;
+    padding: 8px 0;
+  }
+
+  .clients-table tr.device-group-row > td:first-child,
+  .clients-table tr.device-group-row > td:nth-child(2),
+  .clients-table tr.device-group-row > td:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .clients-table tr.device-group-row > td:first-child {
+    display: block;
+  }
+
+  .clients-table tr.device-group-row > td:first-child::before,
+  .clients-table tr.device-group-row > td:last-child::before {
+    display: none;
+  }
+
+  .policy-groups-table td:last-child:not([colspan]) {
+    display: block;
+  }
+
+  .policy-groups-table td:last-child::before {
     display: none;
   }
 }
@@ -1135,24 +885,17 @@ onMounted(load)
     width: 100%;
   }
 
-  .show-installations {
-    flex: 1 1 100%;
+  .clients-table tr.device-group-row {
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  .cleanup-days {
-    flex: 1 1 130px;
-    height: 36px;
-  }
-
-  .device-tools .btn {
-    flex: 1 1 130px;
-    min-height: 36px;
+  .clients-table tr.device-group-row > td {
+    grid-column: auto;
   }
 
   .installation-head {
     align-items: flex-start;
     flex-direction: column;
-    gap: 4px;
   }
 
   .installation-item {
@@ -1164,18 +907,9 @@ onMounted(load)
     grid-column: 1 / -1;
   }
 
-  .installation-time {
-    min-width: 0;
-  }
-
   .installation-item .btn {
     grid-column: 2;
     grid-row: 2;
-  }
-
-  .device-footer {
-    flex-direction: column;
-    gap: 5px;
   }
 }
 </style>

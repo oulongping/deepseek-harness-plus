@@ -169,9 +169,9 @@ function statusLabel(status: PluginEntry['status']): string {
 }
 
 function statusClass(status: PluginEntry['status']): string {
-  if (status === 'APPROVED') return 'tag-ok'
-  if (status === 'REJECTED' || status === 'DISABLED') return 'tag-bad'
-  return 'tag-warn'
+  if (status === 'APPROVED') return 'badge-ok'
+  if (status === 'REJECTED' || status === 'DISABLED') return 'badge-bad'
+  return 'badge-warn'
 }
 
 function entryInput(entry: PluginEntry, status: PluginEntry['status'] = entry.status): PluginInput {
@@ -343,7 +343,7 @@ onMounted(load)
 </script>
 
 <template>
-  <section>
+  <section class="page">
     <div class="page-head">
       <div>
         <h1 class="page-title">插件市场</h1>
@@ -358,197 +358,47 @@ onMounted(load)
     <div v-if="error" class="alert alert-error" role="alert">{{ error }}</div>
     <div v-if="notice" class="alert alert-success" role="status">{{ notice }}</div>
 
-    <div class="plugin-toolbar">
-      <div class="plugin-tabs">
-        <button
-          v-for="item in tabs"
-          :key="item.id"
-          type="button"
-          class="plugin-tab"
-          :class="{ active: tab === item.id }"
-          @click="tab = item.id"
-        >
-          {{ item.label }} <span class="plugin-tab-count">{{ counts[item.id] }}</span>
-        </button>
-      </div>
-      <div class="panel-tools">
-        <input v-model="query" class="table-input" placeholder="搜索插件" aria-label="搜索插件" />
-        <span class="tag">{{ filteredPlugins.length }} / {{ plugins.length }} 个版本</span>
-        <div class="view-toggle" role="group" aria-label="切换插件显示方式">
+    <article class="card">
+      <div class="filter-bar">
+        <div class="tabs">
+          <button
+            v-for="item in tabs"
+            :key="item.id"
+            type="button"
+            class="tab"
+            :class="{ active: tab === item.id }"
+            @click="tab = item.id"
+          >
+            {{ item.label }} <span class="tab-count">{{ counts[item.id] }}</span>
+          </button>
+        </div>
+        <input v-model="query" class="input search" placeholder="搜索插件" aria-label="搜索插件" />
+        <span class="filter-count">{{ filteredPlugins.length }} / {{ plugins.length }} 个版本</span>
+        <div class="tabs" role="group" aria-label="切换插件显示方式">
           <button
             type="button"
+            class="tab"
             :class="{ active: viewMode === 'list' }"
             :aria-pressed="viewMode === 'list'"
             @click="setView('list')"
           >
-            <svg viewBox="0 0 16 16" aria-hidden="true">
-              <path d="M3 4h10M3 8h10M3 12h10" />
-            </svg>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-menu" /></svg>
             列表
           </button>
           <button
             type="button"
+            class="tab"
             :class="{ active: viewMode === 'cards' }"
             :aria-pressed="viewMode === 'cards'"
             @click="setView('cards')"
           >
-            <svg viewBox="0 0 16 16" aria-hidden="true">
-              <rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1" />
-              <rect x="9" y="2.5" width="4.5" height="4.5" rx="1" />
-              <rect x="2.5" y="9" width="4.5" height="4.5" rx="1" />
-              <rect x="9" y="9" width="4.5" height="4.5" rx="1" />
-            </svg>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-grid" /></svg>
             卡片
           </button>
         </div>
       </div>
-    </div>
 
-    <div v-if="formOpen" class="modal-backdrop" @click.self="cancel">
-      <div class="modal plugin-modal" role="dialog" aria-modal="true" aria-label="插件条目">
-        <header class="modal-header">
-          <h2>{{ editingId ? '管理插件' : '上传插件' }}</h2>
-          <button type="button" class="modal-close" aria-label="关闭" @click="cancel">×</button>
-        </header>
-        <div class="modal-body">
-        <div class="grid-2">
-          <div class="form-row">
-            <label>包名</label>
-            <input v-model="form.name" placeholder="@acme/dsh-plugin" />
-          </div>
-          <div class="form-row">
-            <label>显示名称</label>
-            <input v-model="form.title" placeholder="企业知识库连接器" />
-          </div>
-          <div class="form-row">
-            <label>版本</label>
-            <input v-model="form.version" placeholder="1.0.0" />
-          </div>
-          <div class="form-row">
-            <label>安装 spec</label>
-            <div class="spec-field">
-              <input v-model="form.spec" placeholder="@acme/dsh-plugin@1.0.0" :disabled="editingArtifact !== null" />
-              <button
-                v-if="editingArtifact"
-                type="button"
-                class="btn btn-sm"
-                @click="downloadArtifact(editingArtifact)"
-              >下载插件包</button>
-            </div>
-            <div v-if="editingArtifact" class="artifact-note">
-              当前插件包由管理端托管，安装 spec 不可修改；审核通过后其他客户端会按此地址安装。
-            </div>
-          </div>
-          <div class="form-row">
-            <label>插件包</label>
-            <input type="file" accept=".tgz,application/gzip" @change="onArtifactChange" />
-            <div class="artifact-note">
-              可选。上传 .tgz 后会替换现有插件包并把条目置为待审核，审核通过后才对客户端分发。
-            </div>
-          </div>
-          <div class="form-row">
-            <label>注册表</label>
-            <input v-model="form.registry" placeholder="https://npm.example.com" />
-          </div>
-          <div class="form-row">
-            <label>状态</label>
-            <select v-model="form.status">
-              <option value="APPROVED">已上架</option>
-              <option value="REVIEW">审核中</option>
-              <option value="REJECTED">未通过</option>
-              <option value="DISABLED">已停用</option>
-            </select>
-          </div>
-          <div class="form-row">
-            <label>可见范围</label>
-            <select v-model="form.visibility">
-              <option value="ALL">全部组织</option>
-              <option v-for="department in departments" :key="department" :value="department">
-                {{ department }}
-              </option>
-            </select>
-          </div>
-          <div class="form-row">
-            <label>分发级别</label>
-            <select v-model="form.distribution">
-              <option value="OPTIONAL">可选安装</option>
-              <option value="RECOMMENDED">推荐安装</option>
-              <option value="REQUIRED">强制安装</option>
-            </select>
-          </div>
-          <div class="form-row">
-            <label>图标</label>
-            <input v-model="form.icon" placeholder="KB 或 https://…" />
-          </div>
-          <div class="form-row">
-            <label>标签</label>
-            <input v-model="form.tags" placeholder="知识库,推荐" />
-          </div>
-        </div>
-        <div class="form-row">
-          <label>说明</label>
-          <input v-model="form.description" placeholder="插件用途与权限说明" />
-        </div>
-        </div>
-        <footer class="modal-footer plugin-modal-footer">
-          <div class="plugin-manage-actions">
-            <button
-              v-if="editingEntry && editingEntry.artifactSize !== null"
-              type="button"
-              class="btn btn-sm"
-              @click="downloadArtifact(editingEntry)"
-            >下载插件包</button>
-            <button
-              v-if="editingEntry"
-              type="button"
-              class="btn btn-sm btn-danger"
-              @click="remove(editingEntry)"
-            >删除</button>
-          </div>
-          <div class="plugin-save-actions">
-            <button type="button" class="btn" @click="cancel">取消</button>
-            <template v-if="editingEntry && (editingEntry.status === 'REVIEW' || editingEntry.status === 'REJECTED')">
-              <button
-                v-if="editingEntry.status === 'REVIEW'"
-                type="button"
-                class="btn btn-danger"
-                :disabled="saving"
-                @click="save('REJECTED')"
-              >{{ saving ? '处理中…' : '不通过' }}</button>
-              <button
-                type="button"
-                class="btn btn-primary"
-                :disabled="saving"
-                @click="save('APPROVED')"
-              >{{ saving ? '处理中…' : editingEntry.status === 'REVIEW' ? '通过并上架' : '通过' }}</button>
-            </template>
-            <button v-else type="button" class="btn btn-primary" :disabled="saving" @click="save()">
-              {{ saving ? '保存中…' : '保存插件' }}
-            </button>
-          </div>
-        </footer>
-      </div>
-    </div>
-
-    <div v-if="settingsOpen" class="modal-backdrop" @click.self="settingsOpen = false">
-      <div class="modal" role="dialog" aria-modal="true" aria-label="私有插件仓库设置">
-        <header class="modal-header">
-          <h2>私有市场仓库</h2>
-          <button type="button" class="modal-close" aria-label="关闭" @click="settingsOpen = false">×</button>
-        </header>
-        <div class="modal-body">
-          <p class="page-sub">客户端“插件 → 发现”通过该索引读取企业私有插件。</p>
-          <div class="index-url">{{ indexUrl || '加载中…' }}</div>
-        </div>
-        <footer class="modal-footer">
-          <button type="button" class="btn" @click="settingsOpen = false">关闭</button>
-          <button type="button" class="btn btn-primary" @click="copyIndex">复制地址</button>
-        </footer>
-      </div>
-    </div>
-
-    <div v-if="viewMode === 'list'" class="panel">
-      <div class="table-wrap">
+      <div v-if="viewMode === 'list'" class="table-wrap">
         <table v-table-labels>
           <thead>
             <tr>
@@ -558,35 +408,56 @@ onMounted(load)
               <th>分发</th>
               <th>可见范围</th>
               <th>标签</th>
-              <th>安装数</th>
+              <th class="num">安装数</th>
               <th>更新时间</th>
-              <th></th>
+              <th class="num">操作</th>
             </tr>
           </thead>
           <tbody>
-            <tr v-if="loading && plugins.length === 0"><td colspan="9" class="empty">加载中…</td></tr>
-            <tr v-else-if="filteredPlugins.length === 0"><td colspan="9" class="empty">没有匹配的插件</td></tr>
-            <tr v-for="entry in filteredPlugins" :key="entry.id">
-              <td>
-                <div class="cell-strong">{{ entry.title || entry.name }}</div>
-                <div class="cell-mono cell-muted">{{ entry.name }}</div>
-                <div v-if="entry.submittedBy" class="submitted-line">
-                  客户端提交 · {{ entry.submittedBy }} · {{ relativeTime(entry.submittedAt ?? entry.createdAt) }}
+            <tr v-if="loading && plugins.length === 0">
+              <td colspan="9">
+                <div class="loading-row"><span class="spinner" aria-hidden="true"></span>加载中…</div>
+              </td>
+            </tr>
+            <tr v-else-if="filteredPlugins.length === 0">
+              <td colspan="9">
+                <div class="empty">
+                  <span class="empty-icon">
+                    <svg viewBox="0 0 24 24"><use href="#i-box" /></svg>
+                  </span>
+                  <span class="empty-title">没有匹配的插件</span>
+                  <span class="empty-sub">切换状态标签，或调整搜索关键词。</span>
                 </div>
               </td>
-              <td>{{ entry.version }}</td>
-              <td><span class="tag" :class="statusClass(entry.status)">{{ statusLabel(entry.status) }}</span></td>
+            </tr>
+            <tr v-for="entry in filteredPlugins" :key="entry.id">
+              <td class="cell-main">
+                <div class="cell-stack">
+                  <span class="cell-title">{{ entry.title || entry.name }}</span>
+                  <span class="cell-sub mono truncate" :title="entry.name">{{ entry.name }}</span>
+                  <span v-if="entry.submittedBy" class="cell-sub submitted-line">
+                    客户端提交 · {{ entry.submittedBy }} · {{ relativeTime(entry.submittedAt ?? entry.createdAt) }}
+                  </span>
+                </div>
+              </td>
+              <td class="cell-mono nowrap">{{ entry.version }}</td>
               <td>
-                <span class="tag" :class="entry.distribution === 'REQUIRED' ? 'tag-warn' : 'tag'">
+                <span class="badge" :class="statusClass(entry.status)">{{ statusLabel(entry.status) }}</span>
+              </td>
+              <td>
+                <span
+                  class="badge"
+                  :class="entry.distribution === 'REQUIRED' ? 'badge-warn' : 'badge-outline'"
+                >
                   {{ distributionLabel(entry.distribution) }}
                 </span>
               </td>
               <td class="cell-muted">{{ entry.visibility === 'ALL' ? '全部组织' : entry.visibility }}</td>
               <td class="cell-muted">{{ entry.tags || '—' }}</td>
-              <td>{{ entry.installs }}</td>
-              <td class="cell-muted">{{ formatDate(entry.updatedAt) }}</td>
+              <td class="num">{{ entry.installs }}</td>
+              <td class="cell-muted nowrap">{{ formatDate(entry.updatedAt) }}</td>
               <td>
-                <div class="actions">
+                <div class="table-actions">
                   <template v-if="entry.status === 'REVIEW'">
                     <button
                       type="button"
@@ -631,147 +502,239 @@ onMounted(load)
           </tbody>
         </table>
       </div>
-    </div>
-    <div v-else class="plugin-cards">
-        <div v-if="loading && plugins.length === 0" class="empty">加载中…</div>
-        <div v-else-if="filteredPlugins.length === 0" class="empty">没有匹配的插件</div>
-        <ul v-else class="plugin-card-grid">
-          <li v-for="entry in filteredPlugins" :key="entry.id" class="plugin-card">
-            <div class="plugin-card-head">
-              <span class="plugin-icon" :class="`tone-${iconTone(entry)}`" aria-hidden="true">
-                <img v-if="iconUrl(entry)" :src="iconUrl(entry)" alt="" @error="failIcon(entry)" />
-                <template v-else>{{ iconText(entry) }}</template>
-              </span>
-              <div class="plugin-card-title">
-                <div class="plugin-card-name">{{ entry.title || entry.name }}</div>
-                <div class="plugin-card-sub">{{ entry.name }}</div>
+
+      <div v-else class="card-body">
+        <div v-if="loading && plugins.length === 0" class="loading-row">
+          <span class="spinner" aria-hidden="true"></span>加载中…
+        </div>
+        <div v-else-if="filteredPlugins.length === 0" class="empty">
+          <span class="empty-icon">
+            <svg viewBox="0 0 24 24"><use href="#i-box" /></svg>
+          </span>
+          <span class="empty-title">没有匹配的插件</span>
+          <span class="empty-sub">切换状态标签，或调整搜索关键词。</span>
+        </div>
+        <ul v-else class="plugin-grid">
+          <li v-for="entry in filteredPlugins" :key="entry.id" class="card plugin-card">
+            <div class="card-body plugin-card-body">
+              <div class="row-top">
+                <span class="plugin-icon" :class="`tone-${iconTone(entry)}`" aria-hidden="true">
+                  <img v-if="iconUrl(entry)" :src="iconUrl(entry)" alt="" @error="failIcon(entry)" />
+                  <template v-else>{{ iconText(entry) }}</template>
+                </span>
+                <div class="grow">
+                  <div class="cell-title">{{ entry.title || entry.name }}</div>
+                  <div class="cell-sub mono truncate" :title="entry.name">{{ entry.name }}</div>
+                </div>
+                <span class="badge" :class="statusClass(entry.status)">{{ statusLabel(entry.status) }}</span>
               </div>
-              <span class="tag" :class="statusClass(entry.status)">{{ statusLabel(entry.status) }}</span>
+              <p class="plugin-card-desc">{{ entry.description || '暂无说明' }}</p>
+              <div class="row-wrap">
+                <span class="badge badge-outline mono">v{{ entry.version }}</span>
+                <span
+                  class="badge"
+                  :class="entry.distribution === 'REQUIRED' ? 'badge-warn' : 'badge-outline'"
+                >
+                  {{ distributionLabel(entry.distribution) }}
+                </span>
+                <span class="badge badge-outline">
+                  {{ entry.visibility === 'ALL' ? '全部组织' : entry.visibility }}
+                </span>
+                <span v-if="entry.submittedBy" class="badge badge-brand">客户端提交</span>
+                <span v-if="entry.artifactSize !== null" class="badge badge-outline">
+                  {{ formatBytes(entry.artifactSize) }}
+                </span>
+                <span v-for="tag in entryTags(entry)" :key="tag" class="chip">{{ tag }}</span>
+              </div>
             </div>
-            <p class="plugin-card-desc">{{ entry.description || '暂无说明' }}</p>
-            <div class="plugin-card-meta">
-              <span class="meta-pill">v{{ entry.version }}</span>
-              <span class="meta-pill" :class="{ warn: entry.distribution === 'REQUIRED' }">
-                {{ distributionLabel(entry.distribution) }}
-              </span>
-              <span class="meta-pill">{{ entry.visibility === 'ALL' ? '全部组织' : entry.visibility }}</span>
-              <span v-if="entry.submittedBy" class="meta-pill meta-submitted">客户端提交</span>
-              <span v-if="entry.artifactSize !== null" class="meta-pill">{{ formatBytes(entry.artifactSize) }}</span>
-              <span v-for="tag in entryTags(entry)" :key="tag" class="meta-pill meta-tag">{{ tag }}</span>
-            </div>
-            <div class="plugin-card-foot">
-              <div class="plugin-card-stats">
+            <div class="card-foot plugin-card-foot">
+              <div class="meta-list">
                 <span>已安装 {{ entry.installs }} 台</span>
-                <span class="stat-dot">·</span>
                 <span>{{ entry.status === 'REVIEW' ? '提交于' : '更新于' }} {{ relativeTime(entry.updatedAt) }}</span>
               </div>
-              <div class="plugin-card-actions">
-                <button type="button" class="btn btn-sm" @click="startEdit(entry)">
-                  {{ entry.status === 'REVIEW' ? '审核' : '管理' }}
-                </button>
-              </div>
+              <button type="button" class="btn btn-sm" @click="startEdit(entry)">
+                {{ entry.status === 'REVIEW' ? '审核' : '管理' }}
+              </button>
             </div>
           </li>
         </ul>
       </div>
+    </article>
+
+    <div v-if="formOpen" class="modal-backdrop" @click.self="cancel">
+      <div class="modal modal-lg" role="dialog" aria-modal="true" aria-label="插件条目">
+        <header class="modal-header">
+          <div>
+            <h2>{{ editingId ? '管理插件' : '上传插件' }}</h2>
+          </div>
+          <button type="button" class="modal-close" aria-label="关闭" @click="cancel">×</button>
+        </header>
+        <div class="modal-body">
+          <div class="form-grid">
+            <div class="field">
+              <label class="field-label" for="plugin-name">包名</label>
+              <input id="plugin-name" v-model="form.name" class="input" placeholder="@acme/dsh-plugin" />
+            </div>
+            <div class="field">
+              <label class="field-label" for="plugin-title">显示名称</label>
+              <input id="plugin-title" v-model="form.title" class="input" placeholder="企业知识库连接器" />
+            </div>
+            <div class="field">
+              <label class="field-label" for="plugin-version">版本</label>
+              <input id="plugin-version" v-model="form.version" class="input" placeholder="1.0.0" />
+            </div>
+            <div class="field">
+              <label class="field-label" for="plugin-registry">注册表</label>
+              <input id="plugin-registry" v-model="form.registry" class="input" placeholder="https://npm.example.com" />
+            </div>
+            <div class="field span-2">
+              <label class="field-label" for="plugin-spec">安装 spec</label>
+              <div class="row">
+                <input
+                  id="plugin-spec"
+                  v-model="form.spec"
+                  class="input grow"
+                  placeholder="@acme/dsh-plugin@1.0.0"
+                  :disabled="editingArtifact !== null"
+                />
+                <button
+                  v-if="editingArtifact"
+                  type="button"
+                  class="btn"
+                  @click="downloadArtifact(editingArtifact)"
+                >下载插件包</button>
+              </div>
+              <span v-if="editingArtifact" class="field-hint">
+                当前插件包由管理端托管，安装 spec 不可修改；审核通过后其他客户端会按此地址安装。
+              </span>
+            </div>
+            <div class="field span-2">
+              <label class="field-label" for="plugin-artifact">插件包</label>
+              <input
+                id="plugin-artifact"
+                class="input"
+                type="file"
+                accept=".tgz,application/gzip"
+                @change="onArtifactChange"
+              />
+              <span class="field-hint">
+                可选。上传 .tgz 后会替换现有插件包并把条目置为待审核，审核通过后才对客户端分发。
+              </span>
+            </div>
+            <div class="field">
+              <label class="field-label" for="plugin-status">状态</label>
+              <select id="plugin-status" v-model="form.status" class="select">
+                <option value="APPROVED">已上架</option>
+                <option value="REVIEW">审核中</option>
+                <option value="REJECTED">未通过</option>
+                <option value="DISABLED">已停用</option>
+              </select>
+            </div>
+            <div class="field">
+              <label class="field-label" for="plugin-visibility">可见范围</label>
+              <select id="plugin-visibility" v-model="form.visibility" class="select">
+                <option value="ALL">全部组织</option>
+                <option v-for="department in departments" :key="department" :value="department">
+                  {{ department }}
+                </option>
+              </select>
+            </div>
+            <div class="field">
+              <label class="field-label" for="plugin-distribution">分发级别</label>
+              <select id="plugin-distribution" v-model="form.distribution" class="select">
+                <option value="OPTIONAL">可选安装</option>
+                <option value="RECOMMENDED">推荐安装</option>
+                <option value="REQUIRED">强制安装</option>
+              </select>
+            </div>
+            <div class="field">
+              <label class="field-label" for="plugin-icon">图标</label>
+              <input id="plugin-icon" v-model="form.icon" class="input" placeholder="KB 或 https://…" />
+            </div>
+            <div class="field">
+              <label class="field-label" for="plugin-tags">标签</label>
+              <input id="plugin-tags" v-model="form.tags" class="input" placeholder="知识库,推荐" />
+            </div>
+            <div class="field">
+              <label class="field-label" for="plugin-description">说明</label>
+              <input id="plugin-description" v-model="form.description" class="input" placeholder="插件用途与权限说明" />
+            </div>
+          </div>
+        </div>
+        <footer class="modal-footer">
+          <button
+            v-if="editingEntry && editingEntry.artifactSize !== null"
+            type="button"
+            class="btn btn-sm"
+            @click="downloadArtifact(editingEntry)"
+          >下载插件包</button>
+          <button
+            v-if="editingEntry"
+            type="button"
+            class="btn btn-sm btn-danger"
+            @click="remove(editingEntry)"
+          >删除</button>
+          <span class="grow"></span>
+          <button type="button" class="btn" @click="cancel">取消</button>
+          <template v-if="editingEntry && (editingEntry.status === 'REVIEW' || editingEntry.status === 'REJECTED')">
+            <button
+              v-if="editingEntry.status === 'REVIEW'"
+              type="button"
+              class="btn btn-danger"
+              :disabled="saving"
+              @click="save('REJECTED')"
+            >{{ saving ? '处理中…' : '不通过' }}</button>
+            <button
+              type="button"
+              class="btn btn-primary"
+              :disabled="saving"
+              @click="save('APPROVED')"
+            >{{ saving ? '处理中…' : editingEntry.status === 'REVIEW' ? '通过并上架' : '通过' }}</button>
+          </template>
+          <button v-else type="button" class="btn btn-primary" :disabled="saving" @click="save()">
+            {{ saving ? '保存中…' : '保存插件' }}
+          </button>
+        </footer>
+      </div>
+    </div>
+
+    <div v-if="settingsOpen" class="modal-backdrop" @click.self="settingsOpen = false">
+      <div class="modal" role="dialog" aria-modal="true" aria-label="私有插件仓库设置">
+        <header class="modal-header">
+          <div>
+            <h2>私有市场仓库</h2>
+            <p>客户端“插件 → 发现”通过该索引读取企业私有插件。</p>
+          </div>
+          <button type="button" class="modal-close" aria-label="关闭" @click="settingsOpen = false">×</button>
+        </header>
+        <div class="modal-body">
+          <div class="field">
+            <span class="field-label">企业索引地址</span>
+            <div class="code-field">{{ indexUrl || '加载中…' }}</div>
+          </div>
+        </div>
+        <footer class="modal-footer">
+          <button type="button" class="btn" @click="settingsOpen = false">关闭</button>
+          <button type="button" class="btn btn-primary" @click="copyIndex">复制地址</button>
+        </footer>
+      </div>
+    </div>
   </section>
 </template>
 
 <style scoped>
-.plugin-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 16px;
-  border-bottom: 1px solid var(--border);
-}
-.plugin-tabs {
-  display: flex;
-  gap: 2px;
-  flex-wrap: wrap;
-}
-.plugin-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 36px;
-  margin-bottom: -1px;
-  padding: 0 14px;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  background: none;
-  color: var(--muted);
-  font-size: 12.5px;
-  font-weight: 500;
-  font-family: inherit;
-  cursor: pointer;
-}
-.plugin-tab:hover {
-  color: var(--text);
-}
-.plugin-tab.active {
-  border-bottom-color: var(--primary);
-  color: var(--primary);
-  font-weight: 600;
-}
-.plugin-tab-count {
-  color: var(--muted);
-  font-size: 11px;
-}
-.plugin-tab.active .plugin-tab-count {
-  color: var(--primary);
-}
-
-.panel-tools {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  padding-bottom: 6px;
-}
-
-.view-toggle {
-  display: inline-flex;
-  padding: 2px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface-muted);
-}
-
-.view-toggle button {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 26px;
-  padding: 0 9px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--muted);
-  font-family: inherit;
-  font-size: 11.5px;
-  cursor: pointer;
-}
-
-.view-toggle button.active {
-  background: var(--surface);
-  color: var(--text);
-  box-shadow: 0 1px 2px rgba(16, 28, 36, 0.08);
-}
-
-.view-toggle svg {
+.filter-bar .tab svg {
   width: 13px;
   height: 13px;
+  flex: 0 0 auto;
   fill: none;
   stroke: currentColor;
-  stroke-width: 1.5;
+  stroke-width: 1.7;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 
-.plugin-card-grid {
+.plugin-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px;
@@ -781,47 +744,43 @@ onMounted(load)
 }
 
 .plugin-card {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-width: 0;
-  padding: 16px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-  box-shadow: var(--shadow);
-  transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
 }
 
 .plugin-card:hover {
-  border-color: var(--border-strong, #d2d8e0);
-  box-shadow: var(--shadow), 0 14px 30px -18px rgba(16, 28, 36, 0.3);
-  transform: translateY(-1px);
+  border-color: var(--line-2);
+  box-shadow: var(--shadow-md);
 }
 
-.plugin-card-head {
+.plugin-card-body {
   display: flex;
-  align-items: flex-start;
+  flex-direction: column;
   gap: 10px;
 }
 
-.plugin-card-head > .tag {
-  flex: none;
+.plugin-card-foot {
+  margin-top: auto;
+}
+
+.plugin-card .chip {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .plugin-icon {
   display: grid;
   place-items: center;
-  flex: none;
+  flex: 0 0 auto;
   width: 38px;
   height: 38px;
-  border-radius: 10px;
   overflow: hidden;
-  color: #fff;
+  border-radius: var(--r-md);
+  background: var(--series-1);
+  color: var(--surface);
   font-size: 12.5px;
   font-weight: 600;
   letter-spacing: 0.02em;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
 }
 
 .plugin-icon img {
@@ -830,268 +789,52 @@ onMounted(load)
   object-fit: cover;
 }
 
-.plugin-icon.tone-0 {
-  background: #34557f;
-}
-
 .plugin-icon.tone-1 {
-  background: #3b6f8a;
+  background: var(--series-2);
 }
 
 .plugin-icon.tone-2 {
-  background: #8a5a3b;
+  background: var(--series-3);
 }
 
 .plugin-icon.tone-3 {
-  background: #5b5f97;
+  background: var(--series-4);
 }
 
 .plugin-icon.tone-4 {
-  background: #4b6a8a;
+  background: var(--series-5);
 }
 
 .plugin-icon.tone-5 {
-  background: #6b5b95;
-}
-
-.plugin-card-title {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.plugin-card-name {
-  font-size: 13.5px;
-  font-weight: 600;
-  line-height: 1.35;
-}
-
-.plugin-card-sub {
-  margin-top: 2px;
-  overflow: hidden;
-  color: var(--muted);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  background: var(--series-6);
 }
 
 .plugin-card-desc {
   display: -webkit-box;
-  min-height: 36px;
+  min-height: 38px;
   margin: 0;
   overflow: hidden;
-  color: var(--muted);
-  font-size: 11.5px;
+  color: var(--ink-3);
+  font-size: 12px;
   line-height: 1.6;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
 
-.plugin-card-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.meta-pill {
-  display: inline-flex;
-  align-items: center;
-  max-width: 100%;
-  padding: 2px 7px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg3, #f7f9fb);
-  color: var(--muted);
-  font-size: 10.5px;
-  white-space: nowrap;
-}
-
-.meta-pill.warn {
-  border-color: #f1d6b4;
-  background: #fdf1e6;
-  color: #a85a08;
-}
-
-.meta-tag {
-  overflow: hidden;
-  color: var(--muted);
-  text-overflow: ellipsis;
-}
-
-.plugin-card-foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-top: auto;
-  padding-top: 6px;
-}
-
-.plugin-card-stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  color: var(--muted);
+.submitted-line {
+  color: var(--brand);
   font-size: 11px;
 }
 
-.stat-dot {
-  color: #c3c9d2;
-}
-
-.plugin-card-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
 @media (max-width: 1100px) {
-  .plugin-card-grid {
+  .plugin-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
 @media (max-width: 700px) {
-  .plugin-card-grid {
+  .plugin-grid {
     grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-.spec-field {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.spec-field input {
-  flex: 1 1 auto;
-}
-
-.artifact-note {
-  margin-top: 6px;
-  color: var(--muted);
-  font-size: 11.5px;
-  line-height: 1.5;
-}
-
-.plugin-modal {
-  width: min(760px, 100%);
-}
-.plugin-modal-footer {
-  justify-content: space-between;
-}
-.plugin-manage-actions,
-.plugin-save-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.plugin-save-actions {
-  margin-left: auto;
-}
-.table-input {
-  width: 180px;
-  height: 30px;
-  padding: 0 8px;
-  border: 1px solid #d0d3d9;
-  border-radius: 7px;
-  background: var(--surface);
-  color: var(--text);
-  font-size: 12px;
-  font-family: inherit;
-}
-
-.table-input:focus {
-  outline: none;
-  border-color: var(--primary);
-  box-shadow: 0 0 0 3px rgba(31, 111, 235, 0.1);
-}
-
-.submitted-line {
-  margin-top: 3px;
-  color: var(--primary);
-  font-size: 11px;
-}
-
-.meta-submitted {
-  background: var(--primary-soft);
-  color: var(--primary);
-}
-
-@media (max-width: 900px) {
-  .plugin-toolbar {
-    align-items: stretch;
-    flex-direction: column;
-    gap: 10px;
-    padding-bottom: 12px;
-  }
-
-  .plugin-tabs {
-    width: 100%;
-    overflow-x: auto;
-  }
-
-  .plugin-tab {
-    flex: 0 0 auto;
-  }
-
-  .panel-tools {
-    width: 100%;
-    padding-bottom: 0;
-  }
-
-  .panel-tools .table-input {
-    flex: 1 1 180px;
-    width: auto;
-    min-width: 0;
-  }
-
-  .plugin-modal-footer {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .plugin-manage-actions,
-  .plugin-save-actions {
-    flex-wrap: wrap;
-  }
-
-  .plugin-save-actions {
-    margin-left: 0;
-  }
-
-  .plugin-save-actions .btn {
-    flex: 1 1 auto;
-  }
-}
-
-@media (max-width: 560px) {
-  .plugin-card {
-    padding: 14px;
-  }
-
-  .plugin-card-head {
-    flex-wrap: wrap;
-  }
-
-  .plugin-card-head > .tag {
-    margin-left: 48px;
-  }
-
-  .spec-field {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .plugin-manage-actions .btn {
-    flex: 1;
-  }
-}
-
-@media (pointer: coarse) {
-  .panel-tools .table-input {
-    font-size: 16px;
   }
 }
 </style>

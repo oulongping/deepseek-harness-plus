@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
-import { searchAdmin, type SearchHit, type SearchResponse } from '../api'
+import { fetchEnterpriseConfig, searchAdmin, type SearchHit, type SearchResponse } from '../api'
 import { currentClaims, logout } from '../oidc'
 
 const route = useRoute()
@@ -16,6 +16,7 @@ const displayName = computed(
 const username = computed(() =>
   typeof claims?.preferred_username === 'string' ? claims.preferred_username : '',
 )
+const avatarInitial = computed(() => (displayName.value || '管').slice(0, 1).toUpperCase())
 
 const groups = [
   {
@@ -29,7 +30,7 @@ const groups = [
     label: '身份与权限',
     items: [
       { to: '/org', label: '组织与成员', icon: 'i-users' },
-      { to: '/users', label: '用户管理', icon: 'i-key' },
+      { to: '/users', label: '用户管理', icon: 'i-user' },
       { to: '/roles', label: '角色与权限', icon: 'i-shield' },
       { to: '/audit', label: '审计日志', icon: 'i-file' },
     ],
@@ -38,7 +39,7 @@ const groups = [
     label: '客户端与分发',
     items: [
       { to: '/clients', label: '客户端管理', icon: 'i-monitor' },
-      { to: '/instances', label: '实例绑定', icon: 'i-cpu' },
+      { to: '/instances', label: '实例绑定', icon: 'i-server' },
       { to: '/updates', label: '更新推送', icon: 'i-download' },
       { to: '/plugins', label: '插件市场', icon: 'i-box' },
     ],
@@ -52,9 +53,7 @@ const groups = [
   },
   {
     label: '系统',
-    items: [
-      { to: '/settings', label: '系统设置', icon: 'i-sliders' },
-    ],
+    items: [{ to: '/settings', label: '系统设置', icon: 'i-sliders' }],
   },
 ]
 
@@ -76,12 +75,15 @@ const labels: Record<string, string> = {
 }
 
 const currentLabel = computed(() => labels[route.path] ?? '概览')
-const avatarInitial = computed(() => (displayName.value || '管').slice(0, 1).toUpperCase())
+const orgName = ref('企业空间')
+const sideOpen = ref(false)
 
 const searchQuery = ref('')
 const searchOpen = ref(false)
 const searching = ref(false)
 const searchResults = ref<SearchResponse | null>(null)
+const searchInput = ref<HTMLInputElement | null>(null)
+const searchBox = ref<HTMLElement | null>(null)
 let searchTimer: ReturnType<typeof setTimeout> | null = null
 
 function runSearch(): void {
@@ -107,10 +109,14 @@ function runSearch(): void {
 }
 
 function selectHit(hit: SearchHit): void {
+  closeSearch()
+  void router.push(hit.route)
+}
+
+function closeSearch(): void {
   searchOpen.value = false
   searchQuery.value = ''
   searchResults.value = null
-  void router.push(hit.route)
 }
 
 const hitGroups = computed(() => {
@@ -123,131 +129,179 @@ const hitGroups = computed(() => {
   ].filter((group) => group.items.length > 0)
 })
 
+function onDocumentPointerDown(event: MouseEvent): void {
+  if (searchOpen.value && !searchBox.value?.contains(event.target as Node)) {
+    searchOpen.value = false
+  }
+}
+
+function onGlobalKeydown(event: KeyboardEvent): void {
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+    event.preventDefault()
+    searchInput.value?.focus()
+    searchInput.value?.select()
+  }
+}
+
 async function signOut(): Promise<void> {
   await logout()
 }
+
+onMounted(async () => {
+  document.addEventListener('mousedown', onDocumentPointerDown)
+  document.addEventListener('keydown', onGlobalKeydown)
+  try {
+    orgName.value = (await fetchEnterpriseConfig()).system.orgName || '企业空间'
+  } catch {
+    // The shell keeps a neutral label when the organization name is unavailable.
+  }
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('mousedown', onDocumentPointerDown)
+  document.removeEventListener('keydown', onGlobalKeydown)
+  if (searchTimer !== null) clearTimeout(searchTimer)
+})
+
+router.afterEach(() => {
+  sideOpen.value = false
+})
 </script>
 
 <template>
-  <div class="shell">
+  <div class="app" :class="{ 'side-open': sideOpen }">
     <svg width="0" height="0" aria-hidden="true" style="position: absolute">
       <symbol id="i-grid" viewBox="0 0 24 24">
-        <rect x="3" y="3" width="7" height="7" rx="1.6" />
-        <rect x="14" y="3" width="7" height="7" rx="1.6" />
-        <rect x="3" y="14" width="7" height="7" rx="1.6" />
-        <rect x="14" y="14" width="7" height="7" rx="1.6" />
+        <rect x="3" y="3" width="7" height="9" rx="1.8" />
+        <rect x="14" y="3" width="7" height="5" rx="1.8" />
+        <rect x="14" y="12" width="7" height="9" rx="1.8" />
+        <rect x="3" y="16" width="7" height="5" rx="1.8" />
       </symbol>
       <symbol id="i-chart" viewBox="0 0 24 24">
-        <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />
+        <path d="M3 3v18h18" />
+        <path d="M8 16v-4M12.5 16V7M17 16v-6" />
       </symbol>
       <symbol id="i-users" viewBox="0 0 24 24">
-        <circle cx="9" cy="8" r="3.2" />
-        <path d="M3.5 20c.5-3.2 2.6-5 5.5-5s5 1.8 5.5 5" />
-        <path d="M16 5.2a3 3 0 0 1 0 5.6" />
-        <path d="M17.5 15.2c2 .5 3.3 2.2 3.7 4.8" />
+        <circle cx="9" cy="8" r="3.4" />
+        <path d="M3 20c.5-3.4 2.7-5.2 6-5.2s5.5 1.8 6 5.2" />
+        <path d="M16.2 5.1a3.2 3.2 0 0 1 0 6.1" />
+        <path d="M17.6 15.1c2 .6 3.2 2.3 3.6 4.9" />
       </symbol>
-      <symbol id="i-key" viewBox="0 0 24 24">
-        <circle cx="8.5" cy="8.5" r="4.5" />
-        <path d="M12 12l9 9M17 17l2-2M20 20l2-2" />
+      <symbol id="i-user" viewBox="0 0 24 24">
+        <circle cx="12" cy="8" r="3.8" />
+        <path d="M4.5 20.5c.7-3.7 3.6-5.6 7.5-5.6s6.8 1.9 7.5 5.6" />
       </symbol>
       <symbol id="i-shield" viewBox="0 0 24 24">
-        <path d="M12 3l7 3v5.5c0 4.3-2.7 7.7-7 9.5-4.3-1.8-7-5.2-7-9.5V6l7-3z" />
-        <path d="M9 12l2 2 4-4" />
+        <path d="M12 3l7.5 3v5.4c0 4.4-2.9 7.9-7.5 9.6-4.6-1.7-7.5-5.2-7.5-9.6V6L12 3z" />
+        <path d="M9 12.2l2.1 2.1L15.2 10" />
       </symbol>
       <symbol id="i-file" viewBox="0 0 24 24">
-        <path d="M6 3h8l4 4v14H6z" />
-        <path d="M14 3v5h5M9 13h6M9 17h6" />
+        <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5z" />
+        <path d="M14 3v5h5M9 13h6M9 17h4" />
       </symbol>
       <symbol id="i-monitor" viewBox="0 0 24 24">
-        <rect x="3" y="4" width="18" height="12" rx="2" />
-        <path d="M8 20h8M12 16v4" />
+        <rect x="3" y="4" width="18" height="12" rx="2.2" />
+        <path d="M8.5 20h7M12 16v4" />
       </symbol>
-      <symbol id="i-cpu" viewBox="0 0 24 24">
-        <rect x="7" y="7" width="10" height="10" rx="2" />
-        <rect x="4" y="4" width="16" height="16" rx="3" />
+      <symbol id="i-server" viewBox="0 0 24 24">
+        <rect x="3" y="4" width="18" height="7" rx="2.2" />
+        <rect x="3" y="13" width="18" height="7" rx="2.2" />
+        <path d="M7 7.5h.01M7 16.5h.01M11 7.5h4M11 16.5h4" />
       </symbol>
       <symbol id="i-download" viewBox="0 0 24 24">
-        <path d="M12 4v12M7 11l5 5 5-5M5 20h14" />
+        <path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 20h14" />
       </symbol>
       <symbol id="i-box" viewBox="0 0 24 24">
-        <path d="M21 8l-9-5-9 5 9 5 9-5z" />
-        <path d="M3 8v8l9 5 9-5V8" />
-        <path d="M12 13v8" />
+        <path d="M21 8.2L12 3 3 8.2v7.6L12 21l9-5.2V8.2z" />
+        <path d="M3 8.2l9 5.2 9-5.2M12 13.4V21" />
       </symbol>
       <symbol id="i-sparkles" viewBox="0 0 24 24">
-        <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z" />
-        <path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z" />
+        <path d="M11 3.5l1.7 4.8 4.8 1.7-4.8 1.7L11 16.5l-1.7-4.8L4.5 10l4.8-1.7L11 3.5z" />
+        <path d="M18.5 14.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8.8-2z" />
       </symbol>
       <symbol id="i-wallet" viewBox="0 0 24 24">
-        <rect x="3" y="6" width="18" height="14" rx="3" />
-        <path d="M3 10h18" />
-        <circle cx="17" cy="15" r="1.3" fill="currentColor" stroke="none" />
+        <path d="M20 8.5V7a2 2 0 0 0-2-2H6a2.5 2.5 0 0 0 0 5h14a1 1 0 0 1 1 1v6a2 2 0 0 1-2 2H6a2.5 2.5 0 0 1-2.5-2.5V7.5" />
+        <path d="M17.5 14.5h.01" />
       </symbol>
       <symbol id="i-sliders" viewBox="0 0 24 24">
-        <path d="M4 7h10M18 7h2M4 17h2M10 17h10" />
-        <circle cx="16" cy="7" r="2" />
-        <circle cx="8" cy="17" r="2" />
+        <path d="M4 7h9M17.5 7H20M4 17h2.5M11 17h9" />
+        <circle cx="15.2" cy="7" r="2.2" />
+        <circle cx="8.8" cy="17" r="2.2" />
       </symbol>
       <symbol id="i-search" viewBox="0 0 24 24">
-        <circle cx="11" cy="11" r="7" />
-        <path d="M16.5 16.5L21 21" />
+        <circle cx="11" cy="11" r="6.8" />
+        <path d="M16.2 16.2L21 21" />
       </symbol>
-      <symbol id="i-chevron" viewBox="0 0 24 24">
-        <path d="M9 6l6 6-6 6" />
+      <symbol id="i-menu" viewBox="0 0 24 24">
+        <path d="M4 7h16M4 12h16M4 17h16" />
+      </symbol>
+      <symbol id="i-logout" viewBox="0 0 24 24">
+        <path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3" />
+        <path d="M10 8l-4 4 4 4M6 12h9" />
       </symbol>
     </svg>
 
-    <header class="shell-bar">
-      <div class="shell-brand">
-        <div class="shell-mark">DS</div>
-        <div>
-          <div class="shell-name">DeepSeek Harness</div>
-          <div class="shell-sub">私有化部署 · 管理控制台</div>
+    <aside class="side" aria-label="主导航">
+      <div class="side-brand">
+        <div class="side-brand-mark">DS</div>
+        <div class="side-brand-text">
+          <div class="side-brand-name">DeepSeek Harness</div>
+          <div class="side-brand-sub">管理控制台</div>
         </div>
       </div>
-      <div class="mode-switch">
-        <span class="mode-btn active">管理控制台</span>
-      </div>
-      <div class="shell-right">
-        <span class="env-chip"><span class="dot"></span>认证服务正常</span>
-        <div class="shell-user">
-          <span class="shell-avatar">{{ avatarInitial }}</span>
-          <span class="shell-user-meta">
-            <span class="shell-user-name">{{ displayName }}</span>
-            <span v-if="username" class="shell-user-handle">@{{ username }}</span>
-          </span>
-        </div>
-        <button type="button" class="btn btn-ghost btn-sm" @click="signOut">退出</button>
-      </div>
-    </header>
 
-    <div class="console">
-      <aside class="console-side">
-        <div class="console-org">
-          <div class="console-org-mark">星</div>
-          <div>
-            <div>星云科技</div>
-            <div class="console-org-sub">企业空间 · 总部</div>
-          </div>
+      <div class="side-org">
+        <div class="side-org-mark">{{ orgName.slice(0, 1) }}</div>
+        <div class="side-org-text">
+          <div class="side-org-name">{{ orgName }}</div>
+          <div class="side-org-sub">私有化部署</div>
         </div>
-        <nav class="console-nav" aria-label="管理控制台导航">
-          <div v-for="group in groups" :key="group.label" class="nav-group">
-            <div class="nav-group-label">{{ group.label }}</div>
-            <RouterLink v-for="item in group.items" :key="item.to" :to="item.to" class="nav-link">
-              <svg class="nav-icon"><use :href="`#${item.icon}`" /></svg>
-              {{ item.label }}
-            </RouterLink>
-          </div>
-        </nav>
-        <div class="console-foot">私有部署 · 数据保存在本地身份服务</div>
-      </aside>
+      </div>
 
-    <div class="console-main">
-      <header class="console-top">
-        <div class="console-crumb">星云科技 / <strong>{{ currentLabel }}</strong></div>
-        <div class="console-search">
-          <svg class="console-search-icon"><use href="#i-search" /></svg>
+      <nav class="side-nav">
+        <div v-for="group in groups" :key="group.label" class="nav-group">
+          <div class="nav-group-label">{{ group.label }}</div>
+          <RouterLink v-for="item in group.items" :key="item.to" :to="item.to" class="nav-link">
+            <svg class="nav-icon"><use :href="`#${item.icon}`" /></svg>
+            {{ item.label }}
+          </RouterLink>
+        </div>
+      </nav>
+
+      <div class="side-foot">
+        <span class="side-avatar">{{ avatarInitial }}</span>
+        <span class="side-user">
+          <span class="side-user-name">{{ displayName }}</span>
+          <span v-if="username" class="side-user-handle">@{{ username }}</span>
+        </span>
+        <button type="button" class="side-logout" aria-label="退出登录" title="退出登录" @click="signOut">
+          <svg><use href="#i-logout" /></svg>
+        </button>
+      </div>
+    </aside>
+
+    <div class="side-backdrop" @click="sideOpen = false"></div>
+
+    <div class="main">
+      <header class="topbar">
+        <button
+          type="button"
+          class="side-toggle"
+          aria-label="打开导航"
+          @click="sideOpen = !sideOpen"
+        >
+          <svg><use href="#i-menu" /></svg>
+        </button>
+        <div class="crumb">
+          <span class="crumb-org">{{ orgName }}</span>
+          <span class="crumb-sep" aria-hidden="true">/</span>
+          <span class="crumb-current">{{ currentLabel }}</span>
+        </div>
+
+        <div ref="searchBox" class="topbar-search">
+          <svg><use href="#i-search" /></svg>
           <input
+            ref="searchInput"
             v-model="searchQuery"
             placeholder="搜索成员、客户端、插件…"
             aria-label="全局搜索"
@@ -255,7 +309,8 @@ async function signOut(): Promise<void> {
             @focus="searchQuery.trim() !== '' && (searchOpen = true)"
             @keydown.esc="searchOpen = false"
           />
-          <div v-if="searchOpen" class="console-search-pop">
+          <span class="kbd" aria-hidden="true">⌘K</span>
+          <div v-if="searchOpen" class="search-pop">
             <div v-if="searching" class="search-empty">搜索中…</div>
             <template v-else-if="hitGroups.length > 0">
               <div v-for="group in hitGroups" :key="group.label" class="search-group">
@@ -275,340 +330,15 @@ async function signOut(): Promise<void> {
             <div v-else class="search-empty">没有匹配结果</div>
           </div>
         </div>
-        <div class="console-top-right">
-          <span class="header-env"><span class="dot"></span>认证服务正常</span>
-        </div>
+
+        <span class="env-chip"><span class="status-dot"></span>认证服务正常</span>
       </header>
-      <main class="console-content">
-        <div class="console-page">
+
+      <main class="content">
+        <div class="content-inner">
           <RouterView />
         </div>
       </main>
     </div>
   </div>
-  </div>
 </template>
-
-<style scoped>
-.shell {
-  height: 100vh;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  background: var(--bg);
-}
-
-.shell-bar {
-  flex: 0 0 56px;
-  height: 56px;
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  padding: 0 20px;
-  background: rgba(255, 255, 255, 0.88);
-  border-bottom: 1px solid var(--border);
-  backdrop-filter: saturate(180%) blur(14px);
-  position: relative;
-  z-index: 20;
-}
-
-.shell-brand {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  min-width: 230px;
-}
-
-.shell-mark {
-  width: 32px;
-  height: 32px;
-  border-radius: 10px;
-  display: grid;
-  place-items: center;
-  background: linear-gradient(145deg, #2f4f7a, #1a3352);
-  color: #fff;
-  font-size: 15px;
-  font-weight: 600;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 2px 6px rgba(26, 51, 82, 0.28);
-}
-
-.shell-name {
-  font-size: 15px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-}
-
-.shell-sub {
-  margin-top: 1px;
-  color: var(--muted);
-  font-size: 11px;
-}
-
-.mode-switch {
-  display: flex;
-  align-items: center;
-  padding: 3px;
-  border: 1px solid var(--border);
-  border-radius: 11px;
-  background: var(--bg);
-}
-
-.mode-btn {
-  padding: 6px 14px;
-  border: 0;
-  border-radius: 8px;
-  background: none;
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 500;
-}
-
-.mode-btn.active {
-  background: var(--surface);
-  color: var(--primary);
-  font-weight: 600;
-  box-shadow: var(--shadow-sm), 0 0 0 1px rgba(16, 28, 36, 0.04);
-}
-
-.shell-right {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.env-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 5px 12px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--surface-muted);
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--success);
-  display: inline-block;
-  flex: 0 0 auto;
-}
-
-.shell-user {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.shell-avatar {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  background: linear-gradient(145deg, #3a5f8f, #1f3350);
-  color: #fff;
-  font-size: 12px;
-  font-weight: 600;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
-}
-
-.shell-user-meta {
-  display: flex;
-  flex-direction: column;
-  line-height: 1.2;
-}
-
-.shell-user-name {
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.shell-user-handle {
-  color: var(--muted);
-  font-size: 10.5px;
-}
-
-.header-env {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--muted);
-  font-size: 11.5px;
-}
-
-.console-search {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 268px;
-  flex: 0 0 268px;
-  height: 34px;
-  margin-left: auto;
-  padding: 0 11px;
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  background: var(--surface);
-  color: var(--muted);
-}
-
-.console-search:focus-within {
-  border-color: var(--primary);
-  box-shadow: var(--ring);
-}
-
-.console-search-icon {
-  width: 14px;
-  height: 14px;
-  flex: 0 0 auto;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.7;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.console-search input {
-  width: 100%;
-  height: auto;
-  padding: 0;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: var(--text);
-  font-size: 12.5px;
-  font-family: inherit;
-}
-
-.console-search input:focus {
-  outline: none;
-  box-shadow: none;
-  background: transparent;
-}
-
-.console-search-pop {
-  position: absolute;
-  top: 38px;
-  left: 0;
-  right: 0;
-  z-index: 30;
-  max-height: 380px;
-  overflow: auto;
-  padding: 6px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface);
-  box-shadow: 0 18px 40px rgba(16, 28, 36, 0.16);
-}
-
-.search-group {
-  padding: 4px 0;
-}
-
-.search-group-label {
-  padding: 4px 8px;
-  color: var(--muted);
-  font-size: 11px;
-}
-
-.search-hit {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  width: 100%;
-  padding: 7px 8px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  text-align: left;
-  font-family: inherit;
-  cursor: pointer;
-}
-
-.search-hit:hover {
-  background: var(--primary-soft, #eef4ff);
-}
-
-.search-hit-title {
-  color: var(--text);
-  font-size: 12.5px;
-  font-weight: 600;
-}
-
-.search-hit-sub {
-  color: var(--muted);
-  font-size: 11.5px;
-}
-
-.search-empty {
-  padding: 12px;
-  color: var(--muted);
-  font-size: 12px;
-}
-
-@media (max-width: 760px) {
-  .shell-bar {
-    gap: 10px;
-    padding: 0 14px;
-  }
-
-  .shell-brand {
-    min-width: 0;
-    flex: 1;
-  }
-
-  .shell-name {
-    overflow: hidden;
-    font-size: 13px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .shell-sub,
-  .mode-switch,
-  .env-chip,
-  .shell-user-meta {
-    display: none;
-  }
-
-  .shell-right {
-    margin-left: 0;
-    gap: 6px;
-  }
-
-  .shell-avatar {
-    width: 29px;
-    height: 29px;
-  }
-
-  .console-top {
-    height: auto;
-    min-height: 52px;
-    flex: 0 0 auto;
-    flex-wrap: wrap;
-    gap: 8px;
-    padding: 8px 14px;
-  }
-
-  .console-crumb {
-    flex: 1 0 100%;
-    font-size: 11.5px;
-  }
-
-  .console-search {
-    width: 100%;
-    height: 32px;
-    flex: 1 0 100%;
-    margin-left: 0;
-  }
-
-  .console-top-right {
-    display: none;
-  }
-}
-</style>
