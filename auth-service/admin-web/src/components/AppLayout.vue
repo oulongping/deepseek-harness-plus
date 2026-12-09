@@ -157,14 +157,15 @@ onMounted(async () => {
   }
 })
 
+const stopAfterEach = router.afterEach(() => {
+  sideOpen.value = false
+})
+
 onBeforeUnmount(() => {
   document.removeEventListener('mousedown', onDocumentPointerDown)
   document.removeEventListener('keydown', onGlobalKeydown)
   if (searchTimer !== null) clearTimeout(searchTimer)
-})
-
-router.afterEach(() => {
-  sideOpen.value = false
+  stopAfterEach()
 })
 </script>
 
