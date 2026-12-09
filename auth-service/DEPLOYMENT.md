@@ -168,9 +168,26 @@ pnpm --dir apps/desktop run package:mac:arm64:unsigned --dir
 
 两种方式的产物都在 `apps/desktop/.desktop-build/targets/mac-arm64/unsigned-artifacts/` 下；`--dir` 模式在该目录中生成解包后的 `.app`，完整模式生成 `.dmg`。
 
-```sh
+Windows x64 安装包（需要 Windows 构建机）：
+
+Windows 打包只能在 Windows x64 主机上执行，macOS/Linux 会直接报 `desktop package: win-x64 requires a Windows x64 build host`，不支持交叉打包。构建机需要 Node 24、pnpm、Git、PowerShell 7（`pwsh`）、tar、Python、Visual C++ Build Tools 和 Windows SDK；完整工具链与配置说明见 [`apps/desktop/packaging/README.md`](../apps/desktop/packaging/README.md#unsigned-windows-test-installer)。
+
+```powershell
+cd <仓库根目录>
+pnpm install --frozen-lockfile
+# 先校验配置与工具链，不构建：
+pnpm run package:desktop:win:x64:unsigned --check
+# 未签名安装包，用于本地安装验证：
 pnpm run package:desktop:win:x64:unsigned
+# 只停在解包目录，不生成安装器：
+pnpm run package:desktop:win:x64:dir
+# 正式签名安装包（需要 EV 证书/Token 与签名 runner）：
+pnpm run package:desktop:win:x64
 ```
+
+未签名命令读取 `apps/desktop/.env.windows`（从 `apps/desktop/.env.windows.example` 复制），至少填写 `DSH_DESKTOP_APP_ID` 与 mandatory-update 配置；产物在 `apps/desktop/.desktop-build/targets/win-x64/unsigned-artifacts/`，不包含自动更新配置，也不需要 EV 或上传凭据。签名命令按 [`apps/desktop/windows-signing/README.md`](../apps/desktop/windows-signing/README.md) 准备证书、SignTool 与 Token。
+
+Windows 客户端的回调与登出地址和 macOS 相同（`http://localhost:3090/auth/callback`、`http://localhost:3090/`），账号服务必须分别登记到 `DSH_OIDC_REDIRECT_URIS` 与 `DSH_OIDC_POST_LOGOUT_REDIRECT_URIS`；修改 `apps/desktop-private-auth/cordis.patch.yml` 后必须重新打包。
 
 注意：
 
@@ -208,6 +225,7 @@ cp .env.example .env
 | `AUTH_ADMIN_EMAIL` | 自定义 | 管理员邮箱 |
 | `DSH_OIDC_CLIENT_SECRET` | 与 DSH profile 一致 | `dsh-web` 机密客户端密钥 |
 | `DSH_OIDC_REDIRECT_URIS` | `http://localhost:3080/auth/callback,http://localhost:3090/auth/callback` | DSH Web 与 Desktop 回调白名单，逗号分隔 |
+| `DSH_OIDC_POST_LOGOUT_REDIRECT_URIS` | 留空 | DSH 客户端登出后跳回的白名单；留空时按每个回调地址的源根地址注册，例如 `http://localhost:3080/` |
 | `ADMIN_OIDC_REDIRECT_URIS` | `http://localhost:5173/callback,http://localhost:5173/login` | 管理端回调与登出 |
 | `ADMIN_CONSOLE_ORIGINS` | `http://localhost:5173` | 管理端 CORS 来源 |
 | `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` | `minioadmin` / 自定义 | MinIO 管理凭据，同时作为后端上传凭据 |
@@ -231,10 +249,13 @@ docker compose up -d --build
 # 方式二：直接更新已有 dsh-web 客户端
 docker compose exec -T postgres psql -U dsh -d dsh_auth -c "
 UPDATE oauth2_registered_client
-SET redirect_uris = 'http://localhost:8787/auth/callback,http://localhost:3080/auth/callback,http://localhost:3090/auth/callback'
+SET redirect_uris = 'http://localhost:8787/auth/callback,http://localhost:3080/auth/callback,http://localhost:3090/auth/callback',
+    post_logout_redirect_uris = 'http://localhost:8787/,http://localhost:3080/,http://localhost:3090/'
 WHERE client_id = 'dsh-web';
 "
 ```
+
+`post_logout_redirect_uris` 缺失时，客户端登出只会清除 DSH Host 自己的会话，账号服务仍保留浏览器登录态，下一次进入会直接静默重新登录。升级已有部署时必须同时补齐这一列；升级前生成的客户端行不会因重启而被重新写入。
 
 管理端客户端同理，需要时更新 `dsh-admin` 的 `redirect_uris` 与 `post_logout_redirect_uris`。
 
@@ -321,7 +342,7 @@ ln -sfn "$REPO/packages/client/ui-settings-enterprise" \
         publishPluginIndex: true
 ```
 
-`enterprise-settings` 在设置面板新增只读的「企业」页：组织与账号、本月额度、模型与客户端策略、更新通道和私有插件市场。它通过 `enterprise-auth` 的 `enterpriseSessions` 服务读取 `/api/enterprise/config`，并把部署下发的 `pluginIndexUrl` 加入插件市场索引。要让私有索引出现在「插件 → 发现」，profile 还需挂载可选的 `dsh-experimental-plugin-market-bundle`；未挂载时企业页仍可正常使用。管理端「插件市场」发布插件后，客户端刷新企业页即可看到新索引。
+`enterprise-settings` 在设置面板新增只读的「企业」页：组织与账号、本月额度、模型与客户端策略、更新通道和私有插件市场。它通过 `enterprise-auth` 的 `enterpriseSessions` 服务读取 `/api/enterprise/config`，并把部署下发的 `pluginIndexUrl` 加入插件市场索引。要让私有索引出现在「插件 → 发现」，profile 还需挂载可选的 `dsh-experimental-plugin-market-bundle`；未挂载时企业页仍可正常使用。管理端「插件市场」发布插件后，客户端刷新企业页即可看到新索引。`clientVersion` 可省略：省略时 Host 用自身发布版本参与客户端策略校验，打包客户端可传入构建版本。
 
 字段对照：
 
@@ -334,6 +355,7 @@ ln -sfn "$REPO/packages/client/ui-settings-enterprise" \
 | `audience` | 用户的 `dsh_instance` |
 | `expectedSubject` | 用户的 UUID |
 | `allowLoopbackHttp` | 仅 loopback HTTP 开发时为 `true` |
+| `postLogoutRedirectUri` | 可选，默认 `/`；登出后回到 Host 根路径，issuer 需把其绝对形式加入登出白名单 |
 
 模型访问：官方账号路由已关闭，默认 `deepseek-official` 路由使用 `DEEPSEEK_API_KEY`。可通过 `~/.dsh/.credentials.yaml`、启动环境或项目 `.env` 提供该密钥；使用私有 Gateway 时在 profile 中覆盖 `llm-deepseek` 的 `baseURL` 与 `apiKeyEnv`。
 
