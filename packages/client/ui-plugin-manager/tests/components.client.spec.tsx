@@ -174,6 +174,7 @@ function renderTab(
   }
   const navigation = createNavigationStore().create()
   const props: PluginManagerPageProps = {
+    close: vi.fn(),
     createHeaderRef: vi.fn(() => vi.fn()),
     useStore: bindSnapshotSelector(navigation), actions: navigation.actions,
     ...standard,
@@ -411,7 +412,6 @@ describe('PluginManagerPage', () => {
     expect(screen.queryByRole('tabpanel')).toBeNull()
     const crumb = screen.getByRole('button', { name: en.backToPackage.replace('{name}', 'Connectors') })
     expect(crumb.textContent).toBe('Connectors')
-    expect(crumb.parentElement?.hasAttribute('data-window-drag')).toBe(true)
     expect(crumb.parentElement?.children).toHaveLength(1)
     fireEvent.click(crumb)
     expect(navigation.getSnapshot()).toEqual({ tab: 'connectors', view: { kind: 'list' } })

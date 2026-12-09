@@ -25,6 +25,30 @@ export type {
   SettingsDescribeFace, SettingsDescribeView, SettingsMirrorSnapshot,
 } from './settings-mirror.ts'
 
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    /**
+     * Programmatic Settings navigation, provided by the shell occupant
+     * (ui-settings-general) while this page may describe the Host settings.
+     */
+    settingsNavigation: SettingsNavigation
+  }
+}
+
+/**
+ * Programmatic entry into the Settings panel for a surface that owns no
+ * settings slot registration, such as a sidebar row whose page lives as a
+ * settings section.
+ */
+export interface SettingsNavigation {
+  /**
+   * Open the Settings panel on one registered section.
+   * @param sectionId - id of a registered `settings.section` entry.
+   * @returns whether a section with that id is registered and the panel opened.
+   */
+  openSection(sectionId: string): boolean
+}
+
 /**
  * Required services: the Remote namespace the mirror reads through and the
  * forwarded settings invalidation it refreshes on.

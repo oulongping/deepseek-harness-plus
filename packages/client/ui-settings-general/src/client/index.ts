@@ -80,12 +80,30 @@ const NS = 'settings'
  */
 export const inject = ['slots', 'locale', 'connection', 'remote', 'remote.settings', 'configForms', 'shortcuts', 'modules', 'remoteAccess']
 
+/** The shell owner store instance created while Settings may describe the Host settings. */
+type SettingsShellInstance = ReturnType<ReturnType<typeof createSettingsShellStore>['create']>
+
 /**
  * Register the `settings` dictionaries, the chrome content, and the General
  * section, each once its slot declaration is on the ledger.
  * @param ctx - client root context.
  */
 export function apply(ctx: ClientContext): void {
+  // A sidebar row whose id names a settings section rather than a main panel
+  // opens that section through this service; it answers only while the shell
+  // and the requested section are both on the ledger.
+  let shell: SettingsShellInstance | undefined
+  ctx.effect(() => {
+    const dispose = ctx.provide('settingsNavigation', {
+      openSection: (sectionId: string): boolean => {
+        if (shell === undefined) return false
+        if (!ctx.slots.entries('settings.section').some(entry => entry.options.id === sectionId)) return false
+        shell.actions.openSection(sectionId)
+        return true
+      },
+    })
+    return () => { shell = undefined; dispose() }
+  }, 'ui-settings-general: settings navigation')
   ctx.slots.inject('settings.general.group.display.item', () => ctx.slots.register({
     name: 'settings.general.group.display.item', id: 'developer-tools', order: 15, locale: NS,
     inject: (): DeveloperToolsRowInjected => ({
@@ -292,7 +310,8 @@ export function apply(ctx: ClientContext): void {
         },
         inject: shellInjected,
       }, SettingsRoot)
-      return () => { disposeCommand(); disposeSlot() }
+      shell = shellInstance
+      return () => { shell = undefined; disposeCommand(); disposeSlot() }
     }))
 
   ctx.slots.inject('settings.trigger', () =>

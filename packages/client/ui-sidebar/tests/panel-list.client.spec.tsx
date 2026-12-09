@@ -263,6 +263,33 @@ describe('sidebar global panels', () => {
     expect(view.getByRole('heading', { name: 'Beta content' })).toBeTruthy()
   })
 
+  it('opens a settings section addressed by a panel row, preferring a registered main panel of the same id', async () => {
+    const { runtime, locale, layout, view } = await bench()
+    const openSection = vi.fn((_id: string) => true)
+    runtime.ctx.provide('settingsNavigation', { openSection })
+    function SettingsOnlyIcon() {
+      return <span data-testid="settings-only-icon" />
+    }
+    await runtime.mount({
+      inject: ['slots'],
+      apply(ctx: Context) {
+        ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
+          name: 'sidebar.panellist', id: PLUGINS, label: 'Plugins',
+        }, SettingsOnlyIcon))
+      },
+    })
+    const navigation = await view.findByRole('navigation', { name: 'Global panels' })
+    fireEvent.click(within(navigation).getByRole('button', { name: 'Plugins' }))
+    expect(openSection).toHaveBeenCalledExactlyOnceWith(PLUGINS)
+    expect(layout.selectPanel).not.toHaveBeenCalled()
+
+    // A main panel of the same id keeps the layout's own selection path.
+    await mountPanels(runtime, locale)
+    fireEvent.click(within(navigation).getByRole('button', { name: 'Alpha panel' }))
+    expect(layout.selectPanel).toHaveBeenLastCalledWith(ALPHA)
+    expect(openSection).toHaveBeenCalledOnce()
+  })
+
   it('refreshes locale labels without re-registering icons or changing plain labels', async () => {
     const { runtime, locale, view } = await bench()
     await mountPanels(runtime, locale)

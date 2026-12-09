@@ -53,7 +53,7 @@ function bench() {
 describe('configLedgerSource', () => {
   it('projects the official items in ledger order with locale-following labels, and the bundle and row keys', () => {
     const b = bench()
-    const source = configLedgerSource(b.ctx)
+    const source = configLedgerSource(b.ctx, 'plugins')
     expect(source.getSnapshot()).toEqual({ items: [], bundles: new Set(), rows: new Set(), sections: [] })
 
     let title = 'Shell'
@@ -63,6 +63,8 @@ describe('configLedgerSource', () => {
     b.register('plugins.row.config', { key: rowConfigKey('dsh-x', 'row') })
     b.register('settings.section', { id: 'timeline', label: () => title }, '@scope/dsh-timeline')
     b.register('settings.section', { id: 'loose', label: 'Loose' })
+    // The page's own section never claims a bundle or a row on the page.
+    b.register('settings.section', { id: 'plugins', label: 'Plugins' }, '@scope/dsh-plugin-manager')
 
     expect(source.getSnapshot()).toEqual({
       items: [{ id: 'bash', label: 'Shell' }, { id: 'loop', label: 'Agent loop' }],
@@ -79,7 +81,7 @@ describe('configLedgerSource', () => {
 
   it('lists an entry without a label under an empty title and skips a keyed entry without a key', () => {
     const b = bench()
-    const source = configLedgerSource(b.ctx)
+    const source = configLedgerSource(b.ctx, 'plugins')
     b.register('plugins.item', { id: 'bare' })
     b.register('plugins.bundle.config', {})
     b.register('settings.section', { id: 'unlabelled' })
@@ -91,7 +93,7 @@ describe('configLedgerSource', () => {
 
   it('keeps its snapshot until a ledger or the locale moves, and follows every source while subscribed', () => {
     const b = bench()
-    const source = configLedgerSource(b.ctx)
+    const source = configLedgerSource(b.ctx, 'plugins')
     const first = source.getSnapshot()
     expect(source.getSnapshot()).toBe(first)
     const listener = vi.fn()

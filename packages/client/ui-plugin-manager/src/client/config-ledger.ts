@@ -54,9 +54,10 @@ const SLOTS = ['plugins.item', 'plugins.bundle.config', 'plugins.row.config', 's
 /**
  * Project the configuration ledgers as one observable the page binds.
  * @param ctx - the page plugin's context, whose slot registry and locale the projection follows.
+ * @param ownSectionId - the page's own `settings.section` id, kept out of the ledger so the page never claims itself.
  * @returns the ledger source; its snapshot changes only when a ledger or the locale does.
  */
-export function configLedgerSource(ctx: ClientContext): HostObservable<ConfigLedger> {
+export function configLedgerSource(ctx: ClientContext, ownSectionId: string): HostObservable<ConfigLedger> {
   let versions: readonly number[] = []
   let revision = -1
   let ledger: ConfigLedger = { items: [], bundles: new Set(), rows: new Set(), sections: [] }
@@ -77,15 +78,17 @@ export function configLedgerSource(ctx: ClientContext): HostObservable<ConfigLed
           })),
           bundles: keysOf('plugins.bundle.config'),
           rows: keysOf('plugins.row.config'),
-          sections: ctx.slots.entries('settings.section').map((entry) => {
-            /* v8 ignore next -- list-slot registration requires id */
-            const id = entry.options.id ?? ''
-            return {
-              id,
-              label: resolveSlotLabel(entry.options.label) ?? id,
-              ...entry.module === undefined ? {} : { module: entry.module },
-            }
-          }),
+          sections: ctx.slots.entries('settings.section')
+            .filter(entry => entry.options.id !== ownSectionId)
+            .map((entry) => {
+              /* v8 ignore next -- list-slot registration requires id */
+              const id = entry.options.id ?? ''
+              return {
+                id,
+                label: resolveSlotLabel(entry.options.label) ?? id,
+                ...entry.module === undefined ? {} : { module: entry.module },
+              }
+            }),
         }
       }
       return ledger

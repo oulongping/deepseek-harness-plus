@@ -6,6 +6,7 @@
  * across Loader rebuilds of the declaring chain.
  */
 import { describe, expect, onTestFinished, vi } from 'vitest'
+import assert from 'node:assert/strict'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { ok, type RemoteMock } from '@deepseek-ai/dsh-remote-mock'
 import type { SettingsNamespaceView } from '@deepseek-ai/dsh-settings/types'
@@ -132,6 +133,23 @@ describe('ui-settings-general apply', () => {
       expect(c.ctx.slots.entries(name).find(row => row.component === component)!.locale).toBe(NS)
     }
   }, COLD_BOOT_TIMEOUT_MS)
+
+  it('opens a registered settings section for another surface through the navigation service', async ({ mock, start }) => {
+    const { c } = await client(mock, start)
+    const entry = c.ctx.slots.entries('sidebar.settings')[0]!
+    assert(entry.store && 'create' in entry.store)
+    const shell = entry.store.create()
+    const navigation = c.ctx.get('settingsNavigation')
+    assert(navigation !== undefined)
+    expect(shell.getSnapshot()).toEqual({ open: false, activeId: undefined })
+    expect(navigation.openSection('no-such-section')).toBe(false)
+    expect(shell.getSnapshot()).toEqual({ open: false, activeId: undefined })
+    expect(navigation.openSection('general')).toBe(true)
+    expect(shell.getSnapshot()).toEqual({ open: true, activeId: 'general' })
+    await c.unload(SELF)
+    await c.flush()
+    expect(c.ctx.get('settingsNavigation')).toBeUndefined()
+  })
 
   it('reports a Coding Tools toggle only when a known value changes to the requested one', async ({ mock, start }) => {
     const { c } = await client(mock, start)

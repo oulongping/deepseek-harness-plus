@@ -1,5 +1,6 @@
-/* Plugin manager page: the main header and content share one scroller; the header bar retains its flow height.
-   The More list has a separate fixed head, and detail views scroll with their content.
+/* Plugin manager page: the header and content share one scroller; the header bar retains its flow height.
+   The More list has a separate fixed head, and detail views scroll with their content. The page renders inside
+   the Settings content column, which owns the horizontal inset and the scrolling height.
 
    Hover affordances sit under @media (hover: hover): a tap latches :hover, which
    would strand a card, row, or control in its pointer-only state. Text fields take
@@ -22,17 +23,16 @@
   align-items: center;
   box-sizing: border-box;
   height: 100%;
-  /* Inline inset only: the 28px top inset belongs to the head row
-     (`.pageHead`, `.detailTop`, `.moreHead`). macOS window dragging is owned by a row's own box,
-     so an inset above that box leaves a top strip no drag region covers. */
+  /* Inline inset only: the top inset belongs to the head row (`.pageHead`, `.detailTop`, `.moreHead`). */
   padding: 0 var(--plugin-page-inset);
   color: var(--dsw-alias-label-primary);
 }
 
-@media (max-width: 767px) {
-  .page {
-    --plugin-page-inset: 20px;
-  }
+/* Inside Settings the options column supplies the horizontal inset and the
+   panel height, so the page keeps only the section's top spacing. */
+.inSettings {
+  --plugin-page-inset: 0px;
+  --plugin-page-top-inset: 8px;
 }
 
 .page > * {
@@ -166,17 +166,7 @@
   justify-content: space-between;
   gap: 16px;
   box-sizing: border-box;
-  /* The page's former top inset: the row starts at the window's top edge, so the whole
-     strip above the page content drags the window. */
   padding-top: var(--plugin-page-top-inset);
-}
-
-/* macOS hiddenInset titlebar: the frame's top clearance keeps the head below
-   the window's top strip in both sidebar states so it never jumps, and the head
-   owns the window drag over its own box — clearance included — so this page's
-   top strip drags without a frame band. */
-:global([data-platform='darwin']) .pageHead {
-  padding-top: calc(var(--plugin-page-top-inset) + var(--dsh-frame-top-clearance, 0px));
 }
 
 .pageHeading {
@@ -1479,27 +1469,15 @@ label.registryOption {
   flex-direction: column;
 }
 
-/* The head row every detail view shares: the crumb over the icon/actions row.
-   It carries the same top clearance as .pageHead — the crumb is the detail
-   views' leading content and otherwise lands under the traffic lights — and the
-   same drag ownership: it marks itself `data-window-drag`, so this row's own box
-   is the window's draggable geometry. The detail container below stays
-   content: marking it would drag the window over its text and form labels. */
+/* The head row every detail view shares: the crumb over the icon/actions row. */
 .detailTop,
 .moreHead {
   display: flex;
-  /* The same top inset `.pageHead` carries, so the row starts at the window's
-     top edge and the strip above the detail content drags the window. */
   padding-top: var(--plugin-page-top-inset);
 }
 
 .detailTop {
   flex-direction: column;
-}
-
-:global([data-platform='darwin']) .detailTop,
-:global([data-platform='darwin']) .moreHead {
-  padding-top: calc(var(--plugin-page-top-inset) + var(--dsh-frame-top-clearance, 0px));
 }
 
 .crumb {
@@ -1806,18 +1784,6 @@ label.registryOption {
   --plugin-page-top-inset: 16px;
 
   padding-bottom: 16px;
-}
-
-/* With the sidebar open, native window controls sit in the sidebar rather than above the page. */
-:global([data-platform='darwin']) .pageBar[data-compact]:not([data-natural]) .pageHead {
-  padding-top: var(--plugin-page-top-inset);
-}
-
-/* Collapsing the sidebar moves those controls above the page; the compact bar then clears them. */
-:global([data-platform='darwin']) :global([data-sidebar-collapsed]) .pageBar[data-compact]:not([data-natural]) .pageHead {
-  --plugin-page-top-inset: 8px;
-
-  padding-top: calc(var(--plugin-page-top-inset) + var(--dsh-frame-top-clearance, 0px));
 }
 
 /* The collapsed bar's divider spans the page like the scrolled list and its scrollbar. */
