@@ -24,6 +24,26 @@ const RECORD = join(import.meta.dirname, 'upstream-surface.json')
 const UPSTREAM_TREES = ['packages', 'apps', 'scripts', 'snapshots', 'vendor', 'docs', 'website', 'native', 'python', 'benchmarks'] as const
 
 /**
+ * Upstream-owned files at the repository root. A tree list cannot express them,
+ * and they are where the build, hook, and lint configuration lives: an edit here
+ * conflicts on every upstream release that touches it, so the record has to name
+ * the file rather than infer it.
+ */
+const UPSTREAM_ROOT_FILES = [
+  '.gitattributes',
+  '.gitignore',
+  '.jscpd.json',
+  '.oxlintrc.json',
+  '.oxlintrc.staged.json',
+  'lefthook.yml',
+  'package.json',
+  'pnpm-lock.yaml',
+  'tsconfig.base.json',
+  'tsconfig.client.json',
+  'tsconfig.host.json',
+] as const
+
+/**
  * Private packages that live inside an upstream tree. Every file under one is
  * this distribution's own, so the record keeps the directory instead of its
  * files.
@@ -92,7 +112,8 @@ const base = option(args, '--base') ?? git('describe', '--tags', '--abbrev=0', '
 if (base === undefined) throw new Error('verify-upstream-surface: no reachable dsh-v* tag names the upstream baseline; pass --base')
 
 const changed = git(
-  'diff', '--name-only', '--diff-filter=ACDMR', `${base}..HEAD`, '--', ...UPSTREAM_TREES.map(tree => `${tree}/`),
+  'diff', '--name-only', '--diff-filter=ACDMR', `${base}..HEAD`, '--',
+  ...UPSTREAM_TREES.map(tree => `${tree}/`), ...UPSTREAM_ROOT_FILES,
 )
 
 /**
