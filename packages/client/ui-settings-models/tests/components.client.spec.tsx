@@ -6,9 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import Schema from '@deepseek-ai/schemastery'
 import { Context } from '@deepseek-ai/cordis'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type {
-  EnterpriseDeploymentService, EnterprisePolicyState,
-} from '@deepseek-ai/dsh-client-ui-settings-enterprise/client'
+import type { DeploymentModelState, DeploymentModelsService } from '../src/client/deployment.ts'
 import { bindSnapshotSelector, RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
 import type {
   CredentialInfo, RemoteResult, SettingsNamespaceView,
@@ -359,7 +357,7 @@ function cardSeatCalls(
     ])
 }
 
-async function mountFace(scripted: ReturnType<typeof scriptedFace>, deployment?: EnterpriseDeploymentService) {
+async function mountFace(scripted: ReturnType<typeof scriptedFace>, deployment?: DeploymentModelsService) {
   const { face, update, mutate, set, unset } = scripted
   const ctx = ctxWith(face)
   const mirror = new SettingsDescribeMirror(ctx)
@@ -440,46 +438,17 @@ const TEAM_TARGET = { provider: 'team-gateway', displayName: 'Team Gateway' }
 const BUNDLE_TARGET = { provider: 'bundle-gateway', displayName: 'Bundle Gateway' }
 
 /** A ready deployment policy publishing one DeepSeek catalog model and forbidding local models. */
-function deploymentState(): EnterprisePolicyState {
+function deploymentState(): DeploymentModelState {
   return {
-    status: 'ready',
     policy: {
-      fetchedAt: 0,
-      policyVersion: '1',
-      identity: {
-        subject: 'alice', name: undefined, email: undefined,
-        department: '', team: '', roles: [], instance: '',
-      },
-      organization: 'Acme',
-      models: [{
-        id: 'deepseek-v4-flash', name: 'DeepSeek-V4-Flash', provider: 'deepseek', contextWindow: 1_000_000, capabilities: [],
-      }],
-      defaultModel: 'deepseek-v4-flash',
-      reasoningEffort: '',
-      clientPolicy: {
-        minVersion: '', updateChannel: 'stable', telemetryEnabled: false, allowedPlatforms: [],
-        allowExternalEndpoints: false, diagnosticsUpload: false,
-      },
-      update: null,
-      quota: {
-        monthlyTokens: 0, monthlyCost: 0, usedTokens: 0, usedCost: 0, overLimit: false, overLimitAction: 'WARN', degradeModel: '',
-      },
+      models: [{ id: 'deepseek-v4-flash' }],
       allowCustomModels: false,
-      pluginIndexUrl: null,
-      plugins: [],
-      lastSeenAt: null,
-      updateHistory: [],
     },
-    compliance: undefined,
-    pluginStates: [],
-    localUsage: undefined,
-    failed: false,
-    refreshing: false,
   }
 }
 
-/** The enterprise service shape over a ready policy store. */
-function deploymentService(state: EnterprisePolicyState): EnterpriseDeploymentService {
+/** The deployment service shape over a ready policy store. */
+function deploymentService(state: DeploymentModelState): DeploymentModelsService {
   return { policy: createSnapshotStore(state), ensure: async () => {} }
 }
 

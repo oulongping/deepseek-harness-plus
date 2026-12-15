@@ -13,8 +13,8 @@ import type {
 } from '@deepseek-ai/dsh-api-remotes/client'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type { EnterpriseDeploymentService, EnterprisePolicyState } from '@deepseek-ai/dsh-client-ui-settings-enterprise/client'
 import type { SettingsDescribeFace } from '@deepseek-ai/dsh-client-ui-settings/client'
+import type { DeploymentModelState, DeploymentModelsService } from './deployment.ts'
 import type { SettingsSchemaOperations } from './schema-operations.ts'
 
 /** Row id of the pi-ai adapter, whose `providers` dict holds the pi-ai routes that the page adds and edits. */
@@ -134,17 +134,17 @@ export interface ProviderRow {
   credentialChecks?: Readonly<Record<string, CredentialInfo>>
 }
 
-/** Deployment facts the Models page reads from the enterprise policy. */
+/** Deployment facts the Models page reads from the deployment policy. */
 interface DeploymentFacts {
   readonly modelIds: readonly string[]
   readonly allowCustomModels: boolean
 }
 
 /**
- * @param state - latest enterprise policy read, absent without a deployment bundle.
+ * @param state - latest deployment policy read, absent when no deployment publishes one.
  * @returns published model ids and whether local models may be added.
  */
-function deploymentFacts(state: EnterprisePolicyState | undefined): DeploymentFacts {
+function deploymentFacts(state: DeploymentModelState | undefined): DeploymentFacts {
   const policy = state?.policy
   return policy === undefined
     ? { modelIds: [], allowCustomModels: true }
@@ -293,13 +293,13 @@ export class ModelsSettingsStore {
    * `remote.credentials` namespaces carry the directory and credential reads.
    * @param schema - settings-owned schema and immutable path operations.
    * @param describeFace - the shared mirror's describe face (namespace views and writability).
-   * @param deployment - enterprise policy reader, absent outside a private deployment.
+   * @param deployment - deployment policy reader, absent when the deployment publishes no model catalog.
    */
   constructor(
     private readonly ctx: ClientContext,
     private readonly schema: SettingsSchemaOperations,
     private readonly describeFace: SettingsDescribeFace,
-    private readonly deployment: () => EnterpriseDeploymentService | undefined = () => undefined,
+    private readonly deployment: () => DeploymentModelsService | undefined = () => undefined,
   ) {}
 
   /**
@@ -333,7 +333,7 @@ export class ModelsSettingsStore {
   private bindDeployment(): void {
     const service = this.deployment()
     if (service === undefined || this.deploymentSubscription !== undefined) return
-    const publish = (state: EnterprisePolicyState | undefined, reload: boolean): void => {
+    const publish = (state: DeploymentModelState | undefined, reload: boolean): void => {
       const next = deploymentFacts(state)
       const changed = factsChanged(this.deploymentState, next)
       this.deploymentState = next

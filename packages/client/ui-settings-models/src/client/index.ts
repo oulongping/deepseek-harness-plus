@@ -18,10 +18,9 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 // Type-only: pulls the ctx.remote merge and the forwarded-event key face
 // (settings/credentials invalidations ride the allowlist) into this program.
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
-// Type-only: the optional deployment policy service a private bundle provides.
-import type {} from '@deepseek-ai/dsh-client-ui-settings-enterprise/client'
 import { ModelsSection } from './ModelsSection.tsx'
 import type { ModelsSectionInjected } from './ModelsSection.tsx'
+import type { DeploymentModelsService } from './deployment.ts'
 import { DeepSeekOnboardingDialog } from './DeepSeekOnboardingDialog.tsx'
 import type { DeepSeekOnboardingInjected } from './DeepSeekOnboardingDialog.tsx'
 import { WelcomeNotice } from './WelcomeNotice.tsx'
@@ -37,6 +36,14 @@ import type { ModelsConfig } from '../types.ts'
 export type { ModelsSectionInjected, ModelsSectionProps } from './ModelsSection.tsx'
 export type { ModelsFooterOwnerProps, ProviderCardExtrasOwnerProps } from './slot-contract.ts'
 export type { ModelsKey } from './locales.ts'
+export type { DeploymentModel, DeploymentModelPolicy, DeploymentModelState, DeploymentModelsService } from './deployment.ts'
+
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    /** Deployment-managed model catalog supplied by a private deployment bundle; absent when none publishes one. */
+    deploymentModels: DeploymentModelsService
+  }
+}
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
@@ -97,7 +104,7 @@ export function apply(ctx: ClientContext, config: SyncedConfig<ModelsConfig>): v
   // own `inject`; the cards receive callbacks and never a context.
   const operations = createModelsOperations(ctx)
   const controller = new ModelsSettingsStore(
-    ctx, schema, ctx.configForms.describe(), () => ctx.get('enterpriseDeployment'),
+    ctx, schema, ctx.configForms.describe(), () => ctx.get('deploymentModels'),
   )
   // Registration-time text (the nav label thunk) and the inject faces share
   // one bound translate; copy freshness rides the locale revision.

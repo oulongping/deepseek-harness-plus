@@ -16,6 +16,8 @@ import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type { Context } from '@deepseek-ai/cordis'
 import type { ModelSignInService } from '@deepseek-ai/dsh-client-ui-conversation/client'
+// Type-only: the Model catalog service this bundle provides to the Models page.
+import type { DeploymentModelsService } from '@deepseek-ai/dsh-client-ui-settings-models/client'
 // Type-only: declares the shell.overlay slot.
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import { ComplianceBanner, type ComplianceBannerInjected } from './ComplianceBanner.tsx'
@@ -37,24 +39,6 @@ export type { EnterprisePolicyState } from './policy-controller.ts'
 export type { EnterpriseSectionInjected, EnterpriseSectionProps, EnterpriseSettingsView } from './EnterpriseSection.tsx'
 export type { EnterpriseMarketInjected, EnterpriseMarketTabProps } from './EnterpriseMarketTab.tsx'
 export type { EnterpriseLocaleKey } from './locales.ts'
-
-/** Deployment policy facts other browser surfaces read without opening this page. */
-export interface EnterpriseDeploymentService {
-  /** Latest policy read state, subscribed like any settings hook. */
-  readonly policy: EnterprisePolicyController['state']
-  /**
-   * Read the policy when this page holds no snapshot yet.
-   * @returns fulfillment after the attempt settles; the outcome is visible in {@link policy}.
-   */
-  ensure(): Promise<void>
-}
-
-declare module '@deepseek-ai/cordis' {
-  interface Context {
-    /** Enterprise deployment policy supplied by a private deployment bundle. */
-    enterpriseDeployment: EnterpriseDeploymentService
-  }
-}
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
@@ -95,12 +79,15 @@ export function apply(ctx: Context): void {
     fetch: (input, init) => fetch(input, init),
   })
   ctx.effect(() => () => { controller.dispose() }, 'ui-settings-enterprise: policy reads')
-  ctx.provide('enterpriseDeployment', {
+  // The Models page lists the published catalog and refuses local additions
+  // through this service; the page itself knows no deployment vocabulary.
+  const deployment: DeploymentModelsService = {
     policy: controller.state,
     ensure: async () => {
       if (controller.state.getSnapshot().policy === undefined) await controller.load(false)
     },
-  })
+  }
+  ctx.provide('deploymentModels', deployment)
   // Model work needs the deployment session, so the composer holds a message
   // until sign-in succeeds. The Desktop shell reports the window's outcome in
   // place; a browser deployment completes sign-in by leaving this document.
@@ -257,20 +244,23 @@ export function apply(ctx: Context): void {
   ctx.slots.inject('shell.overlay', () => ctx.slots.register({
     name: 'shell.overlay', id: 'enterprise-compliance', locale: NS, inject: () => compliance,
   }, ComplianceBanner))
+  // The page list is shared by two independent injections: the settings shell declares
+  // `settings.section` and `settings.section.icon` through different registrations, so binding
+  // both to one declaration loses the icons whenever only the first is live.
+  const pages: readonly {
+    readonly id: string
+    readonly order: number
+    readonly view: EnterpriseSettingsView
+    readonly label: EnterpriseLocaleKey
+    readonly icon: typeof EnterpriseIcon
+  }[] = [
+    { id: 'account-device', order: 21, view: 'account', label: 'accountNav', icon: AccountDeviceIcon },
+    { id: 'enterprise-policy', order: 22, view: 'policy', label: 'policyNav', icon: EnterpriseIcon },
+    { id: 'enterprise-usage', order: 23, view: 'usage', label: 'usageNav', icon: UsageIcon },
+    { id: 'enterprise-update', order: 24, view: 'update', label: 'updateNav', icon: UpdateIcon },
+    { id: 'enterprise-diagnostics', order: 26, view: 'diagnostics', label: 'diagnosticsNav', icon: DiagnosticsIcon },
+  ]
   ctx.slots.inject('settings.section', () => {
-    const pages: readonly {
-      readonly id: string
-      readonly order: number
-      readonly view: EnterpriseSettingsView
-      readonly label: EnterpriseLocaleKey
-      readonly icon: typeof EnterpriseIcon
-    }[] = [
-      { id: 'account-device', order: 21, view: 'account', label: 'accountNav', icon: AccountDeviceIcon },
-      { id: 'enterprise-policy', order: 22, view: 'policy', label: 'policyNav', icon: EnterpriseIcon },
-      { id: 'enterprise-usage', order: 23, view: 'usage', label: 'usageNav', icon: UsageIcon },
-      { id: 'enterprise-update', order: 24, view: 'update', label: 'updateNav', icon: UpdateIcon },
-      { id: 'enterprise-diagnostics', order: 26, view: 'diagnostics', label: 'diagnosticsNav', icon: DiagnosticsIcon },
-    ]
     const disposers = pages.map(page => ctx.slots.register({
       name: 'settings.section',
       id: page.id,
@@ -279,12 +269,16 @@ export function apply(ctx: Context): void {
       locale: NS,
       inject: () => operations(page.view),
     }, EnterpriseSection))
-    const icons = pages.map(page => ctx.slots.register({
+    return () => {
+      for (const dispose of disposers) dispose()
+    }
+  })
+  ctx.slots.inject('settings.section.icon', () => {
+    const disposers = pages.map(page => ctx.slots.register({
       name: 'settings.section.icon',
       id: page.id,
     }, page.icon))
     return () => {
-      for (const dispose of icons) dispose()
       for (const dispose of disposers) dispose()
     }
   })

@@ -37,9 +37,9 @@ it('registers the five enterprise sections, their icons, and the market tab, and
     } as never, () => null)
     const fiber = ctx.plugin({ inject, apply })
     await fiber.await()
-    const deployment = ctx.get('enterpriseDeployment')
+    const deployment = ctx.get('deploymentModels')
     expect(deployment).toBeDefined()
-    expect(deployment?.policy.getSnapshot().status).toBe('idle')
+    expect(deployment?.policy.getSnapshot().policy).toBeUndefined()
     expect(typeof deployment?.ensure).toBe('function')
     const launcher = slots.entries('settings.launcher')
     expect(launcher).toHaveLength(1)
@@ -83,12 +83,44 @@ it('registers the five enterprise sections, their icons, and the market tab, and
     await signOut()
     await signIn()
     await fiber.dispose()
-    expect(ctx.get('enterpriseDeployment')).toBeUndefined()
+    expect(ctx.get('deploymentModels')).toBeUndefined()
     expect(slots.entries('settings.launcher')).toHaveLength(0)
     expect(slots.entries('settings.section')).toHaveLength(0)
     expect(slots.entries('settings.section.icon')).toHaveLength(0)
     expect(slots.entries('plugins.tab')).toHaveLength(0)
     expect(slots.entries('plugins.detail.actions')).toHaveLength(0)
+  } finally {
+    vi.unstubAllGlobals()
+    await ctx.fiber.dispose()
+  }
+})
+
+it('keeps the five sections when the shell has declared no icon slot', async () => {
+  const ctx = new Context()
+  try {
+    await ctx.plugin(SlotRegistry).await()
+    ctx.provide('locale', new LocaleRuntime(ctx))
+    new TestRemote(ctx, { pluginManager: { listBundles: vi.fn(async () => ({ ok: true as const, value: [] })) } })
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 500 })))
+    const slots = ctx.get('slots') as SlotRegistry
+    // The settings shell declares `settings.section` and `settings.section.icon` through separate
+    // registrations; a page whose shell has only the first must still offer its sections.
+    slots.register({
+      name: 'root',
+      children: {
+        'settings.launcher': { kind: 'single', scope: 'root' },
+        'settings.section': { kind: 'list', scope: 'root' },
+        'plugins.tab': { kind: 'list', scope: 'root' },
+        'plugins.detail.actions': { kind: 'list', scope: 'root' },
+      },
+    } as never, () => null)
+    const fiber = ctx.plugin({ inject, apply })
+    await fiber.await()
+    expect(slots.entries('settings.section').map(entry => entry.options.id)).toEqual([
+      'account-device', 'enterprise-policy', 'enterprise-usage', 'enterprise-update', 'enterprise-diagnostics',
+    ])
+    expect(slots.entries('settings.section.icon')).toHaveLength(0)
+    await fiber.dispose()
   } finally {
     vi.unstubAllGlobals()
     await ctx.fiber.dispose()
@@ -200,7 +232,7 @@ it('gates model work behind Desktop sign-in and refreshes the policy after it su
     expect(gate.required()).toBe(false)
     await expect(gate.request()).resolves.toBe(true)
     expect(signIn).not.toHaveBeenCalled()
-    await ctx.get('enterpriseDeployment')!.ensure()
+    await ctx.get('deploymentModels')!.ensure()
     expect(gate.required()).toBe(true)
 
     const cancelled = gate.request()
@@ -219,7 +251,7 @@ it('gates model work behind Desktop sign-in and refreshes the policy after it su
     expect(onSettled).toHaveBeenCalledTimes(4)
 
     fetchMock.mockResolvedValueOnce(Response.json(READY_POLICY))
-    await ctx.get('enterpriseDeployment')!.ensure()
+    await ctx.get('deploymentModels')!.ensure()
     expect(gate.required()).toBe(false)
     await expect(gate.request()).resolves.toBe(true)
 
@@ -253,7 +285,7 @@ it('treats a shell without sign-in events as a browser sign-in', async () => {
     const fiber = ctx.plugin({ inject, apply })
     await fiber.await()
     const gate = ctx.get('modelSignIn') as ModelSignInService
-    await ctx.get('enterpriseDeployment')!.ensure()
+    await ctx.get('deploymentModels')!.ensure()
     expect(gate.required()).toBe(true)
     await expect(gate.request()).resolves.toBe(false)
     await fiber.dispose()
@@ -276,7 +308,7 @@ it('sends a signed-out browser composer to the deployment login route', async ()
     const fiber = ctx.plugin({ inject, apply })
     await fiber.await()
     const gate = ctx.get('modelSignIn') as ModelSignInService
-    await ctx.get('enterpriseDeployment')!.ensure()
+    await ctx.get('deploymentModels')!.ensure()
     expect(gate.required()).toBe(true)
     await expect(gate.request()).resolves.toBe(false)
     await fiber.dispose()

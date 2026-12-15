@@ -230,7 +230,7 @@ export const SERVICE_WALK_EXEMPTIONS: Record<string, string> = {
   deviceInfo: 'client-side browser information service — packages/client/ui-device-info/README.md owns the API',
   uiRenderer: 'client-side interface-typed browser service — packages/client/ui-renderer/README.md owns the API',
   uiSession: 'client-side Session source adapter — packages/client/ui-session/README.md owns the API',
-  enterpriseDeployment: 'client-side enterprise policy service — packages/client/ui-settings-enterprise/README.md owns the API',
+  deploymentModels: 'client-side deployment model catalog — packages/client/ui-settings-models/README.md owns the API',
   uiConversation: 'client-side Conversation registries and assembler — packages/client/ui-conversation/README.md owns the API',
   modelSignIn: 'client-side deployment sign-in gate for model work — packages/client/ui-conversation/README.md owns the API',
   uiWorkspace: 'client-side Workspace navigation adapter — packages/client/ui-workspace/README.md owns the API',

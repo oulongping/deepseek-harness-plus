@@ -219,6 +219,13 @@ export function apply(ctx: Context, config: Config): void {
     path: POLICY_PATH,
     auth: 'required',
     resource: async (request) => {
+      // A Desktop shell authenticates the requests it forwards with the installation credential, so
+      // the Host's own authentication admits them even after the person signs out. The deployment
+      // policy belongs to the signed-in browser session: without one there is no account to answer
+      // for, and the client must show its signed-out state instead of the last policy.
+      if (ctx.enterpriseSessions.latest() === undefined) {
+        return json({ error: 'signed out', code: 'signed-out' }, 401)
+      }
       // Every authenticated policy read copies the current session token before answering,
       // so a message sent right after sign-in finds the gateway credential already stored.
       await gatewayToken.sync()
