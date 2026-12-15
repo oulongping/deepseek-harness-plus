@@ -48,3 +48,11 @@ pre-push:
   jobs:
     - name: typecheck
       run: pnpm run typecheck
+
+# After an upstream merge, report the files git kept through `merge=ours` and run
+# the drift gates. A protected tree hides upstream edits instead of conflicting on
+# them, so this is where they become visible.
+post-merge:
+  jobs:
+    - name: private-fork drift
+      run: node_modules/.bin/tsx enterprise/tools/post-merge.ts

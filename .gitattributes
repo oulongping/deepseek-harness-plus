@@ -43,3 +43,25 @@ locales.ts dsh-review-layer=test
 snapshots/** dsh-review-layer=test
 *.i18n.yaml dsh-review-layer=test
 packages/*/*/src/types.ts dsh-review-layer=interface
+
+# Private-fork merge policy. Branded binaries and generated expectations never
+# text-merge: the distribution's copy wins and its generator re-runs, so an
+# upstream merge reports drift once instead of leaving half-merged fixtures.
+# `merge=ours` requires `git config merge.ours.driver true` in each clone.
+apps/desktop/resources/*.png binary
+apps/desktop/resources/*.ico binary
+apps/web/public/*.png binary
+pnpm-lock.yaml merge=ours
+snapshots/** merge=ours
+apps/desktop/tests/expected/** merge=ours
+apps/web/tests/expected/** merge=ours
+# Bilingual pairing records hash the section text of both sides, so any upstream
+# README edit conflicts on hashes rather than on prose. Keep this distribution's
+# record and re-record from the merged documents with
+# `pnpm run verify-translation-pairing --write <pair>`.
+*.i18n.yaml merge=ours
+# Generated catalogs: keep this distribution's copy, then run
+# `pnpm run gen-client-catalog`, whose --check proves the result is fresh.
+packages/extensions/cordis-client-runner/src/client/slot-catalog.ts merge=ours
+packages/extensions/cordis-client-runner/src/client/api-catalog.ts merge=ours
+packages/extensions/cordis-host-runner/src/api-catalog.ts merge=ours

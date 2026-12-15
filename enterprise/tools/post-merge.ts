@@ -1,0 +1,158 @@
+/**
+ * Report what an upstream merge changed inside the trees this distribution keeps
+ * through `merge=ours`, then ask the drift gates whether the records still match.
+ *
+ * A protected tree never reports a conflict: git silently keeps this
+ * distribution's copy of a file upstream also changed. Under `snapshots/` or
+ * `tests/expected/` that silence hides an upstream behavior change instead of
+ * showing it, which is worse than a conflict. This tool turns the silence into a
+ * review list and names the regeneration command for each entry.
+ *
+ * Reports only. Regeneration stays a deliberate step, because rewriting tracked
+ * files from a merge hook would dirty a tree that may still be under resolution.
+ *
+ * Usage:
+ *   pnpm run enterprise:post-merge [--base <ref>]
+ *
+ * Without `--base` the baseline is the merge's first parent, so the report covers
+ * what the merge brought in and how it was resolved. `ORIG_HEAD` does not serve
+ * that purpose: it survives the merge and would report an older one.
+ * Exits non-zero when a drift gate fails; protected-tree changes alone exit 0,
+ * because they are a review list rather than a failure.
+ */
+import { execFileSync } from 'node:child_process'
+import { resolve } from 'node:path'
+
+const root = resolve(import.meta.dirname, '../..')
+const TSX = 'node_modules/.bin/tsx'
+
+/** One tree git keeps through `merge=ours`, and what its changes require. */
+interface ProtectedTree {
+  /** @param path - repository-relative path. @returns whether the tree holds it. */
+  readonly holds: (path: string) => boolean
+  /** Regeneration command for a change reported here. */
+  readonly regenerate: string
+}
+
+const PROTECTED_TREES: readonly ProtectedTree[] = [
+  {
+    holds: path => path === 'pnpm-lock.yaml',
+    regenerate: 'pnpm install — absorb the dependency changes upstream shipped',
+  },
+  {
+    holds: path => path.startsWith('snapshots/'),
+    regenerate: 'pnpm run test:snapshot -u — then review the expectation diff',
+  },
+  {
+    holds: path => path.startsWith('apps/desktop/tests/expected/'),
+    regenerate: 'pnpm --filter @deepseek-ai/dsh-desktop run test -u — then review the diff',
+  },
+  {
+    holds: path => path.startsWith('apps/web/tests/expected/'),
+    regenerate: 'regenerate the Web expectations in their owning test — then review the diff',
+  },
+  {
+    holds: path => path.endsWith('.i18n.yaml'),
+    regenerate: 'pnpm run verify-translation-pairing --write <pair> — after bringing both sides along',
+  },
+  {
+    holds: path => path.startsWith('packages/extensions/cordis-client-runner/src/client/')
+      || path === 'packages/extensions/cordis-host-runner/src/api-catalog.ts',
+    regenerate: 'pnpm run gen-client-catalog — the --check in CI proves the result is fresh',
+  },
+]
+
+/**
+ * @param args - command-line arguments after the script path.
+ * @param name - option name to read.
+ * @returns the option's value, or undefined when absent.
+ */
+function option(args: readonly string[], name: string): string | undefined {
+  const index = args.indexOf(name)
+  return index === -1 ? undefined : args[index + 1]
+}
+
+/**
+ * @param args - git arguments.
+ * @returns non-empty standard output lines, or an empty list when git exits non-zero.
+ */
+function gitOrEmpty(...args: readonly string[]): string[] {
+  try {
+    return execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim().split('\n').filter(Boolean)
+  } catch (error) {
+    // A missing ref is a normal answer here, not a failure: ORIG_HEAD is absent
+    // outside `git merge` and `HEAD^1` outside a merge commit.
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw error
+    return []
+  }
+}
+
+/**
+ * @param script - repository-relative tool path.
+ * @param args - tool arguments.
+ * @returns whether the tool exited zero.
+ */
+function gate(script: string, args: readonly string[]): boolean {
+  try {
+    process.stdout.write(execFileSync(TSX, [script, ...args], { cwd: root, encoding: 'utf8' }))
+    return true
+  } catch (error) {
+    const failed = error as { readonly stdout?: string, readonly stderr?: string }
+    process.stdout.write(failed.stdout ?? '')
+    process.stderr.write(failed.stderr ?? '')
+    return false
+  }
+}
+
+const args = process.argv.slice(2)
+const explicitBase = option(args, '--base')
+
+/**
+ * @returns the pre-merge commit of `HEAD`, when `HEAD` is a merge commit.
+ */
+function firstParentOfMerge(): readonly string[] {
+  const [parents = ''] = gitOrEmpty('rev-list', '--parents', '-n', '1', 'HEAD')
+  const [, ...rest] = parents.split(' ')
+  return rest.length > 1 ? [rest[0] as string] : []
+}
+
+const base = explicitBase ?? firstParentOfMerge()[0]
+
+if (base === undefined) {
+  process.stderr.write('enterprise:post-merge: HEAD is not a merge commit; pass --base <ref>\n')
+  process.exit(2)
+}
+
+const changed = gitOrEmpty('diff', '--name-only', `${base}..HEAD`)
+
+process.stdout.write(`enterprise:post-merge: ${String(changed.length)} path(s) changed by the merge of ${base}\n`)
+
+let reviewRequired = false
+for (const tree of PROTECTED_TREES) {
+  const held = changed.filter(tree.holds)
+  if (held.length === 0) continue
+  reviewRequired = true
+  process.stdout.write(`\nkept this distribution's copy (${String(held.length)}):\n`)
+  for (const path of held) process.stdout.write(`  ${path}\n`)
+  process.stdout.write(`  -> ${tree.regenerate}\n`)
+}
+
+if (reviewRequired) {
+  process.stdout.write('\nReview the list above: those upstream edits did not land in this tree.\n')
+}
+
+const gates = [
+  ['brand keeps the upstream name out of shipped strings', 'enterprise/tools/apply-brand.ts', ['--check']],
+  ['deployment rows match auth-service/.env', 'enterprise/tools/render-deployment.ts', ['--check']],
+  ['the fork touches no unrecorded upstream path', 'enterprise/tools/verify-upstream-surface.ts', []],
+] as const
+
+process.stdout.write('\n')
+let failed = 0
+for (const [label, script, scriptArgs] of gates) {
+  const passed = gate(script, scriptArgs)
+  process.stdout.write(`${passed ? 'ok  ' : 'FAIL'} ${label}\n`)
+  if (!passed) failed++
+}
+
+process.exitCode = failed === 0 ? 0 : 1
