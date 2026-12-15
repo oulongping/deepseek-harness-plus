@@ -8,6 +8,11 @@
  * showing it, which is worse than a conflict. This tool turns the silence into a
  * review list and names the regeneration command for each entry.
  *
+ * The remaining silence is semantic: this distribution edits the internals of
+ * upstream packages, so an upstream refactor can merge cleanly and still drop a
+ * policy the fork enforces. When the merge touches one of those packages, their
+ * contract specs decide that question instead of a reviewer's memory.
+ *
  * Reports only. Regeneration stays a deliberate step, because rewriting tracked
  * files from a merge hook would dirty a tree that may still be under resolution.
  *
@@ -21,7 +26,8 @@
  * because they are a review list rather than a failure.
  */
 import { execFileSync } from 'node:child_process'
-import { resolve } from 'node:path'
+import { existsSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 
 const root = resolve(import.meta.dirname, '../..')
 const TSX = 'node_modules/.bin/tsx'
@@ -62,6 +68,44 @@ const PROTECTED_TREES: readonly ProtectedTree[] = [
   },
 ]
 
+/** One upstream package whose patched behavior a clean merge can still drop. */
+interface GuardedPatch {
+  /** Package directory the patch lives in; a merge touching it re-runs the specs. */
+  readonly package: string
+  /** The behavior that disappears when the patch does. */
+  readonly guards: string
+  /** Specs that fail when it does. */
+  readonly specs: readonly string[]
+}
+
+const GUARDED_PATCHES: readonly GuardedPatch[] = [
+  {
+    package: 'packages/client/ui-settings-models/',
+    guards: 'the deployment policy keeps unlisted and local models off the Models page',
+    specs: ['packages/client/ui-settings-models/tests/components.client.spec.tsx'],
+  },
+  {
+    package: 'packages/client/ui-settings-general/',
+    guards: 'a settings-section row opens its section through the navigation service',
+    specs: ['packages/client/ui-settings-general/tests/settings-root.client.spec.tsx'],
+  },
+  {
+    package: 'packages/client/ui-sidebar/',
+    guards: 'the sidebar hands a settings-section row to the settings navigation',
+    specs: ['packages/client/ui-sidebar/tests/panel-list.client.spec.tsx'],
+  },
+  {
+    package: 'packages/host/frontend-static/',
+    guards: 'the bundled documentation is served with its own MIME types',
+    specs: ['packages/host/frontend-static/tests/frontend-static.spec.ts'],
+  },
+  {
+    package: 'apps/desktop/src/',
+    guards: 'desktop sign-in and sign-out stay bound to the issuer session',
+    specs: ['apps/desktop/tests/private-auth.spec.ts'],
+  },
+]
+
 /**
  * @param args - command-line arguments after the script path.
  * @param name - option name to read.
@@ -88,13 +132,15 @@ function gitOrEmpty(...args: readonly string[]): string[] {
 }
 
 /**
- * @param script - repository-relative tool path.
- * @param args - tool arguments.
- * @returns whether the tool exited zero.
+ * @param bin - repository-relative executable path.
+ * @param binArgs - its arguments.
+ * @returns whether it exited zero, with its output forwarded.
  */
-function gate(script: string, args: readonly string[]): boolean {
+function run(bin: string, binArgs: readonly string[]): boolean {
   try {
-    process.stdout.write(execFileSync(TSX, [script, ...args], { cwd: root, encoding: 'utf8' }))
+    process.stdout.write(execFileSync(bin, binArgs, {
+      cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024,
+    }))
     return true
   } catch (error) {
     const failed = error as { readonly stdout?: string, readonly stderr?: string }
@@ -102,6 +148,15 @@ function gate(script: string, args: readonly string[]): boolean {
     process.stderr.write(failed.stderr ?? '')
     return false
   }
+}
+
+/**
+ * @param script - repository-relative tool path.
+ * @param args - tool arguments.
+ * @returns whether the tool exited zero.
+ */
+function gate(script: string, args: readonly string[]): boolean {
+  return run(TSX, [script, ...args])
 }
 
 const args = process.argv.slice(2)
@@ -153,6 +208,27 @@ for (const [label, script, scriptArgs] of gates) {
   const passed = gate(script, scriptArgs)
   process.stdout.write(`${passed ? 'ok  ' : 'FAIL'} ${label}\n`)
   if (!passed) failed++
+}
+
+const touched = GUARDED_PATCHES.filter(patch => changed.some(path => path.startsWith(patch.package)))
+if (touched.length > 0) {
+  const specs = [...new Set(touched.flatMap(patch => patch.specs))]
+  // Vitest exits zero when an argument selects no file, so a spec this
+  // distribution no longer ships has to fail here instead of passing quietly.
+  const absent = specs.filter(spec => !existsSync(join(root, spec)))
+  if (absent.length > 0) {
+    for (const spec of absent) process.stdout.write(`FAIL guarded spec is gone: ${spec}\n`)
+    failed++
+  } else {
+    const passed = run('node_modules/.bin/vitest', ['run', ...specs])
+    for (const patch of touched) {
+      process.stdout.write(`${passed ? 'ok  ' : 'FAIL'} ${patch.guards}\n`)
+    }
+    if (!passed) {
+      failed++
+      process.stdout.write('  A guarded patch no longer behaves as this distribution requires; the specs above name it.\n')
+    }
+  }
 }
 
 process.exitCode = failed === 0 ? 0 : 1

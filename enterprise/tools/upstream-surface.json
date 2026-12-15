@@ -316,5 +316,16 @@
     "snapshots/",
     "website/.vitepress/config.ts"
   ],
-  "reasons": {}
+  "reasons": {
+    "apps/desktop/cli/dsh": "Deleted: the Plus launcher replaces it and puts DSH_HOME under ~/.dsh-plus, so an official installation keeps its own state and command name.",
+    "apps/desktop/cli/dsh-plus": "Added: the Plus CLI entry point. Desktop packaging, command management and the launcher tests address the command by this name.",
+    "apps/desktop/cli/dsh-plus.cmd": "Added: the Windows counterpart of the Plus CLI entry point.",
+    "apps/desktop/cli/dsh.cmd": "Deleted with the POSIX launcher for the same reason: the Plus distribution does not claim the upstream command name.",
+    "apps/desktop/src/main.ts": "Enterprise sign-in replaces the DeepSeek account flow: the main process opens the issuer window and ends its session on sign-out.",
+    "packages/client/ui-settings-models/src/client/store.ts": "The Models page enforces the deployment policy: models outside the published catalog are hidden, and local models are blocked when the policy forbids them.",
+    "packages/client/ui-settings/src/client/contract/slots.ts": "Carries the settings.section registration the enterprise section contributes to.",
+    "packages/client/ui-settings/src/client/index.ts": "Declares the settingsNavigation service a sidebar row uses to open a settings section it does not own.",
+    "packages/client/ui-sidebar/src/client/index.ts": "selectPanel hands a row whose id names a settings section to settingsNavigation.openSection instead of the layout selection path.",
+    "packages/host/frontend-static/src/index.ts": "Serves the bundled product documentation, which needs its own MIME types and a read hook over the dist tree."
+  }
 }

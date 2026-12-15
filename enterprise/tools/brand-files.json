@@ -32,6 +32,7 @@
     "apps/desktop/tests/quit-confirmation.spec.ts",
     "apps/desktop/tests/tray.spec.ts",
     "apps/web/tests/bonus-notice.e2e.ts",
+    "apps/web/tests/built-boot.expected.client.e2e.ts",
     "apps/web/tests/desktop-onboarding.e2e.ts",
     "apps/web/tests/document-preview.e2e.ts",
     "apps/web/tests/expected/desktop-onboarding/credit-en-dark.expected.md",
