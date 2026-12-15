@@ -3,6 +3,8 @@
   <PropertyGroup>
     <LangVersion>14.0</LangVersion>
     <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
+    <!-- A non-Windows host loads the Windows-targeted projects of this tree for editor analysis; running them requires Windows. -->
+    <EnableWindowsTargeting Condition="!$([MSBuild]::IsOSPlatform('Windows'))">true</EnableWindowsTargeting>
     <BaseOutputPath>$(MSBuildThisFileDirectory).build/$(MSBuildProjectName)/bin/</BaseOutputPath>
     <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory).build/$(MSBuildProjectName)/obj/</BaseIntermediateOutputPath>
     <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>

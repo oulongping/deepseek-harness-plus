@@ -3,6 +3,8 @@
   <PropertyGroup>
     <LangVersion>14.0</LangVersion>
     <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
+    <!-- A non-Windows host loads the Windows-targeted projects of this tree for editor analysis; running them requires Windows. -->
+    <EnableWindowsTargeting Condition="!$([MSBuild]::IsOSPlatform('Windows'))">true</EnableWindowsTargeting>
     <!-- build.mjs points this at a temporary directory, so a build inside an installed package writes only to native/bin. -->
     <AnimatorBuildRoot Condition="'$(AnimatorBuildRoot)' == ''">$(MSBuildThisFileDirectory)../.build/windows/</AnimatorBuildRoot>
     <BaseOutputPath>$(AnimatorBuildRoot)$(MSBuildProjectName)/bin/</BaseOutputPath>
