@@ -59,3 +59,6 @@ native/system/test/bin/
 /report.*.json
 .trae-html-share-packages/
 /apps/web/public/docs/
+
+# Editor state the Trae agent writes in place; never part of a build or a launch.
+/.trae/
