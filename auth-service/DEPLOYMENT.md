@@ -15,6 +15,7 @@
 - [9. 配置变更与重建矩阵](#9-配置变更与重建矩阵)
 - [10. 故障排查](#10-故障排查)
 - [11. 生产化清单](#11-生产化清单)
+- [12. 内网迁移清单](#12-内网迁移清单)
 
 <a id="1-目标拓扑与约束"></a>
 
@@ -52,8 +53,10 @@ Browser
 | `auth-service/backend/` | Spring Authorization Server、登录页、管理 API |
 | `auth-service/admin-web/` | 管理控制台（Vue SPA） |
 | `auth-service/docker-compose.yml` | PostgreSQL、MinIO、backend、admin-web 编排 |
-| `auth-service/.env` | 账号服务的本地部署参数（Git 忽略） |
-| `apps/desktop-private-auth/cordis.patch.yml` | **Desktop 私有认证配置**：issuer、redirectUri、Cookie 名等 |
+| `auth-service/.env` | **部署值唯一来源**（Git 忽略）：issuer、客户端、回调、实例绑定、MinIO |
+| `enterprise/tools/render-deployment.ts` | 从 `.env` 生成两个 bundle 的部署行：`pnpm enterprise:deploy` |
+| `apps/web-private-bundle/cordis.patch.yml` | **Web 私有层**：部署行由 `.env` 生成，另有离线产品文档页 |
+| `apps/desktop-private-auth/cordis.patch.yml` | **Desktop 私有认证配置**：部署行同样由 `.env` 生成，Cookie 名与 3090 回调固定 |
 | `apps/desktop-private-auth/package.json` | 私有认证 bundle 的清单，依赖 `dsh-enterprise-auth` |
 | `apps/desktop-host/package.json` | Desktop Host 依赖私有认证 bundle，使其进入运行时闭包 |
 | `apps/desktop/src/private-auth.ts` | Desktop 壳读取 bundle patch，决定登录地址与固定端口 |
@@ -93,7 +96,7 @@ pnpm install
 
 ## 3. 先确定部署参数
 
-在首次启动前确定以下值，后续配置都围绕它们：
+在首次启动前确定以下值。它们全部写进 `auth-service/.env`（见 5.1），账号服务、管理端和两个 DSH bundle 都从这一份文件取值：
 
 | 参数 | 本地示例 | 生产示例 | 说明 |
 |---|---|---|---|
@@ -223,15 +226,23 @@ cp .env.example .env
 | `AUTH_ISSUER` | `http://localhost:8080` | 必须与浏览器访问地址一致 |
 | `AUTH_ADMIN_USERNAME` / `AUTH_ADMIN_PASSWORD` | `admin` / 自定义 | 首次启动创建；已存在时不会覆盖 |
 | `AUTH_ADMIN_EMAIL` | 自定义 | 管理员邮箱 |
+| `DSH_OIDC_CLIENT_ID` | `dsh-web` | DSH Host 使用的客户端 id |
 | `DSH_OIDC_CLIENT_SECRET` | 与 DSH profile 一致 | `dsh-web` 机密客户端密钥 |
-| `DSH_OIDC_REDIRECT_URIS` | `http://localhost:3080/auth/callback,http://localhost:3090/auth/callback` | DSH Web 与 Desktop 回调白名单，逗号分隔 |
+| `DSH_WEB_URL` / `DSH_DESKTOP_URL` | `http://localhost:3080` / `http://localhost:3090` | 两个 Host 的访问地址，回调由它们派生 |
+| `DSH_INSTANCE` / `DSH_EXPECTED_SUBJECT` | `dsh:instance-local` / 用户主体 UUID | Host 的实例绑定与主体绑定 |
+| `DSH_SHARED_HOST` | `false` | 设为 `true` 时生成 `sharedHost: true`，忽略上面两项绑定，接受该 issuer 验证通过的任何账号 |
+| `DSH_OIDC_REDIRECT_URIS` | `http://localhost:3080/auth/callback,http://localhost:3090/auth/callback` | 回调白名单，必须覆盖上面派生的两个回调，逗号分隔 |
 | `DSH_OIDC_POST_LOGOUT_REDIRECT_URIS` | 留空 | DSH 客户端登出后跳回的白名单；留空时按每个回调地址的源根地址注册，例如 `http://localhost:3080/` |
+| `ADMIN_CLIENT_ID` / `ADMIN_CONSOLE_URL` | `dsh-admin` / `http://localhost:5173` | 管理端公共客户端 id 与地址，回调与构建变量由地址派生 |
 | `ADMIN_OIDC_REDIRECT_URIS` | `http://localhost:5173/callback,http://localhost:5173/login` | 管理端回调与登出 |
 | `ADMIN_CONSOLE_ORIGINS` | `http://localhost:5173` | 管理端 CORS 来源 |
-| `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` | `minioadmin` / 自定义 | MinIO 管理凭据，同时作为后端上传凭据 |
+| `MINIO_ENDPOINT` | `http://minio:9000` | 插件包对象存储；留空时插件包存 PostgreSQL |
+| `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` | `minioadmin` / 自定义 | MinIO 管理凭据；Compose 把它们映射为后端的 `MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY` |
 | `MINIO_BUCKET` | `dsh-plugins` | 客户端提交插件包的桶；endpoint 为空时回退到 PostgreSQL |
 | `AUTH_COOKIE_SECURE` | `false` | HTTPS 部署时必须改为 `true` |
 | `AUTH_SIGNING_KEY_FILE` | 可选 | 仅在 `auth_signing_keys` 为空时导入的旧 JWK 文件；导入后数据库为准，可移除该文件与卷 |
+
+`.env` 只供 Compose 做 `${...}` 插值；容器实际收到的变量由 `docker-compose.yml` 的 `auth-backend.environment` 逐项列出。不在 `.env.example` 里的后端变量——`SERVER_PORT`、`DB_URL`、`DB_USERNAME`、`AUTH_ACCESS_TOKEN_TTL`、`AUTH_REFRESH_TOKEN_TTL`、`AUTH_ADMIN_ACCESS_TOKEN_TTL`、`AUTH_PASSWORD_MIN_LENGTH`——要改时先在 `environment` 里加一行引用。
 
 从文件存储升级时，把 `AUTH_SIGNING_KEY_FILE` 指向原 JWK 并启动一次；密钥写入 `auth_signing_keys` 后即可移除该设置。
 
@@ -264,20 +275,40 @@ WHERE client_id = 'dsh-web';
 1. 打开管理控制台 `http://localhost:5173`，用管理员登录。
 2. 在「用户」新建账号，填写用户名、初始密码、显示名。
 3. 填写「DSH 实例标识」，例如 `dsh:instance-local`；同一实例只能绑定一个账号。
-4. 保存后打开编辑弹窗，记录「主体标识」UUID，填入 DSH profile 的 `expectedSubject`。
+4. 保存后打开编辑弹窗，记录「主体标识」UUID，填入 `.env` 的 `DSH_EXPECTED_SUBJECT`。
 
 ### 5.4 管理端构建变量
 
-管理端是公共 SPA 客户端，使用 PKCE：
+管理端是公共 SPA 客户端，使用 PKCE。这些值由 Compose 从 `.env` 派生后作为 build args 传给 `admin-web`，不再单独维护：
 
-| 变量 | 本地值 |
+| 构建变量 | 来源 |
 |---|---|
-| `VITE_OIDC_ISSUER` | `http://localhost:8080` |
-| `VITE_ADMIN_CLIENT_ID` | `dsh-admin` |
-| `VITE_REDIRECT_URI` | `http://localhost:5173/callback` |
-| `VITE_API_BASE_URL` | `http://localhost:8080` |
+| `VITE_OIDC_ISSUER` | `AUTH_ISSUER` |
+| `VITE_API_BASE_URL` | `AUTH_ISSUER` |
+| `VITE_ADMIN_CLIENT_ID` | `ADMIN_CLIENT_ID` |
+| `VITE_REDIRECT_URI` | `${ADMIN_CONSOLE_URL}/callback` |
 
-Docker Compose 会把这些值作为 build args 传给 `admin-web`。修改地址后执行 `docker compose up -d --build admin-web`。
+修改地址后执行 `docker compose up -d --build admin-web`。
+
+### 5.5 生成 DSH 端部署行
+
+`.env` 是部署值的唯一来源：账号服务由 Compose 直接读取，Web 与 Desktop 两个 bundle 的 YAML 由生成器写入。
+
+```sh
+pnpm enterprise:deploy         # 改写两个 bundle 的标记块
+pnpm enterprise:deploy:check   # 只检查是否过期，用于提交前或 CI
+```
+
+生成器会先校验 `.env` 自身的自洽性，任一不满足就拒绝写入：
+
+- `DSH_WEB_URL`、`DSH_DESKTOP_URL` 派生的回调必须出现在 `DSH_OIDC_REDIRECT_URIS`；
+- `${ADMIN_CONSOLE_URL}/callback` 与其源站必须出现在 `ADMIN_OIDC_REDIRECT_URIS`、`ADMIN_CONSOLE_ORIGINS`；
+- `DSH_EXPECTED_SUBJECT` 必须是管理端显示的账号 UUID；
+- 任一地址是 loopback HTTP 时写入 `allowLoopbackHttp: true`。Desktop 回调 `http://localhost:3090` 始终是 loopback，所以即使在 HTTPS 内网部署下也会写入；但非 loopback 的 `http://` 地址仍会被 Host 拒绝，内网必须用 HTTPS。
+
+`DSH_SHARED_HOST=true` 时两个 bundle 改为生成 `sharedHost: true`，不再要求 `DSH_INSTANCE` 与 `DSH_EXPECTED_SUBJECT`。
+
+标记块包含 `client secret` 与主体标识：改完 `.env` 后不要把手改的生成结果提交到公开仓库。
 
 <a id="6-配置-dsh-web-profile"></a>
 
@@ -293,71 +324,61 @@ ln -sfn "$REPO/packages/account/enterprise-auth" \
   "$WEB/node_modules/@deepseek-ai/dsh-enterprise-auth"
 ln -sfn "$REPO/packages/client/ui-settings-enterprise" \
   "$WEB/node_modules/@deepseek-ai/dsh-client-ui-settings-enterprise"
+ln -sfn "$REPO/apps/web-private-bundle" \
+  "$WEB/node_modules/@deepseek-ai/dsh-web-private-bundle"
 ```
 
-`~/.dsh/profiles/web/package.json` 增加依赖：
+`~/.dsh/profiles/web/package.json` 增加依赖，并把私有 bundle 追加到 `dsh.profile.bundles` 末尾：顺序即层序，私有层必须在 `dsh-web-app` 与 `@deepseek-ai/dsh-experimental-plugin-market-bundle` 之后，否则它对同 id 行的覆盖会被后一层写回。
 
 ```json
 {
   "dependencies": {
     "@deepseek-ai/dsh-enterprise-auth": "link:/path/to/deepseek-harness-plus/packages/account/enterprise-auth",
-    "@deepseek-ai/dsh-client-ui-settings-enterprise": "link:/path/to/deepseek-harness-plus/packages/client/ui-settings-enterprise"
+    "@deepseek-ai/dsh-client-ui-settings-enterprise": "link:/path/to/deepseek-harness-plus/packages/client/ui-settings-enterprise",
+    "@deepseek-ai/dsh-web-private-bundle": "link:/path/to/deepseek-harness-plus/apps/web-private-bundle"
+  },
+  "dsh": {
+    "profile": {
+      "bundles": [
+        "@deepseek-ai/dsh-base",
+        "@deepseek-ai/dsh-web-app",
+        "@deepseek-ai/dsh-experimental-plugin-market-bundle",
+        "@deepseek-ai/dsh-web-private-bundle"
+      ]
+    }
   }
 }
 ```
 
-在 `~/.dsh/profiles/web/cordis.patch.yml` 中替换默认认证并关闭官方账号：
+`apps/web-private-bundle/cordis.patch.yml` 有两类行：标记块之外的私有行（当前是离线产品文档页），和两个标记之间的部署行——关闭官方登录插件、插入 `enterprise-auth` 与 `enterprise-settings`、指向私有插件索引与企业网关。部署行由 `.env` 生成（见 5.5），不要手改。
+
+因此 profile 自己的 `cordis.patch.yml` 只保留个人偏好，不再出现任何部署值：
 
 ```yaml
-- id: authentication-token
-  disabled: true
-- id: remote-connection
-  disabled: true
-- id: deepseek-account
-  disabled: true
-- id: llm-deepseek-account
-  disabled: true
-- id: ui-settings-account
-  disabled: true
-- id: ui-account-notifications
-  disabled: true
-
-- insert:
-    - id: enterprise-auth
-      name: '@deepseek-ai/dsh-enterprise-auth'
-      config:
-        issuer: http://localhost:8080
-        clientId: dsh-web
-        clientSecret: change-me-dsh-secret
-        redirectUri: http://localhost:3080/auth/callback
-        audience: dsh:instance-local
-        expectedSubject: <用户 UUID>
-        allowLoopbackHttp: true
-
-    - id: enterprise-settings
-      name: '@deepseek-ai/dsh-client-ui-settings-enterprise'
-      config:
-        pollIntervalMs: 60000
-        requestTimeoutMs: 10000
-        publishPluginIndex: true
+- id: ui-settings-general
+  config:
+    welcomeNoticeVersion: 2026-09-28.1
+- id: ui-theme
+  config:
+    preference: system
 ```
 
-`enterprise-settings` 在设置面板新增只读的「企业」页：组织与账号、本月额度、模型与客户端策略、更新通道和私有插件市场。它通过 `enterprise-auth` 的 `enterpriseSessions` 服务读取 `/api/enterprise/config`，并把部署下发的 `pluginIndexUrl` 加入插件市场索引。要让私有索引出现在「插件 → 发现」，profile 还需挂载可选的 `dsh-experimental-plugin-market-bundle`；未挂载时企业页仍可正常使用。管理端「插件市场」发布插件后，客户端刷新企业页即可看到新索引。`clientVersion` 可省略：省略时 Host 用自身发布版本参与客户端策略校验，打包客户端可传入构建版本。
+`enterprise-settings` 在设置面板新增只读的「企业」页：组织与账号、本月额度、模型与客户端策略、更新通道和私有插件市场。它通过 `enterprise-auth` 的 `enterpriseSessions` 服务读取 `/api/enterprise/config`，并把部署下发的 `pluginIndexUrl` 加入插件市场索引。要让私有索引出现在「插件 → 发现」，profile 还需挂载 `dsh-experimental-plugin-market-bundle`；未挂载时企业页仍可正常使用。管理端「插件市场」发布插件后，客户端刷新企业页即可看到新索引。`clientVersion` 可省略：省略时 Host 用自身发布版本参与客户端策略校验，打包客户端可传入构建版本。
 
-字段对照：
+字段对照（生成器写入的值与 `.env` 名称的对应关系）：
 
 | 字段 | 来源 |
 |---|---|
 | `issuer` | `AUTH_ISSUER` |
-| `clientId` | `dsh-web` |
+| `clientId` | `DSH_OIDC_CLIENT_ID` |
 | `clientSecret` | `DSH_OIDC_CLIENT_SECRET` |
-| `redirectUri` | `${DSH_WEB_URL}/auth/callback`，必须已注册 |
-| `audience` | 用户的 `dsh_instance` |
-| `expectedSubject` | 用户的 UUID |
-| `allowLoopbackHttp` | 仅 loopback HTTP 开发时为 `true` |
-| `postLogoutRedirectUri` | 可选，默认 `/`；登出后回到 Host 根路径，issuer 需把其绝对形式加入登出白名单 |
+| `redirectUri` | `${DSH_WEB_URL}/auth/callback`，必须已在白名单内 |
+| `audience` | `DSH_INSTANCE`（等于用户的 `dsh_instance`） |
+| `expectedSubject` | `DSH_EXPECTED_SUBJECT`（用户的 UUID） |
+| `allowLoopbackHttp` | issuer 与两个回调都是 loopback HTTP 时写入 `true` |
+| `postLogoutRedirectUri` | 默认 `/`；登出后回到 Host 根路径，issuer 需把其绝对形式加入登出白名单 |
 
-模型访问：官方账号路由已关闭，默认 `deepseek-official` 路由使用 `DEEPSEEK_API_KEY`。可通过 `~/.dsh/.credentials.yaml`、启动环境或项目 `.env` 提供该密钥；使用私有 Gateway 时在 profile 中覆盖 `llm-deepseek` 的 `baseURL` 与 `apiKeyEnv`。
+模型访问：官方账号路由已关闭。生成块把 `llm-deepseek` 指向 `${AUTH_ISSUER}/api/enterprise/llm`，`apiKeyEnv` 为 `DSH_ENTERPRISE_GATEWAY_TOKEN`；不使用企业网关时，在 profile 层覆盖这一行（`baseURL` / `apiKeyEnv`），密钥再由 `~/.dsh/.credentials.yaml`、启动环境或项目 `.env` 提供。
 
 <a id="62-配置-dsh-desktop-profile"></a>
 
@@ -373,32 +394,24 @@ apps/desktop-private-auth/cordis.patch.yml
 
 | 层面 | 路径 | 说明 |
 |---|---|---|
-| 仓库源文件 | `apps/desktop-private-auth/cordis.patch.yml` | 修改后必须重新打包才会生效 |
+| 仓库源文件 | `apps/desktop-private-auth/cordis.patch.yml` | 部署行由 `.env` 生成；改 `.env` 后需 `pnpm enterprise:deploy` 并重新打包 |
 | 安装包内 | `<DeepSeek Harness.app>/Contents/Resources/app.asar/dsh/node_modules/@deepseek-ai/dsh-desktop-private-auth/cordis.patch.yml` | 只读，随安装包分发 |
 | 运行时 profile | `~/.dsh/profiles/desktop/package.json` 的 `dsh.profile.bundles` | 启动时自动加入该 bundle；用户无需编辑 |
 
-该 bundle 与 Web 的差异是回调地址和 Cookie；它同时挂载同一个企业设置页：
+该 bundle 与 Web 的差异是回调地址、Cookie 名和 `inferenceCredential`：Desktop 壳在登录回调时就写入网关凭据，因此不依赖设置页先加载。生成结果节选：
 
 ```yaml
-- insert:
-    - id: enterprise-auth
-      name: '@deepseek-ai/dsh-enterprise-auth'
-      config:
-        issuer: http://localhost:8080
-        clientId: dsh-web
-        clientSecret: change-me-dsh-secret
-        redirectUri: http://localhost:3090/auth/callback
-        cookieName: dsh_desktop_session
-        audience: dsh:instance-local
-        expectedSubject: <用户 UUID>
-        allowLoopbackHttp: true
-
-    - id: enterprise-settings
-      name: '@deepseek-ai/dsh-client-ui-settings-enterprise'
-      config:
-        pollIntervalMs: 60000
-        requestTimeoutMs: 10000
-        publishPluginIndex: true
+- id: enterprise-auth
+  name: '@deepseek-ai/dsh-enterprise-auth'
+  config:
+    issuer: <AUTH_ISSUER>
+    clientId: <DSH_OIDC_CLIENT_ID>
+    clientSecret: <DSH_OIDC_CLIENT_SECRET>
+    redirectUri: <DSH_DESKTOP_URL>/auth/callback
+    cookieName: dsh_desktop_session
+    audience: <DSH_INSTANCE>
+    expectedSubject: <DSH_EXPECTED_SUBJECT>
+    inferenceCredential: DSH_ENTERPRISE_GATEWAY_TOKEN
 ```
 
 同时禁用与 Web 相同的官方认证插件（`authentication-token`、`remote-connection`、`deepseek-account`、`llm-deepseek-account`、`ui-settings-account`、`ui-account-notifications`）。
@@ -417,7 +430,7 @@ Desktop 壳从 runtime 内的 bundle patch 读取 `redirectUri`，然后：
 3. 回调写入 `dsh_desktop_session` 后，用该 Cookie 访问 Host `/auth/me` 验证会话；
 4. 验证成功才加载工作区，未登录不会显示官方登录页或直接进入工作区。
 
-多用户分发：bundle 中的 `expectedSubject` / `audience` 会把每台客户端绑定到一个账号。若要把同一个客户端分发给多个用户，把这些字段替换为 `sharedHost: true`（接受该 issuer 验证通过的任意账号），或为每个用户生成不同的 bundle patch。
+多用户分发：bundle 中的 `expectedSubject` / `audience` 会把每台客户端绑定到一个账号。要把同一个客户端分发给多个用户，在 `.env` 设 `DSH_SHARED_HOST=true` 后重新生成（接受该 issuer 验证通过的任意账号），或为每个用户生成不同的 bundle patch。
 
 `dsh_desktop_session` 与 Web 的 `dsh_session` 使用不同名称，避免同一 `localhost` 域名下两种 Host 会话互相覆盖。
 
@@ -491,6 +504,12 @@ npm run build
 # DSH 产物与类型检查
 cd /Users/oulongping/workspace/deepseek-harness-plus
 pnpm run build:check
+
+# 两个 bundle 的部署行是否与 .env 一致
+pnpm enterprise:deploy:check
+
+# 组合后的 profile 是否挂上私有插件与网关路由
+pnpm dsh web --dump-config | grep -E "enterprise-auth|plugin-market|llm-deepseek"
 ```
 
 浏览器验证清单：
@@ -521,13 +540,14 @@ pnpm run build:check
 
 | 改了什么 | 需要做什么 |
 |---|---|
-| `auth-service/.env` | `docker compose up -d --build`（容器重建）；`AUTH_ISSUER` 变化时 admin-web 也必须重建；回调若已入库，需 SQL 更新或重建卷 |
-| `admin-web/src` 或 `VITE_*` | `docker compose build admin-web && docker compose up -d admin-web` |
+| `auth-service/.env` | 先 `pnpm enterprise:deploy` 重新生成两个 bundle 的部署行，再 `docker compose up -d --build`（容器重建）；`AUTH_ISSUER` 变化时 admin-web 也必须重建；回调若已入库，需 SQL 更新或重建卷 |
+| `admin-web/src` 或 `VITE_*` | 构建变量由 Compose 从 `.env` 派生；`docker compose build admin-web && docker compose up -d admin-web` |
 | 账号服务 Java 代码 | `mvn package` 或 `docker compose build auth-backend`，然后重启容器 |
+| 两个 bundle 的生成块 | 不要手改；改 `.env` 后重跑 `pnpm enterprise:deploy`，`pnpm enterprise:deploy:check` 会报告过期 |
 | `~/.dsh/profiles/web/cordis.patch.yml` | 运行中的 DSH Web 通常热加载；不生效时重启 `dev:web`/`start:web` |
 | `enterprise-auth` 插件源码 | `pnpm run build:artifacts`（或单独构建该包），重启 DSH Web |
 | Web 浏览器端源码 | `pnpm run build:web`，刷新浏览器 |
-| Desktop 安装包 | 重新执行对应 `package:desktop:*` 命令；profile/插件闭包需在打包前准备好 |
+| Desktop 安装包 | 先 `pnpm enterprise:deploy`，再重新执行对应 `package:desktop:*` 命令；profile/插件闭包需在打包前准备好 |
 
 <a id="10-故障排查"></a>
 
@@ -544,6 +564,8 @@ pnpm run build:check
 | DSH Web 端口被 `127.0.0.1` 访问 | 改用 `http://localhost:3080/`；旧书签要更新 |
 | PostgreSQL 5432 冲突 | Compose 使用宿主端口 `55432`；如被占用修改 `DB_PORT` |
 | 浏览器 CORS 错误 | 检查 `ADMIN_CONSOLE_ORIGINS` 与实际管理端来源完全一致，并重新创建 backend 容器 |
+| `render-deployment: mismatch:` | `.env` 里派生的回调或管理端源站没写进对应白名单；按提示补全 `DSH_OIDC_REDIRECT_URIS`、`ADMIN_OIDC_REDIRECT_URIS`、`ADMIN_CONSOLE_ORIGINS` |
+| DSH 端仍在用旧的 issuer 或 secret | 生成块过期：`pnpm enterprise:deploy` 后重启 Host；Desktop 需要重新打包 |
 | Desktop 包中没有自建认证 | 当前本地 `link:` 不会进入安装包；需要私有 bundle/profile，并处理 Desktop 固定回调地址 |
 
 <a id="11-生产化清单"></a>
@@ -554,8 +576,39 @@ pnpm run build:check
 - 替换 `AUTH_ADMIN_PASSWORD`、`DSH_OIDC_CLIENT_SECRET`、数据库密码；不要把 `.env` 提交到 Git。
 - 签名密钥持久化：已存入 PostgreSQL 的 `auth_signing_keys` 表；数据库备份因此包含私钥，必须加密备份并限制数据库访问。生产建议改用 KMS/受管密钥。
 - 刷新令牌目前按原值保存在 `oauth2_authorization`；生产应按凭证级别保护数据库，或自定义 `OAuth2AuthorizationService` 只存哈希。
-- 每个用户一个 DSH Host；`sharedHost` 仅用于刻意共享的工作区。
+- 每个用户一个 DSH Host；确需共享时改用 `DSH_SHARED_HOST=true`，不要手改生成块。
 - 管理端启用独立浏览器 profile 或多因素认证；不要与普通用户共用 issuer 会话。
 - 反向代理保留 `Host`、`X-Forwarded-*`，并确保 issuer 与 DSH Web 在同一站点下提供。
 - 备份 PostgreSQL；审计记录按合规要求保留。
 - 客户端打包前，把 `@deepseek-ai/dsh-enterprise-auth` 和私有 profile 纳入生产依赖闭包，并在目标机器上验证回调地址与实例绑定。
+
+<a id="12-内网迁移清单"></a>
+
+## 12. 内网迁移清单
+
+从本机开发切到内网部署时只改 `auth-service/.env`，然后按「生效方式」一列重新生成、重建容器、重新打包：
+
+| 配置项 | 内网取值 | 生效方式 |
+|---|---|---|
+| `AUTH_ISSUER` | `https://auth.<内网域名>` | `docker compose up -d --build` |
+| `DSH_WEB_URL` | `https://dsh.<内网域名>` | `pnpm enterprise:deploy` 后重启 DSH Web |
+| `DSH_DESKTOP_URL` | 保持 `http://localhost:3090`：Desktop Host 在每台用户机器上监听 | 生成后重新打包 |
+| `DSH_OIDC_REDIRECT_URIS` | 换成新回调，并保留 `http://localhost:3090/auth/callback` | 首次启动写库；已有库按 5.2 更新 |
+| `DSH_OIDC_POST_LOGOUT_REDIRECT_URIS` | 同步新地址；留空时按回调源根派生 | 同上 |
+| `ADMIN_CONSOLE_URL` / `ADMIN_CONSOLE_ORIGINS` / `ADMIN_OIDC_REDIRECT_URIS` | `https://admin.<内网域名>` 及其 `/callback`、`/login` | 重建 `admin-web` 与 backend |
+| `AUTH_COOKIE_SECURE` | `true` | 重建 backend |
+| `DB_PASSWORD` / `DB_PORT` | 新密码；用外部 PostgreSQL 时删除 `DB_PORT` 映射，并在 `environment` 里改 `DB_URL`、`DB_USERNAME` | 重建 |
+| `DSH_OIDC_CLIENT_SECRET` / `AUTH_ADMIN_PASSWORD` / `MINIO_ROOT_PASSWORD` | 换随机长值 | 重建；客户端需重新生成并打包 |
+| `MINIO_ENDPOINT` | `http://<内网 MinIO>:9000`；不用对象存储时留空，插件包回退到 PostgreSQL | 重建 |
+| `DSH_INSTANCE` / `DSH_EXPECTED_SUBJECT` | 一台 Host 一个账号时填该账号；一台 Host 服务多人时改设 `DSH_SHARED_HOST=true` | 生成后重启或重新打包 |
+
+以下约束不满足会直接登录失败：
+
+- **必须 HTTPS。** 非 loopback 的 `http://` 地址会被 `enterprise-auth` 以 `CONFIG_INVALID` 拒绝，内网也要配证书或在反向代理上终止 TLS。
+- **issuer 与 DSH Web 必须同站。** 两者要在同一个 eTLD+1 下（例如 `auth.example.com` 与 `dsh.example.com`）；`auth.corp` 与 `dsh.corp` 这类不同注册域会被浏览器判为跨站，回调返回 403。
+- **管理端与 DSH Web 也建议分域但同站**：管理端 CORS 只认 `ADMIN_CONSOLE_ORIGINS` 里的源。
+- **端口。** Compose 固定 `8080:8080` 与 `5173:80`；换端口要同时改 Compose 映射和 `.env` 里的地址。
+- **已入库的客户端。** 地址一改，`oauth2_registered_client` 仍是旧回调，按 5.2 更新或重建卷，否则报 `invalid redirect_uri`。
+- **证书与代理。** 反向代理保留 `Host`、`X-Forwarded-*`，否则 issuer 与回调地址对不上。
+
+迁移后按第 8 节验证：`pnpm enterprise:deploy:check`、`docker compose up -d --build`、`/auth/login` 302 到新 issuer。

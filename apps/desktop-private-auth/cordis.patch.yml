@@ -2,19 +2,19 @@
 #
 # This bundle is installation-owned: it ships inside the Desktop runtime and is
 # applied after the Web bundle. End users install the client; they do not edit
-# this file. Change the values below before building a distribution for a
-# different deployment.
+# this file.
 #
-# issuer and redirectUri are deployment-wide. The redirect URI origin also
-# fixes the Desktop Host port the shell listens on (3090 here).
+# Deployment rows between the markers below are generated from
+# `auth-service/.env`: edit that file and run `pnpm enterprise:deploy` before
+# packaging. The redirect URI origin also fixes the Desktop Host port the shell
+# listens on (3090 here).
 #
 # expectedSubject / audience bind every install to one account. For a client
-# distributed to many users, either build one patch per user or replace those
-# two lines with:
+# distributed to many users, set DSH_SHARED_HOST=true in auth-service/.env and
+# re-render: the block then carries `sharedHost: true` and accepts any account
+# this issuer verified.
 #
-#   sharedHost: true
-#
-# which accepts any account and instance verified by this issuer.
+# BEGIN generated deployment rows
 - id: authentication-token
   disabled: true
 - id: remote-connection
@@ -23,36 +23,30 @@
   disabled: true
 - id: llm-deepseek-account
   disabled: true
-
-# Platform-managed model access: the provider talks to the enterprise gateway, and
-# the enterprise settings plugin writes the signed-in access token to this reference.
-# End users never configure a model credential.
-- id: llm-deepseek
-  name: '@deepseek-ai/dsh-llm-deepseek-api-key'
-  config:
-    baseURL: http://localhost:8080/api/enterprise/llm
-    apiKeyEnv: DSH_ENTERPRISE_GATEWAY_TOKEN
 - id: ui-settings-account
   disabled: true
 - id: ui-account-notifications
   disabled: true
 
+- id: llm-deepseek
+  name: '@deepseek-ai/dsh-llm-deepseek-api-key'
+  config:
+    baseURL: "http://localhost:8080/api/enterprise/llm"
+    apiKeyEnv: DSH_ENTERPRISE_GATEWAY_TOKEN
+
 - insert:
     - id: enterprise-auth
       name: '@deepseek-ai/dsh-enterprise-auth'
       config:
-        issuer: http://localhost:8080
-        clientId: dsh-web
-        clientSecret: change-me-dsh-secret
-        redirectUri: http://localhost:3090/auth/callback
+        issuer: "http://localhost:8080"
+        clientId: "dsh-web"
+        clientSecret: "change-me-dsh-secret"
+        redirectUri: "http://localhost:3090/auth/callback"
         cookieName: dsh_desktop_session
-        audience: dsh:instance-local
-        expectedSubject: 51efe1b0-5ccb-4444-b354-04edbc1253cc
+        audience: "dsh:instance-local"
+        expectedSubject: "51efe1b0-5ccb-4444-b354-04edbc1253cc"
         allowLoopbackHttp: true
-        # The model route below reads this reference; writing it during the OIDC
-        # callback makes the gateway credential available before sign-in returns.
         inferenceCredential: DSH_ENTERPRISE_GATEWAY_TOKEN
-
     - id: enterprise-settings
       name: '@deepseek-ai/dsh-client-ui-settings-enterprise'
       config:
@@ -60,3 +54,10 @@
         requestTimeoutMs: 10000
         publishPluginIndex: true
         clientVersion: !!js process.env.DSH_CLIENT_VERSION
+# END generated deployment rows
+
+# The product documentation page ships with this distribution, not the public
+# Web bundle.
+- insert:
+    - id: ui-settings-docs
+      name: '@deepseek-ai/dsh-client-ui-settings-docs'

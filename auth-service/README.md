@@ -89,7 +89,7 @@ The default configuration assumes:
 
 Local integration requires DSH Web and the authentication service on the same site name. The DSH Host connection layer rejects a callback carrying `Sec-Fetch-Site: cross-site`: when the issuer is `http://localhost:8080`, open DSH Web at `http://localhost:3080` and register `http://localhost:3080/auth/callback` for `dsh-web`. Mixing `localhost` with `127.0.0.1` yields `403 forbidden` at the callback.
 
-For other addresses, change both the backend environment (`AUTH_ISSUER`, the callback allowlist, `ADMIN_CONSOLE_ORIGINS`) and the frontend `.env`.
+For other addresses, change `auth-service/.env` only: the callback allowlists, admin CORS origins, and frontend build variables derive from the addresses there.
 
 ## Creating users and connecting a DSH Host
 
@@ -111,7 +111,7 @@ For other addresses, change both the backend environment (`AUTH_ISSUER`, the cal
     inferenceCredential: DSH_LLM_TOKEN
 ```
 
-`redirectUri` must appear in the backend's `DSH_OIDC_REDIRECT_URIS`, and `clientSecret` must equal `DSH_OIDC_CLIENT_SECRET`. One user has one Host; the instance identifier and the subject together prevent a token from crossing users or instances.
+`redirectUri` must appear in the backend's `DSH_OIDC_REDIRECT_URIS`, and `clientSecret` must equal `DSH_OIDC_CLIENT_SECRET`. One user has one Host; the instance identifier and the subject together prevent a token from crossing users or instances. The private Web and Desktop bundles generate these fields from `.env` with `pnpm enterprise:deploy` instead of carrying them by hand.
 
 ## Management API
 
@@ -199,9 +199,13 @@ The console issues a bearer token under Organization; only its SHA-256 hash is s
 | `DB_URL` / `DB_USERNAME` / `DB_PASSWORD` | `jdbc:postgresql://localhost:55432/dsh_auth` / `dsh` / `dsh` | Database connection; Compose overrides it in containers |
 | `AUTH_ADMIN_USERNAME` / `AUTH_ADMIN_PASSWORD` | `admin` / `ChangeMe123!` | Administrator created on first startup |
 | `AUTH_ADMIN_EMAIL` | `admin@example.com` | Administrator email |
-| `DSH_OIDC_CLIENT_SECRET` | `change-me-dsh-secret` | `dsh-web` client secret |
+| `DSH_OIDC_CLIENT_ID` / `DSH_OIDC_CLIENT_SECRET` | `dsh-web` / `change-me-dsh-secret` | Confidential client every DSH Host uses |
+| `DSH_WEB_URL` / `DSH_DESKTOP_URL` | `http://localhost:3080` / `http://localhost:3090` | Host addresses; their callbacks are derived from them |
+| `DSH_INSTANCE` / `DSH_EXPECTED_SUBJECT` | `dsh:instance-local` / account UUID | Instance and subject binding of the private bundles |
+| `DSH_SHARED_HOST` | `false` | When `true`, the private bundles carry `sharedHost: true` and accept any account this issuer verified |
 | `DSH_OIDC_REDIRECT_URIS` | `http://localhost:8787/auth/callback` | DSH Host callback allowlist, comma-separated |
 | `DSH_OIDC_POST_LOGOUT_REDIRECT_URIS` | origin root of each `DSH_OIDC_REDIRECT_URIS` entry | DSH Host post-logout allowlist, comma-separated |
+| `ADMIN_CLIENT_ID` / `ADMIN_CONSOLE_URL` | `dsh-admin` / `http://localhost:5173` | Admin client and address; build variables derive from the address |
 | `ADMIN_OIDC_REDIRECT_URIS` | `http://localhost:5173/callback,http://localhost:5173/login` | Admin callback and logout allowlist |
 | `ADMIN_CONSOLE_ORIGINS` | `http://localhost:5173` | Admin console CORS origins |
 | `AUTH_COOKIE_SECURE` | `false` | Set to `true` for HTTPS deployments |

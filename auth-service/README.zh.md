@@ -89,7 +89,7 @@ npm run dev
 
 本地联调时必须让 DSH Web 与认证服务使用同一个站点名。DSH Host 的连接层会拒绝 `Sec-Fetch-Site: cross-site` 的回调：如果认证服务是 `http://localhost:8080`，就用 `http://localhost:3080` 打开 DSH Web，并把 `http://localhost:3080/auth/callback` 注册为 `dsh-web` 的回调。混用 `localhost` 与 `127.0.0.1` 会在回调处得到 `403 forbidden`。
 
-如地址不同，需要同时修改后端环境变量（`AUTH_ISSUER`、回调白名单、`ADMIN_CONSOLE_ORIGINS`）和前端 `.env`。
+如地址不同，只需修改 `auth-service/.env`：回调白名单、管理端 CORS 与前端构建变量都由其中的地址派生。
 
 ## 创建用户并接入 DSH Host
 
@@ -111,7 +111,7 @@ npm run dev
     inferenceCredential: DSH_LLM_TOKEN
 ```
 
-`redirectUri` 必须出现在后端 `DSH_OIDC_REDIRECT_URIS` 中；`clientSecret` 必须与 `DSH_OIDC_CLIENT_SECRET` 一致。一个用户一个 Host，实例标识与主体标识共同阻止令牌跨用户、跨实例使用。
+`redirectUri` 必须出现在后端 `DSH_OIDC_REDIRECT_URIS` 中；`clientSecret` 必须与 `DSH_OIDC_CLIENT_SECRET` 一致。一个用户一个 Host，实例标识与主体标识共同阻止令牌跨用户、跨实例使用。私有化的 Web 与 Desktop bundle 用 `pnpm enterprise:deploy` 从 `.env` 生成这些字段，不再手写。
 
 ## 管理 API
 
@@ -199,9 +199,13 @@ npm run dev
 | `DB_URL` / `DB_USERNAME` / `DB_PASSWORD` | `jdbc:postgresql://localhost:55432/dsh_auth` / `dsh` / `dsh` | 数据库连接；容器内由 compose 显式覆盖 |
 | `AUTH_ADMIN_USERNAME` / `AUTH_ADMIN_PASSWORD` | `admin` / `ChangeMe123!` | 首次启动的管理员 |
 | `AUTH_ADMIN_EMAIL` | `admin@example.com` | 管理员邮箱 |
-| `DSH_OIDC_CLIENT_SECRET` | `change-me-dsh-secret` | `dsh-web` 客户端密钥 |
+| `DSH_OIDC_CLIENT_ID` / `DSH_OIDC_CLIENT_SECRET` | `dsh-web` / `change-me-dsh-secret` | DSH Host 使用的机密客户端 |
+| `DSH_WEB_URL` / `DSH_DESKTOP_URL` | `http://localhost:3080` / `http://localhost:3090` | 两个 Host 的访问地址，回调由它们派生 |
+| `DSH_INSTANCE` / `DSH_EXPECTED_SUBJECT` | `dsh:instance-local` / 用户 UUID | 私有 bundle 的实例绑定与主体绑定 |
+| `DSH_SHARED_HOST` | `false` | 设为 `true` 时私有 bundle 生成 `sharedHost: true`，接受该 issuer 验证通过的任何账号 |
 | `DSH_OIDC_REDIRECT_URIS` | `http://localhost:8787/auth/callback` | DSH Host 回调白名单，逗号分隔 |
 | `DSH_OIDC_POST_LOGOUT_REDIRECT_URIS` | 每个 `DSH_OIDC_REDIRECT_URIS` 的源根地址 | DSH Host 登出后跳回的白名单，逗号分隔 |
+| `ADMIN_CLIENT_ID` / `ADMIN_CONSOLE_URL` | `dsh-admin` / `http://localhost:5173` | 管理端客户端与地址，构建变量由地址派生 |
 | `ADMIN_OIDC_REDIRECT_URIS` | `http://localhost:5173/callback,http://localhost:5173/login` | 管理端回调与登出白名单 |
 | `ADMIN_CONSOLE_ORIGINS` | `http://localhost:5173` | 管理端 CORS 来源 |
 | `AUTH_COOKIE_SECURE` | `false` | HTTPS 部署时设为 `true` |
