@@ -224,11 +224,11 @@ describe('web e2e: plan review takeover round trip', () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-plan-review-panel-return'))
     const agent = scaffold.ctx.agents.get(reviewedSession)
     if (agent === undefined) throw new Error('The reviewed Session has no active agent')
-    // The Plugins panel replaces the Conversation and its right Sidebar. The
+    // Automation tasks replaces the Conversation and its right Sidebar. The
     // review arrives while neither is mounted; returning mounts both in one
     // commit, and the review's automatic open runs before the Sidebar's own
     // effects. A crash there retires the opener for the rest of the page.
-    await page.getByRole('button', { name: 'Plugins', exact: true }).click()
+    await page.getByRole('button', { name: 'Automation tasks', exact: true }).click()
     await expect.poll(() => page.locator('[data-composer-input]').count()).toBe(0)
     const crashes: string[] = []
     const onConsole = (message: ConsoleMessage): void => {
@@ -239,7 +239,7 @@ describe('web e2e: plan review takeover round trip', () => {
     const asked = scaffold.ctx.userQuestions.ask({
       agent, signal: controller.signal,
       questions: [{ id: 'off-screen', question: 'Approve this plan?',
-        detail: '# Off-screen review\n\nSubmitted while the Plugins panel was open.',
+        detail: '# Off-screen review\n\nSubmitted while Automation tasks was open.',
         options: [{ label: 'Approve' }, { label: 'Keep planning' }], intent: { kind: 'plan-review', approve: 'Approve' },
       }],
     })
@@ -252,7 +252,7 @@ describe('web e2e: plan review takeover round trip', () => {
       await card.waitFor({ timeout: 10_000 })
       const preview = page.locator('[data-plan-preview^="dsh-resource://plan-review/"]')
       await preview.waitFor({ state: 'visible', timeout: 10_000 })
-      expect(await preview.getByText('Submitted while the Plugins panel was open.').isVisible()).toBe(true)
+      expect(await preview.getByText('Submitted while Automation tasks was open.').isVisible()).toBe(true)
       expect(await card.getByRole('button', { name: 'Open plan in sidebar' }).count()).toBe(1)
       expect(await page.locator('[data-slot-error]').count()).toBe(0)
       expect(crashes).toEqual([])
@@ -307,8 +307,8 @@ describe.skipIf(MODE === 'record')('web e2e: pending plan review across Sidebar 
     }
   }
 
-  async function showPlugins(): Promise<void> {
-    await page.getByRole('button', { name: 'Plugins', exact: true }).click()
+  async function showGlobalPanel(): Promise<void> {
+    await page.getByRole('button', { name: 'Automation tasks', exact: true }).click()
     await expect.poll(() => page.locator('[data-composer-input]').count(), { timeout: 10_000 }).toBe(0)
   }
 
@@ -389,7 +389,7 @@ describe.skipIf(MODE === 'record')('web e2e: pending plan review across Sidebar 
     await page.reload({ waitUntil: 'load' })
     await showSessions()
     acknowledgeReloadConnectionLoss(tripwire, warningStart)
-    await showPlugins()
+    await showGlobalPanel()
     await whileReviewing(planned, '# Layout review\n\nSubmitted to a Session without a saved Sidebar layout.', async () => {
       await row(planned).click()
       await expectOpened('Submitted to a Session without a saved Sidebar layout.')

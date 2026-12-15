@@ -110,7 +110,10 @@ export type { ComposerBlock, ComposerBlocks } from './contract/composer-blocks.t
 
 /** Interactive sign-in a deployment requires before any model work. */
 export interface ModelSignInService {
-  /** @returns whether model work currently requires an interactive sign-in. */
+  /**
+   * Check whether the composer must request sign-in before submitting model work.
+   * @returns whether model work currently requires an interactive sign-in.
+   */
   required(): boolean
   /**
    * Open the deployment sign-in flow and wait for its outcome.

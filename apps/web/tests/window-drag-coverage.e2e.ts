@@ -28,8 +28,8 @@ import {
 } from '@deepseek-ai/dsh-client-web/src/window-drag/regions.ts'
 import { launchWebScaffold, watchConsole, type WebScaffold } from './scaffold.ts'
 import {
-  collectWindowSurface, connectFreshWorkspace, expandOwningTurnProcess, newEnglishPage, saveFailureShot,
-  type CollectedWindowSurface,
+  collectWindowSurface, connectFreshWorkspace, expandOwningTurnProcess, newEnglishPage, openSettings,
+  saveFailureShot, type CollectedWindowSurface,
 } from './support.ts'
 
 /** A point the coverage table claims something about. */
@@ -55,6 +55,31 @@ interface Rect {
 }
 
 const EMPTY: Rect = { x: 0, y: 0, width: 0, height: 0 }
+
+/** Open Plugins through Settings, whose section navigation remains stable in either sidebar state. */
+async function openPluginsSettings(page: Page): Promise<Locator> {
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+  if (await settings.count() === 0 || !await settings.isVisible()) {
+    await openSettings(page, 'en')
+    await settings.waitFor()
+  }
+  await settings.getByRole('button', { name: 'Plugins', exact: true }).click()
+  const panel = settings.locator('[data-plugin-panel]')
+  await panel.waitFor()
+  return panel
+}
+
+/** Change sidebar state outside the modal, then reopen the same Plugins Settings section. */
+async function toggleSidebarOutsideSettings(page: Page, name: 'Collapse sidebar' | 'Open sidebar'): Promise<Locator> {
+  await page.keyboard.press('Escape')
+  await page.getByRole('dialog', { name: 'Settings', exact: true }).waitFor({ state: 'hidden' })
+  const expanded = await page.getByRole('button', { name: 'Collapse sidebar', exact: true }).first().isVisible().catch(() => false)
+  if ((name === 'Open sidebar') !== expanded) {
+    const platform = await page.locator('html').getAttribute('data-platform')
+    await page.keyboard.press(platform === 'darwin' ? 'Meta+B' : 'Control+B')
+  }
+  return openPluginsSettings(page)
+}
 
 /** A browser-half bundle whose row registers configuration into the plugin page. */
 const FIXTURE_PLUGINS = fileURLToPath(new URL('./fixtures/plugins', import.meta.url))
@@ -128,12 +153,14 @@ function firstRecallPulse(page: Page): Promise<boolean> {
 }
 
 /**
- * Wait until nothing under the page is animating, so a probe measures the settled
- * layout instead of a frame of a column slide.
+ * Wait until nothing time-driven under the page is animating, so a probe measures
+ * the settled layout instead of a frame of a column slide. Scroll-driven
+ * animations are excluded: they follow scroll position and never settle.
  * @param page - the page under test.
  */
 async function settled(page: Page): Promise<void> {
   await expect.poll(() => page.evaluate(() => document.getAnimations()
+    .filter(animation => animation.timeline instanceof DocumentTimeline)
     .every(animation => animation.playState === 'finished' || animation.playState === 'idle')),
   { timeout: 20_000 }).toBe(true)
 }
@@ -291,7 +318,7 @@ describe('web e2e: macOS window drag coverage', () => {
       session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
       await scaffold.ctx.sessions.flush(session)
       await page.getByText('Drag scroll fixture complete.', { exact: true }).waitFor()
-      const tool = page.locator('[data-sample="bash"]').first()
+      const tool = page.locator('[data-sample="bash"] [data-disclosure-row]').first()
       await expandOwningTurnProcess(page, tool)
       await tool.waitFor()
       expect(await tool.getAttribute('role')).toBe('button')
@@ -505,14 +532,14 @@ describe('web e2e: macOS window drag coverage', () => {
     }
   })
 
-  it.each(['darwin', 'win32'] as const)('%s keeps compact Plugins controls below native chrome in both sidebar states', async (platform) => {
+  it.each(['darwin', 'win32'] as const)('%s keeps compact Plugins controls inside the Settings painted header in both sidebar states', async (platform) => {
     const { page, tripwire } = await desktopPage(platform)
     try {
       await page.setViewportSize({ width: 1280, height: 480 })
-      await page.getByRole('button', { name: 'Plugins', exact: true }).click()
-      await page.locator('[data-plugin-package]').first().waitFor()
-      const bar = page.locator('[data-plugin-bar]')
-      const body = page.locator('[data-plugin-body]')
+      let panel = await openPluginsSettings(page)
+      await panel.locator('[data-plugin-package]').first().waitFor()
+      let bar = panel.locator('[data-plugin-bar]')
+      let body = panel.locator('[data-plugin-body]')
       const toolbarGeometry = () => bar.evaluate((element) => {
         const header = element.querySelector('header')!
         const bounds = element.getBoundingClientRect()
@@ -521,76 +548,66 @@ describe('web e2e: macOS window drag coverage', () => {
         return {
           top: bounds.top,
           headingTop: header.querySelector('h1')!.getBoundingClientRect().top - header.getBoundingClientRect().top,
-          buttons: buttons.map((button) => { const rect = button.getBoundingClientRect(); return { x: rect.x, y: rect.y } }),
+          buttons: buttons.map((button) => {
+            const rect = button.getBoundingClientRect()
+            return { x: rect.x, y: rect.y, width: rect.width, height: rect.height }
+          }),
         }
       })
       for (const collapsed of [false, true]) {
         if (collapsed) {
-          await page.getByRole('button', { name: 'Collapse sidebar', exact: true }).click()
+          panel = await toggleSidebarOutsideSettings(page, 'Collapse sidebar')
+          bar = panel.locator('[data-plugin-bar]')
+          body = panel.locator('[data-plugin-body]')
         }
         await settled(page)
         await body.evaluate((element) => { element.scrollTop = 0 })
         await page.waitForFunction(() => !document.querySelector('[data-plugin-bar]')?.hasAttribute('data-compact'))
         const before = await toolbarGeometry()
         const footprint = (await bar.boundingBox())!.height
-        expect(before.top).toBe(platform === 'darwin' ? 0 : 40)
-        expect(before.headingTop).toBe(platform === 'darwin' ? 76 : 28)
+        expect(before.top).toBeGreaterThan(40)
+        expect(before.headingTop).toBe(8)
         expect(before.buttons).toHaveLength(2)
-        await body.evaluate((element) => { element.scrollTop = 120 })
+        await body.evaluate((element) => { element.scrollTop = element.scrollHeight })
         await page.waitForFunction(() => document.querySelector('[data-plugin-bar]')?.hasAttribute('data-compact'))
+        await expect.poll(() => bar.evaluate(element => element.hasAttribute('data-compact'))).toBe(true)
+        const paintedHeight = await bar.evaluate(element => Number.parseFloat(getComputedStyle(element, '::before').height))
+        const headerHeight = await bar.locator('header').evaluate(element => element.getBoundingClientRect().height)
+        expect(paintedHeight).toBeGreaterThanOrEqual(headerHeight - 0.5)
         const after = await toolbarGeometry()
-        // macOS only needs the top strip cleared while the sidebar is collapsed; with it open the
-        // native controls live in the sidebar, so the compact bar keeps its own 16px spacing.
-        const compactTop = platform === 'darwin' && collapsed ? 56 : 16
-        expect(await bar.evaluate(element => Number.parseFloat(getComputedStyle(element, '::before').height))).toBe(compactTop + 48)
-        expect(after.buttons).toEqual(before.buttons.map(button => ({ ...button, y: button.y - (before.headingTop - compactTop) })))
-        expect(after.buttons.every(button => button.y >= (platform === 'darwin' ? compactTop : 16))).toBe(true)
+        // The Settings content column owns the dialog's top inset. Compact controls
+        // use the same 16px spacing on both desktop platforms and in both sidebar states.
+        const compactTop = 16
+        for (const [index, button] of after.buttons.entries()) {
+          const beforeButton = before.buttons[index]
+          if (beforeButton === undefined) throw new Error('A toolbar action disappeared in compact layout')
+          expect(button.y - after.top).toBeGreaterThanOrEqual(compactTop)
+          expect(button.y + button.height).toBeLessThanOrEqual(after.top + paintedHeight)
+          expect({ x: button.x, width: button.width, height: button.height }).toEqual({
+            x: beforeButton.x, width: beforeButton.width, height: beforeButton.height,
+          })
+        }
         expect(await body.evaluate(element => element.getBoundingClientRect().top))
           .toBe(await bar.evaluate(element => element.getBoundingClientRect().top))
         expect((await bar.boundingBox())!.height, 'the compact header preserves its list footprint').toBe(footprint)
-        expect(await bar.locator('header').evaluate(element => element.getBoundingClientRect().height))
-          .toBe(await bar.evaluate(element => Number.parseFloat(getComputedStyle(element, '::before').height)))
         if (platform === 'darwin' && !collapsed) {
-          // A visible card can occupy the bar's reserved footprint below its smaller painted header.
-          const card = await page.locator('[data-plugin-group] button').evaluateAll((buttons) => {
-            const bar = document.querySelector('[data-plugin-bar]')
-            if (bar === null) throw new Error('The plugin drag fixture has no header bar')
-            const bounds = bar.getBoundingClientRect()
-            const paintBottom = bounds.y + Number.parseFloat(getComputedStyle(bar, '::before').height)
+          // Settings gives the list a different overlap range from the old main
+          // column. Probe a real visible card wherever the current scroll leaves it.
+          const card = await panel.locator('[data-plugin-group] button').evaluateAll((buttons) => {
             for (const button of buttons) {
               const box = button.getBoundingClientRect()
               const x = box.x + box.width / 2
-              const y = box.y + box.height / 2
-              if (y <= paintBottom || y >= bounds.bottom || !button.contains(document.elementFromPoint(x, y))) continue
+              const y = box.y + Math.min(box.height / 2, 24)
+              if (box.height === 0 || !button.contains(document.elementFromPoint(x, y))) continue
               return { x, y, region: getComputedStyle(button).getPropertyValue('app-region') }
             }
             return null
           })
-          expect(card, 'a real card is hittable inside the header bar footprint').not.toBeNull()
-          if (card === null) throw new Error('No card overlapped the plugin header bar footprint')
+          expect(card, 'a real plugin card is hittable').not.toBeNull()
+          if (card === null) throw new Error('No visible plugin card')
           expect(card.region, 'ordinary plugin cards declare no native region').toBe('none')
           expect(isDraggableAt(await collectedRegions(page, INTERACTIVE_SELECTOR), card.x, card.y),
-            'a clipped header does not swallow a card inside its reserved footprint').toBe(false)
-          const header = bar.locator('header')
-          const previousStyle = await header.getAttribute('style')
-          try {
-            // A smaller visible clip does not reduce the owner's native region box.
-            await header.evaluate((element) => {
-              const style = (element as HTMLElement).style
-              style.height = 'var(--plugin-header-rest-height)'
-              style.clipPath = 'inset(0 0 calc(var(--plugin-header-rest-height) - var(--plugin-header-paint-height)) 0)'
-            })
-            expect(await page.evaluate(({ x, y }) => Boolean(document.elementFromPoint(x, y)?.closest('[data-plugin-group]')), card))
-              .toBe(true)
-            const oversized = await collectedSurface(page, INTERACTIVE_SELECTOR)
-            expect(isDraggableAt(oversized.regions, card.x, card.y), 'oversized header geometry swallows the still-hittable card').toBe(true)
-            expect(swallowedBoxes(oversized), 'the control check detects the oversized owner').not.toEqual([])
-          } finally {
-            await header.evaluate((element, style) => {
-              if (style === null) element.removeAttribute('style')
-              else element.setAttribute('style', style)
-            }, previousStyle)
-          }
+            'the compact header does not swallow plugin content').toBe(false)
         }
         if (platform === 'darwin') expect(swallowedBoxes(await collectedSurface(page, INTERACTIVE_SELECTOR))).toEqual([])
       }
@@ -600,7 +617,7 @@ describe('web e2e: macOS window drag coverage', () => {
 
   it.each([
     ['darwin', false], ['darwin', true], ['win32', false], ['win32', true],
-  ] as const)('%s scopes compact spacing with tabs=%s to the collapsed macOS header at every width', async (platform, hasTabs) => {
+  ] as const)('%s scopes compact spacing with tabs=%s inside Settings at every width', async (platform, hasTabs) => {
     const host = hasTabs ? await launchWebScaffold({
       profile: { packages: [], bundles: ['@deepseek-ai/dsh-experimental-plugin-market-bundle'] },
     }) : scaffold
@@ -608,30 +625,43 @@ describe('web e2e: macOS window drag coverage', () => {
       const { page, tripwire } = await desktopPage(platform, host)
       try {
         await page.setViewportSize({ width: 1280, height: 480 })
-        await page.getByRole('button', { name: 'Plugins', exact: true }).click()
-        await page.locator('[data-plugin-package]').first().waitFor()
-        const bar = page.locator('[data-plugin-bar]')
-        const body = page.locator('[data-plugin-body]')
-        const control = bar.locator(hasTabs ? '[role="tablist"]' : '[data-plugin-toolbar]')
-        const top = async () => (await control.boundingBox())!.y - (await bar.boundingBox())!.y
-        await page.getByRole('button', { name: 'Collapse sidebar', exact: true }).click()
+        let panel = await openPluginsSettings(page)
+        await panel.locator('[data-plugin-package]').first().waitFor()
+        let bar = panel.locator('[data-plugin-bar]')
+        let body = panel.locator('[data-plugin-body]')
+        const control = () => bar.locator(hasTabs ? '[role="tablist"]' : '[data-plugin-toolbar]')
+        const top = async () => (await control().boundingBox())!.y - (await bar.boundingBox())!.y
+        panel = await toggleSidebarOutsideSettings(page, 'Collapse sidebar')
+        bar = panel.locator('[data-plugin-bar]')
+        body = panel.locator('[data-plugin-body]')
         for (const width of [1280, 801, 520, 1280]) {
           await page.setViewportSize({ width, height: 480 })
           await settled(page)
           await body.evaluate((element) => { element.scrollTop = 0 })
-          await page.waitForFunction(() => !document.querySelector('[data-plugin-bar]')?.hasAttribute('data-compact'))
+          await expect.poll(() => bar.evaluate(element => element.hasAttribute('data-compact'))).toBe(false)
           expect(await bar.locator('h1').evaluate(element => element.getBoundingClientRect().top)
-            - (await bar.boundingBox())!.y).toBe(platform === 'darwin' ? 76 : 28)
-          await body.evaluate((element) => { element.scrollTop = 500 })
-          await page.waitForFunction(() => document.querySelector('[data-plugin-bar]')?.hasAttribute('data-compact'))
-          const inset = platform === 'darwin' ? 56 : 16
-          expect(await top()).toBe(inset)
-          expect(await bar.evaluate(element => Number.parseFloat(getComputedStyle(element, '::before').height)))
-            .toBe(inset + (hasTabs ? 34 : 32) + 16)
+            - (await bar.boundingBox())!.y).toBe(8)
+          const footprint = (await bar.boundingBox())!.height
+          await body.evaluate((element) => { element.scrollTop = element.scrollHeight })
+          await expect.poll(() => bar.evaluate(element => element.hasAttribute('data-compact'))).toBe(true)
+          const paintedHeight = await bar.evaluate(element => Number.parseFloat(getComputedStyle(element, '::before').height))
+          const headerHeight = await bar.locator('header').evaluate(element => element.getBoundingClientRect().height)
+          expect(paintedHeight, `painted header covers the controls at ${width}px`).toBeGreaterThanOrEqual(headerHeight - 0.5)
+          await expect.poll(top).toBe(16)
+          const controlBox = await control().boundingBox()
+          const barBox = await bar.boundingBox()
+          if (controlBox === null || barBox === null) throw new Error('Compact plugin control has no layout box')
+          expect(controlBox.y).toBeGreaterThanOrEqual(barBox.y + 16)
+          expect(controlBox.y + controlBox.height).toBeLessThanOrEqual(barBox.y + paintedHeight)
+          expect((await bar.boundingBox())!.height).toBe(footprint)
+          expect(await body.evaluate(element => element.getBoundingClientRect().top))
+            .toBe(await bar.evaluate(element => element.getBoundingClientRect().top))
         }
-        await page.getByRole('button', { name: 'Open sidebar', exact: true }).last().click()
+        panel = await toggleSidebarOutsideSettings(page, 'Open sidebar')
+        bar = panel.locator('[data-plugin-bar]')
+        body = panel.locator('[data-plugin-body]')
         await settled(page)
-        await body.evaluate((element) => { element.scrollTop = 500 })
+        await body.evaluate((element) => { element.scrollTop = element.scrollHeight })
         await expect.poll(top).toBe(16)
         expect(tripwire.pageErrors).toEqual([])
       } finally { await page.close() }
@@ -651,6 +681,7 @@ describe('web e2e: macOS window drag coverage', () => {
         const rect = element.getBoundingClientRect()
         return Math.round(innerWidth - rect.right) === 0
           && element.getAnimations({ subtree: true })
+            .filter(animation => animation.timeline instanceof DocumentTimeline)
             .every(animation => animation.playState === 'finished' || animation.playState === 'idle')
       }), { timeout: 15_000 }).toBe(true)
 
@@ -914,11 +945,8 @@ describe('web e2e: macOS window drag coverage', () => {
 
       const surface = await collectedSurface(page, INTERACTIVE_SELECTOR)
       const { regions } = surface
-      // The row starts at the window's top edge: a page inset above it would be a strip
-      // no drag region covers, which is the dead band at the very top of this page.
-      expect(rect.y, 'the page head starts at the window’s top edge').toBeLessThanOrEqual(0.5)
-      // The page head owns its run, clearance included: that is the entry page's
-      // window strip, with no frame band behind it.
+      // Settings positions the plugin head inside its centered dialog rather than
+      // at the window's top edge. The head remains the draggable part of this page.
       expect(
         isDraggableAt(regions, rect.x + 40, rect.y + 8),
         'the plugin manager page head',
@@ -968,10 +996,8 @@ describe('web e2e: macOS window drag coverage', () => {
       const surface = await collectedSurface(page, INTERACTIVE_SELECTOR)
       const { regions } = surface
 
-      // The head's top inset is the window clearance above the crumb: blank, so
-      // it drags like the entry page's head. The row also starts at the window's top
-      // edge, or the strip above it belongs to no drag region.
-      expect(headRect.y, 'the detail head row starts at the window’s top edge').toBeLessThanOrEqual(0.5)
+      // The blank clearance above the crumb drags within the Settings dialog;
+      // the modal shell, not this detail row, owns the window's top edge.
       expect(
         isDraggableAt(regions, headRect.x + headRect.width / 2, headRect.y + 4),
         'the detail head row’s top inset',

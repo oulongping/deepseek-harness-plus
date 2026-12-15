@@ -200,7 +200,7 @@ export class EnterprisePolicyController {
    * @param refresh - request a fresh upstream read instead of the Host cache.
    * @returns fulfillment after the attempt settles; the outcome is visible in {@link state}.
    */
-  async load(refresh = false): Promise<void> {
+  async load(refresh: boolean = false): Promise<void> {
     if (this.disposed) return
     this.abort?.abort()
     const controller = new AbortController()

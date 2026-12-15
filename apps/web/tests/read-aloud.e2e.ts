@@ -201,34 +201,39 @@ describe.skipIf(MODE === 'record')('web e2e: paced read-aloud of a settled reply
   it('states how reading is billed and links the speech synthesis guide in the bundle details', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-read-aloud-details'))
     await page.getByRole('button', { name: 'Plugins', exact: true }).click()
-    const card = page.locator('[data-plugin-package="@deepseek-ai/dsh-read-aloud-bundle"]')
+    const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+    await settings.waitFor()
+    const panel = settings.locator('[data-plugin-panel]')
+    const card = panel.locator('[data-plugin-package="@deepseek-ai/dsh-read-aloud-bundle"]')
     await card.getByRole('button').first().click()
-    const guide = page.getByRole('link', { name: 'Speech synthesis guide', exact: true })
+    const guide = panel.getByRole('link', { name: 'Speech synthesis guide', exact: true })
     await guide.waitFor({ timeout: 15_000 })
     expect(await guide.getAttribute('href')).toBe('https://api-docs.deepseek.com/guides/tts')
     const billing = 'Reading aloud uses DeepSeek cloud speech synthesis, billed per submitted character to your DeepSeek account or API '
       + 'key. A reply is submitted one segment at a time, and stopping a reading submits no further segments.'
-    expect(await page.getByText(billing, { exact: true }).count()).toBe(1)
+    expect(await panel.getByText(billing, { exact: true }).count()).toBe(1)
     // A credential is configured, so the details carry no sign-in prompt.
-    expect(await page.getByRole('button', { name: 'Sign in to DeepSeek', exact: true }).count()).toBe(0)
+    expect(await panel.getByRole('button', { name: 'Sign in to DeepSeek', exact: true }).count()).toBe(0)
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
 
   it('plays a sample of the saved voice, saves another voice on the Host, and reads the reply in it', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-read-aloud-voice'))
     // The bundle details of the previous case are still open.
-    const voice = page.getByRole('combobox', { name: 'Voice', exact: true })
+    const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+    const panel = settings.locator('[data-plugin-panel]')
+    const voice = panel.getByRole('combobox', { name: 'Voice', exact: true })
     await voice.waitFor({ timeout: 15_000 })
     expect(await voice.inputValue()).toBe('stella')
     expect(await voice.locator('option').allInnerTexts()).toEqual(['Stella (female)', 'Tide (male)'])
     const before = services.requests.length
-    const listen = page.getByRole('button', { name: 'Listen', exact: true })
+    const listen = panel.getByRole('button', { name: 'Listen', exact: true })
     await listen.click()
     await expect.poll(() => services.requests.length, { timeout: 15_000 }).toBe(before + 1)
     // The sentence is the Host's own; the page sent only the voice and its language.
     expect(services.requests[before]!.body)
       .toEqual({ text: 'Hello, this is how read aloud sounds.', voice_id: 'stella', format: 'pcm', filter_markdown: false })
-    const stop = page.getByRole('button', { name: 'Stop', exact: true })
+    const stop = panel.getByRole('button', { name: 'Stop', exact: true })
     await stop.waitFor({ timeout: 10_000 })
     await expect.poll(() => stop.getAttribute('data-read-aloud'), { timeout: 10_000 }).toBe('playing')
     // The sample ends by itself once its two seconds of audio played out.
@@ -238,12 +243,14 @@ describe.skipIf(MODE === 'record')('web e2e: paced read-aloud of a settled reply
     await voice.selectOption('tide')
     await expect.poll(() => voice.inputValue(), { timeout: 15_000 }).toBe('tide')
     await expect.poll(() => voice.isDisabled(), { timeout: 10_000 }).toBe(false)
-    expect(await page.getByRole('alert').count()).toBe(0)
+    expect(await panel.getByRole('alert').count()).toBe(0)
     await listen.click()
     await expect.poll(() => services.requests.length, { timeout: 15_000 }).toBe(before + 2)
     expect(services.requests[before + 1]!.body.voice_id).toBe('tide')
 
-    // Leaving the details stops the sample; a reading started afterwards uses the saved voice.
+    // Closing Settings stops the sample; a reading started afterwards uses the saved voice.
+    await page.keyboard.press('Escape')
+    await expect.poll(() => settings.count(), { timeout: 5_000 }).toBe(0)
     await page.locator('[role="treeitem"]').nth(1).click()
     const read = page.getByRole('button', { name: 'Read aloud', exact: true })
     await read.waitFor({ timeout: 15_000 })

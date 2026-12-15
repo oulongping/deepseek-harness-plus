@@ -4,7 +4,7 @@
  * to the page's generic external-import dialog.
  * @module @deepseek-ai/dsh-client-ui-settings-enterprise/src/client/EnterpriseMarketTab
  */
-import { useEffect, type ReactNode } from 'react'
+import { useCallback, useEffect, type ReactNode } from 'react'
 import {
   Button, IconDownloadOutlineRegular, IconRefreshOutlineRegular, PluginArtworkDefault, StateDot, Tag,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -45,45 +45,45 @@ function distributionLabel(distribution: EnterprisePluginDistribution, t: Transl
   }
 }
 
-/** What one card's action area offers, resolved from the catalog entry and installed bundle. */
-function cardAction(plugin: EnterprisePlugin, installed: {
+/** Installed-bundle facts used by one card's action area. */
+interface InstalledSummary {
   readonly installed: boolean
   readonly enabled: boolean
   readonly version: string
   readonly update: 'registry' | 'git' | undefined
-} | undefined, props: EnterpriseMarketTabProps): ReactNode {
+}
+
+/** What one card's action area offers, resolved from the catalog entry and installed bundle. */
+function CardActions({ plugin, installed, t, updatePackage, openPackage, install }: {
+  readonly plugin: EnterprisePlugin
+  readonly installed: InstalledSummary | undefined
+  readonly t: Translate
+  readonly updatePackage: EnterpriseMarketTabProps['updatePackage']
+  readonly openPackage: EnterpriseMarketTabProps['openPackage']
+  readonly install: EnterpriseMarketTabProps['install']
+}): ReactNode {
+  const update = useCallback((): void => { updatePackage(plugin.name) }, [plugin.name, updatePackage])
+  const open = useCallback((): void => { openPackage(plugin.name) }, [openPackage, plugin.name])
+  const installPlugin = useCallback((): void => {
+    install({ spec: plugin.spec, title: plugin.title, version: plugin.version })
+  }, [install, plugin.spec, plugin.title, plugin.version])
+
   if (installed?.installed === true) {
     const outdated = plugin.version !== '' && installed.version !== '' && installed.version !== plugin.version
     if (outdated && installed.update !== undefined) {
-      return (
-        <Button size="sm" onClick={() => { props.updatePackage(plugin.name) }}>
-          {props.t('marketUpdate')}
-        </Button>
-      )
+      return <Button size="sm" onClick={update}>{t('marketUpdate')}</Button>
     }
     if (!installed.enabled) {
-      return (
-        <Button size="sm" onClick={() => { props.openPackage(plugin.name) }}>
-          {props.t('marketManage')}
-        </Button>
-      )
+      return <Button size="sm" onClick={open}>{t('marketManage')}</Button>
     }
     return (
       <>
-        <Tag tone="success">{props.t('marketEnabled')}</Tag>
-        <Button variant="outline" size="sm" onClick={() => { props.openPackage(plugin.name) }}>
-          {props.t('marketManage')}
-        </Button>
+        <Tag tone="success">{t('marketEnabled')}</Tag>
+        <Button variant="outline" size="sm" onClick={open}>{t('marketManage')}</Button>
       </>
     )
   }
-  return (
-    <Button size="sm" onClick={() => {
-      props.install({ spec: plugin.spec, title: plugin.title, version: plugin.version })
-    }}>
-      {props.t('marketInstall')}
-    </Button>
-  )
+  return <Button size="sm" onClick={installPlugin}>{t('marketInstall')}</Button>
 }
 
 /**
@@ -98,6 +98,8 @@ export function EnterpriseMarketTab(props: EnterpriseMarketTabProps): ReactNode 
   useEffect(() => { void props.ensure() }, [props.ensure])
 
   const plugins = policy.policy?.plugins ?? []
+  const openInstall = useCallback((): void => { props.openInstall() }, [props.openInstall])
+  const refresh = useCallback((): void => { void props.refresh() }, [props.refresh])
   return (
     <div className={css.page} data-enterprise-market>
       <div className={css.head}>
@@ -107,11 +109,11 @@ export function EnterpriseMarketTab(props: EnterpriseMarketTabProps): ReactNode 
         </div>
         <div className={css.actions}>
           <Button variant="outline" size="sm" icon={<IconDownloadOutlineRegular size={13} />}
-            onClick={() => { props.openInstall() }}>
+            onClick={openInstall}>
             {t('externalImport')}
           </Button>
           <Button variant="outline" size="sm" icon={<IconRefreshOutlineRegular size={13} />}
-            disabled={policy.refreshing} onClick={() => { void props.refresh() }}>
+            disabled={policy.refreshing} onClick={refresh}>
             {t('marketRefresh')}
           </Button>
         </div>
@@ -124,7 +126,7 @@ export function EnterpriseMarketTab(props: EnterpriseMarketTabProps): ReactNode 
         ? (
           <div className={css.empty} role="status">
             <span>{t('marketUnavailable')}</span>
-            <Button variant="outline" size="sm" onClick={() => { void props.refresh() }}>{t('retry')}</Button>
+            <Button variant="outline" size="sm" onClick={refresh}>{t('retry')}</Button>
           </div>
         )
         : null}
@@ -165,7 +167,8 @@ export function EnterpriseMarketTab(props: EnterpriseMarketTabProps): ReactNode 
                       : t('marketAvailable')}
                   </span>
                   <span className={css.cardActions}>
-                    {cardAction(plugin, installed, props)}
+                    <CardActions plugin={plugin} installed={installed} t={t}
+                      updatePackage={props.updatePackage} openPackage={props.openPackage} install={props.install} />
                   </span>
                 </div>
               </li>

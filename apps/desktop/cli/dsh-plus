@@ -15,4 +15,9 @@ DSH_HOME=${DSH_HOME:-"$HOME/.dsh-plus"}
 DSH_AGENTS_HOME=${DSH_AGENTS_HOME:-"$HOME/.agents-plus"}
 export DSH_HOME DSH_AGENTS_HOME
 resources=$(CDPATH= cd -- "$(dirname -- "$launcher")/../../.." && pwd -P)
-ELECTRON_RUN_AS_NODE=1 exec "$resources/../MacOS/DeepSeek Harness Plus" --expose-internals "$resources/app.asar/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js" "$@"
+case "$(uname -s)" in
+  Darwin) electron="$resources/../MacOS/DeepSeek Harness Plus" ;;
+  Linux) electron="$resources/../deepseek-harness" ;;
+  *) printf '%s\n' "dsh-plus: unsupported platform $(uname -s)" >&2; exit 1 ;;
+esac
+ELECTRON_RUN_AS_NODE=1 exec "$electron" --expose-internals "$resources/app.asar/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js" "$@"

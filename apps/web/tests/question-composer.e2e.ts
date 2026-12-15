@@ -1236,7 +1236,7 @@ describe.skipIf(MODE === 'record')('web e2e: late-answered question transcript',
 })
 
 
-it.each(['another-feature', 'cua-app-access'])('answers %s approval without a specialized composer', async (id) => {
+it.each(['another-feature', 'cua-app-access'])('answers %s approval through its rendered card', async (id) => {
   const resources: { scaffold?: WebScaffold; browser?: Browser; waiting?: Promise<unknown> } = {}
   const controller = new AbortController()
   onTestFinished(async () => {
@@ -1262,9 +1262,17 @@ it.each(['another-feature', 'cua-app-access'])('answers %s approval without a sp
   }] })
   resources.waiting = Promise.allSettled([result])
   const question = page.locator('[data-question-key]')
-  await question.getByRole('radio', { name: 'Deny', exact: true }).click()
-  await question.getByRole('button', { name: 'Submit', exact: true }).click()
-  expect(await result).toEqual({ answers: [{ id, selected: ['Deny'] }] })
-  await question.waitFor({ state: 'hidden' })
+  if (id === 'cua-app-access') {
+    // Computer Use renders its approval card outside the generic question container.
+    const reject = page.getByRole('button', { name: 'Reject', exact: true })
+    await reject.click()
+    expect(await result).toEqual({ answers: [{ id, selected: ['Deny'] }] })
+    await reject.waitFor({ state: 'hidden' })
+  } else {
+    await question.getByRole('radio', { name: 'Deny', exact: true }).click()
+    await question.getByRole('button', { name: 'Submit', exact: true }).click()
+    expect(await result).toEqual({ answers: [{ id, selected: ['Deny'] }] })
+    await question.waitFor({ state: 'hidden' })
+  }
   expect(tripwire.pageErrors).toEqual([])
 })

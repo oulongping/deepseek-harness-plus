@@ -75,14 +75,19 @@ export function apply(ctx) {
   }
 
   async function openPanel(): Promise<Locator> {
-    if (await page.getByRole('dialog', { name: '设置' }).count() > 0) await page.keyboard.press('Escape')
+    const settings = page.getByRole('dialog', { name: '设置' })
+    if (await settings.count() > 0 && !await settings.isVisible()) await settings.waitFor({ state: 'visible' })
     const panel = page.locator('[data-plugin-panel]')
     const list = panel.getByRole('heading', { name: '插件', exact: true })
-    // The sidebar entry toggles the page, so it is pressed only while the page is closed.
     if (await panel.count() === 0) {
       await page.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true }).click()
-    } else if (!await list.isVisible()) {
-      await panel.getByRole('button', { name: '返回插件', exact: true }).click()
+    }
+    await panel.waitFor({ timeout: 10_000 })
+    // Closing the install wizard can leave the package or row detail open.
+    for (let depth = 0; depth < 4 && !await list.isVisible(); depth++) {
+      const back = panel.getByRole('button', { name: /^返回/ }).first()
+      if (await back.count() === 0) break
+      await back.click()
     }
     await list.waitFor({ timeout: 10_000 })
     return panel
@@ -92,11 +97,10 @@ export function apply(ctx) {
   async function installThroughPage(spec: string): Promise<Locator> {
     const panel = await openPanel()
     await panel.getByRole('button', { name: '添加插件', exact: true }).click()
-    const dialog = page.getByRole('dialog')
-    await dialog.getByRole('textbox', { name: '包名或地址' }).fill(spec)
-    await dialog.getByRole('button', { name: '安装', exact: true }).click()
-    await dialog.getByRole('button', { name: '立即启用', exact: true }).click({ timeout: 30_000 })
-    await dialog.waitFor({ state: 'detached', timeout: 10_000 })
+    await page.getByRole('textbox', { name: '包名或地址' }).fill(spec)
+    await page.getByRole('button', { name: '安装', exact: true }).click()
+    await page.getByRole('button', { name: '立即启用', exact: true }).click({ timeout: 30_000 })
+    await page.locator('[data-install-phase]').waitFor({ state: 'detached', timeout: 10_000 })
     return panel
   }
 
@@ -240,10 +244,10 @@ describe('web e2e: plugin installation without HMR', () => {
       await page.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true }).click()
       const panel = page.locator('[data-plugin-panel]')
       await panel.getByRole('button', { name: '添加插件', exact: true }).click()
-      const dialog = page.getByRole('dialog')
+      const dialog = page.getByRole('dialog', { name: '添加插件', exact: true })
       await dialog.getByRole('textbox', { name: '包名或地址' }).fill(`file:${dir}`)
       await dialog.getByRole('button', { name: '安装', exact: true }).click()
-      await dialog.getByText('已安装，请重启 DSH 加载它。这个 profile 只在启动时应用更改。', { exact: true }).waitFor({ timeout: 30_000 })
+      await page.getByText('已安装，请重启 DSH 加载它。这个 profile 只在启动时应用更改。', { exact: true }).waitFor({ timeout: 30_000 })
     } finally {
       await browser?.close()
       await scaffold?.close()

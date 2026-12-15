@@ -1,9 +1,14 @@
 /** Replaceable and additive settings content sharing plugin-owned login state. */
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { SettingsSectionOwnerProps } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { RemoteConnectionFace } from './remote-connection-controller.ts'
 import type { LoginLinkFace } from './login-link-controller.ts'
 import type { PairingInjected } from './PairingRequests.tsx'
+
+/** Owner share of Remote connection panels: the Settings leave action. */
+export interface RemoteConnectionOwnerProps {
+  /** Close the Settings panel. */
+  close: () => void
+}
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface SlotMap {
@@ -16,7 +21,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
     'settings.remoteConnection.content': {
       kind: 'single'
       scope: 'root'
-      owner: SettingsSectionOwnerProps
+      owner: RemoteConnectionOwnerProps
       inject: RemoteConnectionFace & LoginLinkFace & PairingInjected
     }
     /**
@@ -27,7 +32,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
     'settings.remoteConnection.extensions': {
       kind: 'list'
       scope: 'root'
-      owner: SettingsSectionOwnerProps
+      owner: RemoteConnectionOwnerProps
       inject: RemoteConnectionFace & LoginLinkFace & PairingInjected
     }
   }

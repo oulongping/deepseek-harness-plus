@@ -33,7 +33,7 @@ Feature plugins use this package to store and edit their preferences without re-
 
 Feature adapters use `ctx.configForms.get(entryId)` to obtain accepted values and a write queue shared by every editor of that Host entry. Snapshots contain resolved `value`, inherited `base`, raw `user`, revision, and writability. `set` and `unset` submit one operation; `mutate` submits one atomic operation list. Staged editors pass the revision read before editing; conflicts preserve their drafts. Unsetting removes the override and restores inheritance.
 
-A configuration form persists through the Host settings service for every authenticated browser; the [authenticated-browser Host preferences note](../../../.agents/notes/implemented/bug-fix/2026-09-15-authenticated-browser-host-preferences.md) owns that policy. `settings.describe.writable` is the authority on whether a write is accepted.
+A configuration form persists through the Host settings service for every authenticated browser. `settings.describe.writable` is the authority on whether a write is accepted.
 
 ### Following served namespaces
 
@@ -42,7 +42,7 @@ A page that edits a namespace another plugin owns registers through `ctx.configF
 <a id="filling-the-settings-slots"></a>
 ### Filling the settings slots
 
-A settings surface registers into the slot types this package declares. The shell (`sidebar.settings` occupant, navigation, chrome) lives in ui-settings-general; Settings pages, including a plugin's own settings page, register `settings.section` contributions; the `settings.section.view` Component Factory, registered by ui-settings-general, declares that slot and renders the entry whose `id` the caller passes, with the caller's `close` action, both in Settings and on the [Plugins page](../ui-plugin-manager/README.md#configuration-pages); onboarding steps register `settings.onboarding`. Cross-namespace surfaces (schema introspection, the served-namespace directory, `hasDocument`) read the same mirror through `ctx.configForms.describe()`.
+A settings surface registers into the slot types this package declares. The shell (`sidebar.settings` occupant, navigation, chrome) lives in ui-settings-general; Settings pages, including a plugin's own settings page, register `settings.section` contributions; the `settings.section.view` Component Factory, registered by ui-settings-general, declares that slot and renders the entry whose `id` the caller passes, with the caller's `close` action, both in Settings and on the [Plugins page](../ui-plugin-manager/README.md#configuration-pages); onboarding steps register `settings.onboarding`. Every entry also receives `renderSection(id, close)`, which renders a sibling entry through the same declaration and forwards the callback; the Plugins page uses it for contributed bundle and row pages because nesting the Factory that hosts it would be recursive. Cross-namespace surfaces (schema introspection, the served-namespace directory, `hasDocument`) read the same mirror through `ctx.configForms.describe()`.
 
 A surface that owns no settings slot opens the panel through `ctx.settingsNavigation.openSection(id)`, provided by the shell occupant while Settings may describe the Host settings. It reports whether a section with that id is registered and, when it is, opens the panel on that section; the caller registers nothing. The sidebar's **Plugins** row uses it, because that page lives as a settings section rather than a main panel.
 

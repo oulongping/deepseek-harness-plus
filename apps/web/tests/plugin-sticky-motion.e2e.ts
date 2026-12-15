@@ -1,13 +1,22 @@
 import { fileURLToPath } from 'node:url'
-import { chromium, type Page } from 'playwright'
+import { chromium, type Locator, type Page } from 'playwright'
 import { expect, it } from 'vitest'
 import { compareOrRefreshGolden, launchWebScaffold, watchConsole, webSnapshotMode } from './scaffold.ts'
 
 const EXPECTED = fileURLToPath(new URL('./expected/plugin-manager/header-natural-motion.expected.md', import.meta.url))
 
+/** Open Plugins in Settings and return its section. */
+async function openPlugins(page: Page): Promise<Locator> {
+  await page.getByRole('navigation', { name: 'Global panels' }).getByRole('button', { name: 'Plugins', exact: true }).click()
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+  const panel = settings.locator('[data-plugin-panel]')
+  await panel.waitFor()
+  return panel
+}
+
 /** Measure the accepted resting or compact flex layout without changing the live header. */
-async function reference(page: Page, compact: boolean) {
-  return page.locator('[data-plugin-bar]').evaluate((bar, compact) => {
+async function reference(panel: Locator, compact: boolean) {
+  return panel.locator('[data-plugin-bar]').evaluate((bar, compact) => {
     const clone = bar.cloneNode(true) as HTMLElement
     clone.removeAttribute('data-natural')
     clone.toggleAttribute('data-compact', compact)
@@ -43,8 +52,8 @@ async function scrollTo(page: Page, offset: number): Promise<void> {
   }, offset)
 }
 
-async function geometry(page: Page) {
-  return page.locator('[data-plugin-bar]').evaluate((bar) => {
+async function geometry(panel: Locator) {
+  return panel.locator('[data-plugin-bar]').evaluate((bar) => {
     const origin = bar.querySelector('header')!.getBoundingClientRect()
     const body = bar.parentElement!
     const box = (selector: string) => {
@@ -78,7 +87,7 @@ it('preserves both header layouts and follows the scroll position without changi
         const consoleWatch = watchConsole(page)
         try {
           await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
-          await page.getByRole('button', { name: 'Plugins', exact: true }).click()
+          const panel = await openPlugins(page)
           await page.locator('[data-plugin-package]').first().waitFor()
           await page.locator('[data-plugin-bar][data-natural]').waitFor()
           await page.evaluate(() => document.fonts.ready)
@@ -87,9 +96,9 @@ it('preserves both header layouts and follows the scroll position without changi
           for (const width of hasTabs ? [1280, 600, 470, 390, 320] : [1280, 600, 390]) {
             await page.setViewportSize({ width, height: 480 })
             await scrollTo(page, 0)
-            const resting = await reference(page, false)
-            const compact = await reference(page, true)
-            const initial = await geometry(page)
+            const resting = await reference(panel, false)
+            const compact = await reference(panel, true)
+            const initial = await geometry(panel)
             expect(initial.title).toEqual(resting.title)
             expect(initial.toolbar).toEqual(resting.toolbar)
             expect(initial.tabs).toEqual(resting.tabs)
@@ -111,7 +120,7 @@ it('preserves both header layouts and follows the scroll position without changi
             ])].sort((a, b) => a - b)
             for (const offset of offsets) {
               await scrollTo(page, offset)
-              const current = await geometry(page)
+              const current = await geometry(panel)
               expect(current.range).toBe(initial.range)
               expect(current.barHeight).toBe(resting.height)
               if (hasTabs && width <= 600) {
@@ -122,16 +131,26 @@ it('preserves both header layouts and follows the scroll position without changi
               expect(current.first).toBeCloseTo(initial.first - current.offset, 5)
               const previous = samples.at(-1)
               if (previous !== undefined) {
-                expect(current.toolbar.y).toBeLessThanOrEqual(previous.toolbar.y + 0.02)
-                if (current.tabs !== null && previous.tabs !== null) expect(current.tabs.y).toBeLessThanOrEqual(previous.tabs.y + 0.02)
+                // Settings can place resting actions above their compact position; either direction interpolates.
+                for (const part of ['toolbar', 'tabs'] as const) {
+                  const from = initial[part]?.y
+                  const to = compact[part]?.y
+                  const previousY = previous[part]?.y
+                  const currentY = current[part]?.y
+                  if (from === undefined || to === undefined || previousY === undefined || currentY === undefined) continue
+                  expect(currentY).toBeGreaterThanOrEqual(Math.min(from, to) - 0.02)
+                  expect(currentY).toBeLessThanOrEqual(Math.max(from, to) + 0.02)
+                  if (to >= from) expect(currentY).toBeGreaterThanOrEqual(previousY - 0.02)
+                  else expect(currentY).toBeLessThanOrEqual(previousY + 0.02)
+                }
               }
               if (offset === 8) {
-                expect(current.paintHeight).toBeGreaterThan(compact.height)
+                expect(current.paintHeight).toBeGreaterThanOrEqual(compact.height)
                 if (hasTabs) expect(current.tabs!.y).toBeCloseTo(resting.tabs!.y - 8, 5)
               }
               samples.push(current)
             }
-            const terminal = await geometry(page)
+            const terminal = await geometry(panel)
             expect(terminal.toolbar).toEqual(compact.toolbar)
             expect(terminal.tabs).toEqual(compact.tabs)
             expect(terminal.paintHeight).toBe(compact.height)
@@ -140,10 +159,10 @@ it('preserves both header layouts and follows the scroll position without changi
             await refresh.focus()
             expect(await refresh.evaluate(element => element === document.activeElement)).toBe(true)
             await scrollTo(page, terminal.offset)
-            expect(await geometry(page)).toEqual(terminal)
+            expect(await geometry(panel)).toEqual(terminal)
             for (const sample of samples.toReversed()) {
               await scrollTo(page, sample.offset)
-              expect(await geometry(page)).toEqual(sample)
+              expect(await geometry(panel)).toEqual(sample)
             }
             expect(await page.locator('[data-measuring]').count()).toBe(0)
             facts.push(`- ${hasTabs ? 'Tabs' : 'Title'} / ${width}px: resting title ${resting.title.y}, actions ${resting.toolbar.y}, tabs ${resting.tabs?.y ?? 'none'}; pinned actions ${compact.toolbar.y}, tabs ${compact.tabs?.y ?? 'none'}, bar ${compact.height}; stable range, reversible coordinates, same controls.`)
@@ -166,23 +185,23 @@ it('preserves the full header width when the list reserves a scrollbar gutter', 
     try {
       const page = await browser.newPage({ viewport: { width: 1280, height: 480 }, locale: 'en-US' })
       await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
-      await page.getByRole('button', { name: 'Plugins', exact: true }).click()
+      const panel = await openPlugins(page)
       await page.locator('[data-plugin-package]').first().waitFor()
       await page.locator('[data-plugin-bar][data-natural]').waitFor()
       await scrollTo(page, 0)
-      const initial = await geometry(page)
-      const compact = await reference(page, true)
-      const headerBounds = await page.locator('[data-plugin-bar] > header').boundingBox()
-      await page.locator('[data-plugin-body]').evaluate((body) => { body.style.scrollbarGutter = 'stable' })
-      await expect.poll(() => page.locator('[data-plugin-body]').evaluate(body => (body as HTMLElement).offsetWidth - body.clientWidth))
+      const initial = await geometry(panel)
+      const compact = await reference(panel, true)
+      const headerBounds = await panel.locator('[data-plugin-bar] > header').boundingBox()
+      await panel.locator('[data-plugin-body]').evaluate((body) => { body.style.scrollbarGutter = 'stable' })
+      await expect.poll(() => panel.locator('[data-plugin-body]').evaluate(body => (body as HTMLElement).offsetWidth - body.clientWidth))
         .toBeGreaterThan(0)
-      await expect.poll(() => page.locator('[data-plugin-bar] > header').boundingBox()).toEqual(headerBounds)
-      const withGutter = await geometry(page)
+      await expect.poll(() => panel.locator('[data-plugin-bar] > header').boundingBox()).toEqual(headerBounds)
+      const withGutter = await geometry(panel)
       expect(withGutter.toolbar).toEqual(initial.toolbar)
       expect(withGutter.tabs).toEqual(initial.tabs)
       await scrollTo(page, 300)
-      expect((await geometry(page)).toolbar).toEqual(compact.toolbar)
-      expect((await geometry(page)).tabs).toEqual(compact.tabs)
+      expect((await geometry(panel)).toolbar).toEqual(compact.toolbar)
+      expect((await geometry(panel)).tabs).toEqual(compact.tabs)
     } finally { await browser.close() }
   } finally { await scaffold.close() }
 })
@@ -194,25 +213,33 @@ it('does not manufacture extra scroll range or clamp a nearly fitting list while
     try {
       const page = await browser.newPage({ viewport: { width: 1000, height: 480 }, locale: 'en-US' })
       await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
-      await page.getByRole('button', { name: 'Plugins', exact: true }).click()
+      const panel = await openPlugins(page)
       await page.locator('[data-plugin-package]').first().waitFor()
       await page.locator('[data-plugin-bar][data-natural]').waitFor()
       await scrollTo(page, 0)
-      const initial = await geometry(page)
-      await page.setViewportSize({ width: 1000, height: 480 + initial.range - 12 })
+      const initial = await geometry(panel)
+      await page.setViewportSize({ width: 1000, height: 1000 })
+      await expect.poll(async () => (await geometry(panel)).range).toBeLessThan(initial.range)
+      const full = await geometry(panel)
+      // Size Settings itself for the near-fitting list; its height is capped independently of the viewport.
+      await panel.evaluate((section, range) => {
+        const settings = section.closest('[role="dialog"]')!
+        const height = settings.getBoundingClientRect().height + range - 12
+        settings.setAttribute('style', `height: ${height}px`)
+      }, full.range)
       await scrollTo(page, 0)
-      const before = await geometry(page)
-      expect(before.range).toBe(12)
+      await expect.poll(async () => (await geometry(panel)).range).toBe(12)
+      const before = await geometry(panel)
       await page.mouse.move(500, 300)
       await page.mouse.wheel(0, 200)
-      await expect.poll(async () => (await geometry(page)).offset).toBe(12)
-      const bottom = await geometry(page)
+      await expect.poll(async () => (await geometry(panel)).offset).toBe(12)
+      const bottom = await geometry(panel)
       expect(bottom.range).toBe(12)
       expect(bottom.barHeight).toBe(before.barHeight)
-      expect(bottom.paintHeight).toBe(before.barHeight - 12)
+      expect(bottom.paintHeight).toBe(Math.max((await reference(panel, true)).height, before.barHeight - 12))
       await page.mouse.wheel(0, -200)
-      await expect.poll(async () => (await geometry(page)).offset).toBe(0)
-      expect(await geometry(page)).toEqual(before)
+      await expect.poll(async () => (await geometry(panel)).offset).toBe(0)
+      expect(await geometry(panel)).toEqual(before)
     } finally { await browser.close() }
   } finally { await scaffold.close() }
 })

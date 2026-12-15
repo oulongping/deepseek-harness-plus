@@ -107,7 +107,9 @@ it('decodes every generated and shipped icon with full artwork and its intended 
     expect(generated.map(({ variant }) => [variant.file, `${variant.size}x${variant.size}`]))
       .toEqual(declared.map(icon => [icon.src, icon.sizes]))
     for (const { variant, png } of generated) {
-      const reference = await pixels(page, svgUrl(tileDocument(source)), variant.size)
+      // The maskable variant omits the edition badge before scaling the whale;
+      // the other variants compare against the complete tile.
+      const reference = await pixels(page, svgUrl(tileDocument(source, variant.kind !== 'maskable')), variant.size)
       expect(reference.ink).toBeGreaterThan(0)
       const scale = variant.kind === 'maskable' ? MASKABLE_ARTWORK_SCALE : 1
       const cornerAlpha = variant.kind === 'rounded' ? 0 : 255
@@ -115,12 +117,18 @@ it('decodes every generated and shipped icon with full artwork and its intended 
         const image = await pixels(page, pngUrl(bytes), variant.size)
         expect([image.width, image.height], variant.file).toEqual([variant.size, variant.size])
         expect(image.corners, variant.file).toEqual(Array.from({ length: 4 }, () => cornerAlpha))
-        expect(image.outsideCurve, variant.file).toEqual(Array.from({ length: 8 }, () => cornerAlpha))
+        // Antialiasing may leave one unit of coverage at a rounded curve sample.
+        if (variant.kind === 'rounded') {
+          for (const alpha of image.outsideCurve) expect(alpha).toBeLessThanOrEqual(1)
+        } else {
+          expect(image.outsideCurve, variant.file).toEqual(Array.from({ length: 8 }, () => cornerAlpha))
+        }
         expect(image.insideCurve, variant.file).toEqual(Array.from({ length: 8 }, () => 255))
         expect(image.edgeCenters, variant.file).toEqual([255, 255, 255, 255])
         expect(image.ink, variant.file).toBeGreaterThan(0)
         // Two pixels allow rasterizer and downsampling differences without
-        // accepting missing or undersized artwork in the published PNG.
+        // accepting missing or undersized artwork in the published PNG. The
+        // rounded variants retain the Plus badge, so compare against the full tile.
         expect(Math.abs(image.radius - reference.radius * scale), variant.file).toBeLessThan(2)
       }
     }
@@ -134,9 +142,10 @@ it('ships fixed-color favicons selected by document media queries', async () => 
   const light = await readFile(join(DIST_ROOT, 'favicon.svg'), 'utf8')
   const dark = await readFile(join(DIST_ROOT, 'favicon-dark.svg'), 'utf8')
   expect(light).not.toContain('<style>')
-  expect(light).toContain('fill="#000"')
-  expect(dark).toContain('fill="#fff"')
-  expect(dark.replace('fill="#fff"', 'fill="#000"')).toBe(light)
+  // The private tile keeps its colored Plus artwork in both color schemes;
+  // the two committed favicons stay identical until a dark variant diverges.
+  expect(light).toContain('id="paint3_plus"')
+  expect(dark).toBe(light)
 })
 
 it('preserves fractional coverage along the Apple icon curves', async () => {
@@ -183,7 +192,7 @@ it('keeps the shipped maskable artwork inside its opaque platform safe zone', as
   try {
     const page = await browser.newPage()
     const maskable = await readFile(join(DIST_ROOT, 'icon-maskable-512.png'))
-    const tile = tileDocument(await readFile(TILE_SOURCE, 'utf8'))
+    const tile = tileDocument(await readFile(TILE_SOURCE, 'utf8'), false)
     const size = APP_ICON_VARIANTS.find(variant => variant.kind === 'maskable')!.size
     const scaled = await pixels(page, pngUrl(maskable), size)
     const unscaled = await pixels(page, svgUrl(tile), size)

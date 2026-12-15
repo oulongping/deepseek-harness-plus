@@ -54,9 +54,12 @@ it('keeps settings and expanded plugin dialogs clear of the Windows caption acro
       await menu.waitFor({ state: 'hidden' })
       expect(await settings.isVisible()).toBe(true)
       await settings.getByRole('button', { name: '关闭', exact: true }).click()
+      await expect.poll(() => settings.count(), { timeout: 5_000 }).toBe(0)
       if (await page.locator('[data-sidebar-drawer][data-sidebar-collapsed]').count() > 0) await reopenSidebar.click()
       await page.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true }).click()
-      await page.locator('[data-plugin-panel]').getByRole('button', { name: '添加插件', exact: true }).click()
+      await settings.waitFor()
+      const pluginPanel = settings.locator('[data-plugin-panel]')
+      await pluginPanel.getByRole('button', { name: '添加插件', exact: true }).click()
       const plugin = page.getByRole('dialog', { name: '添加插件', exact: true })
       await plugin.getByRole('button', { name: '插件安装引导和示例', exact: true }).click()
       await expect.poll(() => plugin.locator('button[aria-expanded="true"]').count()).toBe(1)
@@ -84,6 +87,8 @@ it('keeps settings and expanded plugin dialogs clear of the Windows caption acro
       expect(await plugin.isVisible()).toBe(true)
       await page.keyboard.press('Escape')
       await plugin.waitFor({ state: 'hidden' })
+      await page.keyboard.press('Escape')
+      await expect.poll(() => settings.count(), { timeout: 5_000 }).toBe(0)
       for (const platform of ['darwin', 'browser']) {
         await page.evaluate((value) => {
           document.documentElement.removeAttribute('data-windows-titlebar')

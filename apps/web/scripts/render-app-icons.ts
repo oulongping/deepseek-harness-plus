@@ -120,12 +120,14 @@ function reparent(source: string, tileGroup = '<g>'): string {
 }
 
 /**
- * Rewrite the tile source so the icon canvas is exactly the tile.
+ * Rewrite the tile source into the cropped square tile.
  * @param source - complete `icon.svg` document.
- * @returns an SVG document whose 1024-unit square is the tile without its shadow.
+ * @param includeEditionBadge - whether to retain the corner edition badge; radius measurements of the artwork omit it.
+ * @returns an SVG document with the tile filling the canvas.
  */
-export function tileDocument(source: string): string {
-  return reparent(source)
+export function tileDocument(source: string, includeEditionBadge = true): string {
+  const document = reparent(source)
+  return includeEditionBadge ? document : document.replace(EDITION_BADGE_GROUP, '')
 }
 
 /**

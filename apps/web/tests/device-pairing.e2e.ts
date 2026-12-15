@@ -349,6 +349,9 @@ it('keeps one Remote connection panel, its QR invitation, and login link while a
   try {
     const owner = await browser.newPage({ locale: ZH_BROWSER_LOCALE, viewport: { width: 1440, height: 1000 } })
     await owner.goto(fixture.authenticatedUrl)
+    // The first Session-list pull mounts onboarding and closes Settings unless startup navigation has settled.
+    await owner.locator('[data-composer-input][data-placeholder="描述你想要构建的内容, / 调用指令, @ 文件或对话"]')
+      .waitFor({ state: 'attached' })
     await openSettings(owner, 'zh')
     const navigation = owner.getByRole('dialog', { name: '设置', exact: true })
       .getByRole('button', { name: '远程连接', exact: true })

@@ -64,7 +64,13 @@ describe('web e2e: credential mask in user text', () => {
     await page.getByRole('button', { name: 'Show secret', exact: true }).click()
     await expect.poll(() => text.textContent()).toBe(PROMPT)
     // The monospace run keeps one mask character per original character, so revealing does not move the line.
-    expect({ run: await run.boundingBox(), bubble: await text.boundingBox() }).toEqual(masked)
+    // Chromium may reflow right-aligned fractional text by 1/64px when the glyphs change.
+    const revealed = { run: await run.boundingBox(), bubble: await text.boundingBox() }
+    for (const region of ['run', 'bubble'] as const) {
+      for (const dimension of ['x', 'y', 'width', 'height'] as const) {
+        expect(revealed[region]![dimension]).toBeCloseTo(masked[region]![dimension], 1)
+      }
+    }
     await page.getByRole('button', { name: 'Hide secret', exact: true }).click()
     await expect.poll(() => text.textContent()).not.toContain(KEY)
     expect(tripwire.pageErrors).toEqual([])

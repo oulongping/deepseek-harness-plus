@@ -12,6 +12,7 @@ import { ZH_BROWSER_LOCALE } from './support.ts'
 import { expectSelectableTerminalCommand } from './terminal-command-browser.ts'
 
 const MIRROR = 'https://registry.npmmirror.com/'
+const INSTALL_DIALOG = '[role="dialog"]:has([data-install-phase], input[aria-label="包名或地址"])'
 
 it.each(['https://registry.npmjs.org/', MIRROR])('selects the fastest responding registry %s, remembers it, and falls back after a registry failure', async (winner) => {
   const scratch = await mkdtemp(join(tmpdir(), 'dsh-install-registry-'))
@@ -66,9 +67,10 @@ it.each(['https://registry.npmjs.org/', MIRROR])('selects the fastest responding
       await page.waitForSelector('[class*="frame"]')
       if (await page.getByRole('dialog', { name: '设置' }).count() > 0) await page.keyboard.press('Escape')
       await page.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true }).click()
-      const panel = page.locator('[data-plugin-panel]')
+      const settings = page.getByRole('dialog', { name: '设置', exact: true })
+      const panel = settings.locator('[data-plugin-panel]')
       await panel.getByRole('button', { name: '添加插件', exact: true }).click()
-      const dialog = page.getByRole('dialog')
+      const dialog = page.locator(INSTALL_DIALOG)
       // Folded, the registry control names pnpm's own registry; unfolded, its options float from it and offer the configured
       // mirror and a typed address.
       const registryToggle = dialog.getByRole('button', { name: winner === MIRROR ? '安装源 中国大陆镜像源' : '安装源 npm 官方源', exact: true })
@@ -121,15 +123,28 @@ it.each(['https://registry.npmjs.org/', MIRROR])('selects the fastest responding
       await expectSelectableTerminalCommand(page, dialog.locator('[data-terminal]').first(),
         `pnpm add mirrored-package --registry=${MIRROR}`, 380, '命令第 1 行')
       expect(JSON.parse(await readFile(manifestPath, 'utf8'))).toMatchObject({ dependencies: { 'mirrored-package': '2.0.0' } })
-      const installed = (await captureStableAria(page, '[role="dialog"]', scaffold.workspaceCwd))
+      const installed = (await captureStableAria(page, INSTALL_DIALOG, scaffold.workspaceCwd))
         .split(process.execPath).join('{{node}}')
         .split(scaffold.harnessHome).join('{{harnessHome}}')
         .replace(/operation-[A-Za-z0-9]+/g, 'operation-{{suffix}}')
       await compareOrRefreshGolden(fileURLToPath(new URL('./expected/plugin-install-registry/installed.expected.md', import.meta.url)), installed, webSnapshotMode())
+      // On a short window the open details scroll past the card's bottom edge, while the action under them stays in view at full height.
+      await page.setViewportSize({ width: 1440, height: 560 })
+      const enable = dialog.getByRole('button', { name: '立即启用', exact: true })
+      const logPath = dialog.getByText(/^完整日志：/)
+      await expect.poll(async () => {
+        const [card, action, log] = await Promise.all([dialog.boundingBox(), enable.boundingBox(), logPath.boundingBox()])
+        const bottom = card === null ? 0 : card.y + card.height
+        return {
+          height: action?.height,
+          inView: action !== null && action.y + action.height <= bottom,
+          detailsBelow: log !== null && log.y > bottom,
+        }
+      }).toEqual({ height: 40, inView: true, detailsBelow: true })
       // The dialog opened again starts from the registry picked for the last install.
-      await dialog.getByRole('button', { name: '立即启用', exact: true }).click()
+      await enable.click()
       await panel.getByRole('button', { name: '添加插件', exact: true }).click()
-      await page.getByRole('dialog').getByRole('button', { name: '安装源 中国大陆镜像源', exact: true }).waitFor()
+      await page.locator(INSTALL_DIALOG).getByRole('button', { name: '安装源 中国大陆镜像源', exact: true }).waitFor()
       expect(tripwire.pageErrors).toEqual([])
     } finally { await browser.close() }
   } finally {

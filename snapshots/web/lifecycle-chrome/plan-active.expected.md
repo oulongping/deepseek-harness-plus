@@ -14,6 +14,7 @@
 - tree "Sessions":
   - treeitem "workspace" [expanded]
   - treeitem "New Session" [selected]
+- button "Sign in"
 - button "Account menu": More
 - banner:
   - button "Open right sidebar"

@@ -22,7 +22,7 @@ import {
 import type { DesktopPaths } from './paths.ts'
 import type { DesktopRelease } from './release.ts'
 import { readDesktopRuntime } from './runtime-tree.ts'
-import { initProfile, removeLinkProjections, sanitizeProfile } from '@deepseek-ai/dsh-app-boot'
+import { initProfile, readProfileManifest, writeProfileBundles, removeLinkProjections, sanitizeProfile } from '@deepseek-ai/dsh-app-boot'
 import { PROFILE_TEMPLATES, type ProfileTemplate } from '@deepseek-ai/dsh-official-bundles'
 import { DESKTOP_PRIVATE_AUTH_BUNDLE, inspectDesktopPrivateAuthPatch } from './private-auth.ts'
 
@@ -30,8 +30,8 @@ const PROJECT_NAME = '@deepseek-ai/dsh-desktop-runtime'
 const DSH_PACKAGE = '@deepseek-ai/dsh'
 const CORE_BUILD_PACKAGE = '@deepseek-ai/dsh-subprocess-local'
 const WEB_PROFILE = PROFILE_TEMPLATES.web as ProfileTemplate
-/** Installation-owned Desktop composition: the Web bundle followed by private sign-in. */
-const DESKTOP_PROFILE_BUNDLES = [...WEB_PROFILE.bundles, DESKTOP_PRIVATE_AUTH_BUNDLE] as const
+/** Installation-owned Desktop composition: Web, Desktop Host, and private sign-in. */
+const DESKTOP_BUNDLES = [...WEB_PROFILE.bundles, DESKTOP_HOST_PACKAGE, DESKTOP_PRIVATE_AUTH_BUNDLE] as const
 const WORKSPACE_SETTINGS = 'nodeLinker: hoisted\nautoInstallPeers: false\n'
 function writeJson(path: string, value: unknown): void {
   writeFileSync(path, `${JSON.stringify(value, undefined, 2)}\n`, { mode: 0o600 })
@@ -76,7 +76,7 @@ export class DesktopProjectManager {
    * @returns Backup path after the locked profile write, or undefined if the patch was absent.
    */
   async disableAllPlugins(): Promise<string | undefined> {
-    return this.withLock(() => sanitizeProfile('dsh', this.paths.profile, DESKTOP_PROFILE_BUNDLES))
+    return this.withLock(() => sanitizeProfile('dsh', this.paths.profile, DESKTOP_BUNDLES))
   }
 
   /**
@@ -141,7 +141,7 @@ export function createRuntimeProjectMetadata(projectDir: string, release: Deskto
     private: true,
     version: '0.0.0',
     dependencies: desktopCorePackageOverrides(packageSet),
-    dsh: { profile: { bundles: [...DESKTOP_PROFILE_BUNDLES] } },
+    dsh: { profile: { bundles: [...DESKTOP_BUNDLES] } },
   }
   writeJson(join(projectDir, 'package.json'), manifest)
   writeFileSync(
@@ -166,7 +166,7 @@ export function createDevelopmentProjectMetadata(projectDir: string, release: De
       [DSH_PACKAGE]: release.version,
       [DESKTOP_HOST_PACKAGE]: release.version,
     },
-    dsh: { profile: { bundles: [...DESKTOP_PROFILE_BUNDLES] } },
+    dsh: { profile: { bundles: [...DESKTOP_BUNDLES] } },
   }
   writeJson(join(projectDir, 'package.json'), manifest)
   writeFileSync(join(projectDir, 'pnpm-workspace.yaml'), workspaceFile(), { mode: 0o600 })
@@ -200,8 +200,19 @@ export interface PluginProfileOptions {
   readonly privateAuth?: boolean
 }
 
-/** Create the first external plugin profile without running a package manager. */
+/** Initialize the Desktop profile and retain installation bundles in existing compositions. */
 export function createPluginProfile(projectDir: string, options: PluginProfileOptions = {}): void {
-  initProfile(projectDir, options.privateAuth === false ? WEB_PROFILE.bundles : DESKTOP_PROFILE_BUNDLES)
+  const initialBundles = options.privateAuth === false
+    ? [...WEB_PROFILE.bundles, DESKTOP_HOST_PACKAGE]
+    : DESKTOP_BUNDLES
+  initProfile(projectDir, initialBundles)
+  const manifest = readProfileManifest('dsh', projectDir)
+  const bundles = manifest.dsh?.profile?.bundles ?? []
+  if (!bundles.includes(DESKTOP_HOST_PACKAGE)) {
+    const hostIndex = bundles.findLastIndex(name => WEB_PROFILE.bundles.includes(name)) + 1
+    writeProfileBundles(projectDir, manifest, [
+      ...bundles.slice(0, hostIndex), DESKTOP_HOST_PACKAGE, ...bundles.slice(hostIndex),
+    ])
+  }
   if (options.privateAuth !== false) ensurePrivateAuthBundle(projectDir)
 }

@@ -36,9 +36,12 @@ it.each(languages)('selects %s from the browser, localizes metadata and persists
   await panel.getByText(metadata.meta.description, { exact: true }).waitFor()
   await compareOrRefreshGolden(fileURLToPath(new URL(`./expected/additional-locales/${id}.expected.md`, import.meta.url)),
     await captureStableAria(page, `[data-plugin-panel] li:has-text(${JSON.stringify(metadata.meta.title)})`, scaffold.workspaceCwd), webSnapshotMode())
+  const settingsDialog = page.getByRole('dialog', { name: settings, exact: true })
+  await page.keyboard.press('Escape')
+  await settingsDialog.waitFor({ state: 'hidden' })
   await page.getByRole('button', { name: accountMenu, exact: true }).click()
   await page.getByRole('menuitem', { name: settings, exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: settings, exact: true })
+  const dialog = settingsDialog
   await dialog.getByText(language, { exact: true }).waitFor()
   await dialog.getByRole('button', { name: label, exact: true }).waitFor()
   await page.setViewportSize({ width: 390, height: 844 })

@@ -4,7 +4,7 @@
  * the seat the official account plugin leaves unused in a private profile.
  * @module @deepseek-ai/dsh-client-ui-settings-enterprise/src/client/EnterpriseAccountMenu
  */
-import { useState, type ReactNode } from 'react'
+import { useCallback, useState, type ReactNode } from 'react'
 import {
   ICON_REGULAR_STROKE, IconSettingsOutlineRegular, IconUserOutlineRegular, Menu, Toast, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -66,16 +66,19 @@ export function EnterpriseAccountMenu({
     setSigningIn(true)
     void signIn().catch(() => { setSignInFailed(true) }).finally(() => { setSigningIn(false) })
   }
-  const select = (id: string): void => {
+  const dismissSignInFailed = useCallback((): void => { setSignInFailed(false) }, [])
+  const dismissSignOutFailed = useCallback((): void => { setSignOutFailed(false) }, [])
+  const closeMenu = useCallback((): void => { setOpen(false) }, [])
+  const select = useCallback((id: string): void => {
     setOpen(false)
     if (id === 'settings') openSettings()
     else if (id === 'account') openSettings('account-device')
     else void signOut().catch(() => { setSignOutFailed(true) })
-  }
+  }, [openSettings, signOut])
   // Without a readable identity the launcher is the sign-in action; an account
   // menu there would duplicate the same empty identity row.
   if (showSignIn) return <div className={css.root} data-inset={wide}>
-    {signInFailed && <Toast text={t('signInFailed')} onDone={() => { setSignInFailed(false) }} />}
+    {signInFailed && <Toast text={t('signInFailed')} onDone={dismissSignInFailed} />}
     <Tooltip label={t('signIn')} delayMs={500} disabled={wide}>
       <button type="button" className={css.trigger} data-signed-out="true" data-collapsed={!wide}
         aria-label={t('signIn')} disabled={signingIn} onClick={beginSignIn}>
@@ -85,7 +88,7 @@ export function EnterpriseAccountMenu({
     </Tooltip>
   </div>
   return <div className={css.root} data-inset={wide}>
-    {signOutFailed && <Toast text={t('signOutFailed')} onDone={() => { setSignOutFailed(false) }} />}
+    {signOutFailed && <Toast text={t('signOutFailed')} onDone={dismissSignOutFailed} />}
     <Menu open={open} side="top" portal autoFocus className={css.anchor}
       anchor={<button type="button" className={css.trigger} data-collapsed={!wide} data-signed-out={!signedIn} aria-label={t('menu')}
         aria-haspopup="menu" aria-expanded={open} onClick={() => { setOpen(value => !value) }}>
@@ -100,7 +103,7 @@ export function EnterpriseAccountMenu({
         { id: 'account', label: t('account'), icon: <IconUserOutlineRegular size={14} /> },
         { id: 'signout', label: t('signOut'), icon: <SignOutIcon /> },
       ]}
-      onClose={() => { setOpen(false) }}
+      onClose={closeMenu}
       onSelect={select} />
   </div>
 }

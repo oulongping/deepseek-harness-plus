@@ -6,6 +6,7 @@
     - button "插件管理"
     - button "Agent 预设"
     - button "远程连接"
+    - button "产品文档"
   - button "打开配置文件"
   - button "关闭"
   - heading "模型" [level=2]
@@ -49,6 +50,7 @@
       - option "qwen-token-plan"
       - option "qwen-token-plan-cn"
       - option "qwen-token-plan-individual"
+      - option "qwen-token-plan-individual-cn"
       - option "radius"
       - option "together"
       - option "vercel-ai-gateway"

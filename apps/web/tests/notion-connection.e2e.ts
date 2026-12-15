@@ -52,7 +52,8 @@ describe('web e2e: Notion plugin connection', () => {
   it('connects the account from the plugin page and signs out after confirmation', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-notion-connection'))
     await page.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true }).click()
-    const panel = page.locator('[data-plugin-panel]')
+    const settings = page.getByRole('dialog', { name: '设置', exact: true })
+    const panel = settings.locator('[data-plugin-panel]')
     await panel.getByRole('button', { name: '查看 Notion', exact: true }).click({ timeout: 20_000 })
     const section = panel.locator('[data-connector-account]')
     await expect.poll(() => section.getAttribute('data-connector-account'), { timeout: 20_000 }).toBe('disconnected')

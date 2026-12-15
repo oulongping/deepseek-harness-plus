@@ -67,7 +67,9 @@ it('persists the unified review and worktree switch and retains checkouts after 
   }
   const openPlugins = async () => {
     await page.getByRole('navigation', { name: 'Global panels' }).getByRole('button', { name: 'Plugins', exact: true }).click()
-    const panel = page.locator('[data-plugin-panel]')
+    const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+    await settings.waitFor()
+    const panel = settings.locator('[data-plugin-panel]')
     await panel.getByRole('heading', { name: 'Plugins', exact: true }).waitFor()
     await panel.getByRole('button', { name: 'More', exact: true }).click()
     return panel

@@ -61,6 +61,10 @@ declare module '@deepseek-ai/cordis' {
        * @param packageName - npm package name of the bundle.
        */
       openBundle(packageName: string): void
+      /** Open a registered built-in settings page.
+       * @param id Registration id of the settings item.
+       */
+      openItem(id: string): void
       /** Open Settings on the Plugins section's main list without changing the current Session. */
       openList(): void
     }
@@ -155,6 +159,7 @@ export function apply(ctx: ClientContext): void {
           'plugins.add.actions': { kind: 'list', scope: 'root' },
           'plugins.tab': { kind: 'list', scope: 'root' },
           'plugins.item': { kind: 'list', scope: 'root' },
+          'plugins.item.control': { kind: 'keyed', scope: 'root' },
           'plugins.bundle.activation': { kind: 'keyed', scope: 'root' },
           'plugins.bundle.config': { kind: 'keyed', scope: 'root' },
           'plugins.row.config': { kind: 'keyed', scope: 'root' },
@@ -170,8 +175,13 @@ export function apply(ctx: ClientContext): void {
         instance.actions.setTab('installed')
         instance.actions.setView(view)
       }
+      const openList = (): void => { open({ kind: 'list' }) }
       const disposeNavigation = ctx.reflect.provide('pluginNavigation', {
-        openList: () => { open({ kind: 'list' }) },
+        openList,
+        openItem: (id: string) => {
+          openList()
+          instance.actions.setView({ kind: 'item', id })
+        },
         openBundle: (packageName: string) => { open({ kind: 'package', name: packageName }) },
       })
       yield () => { void disposeNavigation() }

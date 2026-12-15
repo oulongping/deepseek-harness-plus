@@ -4,12 +4,12 @@
  * index in the Host plugin market, and answers the browser's policy route.
  * @module @deepseek-ai/dsh-client-ui-settings-enterprise
  */
+import { createRequire } from 'node:module'
 import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import type {} from '@deepseek-ai/dsh-credentials'
 import type {} from '@deepseek-ai/dsh-enterprise-auth'
 import type {} from '@deepseek-ai/dsh-host-webserver'
-import { APP_IDENTITY } from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-plugin-manager'
 import type {} from '@deepseek-ai/dsh-plugin-market'
 import type {} from '@deepseek-ai/dsh-session'
@@ -66,6 +66,9 @@ const POLICY_PATH = '/api/enterprise/policy'
 /** Browser route accepting one installed plugin package for administrator review. */
 const SUBMISSION_PATH = '/api/enterprise/plugin-submissions'
 
+// Keep the fallback aligned with the published package without sharing dsh-llm's module instance.
+const { version } = createRequire(import.meta.url)('../package.json') as { version: string }
+
 /**
  * Running client version reported to the deployment.
  * @param configured - launcher-provided version, empty when the launcher supplies none.
@@ -73,7 +76,7 @@ const SUBMISSION_PATH = '/api/enterprise/plugin-submissions'
  */
 export function resolveClientVersion(configured: string): string {
   const value = configured.trim()
-  return value.length === 0 ? APP_IDENTITY.version : value
+  return value.length === 0 ? version : value
 }
 
 /** @param body - JSON answer body. @param status - HTTP status. @returns the JSON response. */

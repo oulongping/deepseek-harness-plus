@@ -3,7 +3,7 @@
  * deployment's management console for review.
  * @module @deepseek-ai/dsh-client-ui-settings-enterprise/src/client/EnterpriseSubmitAction
  */
-import { useState, type ReactNode } from 'react'
+import { useCallback, useState, type ReactNode } from 'react'
 import { Button, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import css from './EnterpriseSubmitAction.module.css'
@@ -35,21 +35,25 @@ export function EnterpriseSubmitAction(props: EnterpriseSubmitActionProps): Reac
   const [phase, setPhase] = useState<Phase>('idle')
   const [error, setError] = useState('')
   const { subject, t } = props
-  if (subject.kind !== 'bundle') return null
-  const { pkg } = subject
-  if (!pkg.installed || pkg.official || pkg.availability !== 'profile') return null
-
-  const submit = async (): Promise<void> => {
+  const packageName = subject.kind === 'bundle' ? subject.pkg.name : ''
+  const submit = useCallback(async (): Promise<void> => {
     setPhase('submitting')
     setError('')
     try {
-      await props.submit(pkg.name)
+      await props.submit(packageName)
       setPhase('submitted')
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure))
       setPhase('idle')
     }
-  }
+  }, [packageName, props.submit])
+  const confirmSubmit = useCallback((): void => { void submit() }, [submit])
+  const cancelConfirmation = useCallback((): void => { setPhase('idle') }, [])
+  const confirmSubmission = useCallback((): void => { setPhase('confirming') }, [])
+
+  if (subject.kind !== 'bundle') return null
+  const { pkg } = subject
+  if (!pkg.installed || pkg.official || pkg.availability !== 'profile') return null
 
   if (phase === 'submitted') {
     return <span className={css.action}><Tag tone="success">{t('submitSucceeded')}</Tag></span>
@@ -58,15 +62,15 @@ export function EnterpriseSubmitAction(props: EnterpriseSubmitActionProps): Reac
     return (
       <span className={css.action}>
         <span className={css.confirm}>{t('submitConfirm')}</span>
-        <Button size="sm" onClick={() => { void submit() }}>{t('submitConfirmAction')}</Button>
-        <Button variant="outline" size="sm" onClick={() => { setPhase('idle') }}>{t('submitCancel')}</Button>
+        <Button size="sm" onClick={confirmSubmit}>{t('submitConfirmAction')}</Button>
+        <Button variant="outline" size="sm" onClick={cancelConfirmation}>{t('submitCancel')}</Button>
       </span>
     )
   }
   return (
     <span className={css.action}>
       <Button variant="outline" size="sm" disabled={phase === 'submitting'}
-        onClick={() => { setPhase('confirming') }}>
+        onClick={confirmSubmission}>
         {phase === 'submitting' ? t('submitting') : t('submitToMarket')}
       </Button>
       {error === ''

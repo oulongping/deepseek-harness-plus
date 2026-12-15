@@ -5,7 +5,8 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { pluginRecordOf, SessionSeq, type SessionEvent } from '@deepseek-ai/dsh-session'
+import { SessionSeq, type SessionEvent } from '@deepseek-ai/dsh-session'
+import { pluginRecordOf } from '@deepseek-ai/dsh-session-store'
 import { chromium, type Browser } from 'playwright'
 import { expect, it, onTestFailed, onTestFinished } from 'vitest'
 import {
@@ -195,7 +196,9 @@ it.skipIf(MODE === 'record')('persists Bing reasoning translation across reopen 
 
   await settings.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
   await settings.getByRole('button', { name: '插件', exact: true }).click()
-  const panel = settings.locator('[data-plugin-panel]')
+  const settingsDialog = settings.getByRole('dialog', { name: '设置', exact: true })
+  await settingsDialog.waitFor()
+  const panel = settingsDialog.locator('[data-plugin-panel]')
   await panel.getByRole('button', { name: '更多', exact: true }).click()
   const card = panel.locator(`[data-plugin-package="${BUNDLE_NAME}"]`)
   const toggle = card.getByRole('switch')

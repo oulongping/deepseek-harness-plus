@@ -4,7 +4,7 @@
  * Host data through one inject face and renders no controls that change
  * deployment state.
  */
-import { useEffect, useId, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useState, type ReactNode } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -88,6 +88,9 @@ export function EnterpriseSection({ t, usePolicy, reload, view, signOut, signIn 
   const state = usePolicy(snapshot => snapshot)
   const title = t(VIEW_NAV[view])
   useEffect(() => { void reload(false) }, [reload])
+  const openSignIn = useCallback((): void => { void signIn() }, [signIn])
+  const retryLoad = useCallback((): void => { void reload(false) }, [reload])
+  const refreshPolicy = useCallback((): void => { void reload(true) }, [reload])
 
   if (state.policy === undefined) {
     return (
@@ -100,8 +103,8 @@ export function EnterpriseSection({ t, usePolicy, reload, view, signOut, signIn 
               <span className={css.cardTitle}>{t('unavailableTitle')}</span>
               <p className={css.notice} role="status">{t('unavailableHint')}</p>
               <div className={css.actions}>
-                <Button onClick={() => { void signIn() }}>{t('signIn')}</Button>
-                <Button variant="outline" disabled={state.refreshing} onClick={() => { void reload(false) }}>
+                <Button onClick={openSignIn}>{t('signIn')}</Button>
+                <Button variant="outline" disabled={state.refreshing} onClick={retryLoad}>
                   {state.refreshing ? t('refreshing') : t('retry')}
                 </Button>
               </div>
@@ -123,7 +126,7 @@ export function EnterpriseSection({ t, usePolicy, reload, view, signOut, signIn 
       {view === 'diagnostics' && <DiagnosticsView t={t} state={state} policy={policy} />}
       <footer className={css.footer}>
         <span className={css.notice}>{t('syncedAt', { time: formatTimestamp(policy.fetchedAt) })}</span>
-        <Button variant="outline" size="sm" disabled={state.refreshing} onClick={() => { void reload(true) }}>
+        <Button variant="outline" size="sm" disabled={state.refreshing} onClick={refreshPolicy}>
           {state.refreshing ? t('refreshing') : t('refresh')}
         </Button>
       </footer>
@@ -136,14 +139,15 @@ function AccountView({ t, state, policy, signOut }: AccountViewProps) {
   const [phase, setPhase] = useState<'idle' | 'signing-out' | 'failed'>('idle')
   const identity = policy.identity
   const assignment = [identity.department, identity.team].filter(part => part !== '').join(' / ')
-  const submitSignOut = async (): Promise<void> => {
+  const submitSignOut = useCallback(async (): Promise<void> => {
     setPhase('signing-out')
     try {
       await signOut()
     } catch {
       setPhase('failed')
     }
-  }
+  }, [signOut])
+  const onSignOut = useCallback((): void => { void submitSignOut() }, [submitSignOut])
   return (
     <>
       <Group title={t('account')}>
@@ -158,7 +162,7 @@ function AccountView({ t, state, policy, signOut }: AccountViewProps) {
         <Row label={t('subject')}><span className={css.breakable}>{identity.subject}</span></Row>
         {phase === 'failed' && <p className={css.warning} role="alert">{t('signOutFailed')}</p>}
         <div className={css.actions}>
-          <Button variant="outline" size="sm" disabled={phase === 'signing-out'} onClick={() => { void submitSignOut() }}>
+          <Button variant="outline" size="sm" disabled={phase === 'signing-out'} onClick={onSignOut}>
             {phase === 'signing-out' ? t('signingOut') : t('signOut')}
           </Button>
         </div>
@@ -183,14 +187,17 @@ function AccountView({ t, state, policy, signOut }: AccountViewProps) {
 function PolicyView({ t, state, policy }: ViewProps) {
   const [copy, setCopy] = useState<'idle' | 'copied' | 'failed'>('idle')
   const indexUrl = policy.pluginIndexUrl
-  const copyIndex = async (text: string): Promise<void> => {
+  const copyIndex = useCallback(async (): Promise<void> => {
+    /* v8 ignore next -- the button exists only when an index URL is published */
+    if (indexUrl === null) return
     try {
-      await navigator.clipboard.writeText(text)
+      await navigator.clipboard.writeText(indexUrl)
       setCopy('copied')
     } catch {
       setCopy('failed')
     }
-  }
+  }, [indexUrl])
+  const onCopyIndex = useCallback((): void => { void copyIndex() }, [copyIndex])
   return (
     <>
       <Group title={t('models')} badge={t('adminLocked')}>
@@ -247,7 +254,7 @@ function PolicyView({ t, state, policy }: ViewProps) {
         <p className={css.marketHint}>{t('marketHint')}</p>
         <p className={css.breakable}>{indexUrl}</p>
         <div className={css.actions}>
-          <Button variant="outline" size="sm" onClick={() => { void copyIndex(indexUrl) }}>
+          <Button variant="outline" size="sm" onClick={onCopyIndex}>
             {copy === 'copied' ? t('copied') : copy === 'failed' ? t('copyFailed') : t('copyIndex')}
           </Button>
         </div>
@@ -294,6 +301,7 @@ function UpdateView({ t, state, policy }: ViewProps) {
   const update = policy.update
   const carrier = (globalThis as typeof globalThis & { dshDesktop?: DesktopUpdateCarrier }).dshDesktop
   const openDesktopUpdate = carrier?.protocolVersion === 1 ? carrier.updates : undefined
+  const updateNow = useCallback((): void => { void openDesktopUpdate?.open() }, [openDesktopUpdate])
   return (
     <>
       <Group title={t('currentVersion')}>
@@ -329,7 +337,7 @@ function UpdateView({ t, state, policy }: ViewProps) {
             )}
             {openDesktopUpdate !== undefined && update.eligible && !update.paused && (
               <div className={css.actions}>
-                <Button size="sm" onClick={() => { void openDesktopUpdate.open() }}>{t('updateNow')}</Button>
+                <Button size="sm" onClick={updateNow}>{t('updateNow')}</Button>
               </div>
             )}
           </>}
@@ -358,15 +366,16 @@ function UpdateView({ t, state, policy }: ViewProps) {
 function DiagnosticsView({ t, state, policy }: ViewProps) {
   const [supportCopy, setSupportCopy] = useState<'idle' | 'copied' | 'failed'>('idle')
   const supportId = `SUP-${new Date(policy.fetchedAt).toISOString().slice(0, 10).replaceAll('-', '')}-${(state.device?.id ?? policy.identity.subject).slice(0, 4).toUpperCase()}`
-  const copySupport = async (text: string): Promise<void> => {
+  const copySupport = useCallback(async (): Promise<void> => {
     try {
-      await navigator.clipboard.writeText(text)
+      await navigator.clipboard.writeText(supportId)
       setSupportCopy('copied')
     } catch {
       setSupportCopy('failed')
     }
-  }
-  const exportDiagnostics = (): void => {
+  }, [supportId])
+  const onCopySupport = useCallback((): void => { void copySupport() }, [copySupport])
+  const exportDiagnostics = useCallback((): void => {
     const document = {
       generatedAt: new Date().toISOString(),
       organization: policy.organization,
@@ -387,7 +396,7 @@ function DiagnosticsView({ t, state, policy }: ViewProps) {
     anchor.download = `dsh-diagnostics-${new Date().toISOString().slice(0, 10)}.json`
     anchor.click()
     URL.revokeObjectURL(url)
-  }
+  }, [policy, state])
   return (
     <Group title={t('diagnostics')}>
       <p className={css.marketHint}>{t('diagnosticsHint')}</p>
@@ -396,7 +405,7 @@ function DiagnosticsView({ t, state, policy }: ViewProps) {
       </Row>
       <Row label={t('supportId')}><span className={css.breakable}>{supportId}</span></Row>
       <div className={css.actions}>
-        <Button variant="outline" size="sm" onClick={() => { void copySupport(supportId) }}>
+        <Button variant="outline" size="sm" onClick={onCopySupport}>
           {supportCopy === 'copied' ? t('copied') : supportCopy === 'failed' ? t('copyFailed') : t('copySupportId')}
         </Button>
         <Button size="sm" onClick={exportDiagnostics}>{t('exportDiagnostics')}</Button>

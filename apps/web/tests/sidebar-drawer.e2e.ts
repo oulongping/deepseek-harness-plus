@@ -355,17 +355,23 @@ it('overlays the conversation and closes after navigation without losing its sid
       await menu.waitFor({ state: 'hidden' })
       await expect.poll(() => selectedRow.getByLabel('Pinned', { exact: true }).count()).toBe(0)
       await drawer.getByRole('button', { name: 'Plugins', exact: true }).tap()
-      await drawer.waitFor({ state: 'hidden' })
-      const pluginPanel = page.locator('[data-plugin-panel]')
+      const pluginSettings = page.getByRole('dialog', { name: 'Settings', exact: true })
+      await pluginSettings.waitFor()
+      const pluginPanel = pluginSettings.locator('[data-plugin-panel]')
       await pluginPanel.waitFor()
+      const settingsContent = pluginSettings.locator('[class*="_options"]')
       for (const width of [390, 767, 768]) {
         await page.setViewportSize({ width, height: 844 })
-        expect(await pluginPanel.evaluate(el => Number.parseFloat(getComputedStyle(el).paddingLeft)))
-          .toBeCloseTo(width < 768 ? 20 : width * 0.04, 1)
+        expect(await settingsContent.evaluate(el => Number.parseFloat(getComputedStyle(el).paddingLeft)))
+          .toBeCloseTo(width < 768 ? 16 : 24, 1)
       }
       await page.setViewportSize({ width: 390, height: 844 })
-      await frame.waitFor()
-      await opener.click()
+      await page.keyboard.press('Escape')
+      await expect.poll(() => pluginSettings.count(), { timeout: 5_000 }).toBe(0)
+      if (!await drawer.isVisible()) {
+        await frame.waitFor()
+        await opener.click()
+      }
       await drawer.getByRole('button', { name: 'Automation tasks', exact: true }).tap()
       await drawer.waitFor({ state: 'hidden' })
       const tasksContent = page.getByTestId('task-manager-page').locator('[class*="pageContent"]')
@@ -746,6 +752,63 @@ it('keeps drawer shortcuts and hit targets above fullscreen and floating right p
       const point = { x: (Math.max(0, box.x) + Math.min(390, box.x + box.width)) / 2, y: box.y + 40 }
       await expect.poll(() => floating.evaluate((el, at) => el.contains(document.elementFromPoint(at.x, at.y)), point)).toBe(true)
       await assertAboveRightPanel(point)
+    } finally {
+      await browser.close()
+    }
+  } finally {
+    await scaffold.close()
+  }
+})
+
+it('shows a fixed footer-action popover past the sidebar column and the open drawer', async () => {
+  const scaffold = await launchWebScaffold({
+    extraOverlayPath: fileURLToPath(new URL('./pin-browse-picker.overlay.yml', import.meta.url)),
+    extraInstallAnchors: [fileURLToPath(new URL('./fixtures/plugins/fixture-sidebar-footer-popover/package.json', import.meta.url))],
+  })
+  try {
+    await scaffold.ctx.loader.create({ name: '@fixture/sidebar-footer-popover' })
+    const browser = await chromium.launch()
+    try {
+      const page = await browser.newPage({ viewport: { width: 1024, height: 844 }, locale: 'en-US' })
+      const console = watchConsole(page)
+      await page.goto(scaffold.authenticatedUrl)
+      await page.getByRole('button', { name: 'Collapse sidebar', exact: true }).waitFor()
+      const trigger = page.locator('[data-slot="sidebar"]').getByRole('button', { name: 'Footer popover', exact: true })
+      const popover = page.locator('[data-footer-popover]')
+      // A clip leaves the popover's box intact, so only a hit test past the column edge shows whether it paints there.
+      const reach = () => popover.evaluate((panel) => {
+        const edge = panel.closest('[data-slot="sidebar"]')!.parentElement!.getBoundingClientRect().right
+        const box = panel.getBoundingClientRect()
+        const hit = document.elementFromPoint((edge + box.right) / 2, box.top + box.height / 2)
+        return { overhang: box.right - edge, shown: hit !== null && panel.contains(hit) }
+      })
+      await trigger.click()
+      await popover.waitFor()
+      const column = await reach()
+      expect(column.overhang).toBeGreaterThan(0)
+      expect(column.shown).toBe(true)
+      await trigger.click()
+      await popover.waitFor({ state: 'detached' })
+
+      await page.setViewportSize({ width: 390, height: 844 })
+      await page.locator('[data-sidebar-drawer][data-sidebar-collapsed]').waitFor()
+      const drawer = page.getByRole('dialog', { name: 'Navigation', exact: true })
+      await drawer.waitFor({ state: 'hidden' })
+      await page.getByRole('button', { name: 'Open sidebar', exact: true }).click()
+      await drawer.waitFor()
+      // The popover anchors where its trigger stands when it opens, so the slide lands first.
+      await drawer.evaluate((el) => {
+        for (const animation of el.closest('[data-sidebar-drawer]')!.getAnimations({ subtree: true })) {
+          if (animation instanceof CSSTransition) animation.finish()
+        }
+      })
+      await trigger.click()
+      await popover.waitFor()
+      const open = await reach()
+      expect(open.overhang).toBeGreaterThan(0)
+      expect(open.shown).toBe(true)
+      expect(console.pageErrors).toEqual([])
+      expect(console.warnings).toEqual([])
     } finally {
       await browser.close()
     }

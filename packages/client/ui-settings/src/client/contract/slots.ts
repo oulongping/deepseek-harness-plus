@@ -9,6 +9,7 @@
  * ui-settings-general too.
  */
 
+import type { ReactNode } from 'react'
 import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
@@ -172,6 +173,17 @@ export interface SettingsHeaderOwnerProps {
 export interface SettingsSectionOwnerProps {
   /** Leave the page: close the settings panel, or on the Plugins page return to the view the page was opened from. */
   close: () => void
+  /**
+   * Render another registered section inside this page. The Plugins page uses
+   * it for contributed bundle and row pages instead of nesting the
+   * `settings.section.view` Factory, which rejects a recursive occurrence of
+   * itself. The shell supplies it to every section; nested pages receive the
+   * same callback.
+   * @param id - the requested section id.
+   * @param close - the hosting surface's leave action for that section.
+   * @returns the section entry, or nothing when the id is not registered.
+   */
+  renderSection: (id: string, close: () => void) => ReactNode
 }
 
 /** Icon presentation supplied by the settings navigation row. */
