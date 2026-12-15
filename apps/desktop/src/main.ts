@@ -1670,12 +1670,19 @@ async function main(): Promise<void> {
         await response.body?.cancel()
         const location = response.headers.get('location')
         // The Host answers with the issuer's end-session URL when the deployment can end its own
-        // session too; load it through this session's cookie jar before clearing the cookies.
+        // session too; load it through this session's cookie jar before clearing the cookies. That URL
+        // lives on the issuer's origin, not the Host's, and leaving the issuer's browser session alive
+        // would let the next /auth/login sign the same person straight back in.
         if (location !== null) {
           const endSession = new URL(location, hostUrl)
-          if (endSession.origin === privateAuth.origin) {
+          const endsDeploymentSession = endSession.origin === privateAuth.origin
+            || (privateAuth.issuer !== undefined && endSession.origin === privateAuth.issuer)
+          if (endsDeploymentSession && (endSession.protocol === 'http:' || endSession.protocol === 'https:')) {
             try {
-              const ended = await session.defaultSession.fetch(endSession.href, { redirect: 'manual' })
+              // Electron's session fetch rejects a Redirect was cancelled error under `manual`, and the
+              // issuer answers this URL with a redirect to the registered post-logout URL, so follow it:
+              // the end-session response itself carries the cookie that ends the issuer's browser session.
+              const ended = await session.defaultSession.fetch(endSession.href, { redirect: 'follow' })
               await ended.body?.cancel()
             } catch (error) {
               // The local cookie clear below still signs this Desktop shell out.

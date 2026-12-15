@@ -9,13 +9,18 @@ export const DESKTOP_PRIVATE_AUTH_BUNDLE = '@deepseek-ai/dsh-desktop-private-aut
 export interface DesktopPrivateAuth {
   /** Host origin, for example `http://localhost:3090`. */
   readonly origin: string
+  /**
+   * Origin of the configured OpenID Connect issuer, when its value parses. Signing out loads the issuer's
+   * end-session URL through the session cookie jar, and that URL lives on this origin rather than the Host's.
+   */
+  readonly issuer?: string
 }
 
 /** What one Loader patch says about private sign-in. */
 export type DesktopPrivateAuthInspection =
   | { readonly kind: 'absent' }
   | { readonly kind: 'disabled' }
-  | { readonly kind: 'configured'; readonly origin: string }
+  | { readonly kind: 'configured'; readonly origin: string; readonly issuer?: string }
 
 /** Cookie fields needed to build one Host request header. */
 export interface PrivateAuthCookie {
@@ -53,9 +58,29 @@ export function inspectDesktopPrivateAuthPatch(text: string): DesktopPrivateAuth
       throw new Error('desktop private auth: redirectUri must use http or https')
     }
     if (url.port === '') throw new Error('desktop private auth: redirectUri must name a fixed port')
-    return { kind: 'configured', origin: url.origin }
+    const issuer = issuerOrigin(entry)
+    return issuer === undefined
+      ? { kind: 'configured', origin: url.origin }
+      : { kind: 'configured', origin: url.origin, issuer }
   }
   return { kind: 'absent' }
+}
+
+/**
+ * Read the entry's issuer origin.
+ * @param entry - the Loader patch entry that configures enterprise-auth.
+ * @returns the issuer's origin, or undefined when the value is absent or not an http(s) URL.
+ */
+function issuerOrigin(entry: string): string | undefined {
+  const issuer = /issuer:\s*['"]?([^'"\s#]+)['"]?\s*(?:#.*)?$/mu.exec(entry)?.[1]
+  if (issuer === undefined) return undefined
+  try {
+    const url = new URL(issuer)
+    // Certificate and scheme validation belongs to enterprise-auth on the Host; the shell only needs the origin.
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.origin : undefined
+  } catch (_unparsableIssuer) {
+    return undefined
+  }
 }
 
 /** Read one patch file, treating an absent path as no patch layer. */
@@ -85,14 +110,25 @@ export async function readDesktopPrivateAuth(
   const profile = await readPatchFile(join(profileDir, 'cordis.patch.yml'))
   if (profile !== undefined) {
     const inspection = inspectDesktopPrivateAuthPatch(profile)
-    if (inspection.kind === 'configured') return { origin: inspection.origin }
+    if (inspection.kind === 'configured') return configured(inspection)
     if (inspection.kind === 'disabled') return undefined
   }
   if (bundlePatch === undefined) return undefined
   const bundled = await readPatchFile(bundlePatch)
   if (bundled === undefined) return undefined
   const inspection = inspectDesktopPrivateAuthPatch(bundled)
-  return inspection.kind === 'configured' ? { origin: inspection.origin } : undefined
+  return inspection.kind === 'configured' ? configured(inspection) : undefined
+}
+
+/**
+ * Carry an inspection's origins into the shell's private-auth record.
+ * @param inspection - a configured patch inspection.
+ * @returns the Host origin plus the issuer origin when the patch named one.
+ */
+function configured(inspection: { readonly origin: string; readonly issuer?: string }): DesktopPrivateAuth {
+  return inspection.issuer === undefined
+    ? { origin: inspection.origin }
+    : { origin: inspection.origin, issuer: inspection.issuer }
 }
 
 /**

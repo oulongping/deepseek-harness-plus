@@ -32,6 +32,34 @@ describe('readDesktopPrivateAuth', () => {
         issuer: http://localhost:8080
         redirectUri: http://localhost:3090/auth/callback
 `)
+    await expect(readDesktopPrivateAuth(profile)).resolves.toEqual({
+      origin: 'http://localhost:3090',
+      issuer: 'http://localhost:8080',
+    })
+  })
+
+  it('carries the issuer origin so signing out can end the issuer session', async () => {
+    const profile = await profileWith(`- insert:
+    - id: enterprise-auth
+      name: '@deepseek-ai/dsh-enterprise-auth'
+      config:
+        issuer: https://auth.example.com/realms/acme
+        redirectUri: http://localhost:3090/auth/callback
+`)
+    await expect(readDesktopPrivateAuth(profile)).resolves.toEqual({
+      origin: 'http://localhost:3090',
+      issuer: 'https://auth.example.com',
+    })
+  })
+
+  it('omits an issuer the shell cannot read as an http origin', async () => {
+    const profile = await profileWith(`- insert:
+    - id: enterprise-auth
+      name: '@deepseek-ai/dsh-enterprise-auth'
+      config:
+        issuer: not-a-url
+        redirectUri: http://localhost:3090/auth/callback
+`)
     await expect(readDesktopPrivateAuth(profile)).resolves.toEqual({ origin: 'http://localhost:3090' })
   })
 
