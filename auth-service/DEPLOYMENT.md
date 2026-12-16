@@ -490,11 +490,11 @@ pnpm run release:dsh 0.3.0-rc.3
 只想在同一产品版本下区分构建（不发布新产品版本）时，改打包参数而不是改清单：
 
 ```sh
-pnpm run package:desktop:mac:arm64:unsigned -- --build-version 0.3.0-rc.2.20261216.1
+pnpm run package:desktop:mac:arm64:unsigned -- --build-version 0.3.0-rc.3.20261216.1
 pnpm run package:desktop:mac:arm64:unsigned -- --build-version auto
 ```
 
-- 构建版本必须是产品版本的扩展：预发布 `0.3.0-rc.2` 对应 `0.3.0-rc.2.<日期>.<序号>`，稳定版对应 `<base>-test.<日期>.<序号>`；不允许 `+build` 元数据，也不能换成不相关的预发布标识（`0.3.0-rc.2-beta.1` 会被拒绝）。
+- 构建版本必须是产品版本的扩展：预发布 `0.3.0-rc.3` 对应 `0.3.0-rc.3.<日期>.<序号>`，稳定版对应 `<base>-test.<日期>.<序号>`；不允许 `+build` 元数据，也不能换成不相关的预发布标识（`0.3.0-rc.3-beta.1` 会被拒绝）。
 - 该版本进入产物文件名、更新 feed 与上传校验，并决定打包后应用的 `app.getVersion()`；桌面端企业页与心跳上报的客户端版本也取这个值，代码清单仍保持产品版本。
 - 若要测试客户端内更新，命令前还要带上第 7.3 节的 `DSH_DESKTOP_UPDATE_FEED_URL` 与 `DSH_DESKTOP_UPDATE_CHANNEL`。
 

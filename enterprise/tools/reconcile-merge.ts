@@ -7,11 +7,12 @@
  * tag. This tool runs the deterministic steps in order and leaves the result
  * uncommitted for review:
  *
- * 1. absorb upstream workspace links into `pnpm-lock.yaml`
- * 2. regenerate the generated catalogs and whole-file documentation
- * 3. re-record bilingual pairing hashes from the merged documents
- * 4. advance `upstream-surface.json` to the merged tag
- * 5. run the post-merge review report and drift gates
+ * 1. align the fork's private package manifests with the merged release version
+ * 2. absorb upstream workspace links into `pnpm-lock.yaml`
+ * 3. regenerate the generated catalogs and whole-file documentation
+ * 4. re-record bilingual pairing hashes from the merged documents
+ * 5. advance `upstream-surface.json` to the merged tag
+ * 6. run the post-merge review report and drift gates
  *
  * Usage:
  *   pnpm run enterprise:reconcile [--merge <ref>]
@@ -54,6 +55,7 @@ function pnpm(label: string, pnpmArgs: readonly string[]): boolean {
 }
 
 const STEPS: readonly (readonly [string, readonly string[]])[] = [
+  ['align package family versions with the root release', ['exec', 'tsx', 'enterprise/tools/sync-private-versions.ts']],
   ['absorb upstream dependency links into pnpm-lock.yaml', ['install', '--no-frozen-lockfile']],
   ['regenerate the client catalog', ['run', 'gen-client-catalog']],
   ['regenerate the Cordis catalog and API pages', ['run', 'gen-cordis-catalog']],

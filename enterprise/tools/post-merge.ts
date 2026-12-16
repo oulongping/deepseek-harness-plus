@@ -273,6 +273,7 @@ if (reviewRequired) {
 const gates = [
   ['brand keeps the upstream name out of shipped strings', 'enterprise/tools/apply-brand.ts', ['--check']],
   ['deployment rows match auth-service/.env', 'enterprise/tools/render-deployment.ts', ['--check']],
+  ['package family versions match the root release', 'enterprise/tools/sync-private-versions.ts', ['--check']],
   ['the fork touches no unrecorded upstream path', 'enterprise/tools/verify-upstream-surface.ts', []],
 ] as const
 
