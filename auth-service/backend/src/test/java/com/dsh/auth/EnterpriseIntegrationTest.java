@@ -1204,6 +1204,19 @@ class EnterpriseIntegrationTest {
         .perform(get("/api/admin/enterprise/updates/history").with(admin()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.length()").value(2));
+
+    mockMvc
+        .perform(delete("/api/admin/enterprise/updates/" + releaseId).with(admin()))
+        .andExpect(status().isNoContent());
+
+    mockMvc
+        .perform(get("/api/admin/enterprise/updates/history").with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.length()").value(1));
+
+    mockMvc
+        .perform(delete("/api/admin/enterprise/updates/" + releaseId).with(admin()))
+        .andExpect(status().isNotFound());
   }
 
   /** Exports usage totals as a UTF-8 CSV attachment. */
@@ -1575,6 +1588,36 @@ class EnterpriseIntegrationTest {
                                 "overLimitAction", action,
                                 "degradeModel", degradeModel)))))
         .andExpect(status().isOk());
+  }
+
+  /** Removes every update channel without defaults restoring one, and keeps client reads working. */
+  @Test
+  void removesAllUpdateChannels() throws Exception {
+    saveUpdates(updateRow(100, false));
+    mockMvc
+        .perform(
+            put("/api/admin/enterprise/config")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("updates", List.of()))))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.updates").isEmpty());
+
+    mockMvc
+        .perform(get("/api/admin/enterprise/config").with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.updates").isEmpty());
+    mockMvc
+        .perform(get("/api/admin/enterprise/updates/rollout").with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.update.version").value(""));
+    mockMvc
+        .perform(get("/api/admin/enterprise/clients").with(admin()))
+        .andExpect(status().isOk());
+    mockMvc
+        .perform(get("/api/enterprise/config").with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.updateChannel.version").value(""));
   }
 
   /** Reports rollout progress by department and the checks shown before publishing. */

@@ -169,6 +169,8 @@ public class SecurityConfig {
                         "/actuator/info",
                         "/api/enterprise/plugin-market/index.json",
                         "/api/enterprise/plugin-artifacts/**",
+                        "/api/enterprise/updates/feed/**",
+                        "/api/enterprise/updates/packages/**",
                         "/scim/**")
                     .permitAll()
                     .requestMatchers("/api/admin/**")

@@ -57,6 +57,21 @@ describe('installer preparation preserves application dependencies', () => {
       publish: [{ provider: 'generic', url: 'https://download.deepseek.com/dsh-desk/feeds/linux-x64/', channel }] })
   })
 
+  it('embeds the configured account-service feed in unsigned Windows installers', async () => {
+    const { createElectronBuilderConfig } = await import('../scripts/electron-builder-config.mjs')
+    const config = createElectronBuilderConfig({
+      DSH_DESKTOP_APP_ID: 'com.deepseek.harness',
+      DSH_DESKTOP_UNSIGNED: '1',
+      DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN: 'https://policy.example.com',
+      DSH_DESKTOP_MANDATORY_UPDATE_CONFIG: JSON.stringify({ allowedAuthOrigins: ['https://login.example.com'] }),
+      DSH_DESKTOP_UPDATE_FEED_URL: 'http://localhost:8080/api/enterprise/updates/feed/win-x64/',
+    }, 'win32', 'x64')
+    expect(config).toMatchObject({
+      publish: [{ provider: 'generic', url: 'http://localhost:8080/api/enterprise/updates/feed/win-x64/', channel: 'stable' }],
+      extraMetadata: { dshDesktopUpdateChannel: 'stable' },
+    })
+  })
+
   it.each(['win32', 'darwin'] as const)('rejects a missing production policy before signing on %s', async (platform) => {
     const { createElectronBuilderConfig } = await import('../scripts/electron-builder-config.mjs')
     expect(() => createElectronBuilderConfig({ DSH_DESKTOP_APP_ID: 'com.example.installer',

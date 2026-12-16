@@ -1031,3 +1031,68 @@ export function rollbackUpdate(id: string): Promise<UpdateReleaseRow> {
     method: 'POST',
   })
 }
+
+export function deleteUpdateRelease(id: string): Promise<void> {
+  return request<void>(`/api/admin/enterprise/updates/${id}`, {
+    method: 'DELETE',
+  })
+}
+
+export interface DesktopUpdatePackageRow {
+  id: string
+  channel: string
+  version: string
+  target: string
+  filename: string
+  size: number
+  sha512: string
+  uploadedBy: string
+  uploadedAt: string
+  downloadUrl: string
+}
+
+export function fetchDesktopUpdatePackages(): Promise<DesktopUpdatePackageRow[]> {
+  return request<DesktopUpdatePackageRow[]>('/api/admin/enterprise/updates/packages')
+}
+
+export function desktopUpdateDownloadUrl(path: string): string {
+  return `${API_BASE}${path}`
+}
+
+export async function uploadDesktopUpdatePackage(input: {
+  file: File
+  channel: string
+  version: string
+  target: string
+}): Promise<DesktopUpdatePackageRow> {
+  const token = await getAccessToken()
+  if (!token) {
+    redirectToLogin()
+    throw new Error('登录已过期，请重新登录')
+  }
+  const body = new FormData()
+  body.append('file', input.file)
+  body.append('channel', input.channel)
+  body.append('version', input.version)
+  body.append('target', input.target)
+  const response = await fetch(`${API_BASE}/api/admin/enterprise/updates/packages`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body,
+  })
+  if (!response.ok) {
+    let message = `上传安装包失败（HTTP ${response.status}）`
+    try {
+      const failure = (await response.json()) as { message?: string }
+      if (failure.message) message = failure.message
+    } catch {
+      // Error bodies are optional; keep the status-only message.
+    }
+    throw new Error(message)
+  }
+  return (await response.json()) as DesktopUpdatePackageRow
+}
+
+export function deleteDesktopUpdatePackage(id: string): Promise<void> {
+  return request<void>(`/api/admin/enterprise/updates/packages/${id}`, { method: 'DELETE' })
+}

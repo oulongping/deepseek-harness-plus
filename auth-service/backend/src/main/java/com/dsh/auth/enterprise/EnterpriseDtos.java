@@ -419,4 +419,20 @@ public final class EnterpriseDtos {
       long usedSeats,
       String status,
       long daysRemaining) {}
+
+  /** One uploaded desktop installer listed in the admin console. */
+  public record DesktopUpdatePackageRow(
+      UUID id,
+      String channel,
+      String version,
+      String target,
+      String filename,
+      long size,
+      String sha512,
+      String uploadedBy,
+      Instant uploadedAt,
+      String downloadUrl) {}
+
+  /** One stored desktop installer ready to stream to a client or administrator. */
+  public record DesktopUpdatePackageContent(String filename, String contentType, byte[] content) {}
 }

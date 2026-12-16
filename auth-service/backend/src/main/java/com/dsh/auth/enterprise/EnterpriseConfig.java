@@ -279,9 +279,12 @@ public record EnterpriseConfig(
             ? List.of()
             : modelScopes.stream().map(EnterpriseConfig::normalizedScope).toList();
     List<UpdateChannel> normalizedUpdates =
-        updates == null || updates.isEmpty()
+        updates == null
             ? base.updates()
-            : updates.stream().map(EnterpriseConfig::normalizedUpdate).toList();
+            : updates.stream()
+                .filter(update -> update != null)
+                .map(EnterpriseConfig::normalizedUpdate)
+                .toList();
     SystemSettings normalizedSystem =
         system == null
             ? base.system()

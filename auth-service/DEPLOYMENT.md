@@ -188,7 +188,17 @@ pnpm run package:desktop:win:x64:dir
 pnpm run package:desktop:win:x64
 ```
 
-未签名命令读取 `apps/desktop/.env.windows`（从 `apps/desktop/.env.windows.example` 复制），至少填写 `DSH_DESKTOP_APP_ID` 与 mandatory-update 配置；产物在 `apps/desktop/.desktop-build/targets/win-x64/unsigned-artifacts/`，不包含自动更新配置，也不需要 EV 或上传凭据。签名命令按 [`apps/desktop/windows-signing/README.md`](../apps/desktop/windows-signing/README.md) 准备证书、SignTool 与 Token。
+未签名命令读取 `apps/desktop/.env.windows`（从 `apps/desktop/.env.windows.example` 复制），至少填写 `DSH_DESKTOP_APP_ID` 与 mandatory-update 配置；产物在 `apps/desktop/.desktop-build/targets/win-x64/unsigned-artifacts/`，默认不包含自动更新配置，也不需要 EV 或上传凭据。签名命令按 [`apps/desktop/windows-signing/README.md`](../apps/desktop/windows-signing/README.md) 准备证书、SignTool 与 Token。
+
+客户端更新源接管理端 feed 时，依次执行：
+
+1. 在管理端「更新推送 → 桌面客户端安装包」上传对应通道、版本、平台的安装包。
+2. 在 `apps/desktop/.env.windows` 填入管理端页面显示的地址与通道，例如：
+   ```sh
+   DSH_DESKTOP_UPDATE_FEED_URL=http://localhost:8080/api/enterprise/updates/feed/win-x64/
+   DSH_DESKTOP_UPDATE_CHANNEL=stable
+   ```
+3. 重新执行 `pnpm run package:desktop:win:x64:unsigned --check` 与 `pnpm run package:desktop:win:x64:unsigned`。设置 `DSH_DESKTOP_UPDATE_FEED_URL` 后，未签名包也会写入 `app-update.yml` 并从该 feed 查询更新；不设置时保持无自动更新配置。管理端通道名必须与 `DSH_DESKTOP_UPDATE_CHANNEL` 一致，且 feed 中发布的版本号必须高于已安装客户端版本。
 
 Windows 客户端的回调与登出地址和 macOS 相同（`http://localhost:3090/auth/callback`、`http://localhost:3090/`），账号服务必须分别登记到 `DSH_OIDC_REDIRECT_URIS` 与 `DSH_OIDC_POST_LOGOUT_REDIRECT_URIS`；修改 `apps/desktop-private-auth/cordis.patch.yml` 后必须重新打包。
 

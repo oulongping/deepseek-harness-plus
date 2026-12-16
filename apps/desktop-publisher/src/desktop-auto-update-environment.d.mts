@@ -1,6 +1,18 @@
 /** Environment variable that selects the Desktop update deployment. */
 export const DESKTOP_AUTO_UPDATE_ENV: 'DSH_DESKTOP_AUTO_UPDATE_ENV'
 
+/** Environment variable that points packaged updates at an account-service generic feed. */
+export const DESKTOP_UPDATE_FEED_URL: 'DSH_DESKTOP_UPDATE_FEED_URL'
+
+/**
+ * Normalize an explicit generic feed base URL used by the account-service update source.
+ * @param env - Packaging or upload settings.
+ * @returns Normalized feed base URL ending with a slash, or undefined when unset.
+ */
+export function resolveDesktopUpdateFeedOverride(
+  env: NodeJS.ProcessEnv,
+): string | undefined
+
 /** Supported Desktop update deployment. */
 export type DesktopAutoUpdateEnvironment = 'test' | 'production'
 

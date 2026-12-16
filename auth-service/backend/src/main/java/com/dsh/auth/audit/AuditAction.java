@@ -24,6 +24,12 @@ public enum AuditAction {
   SESSIONS_REVOKED,
   /** Enterprise policy or organization settings updated. */
   ENTERPRISE_CONFIG_UPDATED,
+  /** One recorded update release was removed from update history. */
+  UPDATE_RELEASE_DELETED,
+  /** A desktop installer package was uploaded or replaced for a channel target. */
+  DESKTOP_UPDATE_PACKAGE_UPLOADED,
+  /** One uploaded desktop installer package was removed. */
+  DESKTOP_UPDATE_PACKAGE_DELETED,
   /** An offline client installation record was removed. */
   CLIENT_DEVICE_DELETED,
   /** Department created. */

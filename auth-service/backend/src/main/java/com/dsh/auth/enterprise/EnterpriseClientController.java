@@ -1,6 +1,7 @@
 package com.dsh.auth.enterprise;
 
 import com.dsh.auth.enterprise.EnterpriseDtos.ClientConfigResponse;
+import com.dsh.auth.enterprise.EnterpriseDtos.DesktopUpdatePackageContent;
 import com.dsh.auth.enterprise.EnterpriseDtos.HeartbeatRequest;
 import com.dsh.auth.enterprise.EnterpriseDtos.HeartbeatResponse;
 import com.dsh.auth.enterprise.EnterpriseDtos.LocalUsageRowRequest;
@@ -159,6 +160,42 @@ public class EnterpriseClientController {
   @GetMapping({"/plugin-artifacts/{id}", "/plugin-artifacts/{id}/package.tgz"})
   public ResponseEntity<byte[]> pluginArtifact(@PathVariable UUID id) {
     PluginArtifactContent artifact = enterprise.pluginArtifact(id, true);
+    return ResponseEntity.ok()
+        .contentType(MediaType.parseMediaType(artifact.contentType()))
+        .header(
+            HttpHeaders.CONTENT_DISPOSITION,
+            ContentDisposition.attachment().filename(artifact.filename()).build().toString())
+        .body(artifact.content());
+  }
+
+  /**
+   * Serves electron-updater metadata for one platform target and channel file. Public so the
+   * packaged desktop updater can query the feed without a browser session.
+   *
+   * @param target platform target such as {@code win-x64}
+   * @param file channel metadata filename such as {@code stable.yml}
+   * @return YAML feed document
+   */
+  @GetMapping("/updates/feed/{target}/{file}")
+  public ResponseEntity<String> desktopUpdateFeed(
+      @PathVariable String target, @PathVariable String file) {
+    String yaml = enterprise.desktopUpdateFeed(target, file);
+    return ResponseEntity.ok()
+        .contentType(MediaType.parseMediaType("text/yaml;charset=UTF-8"))
+        .header(HttpHeaders.CACHE_CONTROL, "no-store")
+        .body(yaml);
+  }
+
+  /**
+   * Serves one uploaded desktop installer for the packaged updater. Public like the feed metadata
+   * because electron-updater downloads the file without a bearer token.
+   *
+   * @param id installer UUID
+   * @return installer bytes
+   */
+  @GetMapping("/updates/packages/{id}/download")
+  public ResponseEntity<byte[]> desktopUpdatePackage(@PathVariable UUID id) {
+    DesktopUpdatePackageContent artifact = enterprise.desktopUpdatePackage(id);
     return ResponseEntity.ok()
         .contentType(MediaType.parseMediaType(artifact.contentType()))
         .header(

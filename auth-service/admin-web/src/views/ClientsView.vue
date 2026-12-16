@@ -93,6 +93,18 @@ function groupPayload(): PolicyGroup[] {
 
 const departments = computed(() => [...new Set(clients.value.map((client) => client.department).filter((value): value is string => value !== null && value !== ''))].sort())
 const versions = computed(() => [...new Set(clients.value.map((client) => client.version).filter((value): value is string => value !== null && value !== ''))].sort())
+const policyVersions = computed(() => {
+  const values = new Set<string>()
+  for (const channel of config.value?.updates ?? []) {
+    const version = channel.version.trim()
+    if (version !== '') values.add(version)
+  }
+  if (minVersion.value.trim() !== '') values.add(minVersion.value.trim())
+  for (const group of policyGroups.value) {
+    if (group.minVersion.trim() !== '') values.add(group.minVersion.trim())
+  }
+  return [...values].sort((left, right) => left.localeCompare(right, undefined, { numeric: true }))
+})
 
 const filtered = computed(() => {
   const needle = query.value.trim().toLowerCase()
@@ -548,7 +560,11 @@ onMounted(load)
         <div class="form-row">
           <label for="policy-min-version">最低版本</label>
           <div class="form-control">
-            <input id="policy-min-version" v-model="minVersion" class="input" placeholder="例如 0.2.3">
+            <select id="policy-min-version" v-model="minVersion" class="select">
+              <option value="">不限制</option>
+              <option v-for="version in policyVersions" :key="version" :value="version">{{ version }}</option>
+            </select>
+            <span class="field-hint">来自更新通道中已配置的版本</span>
           </div>
         </div>
         <div class="form-row">
@@ -628,7 +644,14 @@ onMounted(load)
                     aria-label="策略组部门"
                   >
                 </td>
-                <td><input v-model="group.minVersion" class="input input-sm" placeholder="继承全局" aria-label="策略组最低版本"></td>
+                <td>
+                  <select v-model="group.minVersion" class="select select-sm" aria-label="策略组最低版本">
+                    <option value="">继承全局</option>
+                    <option v-for="version in policyVersions" :key="version" :value="version">
+                      {{ version }}
+                    </option>
+                  </select>
+                </td>
                 <td>
                   <select v-model="group.updateChannel" class="select select-sm" aria-label="策略组更新通道">
                     <option value="">继承全局</option>

@@ -4,6 +4,7 @@ import com.dsh.auth.audit.AuditAction;
 import com.dsh.auth.audit.AuditOutcome;
 import com.dsh.auth.audit.AuditService;
 import com.dsh.auth.enterprise.EnterpriseDtos.ClientsResponse;
+import com.dsh.auth.enterprise.EnterpriseDtos.DesktopUpdatePackageRow;
 import com.dsh.auth.enterprise.EnterpriseDtos.IdentitySettings;
 import com.dsh.auth.enterprise.EnterpriseDtos.OrgNameRequest;
 import com.dsh.auth.enterprise.EnterpriseDtos.OrgResponse;
@@ -573,6 +574,71 @@ public class EnterpriseAdminController {
   public UpdateReleaseRow rollbackUpdate(
       JwtAuthenticationToken authentication, @PathVariable UUID id) {
     return enterprise.rollbackUpdate(Actor.from(authentication).name(), id);
+  }
+
+  /**
+   * Deletes one recorded release from update history.
+   *
+   * @param authentication validated bearer token
+   * @param id recorded release UUID
+   */
+  @DeleteMapping("/updates/{id}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void deleteUpdate(JwtAuthenticationToken authentication, @PathVariable UUID id) {
+    enterprise.deleteUpdateRelease(Actor.from(authentication).name(), id);
+  }
+
+  /**
+   * Lists uploaded desktop installer packages newest first.
+   *
+   * @return uploaded installer rows
+   */
+  @GetMapping("/updates/packages")
+  public List<DesktopUpdatePackageRow> desktopUpdatePackages() {
+    return enterprise.desktopUpdatePackages();
+  }
+
+  /**
+   * Uploads or replaces one desktop installer for a channel, version, and platform target.
+   *
+   * @param authentication validated bearer token
+   * @param file installer binary
+   * @param channel update channel
+   * @param version release version
+   * @param target platform target such as {@code win-x64}
+   * @return the stored installer row
+   * @throws IOException when the uploaded package cannot be read
+   */
+  @PostMapping(value = "/updates/packages", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+  @ResponseStatus(HttpStatus.CREATED)
+  public DesktopUpdatePackageRow uploadDesktopUpdatePackage(
+      JwtAuthenticationToken authentication,
+      @RequestParam("file") MultipartFile file,
+      @RequestParam String channel,
+      @RequestParam String version,
+      @RequestParam String target)
+      throws IOException {
+    return enterprise.uploadDesktopUpdatePackage(
+        Actor.from(authentication).name(),
+        channel,
+        version,
+        target,
+        file.getOriginalFilename(),
+        file.getContentType(),
+        file.getBytes());
+  }
+
+  /**
+   * Deletes one uploaded desktop installer.
+   *
+   * @param authentication validated bearer token
+   * @param id installer UUID
+   */
+  @DeleteMapping("/updates/packages/{id}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void deleteDesktopUpdatePackage(
+      JwtAuthenticationToken authentication, @PathVariable UUID id) {
+    enterprise.deleteDesktopUpdatePackage(Actor.from(authentication).name(), id);
   }
 
   /**

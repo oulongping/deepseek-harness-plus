@@ -16,6 +16,9 @@ const ACTION_LABELS: Record<string, string> = {
   USER_DELETED: '删除用户',
   SESSIONS_REVOKED: '撤销会话',
   ENTERPRISE_CONFIG_UPDATED: '企业配置变更',
+  UPDATE_RELEASE_DELETED: '删除更新版本',
+  DESKTOP_UPDATE_PACKAGE_UPLOADED: '上传客户端安装包',
+  DESKTOP_UPDATE_PACKAGE_DELETED: '删除客户端安装包',
   CLIENT_DEVICE_DELETED: '清理客户端记录',
   ORG_DEPARTMENT_CREATED: '新建部门',
   ORG_DEPARTMENT_UPDATED: '重命名部门',
@@ -99,6 +102,8 @@ function actionTone(action: string): string {
     action === 'USER_DISABLED' ||
     action === 'USER_ENABLED' ||
     action === 'USER_DELETED' ||
+    action === 'UPDATE_RELEASE_DELETED' ||
+    action === 'DESKTOP_UPDATE_PACKAGE_DELETED' ||
     action === 'PASSWORD_RESET' ||
     action === 'SESSIONS_REVOKED' ||
     action === 'QUOTA_UPDATED'

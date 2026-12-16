@@ -21,6 +21,8 @@ import com.dsh.auth.enterprise.EnterpriseDtos.ClientsResponse;
 import com.dsh.auth.enterprise.EnterpriseDtos.DeviceCleanupResponse;
 import com.dsh.auth.enterprise.EnterpriseDtos.DailyUsage;
 import com.dsh.auth.enterprise.EnterpriseDtos.DepartmentUsage;
+import com.dsh.auth.enterprise.EnterpriseDtos.DesktopUpdatePackageContent;
+import com.dsh.auth.enterprise.EnterpriseDtos.DesktopUpdatePackageRow;
 import com.dsh.auth.enterprise.EnterpriseDtos.HeartbeatRequest;
 import com.dsh.auth.enterprise.EnterpriseDtos.HeartbeatResponse;
 import com.dsh.auth.enterprise.EnterpriseDtos.IdentitySettings;
@@ -122,6 +124,11 @@ public class EnterpriseService {
   private static final BigDecimal MILLION_TOKENS = new BigDecimal(1_000_000);
   /** Largest plugin package a client may submit. */
   private static final int MAX_PLUGIN_ARTIFACT_BYTES = 20 * 1024 * 1024;
+  /** Largest desktop installer accepted from the admin console. */
+  private static final long MAX_DESKTOP_INSTALLER_BYTES = 512L * 1024 * 1024;
+  /** Desktop platform targets supported by the packaged updater feed. */
+  private static final Set<String> DESKTOP_UPDATE_TARGETS =
+      Set.of("win-x64", "mac-arm64", "mac-x64", "linux-x64");
   /** npm package-name grammar accepted for client submissions. */
   private static final Pattern PLUGIN_NAME_PATTERN =
       Pattern.compile("^(?:@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*$");
@@ -150,6 +157,7 @@ public class EnterpriseService {
   private final OrgDepartmentRepository orgDepartments;
   private final OrgTeamRepository orgTeams;
   private final UpdateReleaseRepository releases;
+  private final DesktopUpdatePackageRepository desktopPackages;
   private final ProviderCredentialRepository providerCredentials;
   private final UsageDailyRepository usage;
   private final CustomModelUsageRepository localUsage;
@@ -173,6 +181,7 @@ public class EnterpriseService {
    * @param orgDepartments department registry
    * @param orgTeams team registry
    * @param releases published update release history
+   * @param desktopPackages uploaded desktop installer persistence
    * @param providerCredentials upstream provider credentials
    * @param usage usage persistence
    * @param localUsage client-recorded local usage persistence
@@ -194,6 +203,7 @@ public class EnterpriseService {
       OrgDepartmentRepository orgDepartments,
       OrgTeamRepository orgTeams,
       UpdateReleaseRepository releases,
+      DesktopUpdatePackageRepository desktopPackages,
       ProviderCredentialRepository providerCredentials,
       UsageDailyRepository usage,
       CustomModelUsageRepository localUsage,
@@ -213,6 +223,7 @@ public class EnterpriseService {
     this.orgDepartments = orgDepartments;
     this.orgTeams = orgTeams;
     this.releases = releases;
+    this.desktopPackages = desktopPackages;
     this.providerCredentials = providerCredentials;
     this.usage = usage;
     this.localUsage = localUsage;
@@ -890,6 +901,341 @@ public class EnterpriseService {
             notes));
   }
 
+  /**
+   * Deletes one recorded release from update history without changing channel configuration.
+   *
+   * @param actor administrator performing the change
+   * @param releaseId recorded release UUID
+   */
+  @Transactional
+  public void deleteUpdateRelease(String actor, UUID releaseId) {
+    UpdateRelease release =
+        releases
+            .findById(releaseId)
+            .orElseThrow(
+                () ->
+                    new ApiException(
+                        HttpStatus.NOT_FOUND, "UPDATE_RELEASE_NOT_FOUND", "更新记录不存在"));
+    releases.delete(release);
+    audit.record(
+        actor,
+        AuditAction.UPDATE_RELEASE_DELETED,
+        "UPDATE",
+        releaseId.toString(),
+        AuditOutcome.SUCCESS,
+        "channel=" + release.getChannel() + ", version=" + release.getVersion());
+  }
+
+  /**
+   * Lists every uploaded desktop installer newest first.
+   *
+   * @return installer rows shown in the admin console
+   */
+  @Transactional(readOnly = true)
+  public List<DesktopUpdatePackageRow> desktopUpdatePackages() {
+    return desktopPackages.findAllByOrderByUploadedAtDesc().stream()
+        .map(EnterpriseService::desktopPackageRow)
+        .toList();
+  }
+
+  /**
+   * Stores or replaces one desktop installer for its channel, version, and platform target.
+   *
+   * @param actor administrator uploading the installer
+   * @param channel update channel
+   * @param version release version
+   * @param target platform target such as {@code win-x64}
+   * @param filename uploaded filename
+   * @param contentType uploaded media type
+   * @param content installer bytes
+   * @return the stored installer row
+   */
+  @Transactional
+  public DesktopUpdatePackageRow uploadDesktopUpdatePackage(
+      String actor,
+      String channel,
+      String version,
+      String target,
+      String filename,
+      String contentType,
+      byte[] content) {
+    String normalizedChannel = blankTo(channel, "stable");
+    String normalizedVersion = version == null ? "" : version.trim();
+    if (normalizedVersion.isEmpty()) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_UPDATE_VERSION", "版本号不能为空");
+    }
+    String normalizedTarget = target == null ? "" : target.trim();
+    if (!DESKTOP_UPDATE_TARGETS.contains(normalizedTarget)) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_UPDATE_TARGET", "不支持的平台目标");
+    }
+    if (content == null || content.length == 0) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "UPDATE_PACKAGE_EMPTY", "安装包为空");
+    }
+    if (content.length > MAX_DESKTOP_INSTALLER_BYTES) {
+      throw new ApiException(
+          HttpStatus.PAYLOAD_TOO_LARGE, "UPDATE_PACKAGE_TOO_LARGE", "安装包超过 512 MB");
+    }
+    String storedFilename = safeInstallerFilename(filename, normalizedTarget);
+    String storedType = blankTo(contentType, "application/octet-stream");
+    desktopPackages
+        .findByChannelIgnoreCaseAndVersionAndTarget(
+            normalizedChannel, normalizedVersion, normalizedTarget)
+        .ifPresent(
+            existing -> {
+              removeStoredInstaller(existing);
+              desktopPackages.delete(existing);
+              desktopPackages.flush();
+            });
+    DesktopUpdatePackage pkg = new DesktopUpdatePackage();
+    pkg.setChannel(normalizedChannel);
+    pkg.setVersion(normalizedVersion);
+    pkg.setTarget(normalizedTarget);
+    pkg.setFilename(storedFilename);
+    pkg.setContentType(storedType);
+    pkg.setSize(content.length);
+    pkg.setSha512(sha512Base64(content));
+    pkg.setUploadedBy(actor);
+    pkg.setUploadedAt(Instant.now());
+    if (storage == null) {
+      pkg.setContent(Base64.getEncoder().encodeToString(content));
+    } else {
+      String objectKey =
+          "desktop-updates/" + UUID.randomUUID() + "/" + storedFilename;
+      try {
+        storage.put(objectKey, content, storedType);
+      } catch (PluginArtifactStorageException failure) {
+        LOG.warn("desktop update package: storing {} in MinIO failed", objectKey, failure);
+        throw new ApiException(
+            HttpStatus.BAD_GATEWAY, "UPDATE_STORAGE_UNAVAILABLE", "安装包存储不可用");
+      }
+      pkg.setObjectKey(objectKey);
+    }
+    desktopPackages.save(pkg);
+    audit.record(
+        actor,
+        AuditAction.DESKTOP_UPDATE_PACKAGE_UPLOADED,
+        "UPDATE_PACKAGE",
+        pkg.getId().toString(),
+        AuditOutcome.SUCCESS,
+        "channel="
+            + normalizedChannel
+            + ", version="
+            + normalizedVersion
+            + ", target="
+            + normalizedTarget
+            + ", bytes="
+            + content.length);
+    return desktopPackageRow(pkg);
+  }
+
+  /**
+   * Deletes one uploaded desktop installer and its stored object.
+   *
+   * @param actor administrator performing the deletion
+   * @param id installer UUID
+   */
+  @Transactional
+  public void deleteDesktopUpdatePackage(String actor, UUID id) {
+    DesktopUpdatePackage pkg =
+        desktopPackages
+            .findById(id)
+            .orElseThrow(
+                () ->
+                    new ApiException(
+                        HttpStatus.NOT_FOUND, "UPDATE_PACKAGE_NOT_FOUND", "安装包不存在"));
+    removeStoredInstaller(pkg);
+    desktopPackages.delete(pkg);
+    audit.record(
+        actor,
+        AuditAction.DESKTOP_UPDATE_PACKAGE_DELETED,
+        "UPDATE_PACKAGE",
+        id.toString(),
+        AuditOutcome.SUCCESS,
+        "channel=" + pkg.getChannel() + ", version=" + pkg.getVersion() + ", target=" + pkg.getTarget());
+  }
+
+  /**
+   * Reads one uploaded desktop installer for download.
+   *
+   * @param id installer UUID
+   * @return installer bytes and download metadata
+   */
+  @Transactional(readOnly = true)
+  public DesktopUpdatePackageContent desktopUpdatePackage(UUID id) {
+    DesktopUpdatePackage pkg =
+        desktopPackages
+            .findById(id)
+            .orElseThrow(
+                () ->
+                    new ApiException(
+                        HttpStatus.NOT_FOUND, "UPDATE_PACKAGE_NOT_FOUND", "安装包不存在"));
+    byte[] content;
+    if (pkg.getObjectKey() != null) {
+      if (storage == null) {
+        throw new ApiException(
+            HttpStatus.SERVICE_UNAVAILABLE, "UPDATE_STORAGE_UNAVAILABLE", "安装包存储不可用");
+      }
+      try {
+        content = storage.get(pkg.getObjectKey());
+      } catch (PluginArtifactStorageException failure) {
+        LOG.warn("desktop update package: reading {} from MinIO failed", pkg.getObjectKey(), failure);
+        throw new ApiException(
+            HttpStatus.BAD_GATEWAY, "UPDATE_STORAGE_UNAVAILABLE", "安装包存储不可用");
+      }
+    } else if (pkg.getContent() != null) {
+      content = Base64.getDecoder().decode(pkg.getContent());
+    } else {
+      throw new ApiException(
+          HttpStatus.NOT_FOUND, "UPDATE_PACKAGE_NOT_FOUND", "安装包不存在");
+    }
+    return new DesktopUpdatePackageContent(pkg.getFilename(), pkg.getContentType(), content);
+  }
+
+  /**
+   * Builds the electron-updater generic feed metadata for one target and channel file.
+   *
+   * @param target platform target such as {@code win-x64}
+   * @param filename requested metadata filename such as {@code stable.yml}
+   * @return YAML feed document
+   */
+  @Transactional(readOnly = true)
+  public String desktopUpdateFeed(String target, String filename) {
+    String normalizedTarget = target == null ? "" : target.trim();
+    if (!DESKTOP_UPDATE_TARGETS.contains(normalizedTarget)) {
+      throw new ApiException(HttpStatus.NOT_FOUND, "UPDATE_FEED_NOT_FOUND", "更新源不存在");
+    }
+    String channel = channelFromFeedFilename(filename);
+    DesktopUpdatePackage pkg =
+        configuredDesktopPackage(channel, normalizedTarget)
+            .or(
+                () ->
+                    desktopPackages.findFirstByChannelIgnoreCaseAndTargetOrderByUploadedAtDesc(
+                        channel, normalizedTarget))
+            .orElseThrow(
+                () ->
+                    new ApiException(
+                        HttpStatus.NOT_FOUND, "UPDATE_FEED_NOT_FOUND", "该通道尚未上传安装包"));
+    String notes = "";
+    for (UpdateChannel update : config().updates()) {
+      if (update.channel().equalsIgnoreCase(channel)) {
+        if (update.notes() != null && !update.notes().isBlank()) {
+          notes = update.notes();
+        } else if (update.releaseNotes() != null && !update.releaseNotes().isEmpty()) {
+          notes = String.join("\n", update.releaseNotes());
+        }
+        break;
+      }
+    }
+    String downloadPath = "/api/enterprise/updates/packages/" + pkg.getId() + "/download";
+    StringBuilder yaml = new StringBuilder();
+    yaml.append("version: ").append(yamlString(pkg.getVersion())).append('\n');
+    yaml.append("files:\n");
+    yaml.append("  - url: ").append(yamlString(downloadPath)).append('\n');
+    yaml.append("    sha512: ").append(yamlString(pkg.getSha512())).append('\n');
+    yaml.append("    size: ").append(pkg.getSize()).append('\n');
+    yaml.append("path: ").append(yamlString(downloadPath)).append('\n');
+    yaml.append("sha512: ").append(yamlString(pkg.getSha512())).append('\n');
+    yaml.append("releaseDate: ").append(yamlString(pkg.getUploadedAt().toString())).append('\n');
+    if (!notes.isBlank()) {
+      yaml.append("releaseNotes: ").append(yamlString(notes)).append('\n');
+    }
+    return yaml.toString();
+  }
+
+  private java.util.Optional<DesktopUpdatePackage> configuredDesktopPackage(
+      String channel, String target) {
+    for (UpdateChannel update : config().updates()) {
+      if (update.channel().equalsIgnoreCase(channel)
+          && update.version() != null
+          && !update.version().isBlank()) {
+        return desktopPackages.findByChannelIgnoreCaseAndVersionAndTarget(
+            update.channel(), update.version().trim(), target);
+      }
+    }
+    return java.util.Optional.empty();
+  }
+
+  private void removeStoredInstaller(DesktopUpdatePackage pkg) {
+    if (pkg.getObjectKey() == null || storage == null) {
+      return;
+    }
+    try {
+      storage.delete(pkg.getObjectKey());
+    } catch (PluginArtifactStorageException failure) {
+      LOG.warn("desktop update package: removing {} from MinIO failed", pkg.getObjectKey(), failure);
+    }
+  }
+
+  private static DesktopUpdatePackageRow desktopPackageRow(DesktopUpdatePackage pkg) {
+    return new DesktopUpdatePackageRow(
+        pkg.getId(),
+        pkg.getChannel(),
+        pkg.getVersion(),
+        pkg.getTarget(),
+        pkg.getFilename(),
+        pkg.getSize(),
+        pkg.getSha512(),
+        pkg.getUploadedBy(),
+        pkg.getUploadedAt(),
+        "/api/enterprise/updates/packages/" + pkg.getId() + "/download");
+  }
+
+  private static String safeInstallerFilename(String filename, String target) {
+    String value = filename == null ? "" : filename.replace('\\', '/');
+    int slash = value.lastIndexOf('/');
+    if (slash >= 0) {
+      value = value.substring(slash + 1);
+    }
+    value = value.trim();
+    if (value.isEmpty()) {
+      return "dsh-" + target + ".bin";
+    }
+    return value.length() > 255 ? value.substring(value.length() - 255) : value;
+  }
+
+  private static String channelFromFeedFilename(String filename) {
+    String name = filename == null ? "" : filename.trim();
+    if (name.endsWith(".yml")) {
+      name = name.substring(0, name.length() - 4);
+    } else if (name.endsWith(".yaml")) {
+      name = name.substring(0, name.length() - 5);
+    }
+    name = name.replaceFirst("-(?:mac|linux)(?:-[a-z0-9_]+)?$", "");
+    if (name.isBlank() || name.equalsIgnoreCase("latest")) {
+      return "stable";
+    }
+    return name;
+  }
+
+  private static String sha512Base64(byte[] content) {
+    try {
+      return Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-512").digest(content));
+    } catch (NoSuchAlgorithmException failure) {
+      throw new IllegalStateException("SHA-512 is provided by every Java platform", failure);
+    }
+  }
+
+  private static String yamlString(String value) {
+    String text = value == null ? "" : value;
+    StringBuilder escaped = new StringBuilder("\"");
+    for (int index = 0; index < text.length(); index++) {
+      char ch = text.charAt(index);
+      switch (ch) {
+        case '\\' -> escaped.append("\\\\");
+        case '"' -> escaped.append("\\\"");
+        case '\n' -> escaped.append("\\n");
+        case '\r' -> escaped.append("\\r");
+        case '\t' -> escaped.append("\\t");
+        default -> {
+          if (ch >= 0x20) {
+            escaped.append(ch);
+          }
+        }
+      }
+    }
+    return escaped.append('"').toString();
+  }
+
   private static UpdateChannel publishable(UpdateChannel request) {
     String version = request.version() == null ? "" : request.version().trim();
     if (version.isEmpty()) {
@@ -1518,7 +1864,11 @@ public class EnterpriseService {
     return policy.updates().stream()
         .filter(row -> row.channel().equalsIgnoreCase(effective.updateChannel()))
         .findFirst()
-        .orElse(policy.updates().get(0));
+        .or(() -> policy.updates().stream().findFirst())
+        .orElseGet(
+            () ->
+                new UpdateChannel(
+                    effective.updateChannel(), "", 100, false, false, null, null, "", List.of()));
   }
 
   private static PolicyGroup policyGroupFor(EnterpriseConfig policy, String department) {
