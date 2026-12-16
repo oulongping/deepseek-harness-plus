@@ -231,6 +231,7 @@ onBeforeUnmount(() => {
           />
         </label>
         <button type="button" class="btn" :disabled="loading" @click="load">
+          <svg class="i"><use href="#i-refresh" /></svg>
           {{ loading ? '查询中…' : '刷新' }}
         </button>
         <button type="button" class="btn btn-primary" :disabled="exporting || !ledger?.rows.length" @click="exportCsv">
@@ -267,49 +268,37 @@ onBeforeUnmount(() => {
         <span class="small muted period-note">按 UTC 自然月统计</span>
       </div>
 
-      <div class="stat-grid cols-4">
-        <article class="stat">
-          <div class="stat-head">
-            <span class="stat-label">Token 总量</span>
-            <span class="stat-icon">
-              <svg viewBox="0 0 24 24"><use href="#i-sparkles" /></svg>
-            </span>
+      <div class="metrics">
+        <article class="metric">
+          <div class="metric-label">
+            <span class="metric-icon brand"><svg class="i"><use href="#i-sparkles" /></svg></span>Token 总量
           </div>
-          <div class="stat-value" :title="exactNumber(totals.tokens)">{{ tokens(totals.tokens) }}</div>
-          <div class="stat-foot">输入 {{ tokens(totals.input) }} · 输出 {{ tokens(totals.output) }}</div>
+          <div class="metric-value" :title="exactNumber(totals.tokens)">{{ tokens(totals.tokens) }}</div>
+          <div class="metric-foot">输入 {{ tokens(totals.input) }} · 输出 {{ tokens(totals.output) }}</div>
         </article>
 
-        <article class="stat">
-          <div class="stat-head">
-            <span class="stat-label">模型成本</span>
-            <span class="stat-icon ok">
-              <svg viewBox="0 0 24 24"><use href="#i-wallet" /></svg>
-            </span>
+        <article class="metric">
+          <div class="metric-label">
+            <span class="metric-icon ok"><svg class="i"><use href="#i-wallet" /></svg></span>模型成本
           </div>
-          <div class="stat-value">{{ cost(totals.cost) }}</div>
-          <div class="stat-foot">按模型配置单价与上报用量计算</div>
+          <div class="metric-value">{{ cost(totals.cost) }}</div>
+          <div class="metric-foot">按模型配置单价与上报用量计算</div>
         </article>
 
-        <article class="stat">
-          <div class="stat-head">
-            <span class="stat-label">请求数</span>
-            <span class="stat-icon info">
-              <svg viewBox="0 0 24 24"><use href="#i-chart" /></svg>
-            </span>
+        <article class="metric">
+          <div class="metric-label">
+            <span class="metric-icon info"><svg class="i"><use href="#i-chart" /></svg></span>请求数
           </div>
-          <div class="stat-value">{{ tokens(totals.requests) }}</div>
-          <div class="stat-foot">{{ days.length }} 天有模型调用</div>
+          <div class="metric-value">{{ tokens(totals.requests) }}</div>
+          <div class="metric-foot">{{ days.length }} 天有模型调用</div>
         </article>
 
-        <article class="stat">
-          <div class="stat-head">
-            <span class="stat-label">使用成员</span>
-            <span class="stat-icon">
-              <svg viewBox="0 0 24 24"><use href="#i-users" /></svg>
-            </span>
+        <article class="metric">
+          <div class="metric-label">
+            <span class="metric-icon"><svg class="i"><use href="#i-users" /></svg></span>使用成员
           </div>
-          <div class="stat-value">{{ totals.members }}<span class="stat-unit">人</span></div>
-          <div class="stat-foot">{{ modelOptions.length }} 个模型产生用量</div>
+          <div class="metric-value">{{ totals.members }}<small>人</small></div>
+          <div class="metric-foot">{{ modelOptions.length }} 个模型产生用量</div>
         </article>
       </div>
 
@@ -319,11 +308,11 @@ onBeforeUnmount(() => {
             <div class="card-title">每日用量</div>
             <div class="card-sub">{{ monthLabel }} · 按日汇总全部成员</div>
           </div>
-          <div class="tabs" role="group" aria-label="趋势指标">
-            <button type="button" class="tab" :class="{ active: metric === 'tokens' }" @click="metric = 'tokens'">
+          <div class="seg" role="group" aria-label="趋势指标">
+            <button type="button" :class="{ active: metric === 'tokens' }" @click="metric = 'tokens'">
               Token
             </button>
-            <button type="button" class="tab" :class="{ active: metric === 'cost' }" @click="metric = 'cost'">
+            <button type="button" :class="{ active: metric === 'cost' }" @click="metric = 'cost'">
               成本
             </button>
           </div>
@@ -361,20 +350,23 @@ onBeforeUnmount(() => {
           </div>
         </header>
 
-        <div class="filter-bar">
-          <input
-            v-model="search"
-            class="input search"
-            type="search"
-            placeholder="搜索成员或模型"
-            aria-label="搜索流水"
-          />
+        <div class="toolbar">
+          <div class="field-search">
+            <svg class="i"><use href="#i-search" /></svg>
+            <input
+              v-model="search"
+              class="input"
+              type="search"
+              placeholder="搜索成员或模型"
+              aria-label="搜索流水"
+            />
+          </div>
           <select v-model="modelFilter" class="select" aria-label="按模型筛选">
             <option value="all">全部模型</option>
             <option v-for="model in modelOptions" :key="model" :value="model">{{ model }}</option>
           </select>
           <button v-if="hasFilters" type="button" class="btn btn-sm" @click="clearFilters">清除筛选</button>
-          <span class="filter-count">{{ filteredRows.length }} 条</span>
+          <span class="filter-count spacer tiny muted">{{ filteredRows.length }} 条</span>
         </div>
 
         <div class="table-wrap">

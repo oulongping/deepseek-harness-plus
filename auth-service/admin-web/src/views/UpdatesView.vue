@@ -35,6 +35,7 @@ const clients = ref<ClientRow[]>([])
 const history = ref<UpdateReleaseRow[]>([])
 const rollout = ref<UpdateRollout | null>(null)
 const loading = ref(false)
+const activeTab = ref<'channels' | 'installers' | 'history'>('channels')
 const saving = ref(false)
 const publishing = ref('')
 const rollingBack = ref('')
@@ -53,8 +54,12 @@ const uploadFile = ref<File | null>(null)
 const uploading = ref(false)
 const deletingPackage = ref('')
 const fileInput = ref<HTMLInputElement | null>(null)
+const dragActive = ref(false)
 
 const PACKAGE_TARGETS = ['win-x64', 'mac-arm64', 'mac-x64', 'linux-x64']
+const PACKAGE_ACCEPT = '.exe,.msi,.dmg,.zip,.pkg,.AppImage,.deb,.rpm'
+
+let dragDepth = 0
 
 function formatBytes(size: number): string {
   if (size < 1024) return `${size} B`
@@ -63,9 +68,54 @@ function formatBytes(size: number): string {
   return `${(size / 1024 / 1024 / 1024).toFixed(2)} GB`
 }
 
+function openFilePicker(): void {
+  if (uploading.value) return
+  fileInput.value?.click()
+}
+
+function acceptFile(files: File[]): void {
+  const file = files[0]
+  if (file === undefined) {
+    error.value = '没有读取到文件，请重新选择安装包'
+    return
+  }
+  // Browsers surface a dropped directory as a zero-byte entry.
+  if (file.size === 0) {
+    error.value = '无法读取该文件，请选择安装包文件而不是文件夹'
+    return
+  }
+  uploadFile.value = file
+  error.value = ''
+}
+
 function onFileChange(event: Event): void {
   const input = event.target as HTMLInputElement
-  uploadFile.value = input.files?.[0] ?? null
+  const picked = Array.from(input.files ?? [])
+  // Closing the picker without choosing keeps the current selection.
+  if (picked.length === 0) return
+  acceptFile(picked)
+}
+
+function onDragEnter(): void {
+  if (uploading.value) return
+  dragDepth += 1
+  dragActive.value = true
+}
+
+function onDragOver(event: DragEvent): void {
+  if (event.dataTransfer) event.dataTransfer.dropEffect = uploading.value ? 'none' : 'copy'
+}
+
+function onDragLeave(): void {
+  dragDepth = Math.max(0, dragDepth - 1)
+  if (dragDepth === 0) dragActive.value = false
+}
+
+function onDrop(event: DragEvent): void {
+  dragDepth = 0
+  dragActive.value = false
+  if (uploading.value) return
+  acceptFile(Array.from(event.dataTransfer?.files ?? []))
 }
 
 async function uploadPackage(): Promise<void> {
@@ -402,7 +452,14 @@ onMounted(load)
         <p class="page-sub">发布版本、灰度比例与强制更新截止时间；客户端按“客户端策略”中的通道读取版本，并据设备 ID 判定是否进入灰度。</p>
       </div>
       <div class="page-actions">
-        <button type="button" class="btn" @click="scrollToHistory">更新包历史</button>
+        <button type="button" class="btn" @click="activeTab = 'installers'">
+          <svg class="i"><use href="#i-upload" /></svg>
+          安装包
+        </button>
+        <button type="button" class="btn btn-primary" @click="activeTab = 'channels'; addChannel()">
+          <svg class="i"><use href="#i-plus" /></svg>
+          新增通道
+        </button>
       </div>
     </div>
 
@@ -413,21 +470,51 @@ onMounted(load)
     </div>
 
     <template v-else>
-      <div class="stat-grid cols-3">
-        <article v-for="card in channelCards" :key="card.channel" class="stat">
-          <div class="stat-head">
-            <span class="stat-label mono">{{ card.channel }}</span>
+      <article class="card">
+        <div class="tabs" role="tablist" aria-label="更新推送">
+          <button
+            type="button"
+            class="tab"
+            :class="{ active: activeTab === 'channels' }"
+            @click="activeTab = 'channels'"
+          >更新通道</button>
+          <button
+            type="button"
+            class="tab"
+            :class="{ active: activeTab === 'installers' }"
+            @click="activeTab = 'installers'"
+          >安装包 <span class="count">{{ packages.length }}</span></button>
+          <button
+            type="button"
+            class="tab"
+            :class="{ active: activeTab === 'history' }"
+            @click="activeTab = 'history'"
+          >发布历史 <span class="count">{{ history.length }}</span></button>
+        </div>
+      </article>
+
+      <template v-if="activeTab === 'channels'">
+      <div class="channel-grid">
+        <article v-for="card in channelCards" :key="card.channel" class="channel-card">
+          <div class="channel-head">
+            <span class="channel-name">
+              <span class="dot" :class="channelStatus(card).tone === 'badge-ok' ? 'ok' : channelStatus(card).tone === 'badge-warn' ? 'warn' : ''" />
+              {{ card.channel }}
+            </span>
             <span class="badge" :class="channelStatus(card).tone">{{ channelStatus(card).label }}</span>
           </div>
-          <div class="stat-value mono channel-version">{{ card.version || '—' }}</div>
-          <div class="stat-foot">
-            已安装 {{ card.installed }} / {{ clients.length }} 台 · {{ card.percent }}%
-            <span v-if="pendingClients > 0"> · {{ pendingClients }} 台待更新</span>
+          <div class="channel-ver mono">{{ card.version || '—' }}</div>
+          <div class="channel-meta">
+            <span>已安装 {{ card.installed }} / {{ clients.length }} 台</span>
+            <span class="num">{{ card.percent }}%</span>
           </div>
-          <div class="progress"><span :style="{ width: `${card.percent}%` }" /></div>
-          <div class="row-between">
-            <span class="muted tiny num">{{ card.installed }} / {{ clients.length }} 台</span>
-            <button type="button" class="btn-link" @click="scrollToChannels">详情</button>
+          <div class="progress" :class="card.percent >= 100 ? 'ok' : card.percent > 0 ? 'warn' : ''">
+            <span :style="{ width: `${card.percent}%` }" />
+          </div>
+          <div class="channel-actions">
+            <span class="tiny muted num">{{ card.installed }} / {{ clients.length }} 台</span>
+            <span v-if="pendingClients > 0" class="tiny warn-text">{{ pendingClients }} 台待更新</span>
+            <button type="button" class="btn btn-sm btn-ghost" @click="scrollToChannels">编辑</button>
           </div>
         </article>
       </div>
@@ -596,7 +683,9 @@ onMounted(load)
           </div>
         </div>
       </article>
+      </template>
 
+      <template v-if="activeTab === 'installers'">
       <article id="update-packages" class="card">
         <header class="card-head">
           <div>
@@ -625,16 +714,51 @@ onMounted(load)
                 <option v-for="target in PACKAGE_TARGETS" :key="target" :value="target">{{ target }}</option>
               </select>
             </label>
-            <label class="field package-file-field">
-              <span class="field-label">安装包文件</span>
-              <input ref="fileInput" type="file" class="input input-sm" aria-label="安装包文件" @change="onFileChange">
-            </label>
-            <button type="button" class="btn btn-sm btn-primary package-upload-btn" :disabled="uploading" @click="uploadPackage">
+          </div>
+          <input
+            ref="fileInput"
+            class="upload-input"
+            type="file"
+            :accept="PACKAGE_ACCEPT"
+            tabindex="-1"
+            aria-hidden="true"
+            @change="onFileChange"
+          >
+          <div
+            class="upload-drop"
+            :class="{ 'is-drag': dragActive, 'has-file': uploadFile !== null, 'is-busy': uploading }"
+            role="button"
+            tabindex="0"
+            :aria-disabled="uploading"
+            :aria-label="uploadFile === null ? '选择或拖动安装包文件' : `已选择 ${uploadFile.name}，点击或拖入新文件可替换`"
+            @click="openFilePicker"
+            @keydown.enter.prevent="openFilePicker"
+            @keydown.space.prevent="openFilePicker"
+            @dragenter.prevent="onDragEnter"
+            @dragover.prevent="onDragOver"
+            @dragleave.prevent="onDragLeave"
+            @drop.prevent="onDrop"
+          >
+            <span class="upload-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M12 16.5V4M7.5 8.5L12 4l4.5 4.5M5 20h14" /></svg>
+            </span>
+            <template v-if="uploadFile === null">
+              <span class="upload-title">{{ dragActive ? '松开即可选择这个文件' : '点击选择安装包，或拖到这里' }}</span>
+              <span class="upload-hint">支持 .exe / .msi / .dmg / .zip / .AppImage，单文件上限 512 MB</span>
+            </template>
+            <template v-else>
+              <span class="upload-title upload-filename">{{ uploadFile.name }}</span>
+              <span class="upload-hint">{{ formatBytes(uploadFile.size) }} · 点击或拖入其他文件可替换</span>
+            </template>
+          </div>
+          <div class="upload-foot">
+            <button type="button" class="btn btn-sm btn-primary" :disabled="uploading" @click="uploadPackage">
               {{ uploading ? '上传中…' : '上传安装包' }}
             </button>
+            <span class="field-hint">相同「通道 / 版本 / 平台」的安装包会被覆盖。</span>
           </div>
           <p class="field-hint">
-            Windows 使用 x64 安装包；macOS 自动更新需要 zip 安装包；Linux 使用 AppImage。通道元数据地址：
+            macOS 自动更新需要 zip 安装包。通道元数据地址：
             <code class="mono">{{ feedUrl(uploadTarget, uploadChannel) }}</code>；Desktop 打包时设置
             <code class="mono">DSH_DESKTOP_UPDATE_FEED_URL={{ feedBaseUrl(uploadTarget) }}</code> 与
             <code class="mono">DSH_DESKTOP_UPDATE_CHANNEL={{ uploadChannel }}</code>
@@ -684,7 +808,9 @@ onMounted(load)
           </div>
         </div>
       </article>
+      </template>
 
+      <template v-if="activeTab === 'history'">
       <article id="update-history" class="card">
         <header class="card-head">
           <div>
@@ -693,14 +819,17 @@ onMounted(load)
           </div>
           <span class="badge">{{ history.length }} 条</span>
         </header>
-        <div v-if="history.length > 0" class="filter-bar">
-          <input
-            v-model="historyQuery"
-            class="input search"
-            placeholder="搜索版本 / 说明 / 发布人"
-            aria-label="搜索发布历史"
-            @input="historyPage = 1"
-          >
+        <div v-if="history.length > 0" class="toolbar">
+          <div class="field-search">
+            <svg class="i"><use href="#i-search" /></svg>
+            <input
+              v-model="historyQuery"
+              class="input"
+              placeholder="搜索版本 / 说明 / 发布人"
+              aria-label="搜索发布历史"
+              @input="historyPage = 1"
+            >
+          </div>
           <select
             v-model="historyChannel"
             class="select"
@@ -713,7 +842,7 @@ onMounted(load)
             </option>
           </select>
           <button type="button" class="btn btn-sm" @click="resetHistoryFilters">重置</button>
-          <span class="filter-count">当前显示 {{ filteredHistory.length }} 条</span>
+          <span class="filter-count spacer tiny muted">当前显示 {{ filteredHistory.length }} 条</span>
         </div>
         <div class="card-body">
           <div v-if="history.length === 0" class="empty">
@@ -802,6 +931,7 @@ onMounted(load)
           </div>
         </div>
       </article>
+      </template>
     </template>
   </section>
 </template>
@@ -849,13 +979,118 @@ onMounted(load)
   gap: 12px;
 }
 
-.package-file-field {
-  flex: 1 1 220px;
+.package-upload > .field {
+  flex: 1 1 160px;
   min-width: 0;
 }
 
-.package-upload-btn {
-  margin-bottom: 1px;
+.upload-input {
+  display: none;
+}
+
+.upload-drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin-top: 12px;
+  padding: 18px 16px;
+  border: 1.5px dashed var(--line-2);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  color: var(--ink-3);
+  text-align: center;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.upload-drop:hover {
+  border-color: var(--brand-line);
+  background: var(--surface-hover);
+}
+
+.upload-drop:focus-visible {
+  outline: none;
+  border-color: var(--brand);
+  box-shadow: var(--ring);
+}
+
+.upload-drop.is-drag {
+  border-style: solid;
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+}
+
+.upload-drop.has-file {
+  border-style: solid;
+  border-color: var(--line-2);
+  background: var(--surface);
+}
+
+.upload-drop.is-busy {
+  cursor: progress;
+  opacity: 0.6;
+}
+
+.upload-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-bottom: 2px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--ink-4);
+}
+
+.upload-drop.is-drag .upload-icon {
+  border-color: var(--brand-line);
+  color: var(--brand);
+}
+
+.upload-icon svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.upload-title {
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.upload-filename {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.upload-hint {
+  max-width: 52ch;
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.field-hint code {
+  overflow-wrap: anywhere;
+}
+
+.upload-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 12px;
 }
 
 .packages-table td {
@@ -946,6 +1181,86 @@ onMounted(load)
 
   .channel-editor-head > .btn {
     flex: 1 1 88px;
+  }
+}
+
+.channel-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.channel-card {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  min-width: 0;
+  padding: 15px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.channel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.channel-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.channel-name .dot {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 auto;
+}
+
+.channel-ver {
+  overflow: hidden;
+  font-size: 19px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.channel-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--ink-3);
+  font-size: 11.5px;
+}
+
+.channel-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.channel-actions .btn {
+  margin-left: auto;
+}
+
+.warn-text {
+  color: var(--warn);
+}
+
+@media (max-width: 1000px) {
+  .channel-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 </style>

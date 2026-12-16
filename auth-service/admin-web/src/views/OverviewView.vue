@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import {
   fetchClients,
   fetchOverview,
@@ -12,12 +13,19 @@ import {
 } from '../api'
 import { formatCurrency, formatNumber } from '../format'
 
+const router = useRouter()
 const data = ref<Overview | null>(null)
 const usage = ref<UsageResponse | null>(null)
 const clients = ref<ClientRow[]>([])
 const quotas = ref<OrgQuotaRow[]>([])
 const loading = ref(false)
 const error = ref('')
+const rangeDays = ref(14)
+
+const rangeOptions = [
+  { value: 14, label: '14 天' },
+  { value: 30, label: '30 天' },
+]
 
 const modelShares = computed(() => {
   const models = usage.value?.models ?? []
@@ -42,11 +50,27 @@ const versionRows = computed(() => {
   return [...groups.values()].sort((left, right) => right.total - left.total)
 })
 
+const maxVersionTotal = computed(() =>
+  Math.max(1, ...versionRows.value.map((row) => row.total)),
+)
+
+const deptShares = computed(() => {
+  const rows = [...(usage.value?.departments ?? [])].sort(
+    (left, right) => right.tokens - left.tokens,
+  )
+  const max = Math.max(1, ...rows.map((row) => row.tokens))
+  return rows.map((row) => ({
+    ...row,
+    width: Math.max(2, Math.round((row.tokens / max) * 100)),
+  }))
+})
+
 interface Attention {
   tone: 'bad' | 'warn' | 'info'
   label: string
   title: string
   detail: string
+  to: string
 }
 
 const attention = computed<Attention[]>(() => {
@@ -58,6 +82,7 @@ const attention = computed<Attention[]>(() => {
       label: '高',
       title: `${nonCompliant} 台客户端不符合策略`,
       detail: '版本、平台或必装更新未满足客户端策略。',
+      to: '/clients',
     })
   }
   const offline = clients.value.filter((client) => !client.online).length
@@ -67,6 +92,7 @@ const attention = computed<Attention[]>(() => {
       label: '中',
       title: `${offline} 台客户端离线`,
       detail: '超过心跳窗口未上报；可检查设备或网络。',
+      to: '/clients',
     })
   }
   const pending = clients.value.filter((client) => client.updateStatus === 'PENDING').length
@@ -76,6 +102,7 @@ const attention = computed<Attention[]>(() => {
       label: '提示',
       title: `${pending} 台客户端待更新`,
       detail: '在“更新推送”中查看通道与灰度范围。',
+      to: '/updates',
     })
   }
   if ((data.value?.pendingReviews ?? 0) > 0) {
@@ -84,6 +111,7 @@ const attention = computed<Attention[]>(() => {
       label: '待处理',
       title: `${data.value?.pendingReviews} 个插件等待审核`,
       detail: '在“插件市场”完成审核、签名与上架。',
+      to: '/plugins',
     })
   }
   const nearLimit = quotas.value.filter((row) => row.overLimitMembers + row.nearLimitMembers > 0)
@@ -98,6 +126,7 @@ const attention = computed<Attention[]>(() => {
             `${row.department} ${row.overLimitMembers} 人超额、${row.nearLimitMembers} 人接近上限`,
         )
         .join('；'),
+      to: '/quota',
     })
   }
   return rows.slice(0, 5)
@@ -105,15 +134,7 @@ const attention = computed<Attention[]>(() => {
 
 const nonCompliantClients = computed(() => clients.value.filter((client) => !client.compliant).length)
 const offlineClients = computed(() => clients.value.filter((client) => !client.online).length)
-
-const pendingCount = computed(
-  () => (data.value?.pendingReviews ?? 0) + nonCompliantClients.value + offlineClients.value,
-)
-
-const pendingDetail = computed(
-  () =>
-    `${data.value?.pendingReviews ?? 0} 插件审核 · ${nonCompliantClients.value} 客户端不合规 · ${offlineClients.value} 离线`,
-)
+const onlineClients = computed(() => clients.value.filter((client) => client.online).length)
 
 const trendDays = computed(() => usage.value?.days ?? [])
 const maxTrendTokens = computed(() =>
@@ -130,7 +151,7 @@ function trendX(index: number): number {
 }
 
 function trendY(value: number, max: number): number {
-  return 200 - (value / max) * 160
+  return 210 - (value / max) * 170
 }
 
 const tokenLinePoints = computed(() =>
@@ -152,8 +173,39 @@ const tokenAreaPoints = computed(() => {
   if (trendDays.value.length === 0) return ''
   const first = trendX(0)
   const last = trendX(trendDays.value.length - 1)
-  return `${first},200 ${tokenLinePoints.value} ${last},200`
+  return `${first},210 ${tokenLinePoints.value} ${last},210`
 })
+
+const trendDots = computed(() => {
+  const days = trendDays.value
+  if (days.length === 0) return []
+  const tokenValue = (day: (typeof days)[number]) => day.inputTokens + day.outputTokens
+  const peakIndex = days.reduce(
+    (best, day, index) => (tokenValue(day) > tokenValue(days[best]) ? index : best),
+    0,
+  )
+  const lastIndex = days.length - 1
+  const indexes = peakIndex === lastIndex ? [lastIndex] : [peakIndex, lastIndex]
+  return indexes.map((index) => ({
+    key: `dot-${index}`,
+    cx: trendX(index),
+    cy: trendY(tokenValue(days[index]), maxTrendTokens.value),
+  }))
+})
+
+const averageDailyTokens = computed(() => Math.round((usage.value?.summary.tokens ?? 0) / Math.max(1, rangeDays.value)))
+
+const lastReportedLabel = computed(() => {
+  const days = trendDays.value
+  const last = [...days].reverse().find((day) => day.inputTokens + day.outputTokens > 0)
+  return last?.date ?? '暂无上报'
+})
+
+function selectRange(days: number): void {
+  if (rangeDays.value === days) return
+  rangeDays.value = days
+  void load()
+}
 
 const donutColors = [
   'var(--series-1)',
@@ -193,7 +245,7 @@ async function load(): Promise<void> {
   try {
     const [overview, usageResponse, clientResponse, quotaResponse] = await Promise.all([
       fetchOverview(),
-      fetchUsage(14),
+      fetchUsage(rangeDays.value),
       fetchClients(),
       fetchQuotas(),
     ])
@@ -258,8 +310,12 @@ onMounted(load)
         </p>
       </div>
       <div class="page-actions">
-        <button type="button" class="btn" :disabled="!data" @click="exportReport">导出报表</button>
+        <button type="button" class="btn" :disabled="!data" @click="exportReport">
+          <svg class="i"><use href="#i-download" /></svg>
+          导出报表
+        </button>
         <button type="button" class="btn btn-primary" :disabled="loading" @click="load">
+          <svg class="i"><use href="#i-refresh" /></svg>
           {{ loading ? '刷新中…' : '刷新' }}
         </button>
       </div>
@@ -271,140 +327,170 @@ onMounted(load)
     </div>
 
     <template v-if="data">
-      <div class="stat-grid cols-3">
-        <article class="stat">
-          <div class="stat-head">
-            <span class="stat-label">企业成员</span>
-            <span class="stat-icon">
-              <svg viewBox="0 0 24 24"><use href="#i-users" /></svg>
-            </span>
+      <div class="metrics">
+        <article class="metric">
+          <div class="metric-label">
+            <span class="metric-icon brand"><svg class="i"><use href="#i-users" /></svg></span>企业成员
           </div>
-          <div class="stat-value">{{ formatNumber(data.members) }}</div>
-          <div class="stat-foot">
+          <div class="metric-value">{{ formatNumber(data.members) }}</div>
+          <div class="metric-foot">
             {{ data.activeMembers }} 个启用 · {{ data.disabledMembers }} 个停用
           </div>
         </article>
 
-        <article class="stat">
-          <div class="stat-head">
-            <span class="stat-label">活跃客户端</span>
-            <span class="stat-icon info">
-              <svg viewBox="0 0 24 24"><use href="#i-monitor" /></svg>
-            </span>
+        <article class="metric">
+          <div class="metric-label">
+            <span class="metric-icon info"><svg class="i"><use href="#i-monitor" /></svg></span>活跃客户端
           </div>
-          <div class="stat-value">{{ formatNumber(data.clients) }}</div>
-          <div class="stat-foot">绑定实例的账号</div>
+          <div class="metric-value">{{ formatNumber(data.clients) }} <small>台</small></div>
+          <div class="metric-foot">
+            {{ onlineClients }} 台在线 · {{ offlineClients }} 台离线
+          </div>
         </article>
 
-        <article class="stat">
-          <div class="stat-head">
-            <span class="stat-label">本月模型调用</span>
-            <span class="stat-icon">
-              <svg viewBox="0 0 24 24"><use href="#i-chart" /></svg>
-            </span>
+        <article class="metric">
+          <div class="metric-label">
+            <span class="metric-icon"><svg class="i"><use href="#i-sparkles" /></svg></span>本月 Token
           </div>
-          <div class="stat-value">{{ formatNumber(data.usage.requests) }}</div>
-          <div class="stat-foot">本月累计请求</div>
-        </article>
-
-        <article class="stat">
-          <div class="stat-head">
-            <span class="stat-label">本月 Token</span>
-            <span class="stat-icon">
-              <svg viewBox="0 0 24 24"><use href="#i-sparkles" /></svg>
-            </span>
-          </div>
-          <div class="stat-value">{{ formatNumber(data.usage.tokens) }}</div>
-          <div class="stat-foot">
+          <div class="metric-value">{{ formatNumber(data.usage.tokens) }}</div>
+          <div class="metric-foot">
             输入 {{ formatNumber(data.usage.inputTokens) }} · 输出
             {{ formatNumber(data.usage.outputTokens) }}
           </div>
         </article>
 
-        <article class="stat">
-          <div class="stat-head">
-            <span class="stat-label">本月成本</span>
-            <span class="stat-icon ok">
-              <svg viewBox="0 0 24 24"><use href="#i-wallet" /></svg>
-            </span>
+        <article class="metric">
+          <div class="metric-label">
+            <span class="metric-icon ok"><svg class="i"><use href="#i-wallet" /></svg></span>本月成本
           </div>
-          <div class="stat-value">{{ formatCurrency(data.usage.cost) }}</div>
-          <div class="stat-foot">按上报用量汇总</div>
-        </article>
-
-        <article class="stat">
-          <div class="stat-head">
-            <span class="stat-label">待处理</span>
-            <span class="stat-icon" :class="pendingCount > 0 ? 'warn' : 'ok'">
-              <svg viewBox="0 0 24 24"><use href="#i-shield" /></svg>
-            </span>
+          <div class="metric-value">{{ formatCurrency(data.usage.cost) }}</div>
+          <div class="metric-foot">
+            {{ formatNumber(data.usage.requests) }} 次请求 · 今日审计 {{ data.auditToday }} 条
           </div>
-          <div class="stat-value">{{ pendingCount }}</div>
-          <div class="stat-foot">{{ pendingDetail }}</div>
         </article>
       </div>
 
-      <article class="card">
+      <div class="grid-main-side">
+        <article class="card">
           <header class="card-head">
             <div>
               <div class="card-title">Token 与请求趋势</div>
-              <div class="card-sub">近 14 天客户端上报</div>
+              <div class="card-sub">
+                近 {{ rangeDays }} 天客户端上报 · 近日均 {{ formatNumber(averageDailyTokens) }} Token
+              </div>
             </div>
-            <div class="chart-legend">
-              <span><i class="legend-line token" />Token</span>
-              <span><i class="legend-line request" />请求</span>
+            <div class="row row-wrap">
+              <div class="legend">
+                <span><i class="line brand"></i>Token</span>
+                <span><i class="line amber"></i>请求</span>
+              </div>
+              <div class="seg" role="group" aria-label="统计窗口">
+                <button
+                  v-for="option in rangeOptions"
+                  :key="option.value"
+                  type="button"
+                  :class="{ active: rangeDays === option.value }"
+                  :aria-pressed="rangeDays === option.value"
+                  @click="selectRange(option.value)"
+                >{{ option.label }}</button>
+              </div>
             </div>
           </header>
           <div class="card-body">
             <div v-if="!usage || usage.summary.tokens === 0" class="empty">
-              <span class="empty-icon">
-                <svg viewBox="0 0 24 24"><use href="#i-chart" /></svg>
-              </span>
+              <span class="empty-icon"><svg class="i"><use href="#i-chart" /></svg></span>
               <span class="empty-title">还没有用量数据</span>
               <span class="empty-sub">客户端开始上报后，这里会显示每日 Token 与请求趋势。</span>
             </div>
-            <div v-else>
-              <div class="trend-scroll" tabindex="0" role="region" aria-label="Token 与请求趋势图，可横向滚动">
-                <div class="trend-canvas">
-                  <svg viewBox="0 0 720 200" preserveAspectRatio="none" class="trend-svg" aria-hidden="true">
-                    <defs>
-                      <linearGradient id="trend-token" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0" stop-color="#4f46e5" stop-opacity="0.2" />
-                        <stop offset="1" stop-color="#4f46e5" stop-opacity="0" />
-                      </linearGradient>
-                    </defs>
-                    <line v-for="y in [40, 120, 200]" :key="y" x1="40" :y1="y" x2="680" :y2="y" class="grid-line" />
-                    <polygon :points="tokenAreaPoints" fill="url(#trend-token)" />
-                    <polyline :points="tokenLinePoints" class="line-token" />
-                    <polyline :points="requestLinePoints" class="line-request" />
-                  </svg>
-                  <div class="trend-y">
-                    <span>{{ formatNumber(maxTrendTokens) }}</span>
-                    <span>{{ formatNumber(Math.round(maxTrendTokens / 2)) }}</span>
-                    <span>0</span>
-                  </div>
-                  <div class="trend-x">
-                    <template v-for="(day, index) in usage.days" :key="day.date">
-                      <span
-                        v-if="showXLabel(index, usage.days.length)"
-                        :style="{
-                          left: `${usage.days.length <= 1 ? 0 : (index / (usage.days.length - 1)) * 100}%`,
-                          transform:
-                            index === 0
-                              ? 'none'
-                              : index === usage.days.length - 1
-                                ? 'translateX(-100%)'
-                                : 'translateX(-50%)',
-                        }"
-                        >{{ dayLabel(day.date) }}</span
-                      >
-                    </template>
-                  </div>
-                </div>
+            <div v-else class="chart-box">
+              <svg viewBox="0 0 720 230" preserveAspectRatio="none" class="chart-svg" aria-hidden="true">
+                <defs>
+                  <linearGradient id="overview-area" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0" stop-color="#4d6bfe" stop-opacity="0.18" />
+                    <stop offset="1" stop-color="#4d6bfe" stop-opacity="0" />
+                  </linearGradient>
+                </defs>
+                <line v-for="y in [40, 125, 210]" :key="y" x1="40" :y1="y" x2="680" :y2="y" class="chart-grid" />
+                <polygon fill="url(#overview-area)" :points="tokenAreaPoints" />
+                <polyline class="chart-line brand" :points="tokenLinePoints" />
+                <polyline class="chart-line amber" :points="requestLinePoints" />
+                <circle
+                  v-for="dot in trendDots"
+                  :key="dot.key"
+                  :cx="dot.cx"
+                  :cy="dot.cy"
+                  r="3.5"
+                  class="chart-dot"
+                />
+              </svg>
+              <div class="chart-y">
+                <span>{{ formatNumber(maxTrendTokens) }}</span>
+                <span>{{ formatNumber(Math.round(maxTrendTokens / 2)) }}</span>
+                <span>0</span>
+              </div>
+              <div class="chart-x">
+                <template v-for="(day, index) in usage.days" :key="day.date">
+                  <span
+                    v-if="showXLabel(index, usage.days.length)"
+                    :style="{
+                      left: `${usage.days.length <= 1 ? 0 : (index / (usage.days.length - 1)) * 100}%`,
+                    }"
+                  >{{ dayLabel(day.date) }}</span>
+                </template>
               </div>
             </div>
           </div>
+          <div class="card-foot">
+            <span>最近一次上报：{{ lastReportedLabel }}</span>
+            <span>Token 与请求分别按各自峰值归一化</span>
+          </div>
         </article>
+
+        <article class="card">
+          <header class="card-head">
+            <div>
+              <div class="card-title">需要关注</div>
+              <div class="card-sub">按影响范围排序</div>
+            </div>
+            <span class="badge" :class="attention.length > 0 ? 'badge-warn' : 'badge-ok'">
+              <span class="dot"></span>{{ attention.length > 0 ? `${attention.length} 项` : '全部正常' }}
+            </span>
+          </header>
+          <div v-if="attention.length === 0" class="empty">
+            <span class="empty-icon"><svg class="i"><use href="#i-shield" /></svg></span>
+            <span class="empty-title">当前没有需要处理的告警</span>
+            <span class="empty-sub">客户端策略、更新与额度都在正常范围内。</span>
+          </div>
+          <div v-else class="attention-list">
+            <div
+              v-for="item in attention"
+              :key="item.title"
+              class="attention-item"
+              role="button"
+              tabindex="0"
+              @click="router.push(item.to)"
+              @keydown.enter="router.push(item.to)"
+            >
+              <span class="attention-bar" :class="item.tone === 'bad' ? 'bad' : item.tone === 'info' ? 'info' : ''" />
+              <div class="grow">
+                <div class="attention-title">
+                  {{ item.title }}
+                  <span
+                    class="badge"
+                    :class="item.tone === 'bad' ? 'badge-bad' : item.tone === 'warn' ? 'badge-warn' : 'badge-info'"
+                  >{{ item.label }}</span>
+                </div>
+                <div class="attention-desc">{{ item.detail }}</div>
+              </div>
+              <svg class="i"><use href="#i-chevron-r" /></svg>
+            </div>
+          </div>
+          <div class="card-foot">
+            <span>点击任意项跳转到对应管理页面</span>
+            <span>更新于 刚刚</span>
+          </div>
+        </article>
+      </div>
 
       <div class="grid-3">
         <article class="card">
@@ -416,28 +502,34 @@ onMounted(load)
           </header>
           <div class="card-body">
             <div v-if="modelShares.length === 0" class="empty">
-              <span class="empty-icon">
-                <svg viewBox="0 0 24 24"><use href="#i-sparkles" /></svg>
-              </span>
+              <span class="empty-icon"><svg class="i"><use href="#i-sparkles" /></svg></span>
               <span class="empty-title">暂无模型用量</span>
               <span class="empty-sub">模型被调用后，这里会显示各模型的 Token 占比。</span>
             </div>
             <div v-else class="donut-wrap">
-              <div class="donut" :style="{ background: donutBackground }">
-                <div class="donut-hole">
+              <div class="donut overview-donut" :style="{ background: donutBackground }">
+                <div class="donut-center">
                   <strong>{{ formatNumber(data.usage.tokens) }}</strong>
                   <span>本月 Token</span>
                 </div>
               </div>
-              <div class="series-list">
-                <div v-for="(model, index) in modelShares" :key="model.model" class="donut-row">
-                  <i class="legend-swatch" :style="{ background: donutColors[index % donutColors.length] }" />
-                  <span class="grow truncate" :title="model.model">{{ model.model }}</span>
-                  <span class="muted num">{{ formatNumber(model.tokens) }}</span>
-                  <strong class="num">{{ model.percent }}%</strong>
+              <div class="donut-legend">
+                <div
+                  v-for="(model, index) in modelShares.slice(0, 5)"
+                  :key="model.model"
+                  class="donut-item"
+                  :title="`${model.model} · ${formatNumber(model.tokens)} Token`"
+                >
+                  <i :style="{ background: donutColors[index % donutColors.length] }" />
+                  <span class="name">{{ model.model }}</span>
+                  <span class="pct">{{ model.percent }}%</span>
                 </div>
               </div>
             </div>
+          </div>
+          <div class="card-foot">
+            <span>{{ modelShares.length }} 个活跃模型</span>
+            <button type="button" class="btn-link" @click="router.push('/models')">模型配置 →</button>
           </div>
         </article>
 
@@ -445,64 +537,56 @@ onMounted(load)
           <header class="card-head">
             <div>
               <div class="card-title">客户端版本分布</div>
-              <div class="card-sub">按安装数量排序</div>
+              <div class="card-sub">按安装数量排序 · {{ onlineClients }} 台在线</div>
             </div>
-            <span class="badge">{{ clients.length }} 台受管客户端</span>
+            <span class="badge">{{ clients.length }} 台</span>
           </header>
           <div class="card-body">
             <div v-if="versionRows.length === 0" class="empty">
-              <span class="empty-icon">
-                <svg viewBox="0 0 24 24"><use href="#i-monitor" /></svg>
-              </span>
+              <span class="empty-icon"><svg class="i"><use href="#i-monitor" /></svg></span>
               <span class="empty-title">还没有客户端上报版本</span>
               <span class="empty-sub">客户端首次启动并登录后会在这里出现。</span>
             </div>
-            <div v-else class="series-list">
-              <div v-for="row in versionRows" :key="row.version" class="series-row">
-                <div class="series-head">
-                  <span class="mono truncate" :title="row.version">{{ row.version }}</span>
-                  <span class="muted nowrap">{{ row.online }} 在线 / {{ row.total }} 台</span>
+            <div v-else class="bar-list">
+              <div v-for="row in versionRows.slice(0, 6)" :key="row.version" class="bar-row">
+                <span class="bar-label mono" :title="row.version">{{ row.version }}</span>
+                <div class="progress" :class="row.online === row.total ? 'ok' : ''">
+                  <span :style="{ width: `${Math.max(2, Math.round((row.total / maxVersionTotal) * 100))}%` }" />
                 </div>
-                <div class="progress">
-                  <span :style="{ width: `${Math.max(2, Math.round((row.total / clients.length) * 100))}%` }" />
-                </div>
+                <span class="bar-value">{{ row.total }} 台</span>
               </div>
             </div>
+          </div>
+          <div class="card-foot">
+            <span>{{ clients.length }} 台受管 · {{ nonCompliantClients }} 台不符合策略</span>
+            <button type="button" class="btn-link" @click="router.push('/updates')">更新推送 →</button>
           </div>
         </article>
 
         <article class="card">
           <header class="card-head">
             <div>
-              <div class="card-title">需要关注</div>
-              <div class="card-sub">按影响范围排序</div>
+              <div class="card-title">部门本月用量</div>
+              <div class="card-sub">按 Token 汇总</div>
             </div>
-            <span class="badge" :class="attention.length > 0 ? 'badge-warn' : 'badge-ok'">
-              {{ attention.length > 0 ? `${attention.length} 项` : '全部正常' }}
-            </span>
           </header>
           <div class="card-body">
-            <div v-if="attention.length === 0" class="empty">
-              <span class="empty-icon">
-                <svg viewBox="0 0 24 24"><use href="#i-shield" /></svg>
-              </span>
-              <span class="empty-title">当前没有需要处理的告警</span>
-              <span class="empty-sub">客户端策略、更新与额度都在正常范围内。</span>
+            <div v-if="deptShares.length === 0" class="empty">
+              <span class="empty-icon"><svg class="i"><use href="#i-users" /></svg></span>
+              <span class="empty-title">暂无部门用量</span>
+              <span class="empty-sub">成员产生模型调用后，这里会显示部门 Token 用量。</span>
             </div>
-            <div v-else class="list">
-              <div v-for="item in attention" :key="item.title" class="list-row">
-                <span
-                  class="badge"
-                  :class="item.tone === 'bad' ? 'badge-bad' : item.tone === 'warn' ? 'badge-warn' : 'badge-info'"
-                >
-                  {{ item.label }}
-                </span>
-                <div class="list-main">
-                  <div class="list-title">{{ item.title }}</div>
-                  <div class="list-sub">{{ item.detail }}</div>
-                </div>
+            <div v-else class="bar-list">
+              <div v-for="row in deptShares.slice(0, 6)" :key="row.department" class="bar-row">
+                <span class="bar-label" :title="row.department">{{ row.department }}</span>
+                <div class="progress"><span :style="{ width: `${row.width}%` }" /></div>
+                <span class="bar-value">{{ formatNumber(row.tokens) }}</span>
               </div>
             </div>
+          </div>
+          <div class="card-foot">
+            <span>共 {{ deptShares.length }} 个部门</span>
+            <button type="button" class="btn-link" @click="router.push('/usage')">使用分析 →</button>
           </div>
         </article>
       </div>
@@ -511,176 +595,12 @@ onMounted(load)
 </template>
 
 <style scoped>
-.trend-scroll {
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  scrollbar-gutter: stable;
+.overview-donut {
+  width: 128px;
+  height: 128px;
 }
 
-.trend-scroll:focus-visible {
-  outline: 2px solid var(--brand);
-  outline-offset: 3px;
-}
-
-.trend-canvas {
-  position: relative;
-  min-width: 520px;
-  padding: 4px 0 22px 40px;
-}
-
-.trend-svg {
-  display: block;
-  width: 100%;
-  height: 240px;
-  overflow: visible;
-}
-
-.line-token {
-  fill: none;
-  stroke: var(--series-1);
-  stroke-width: 2;
-  stroke-linejoin: round;
-  stroke-linecap: round;
-  vector-effect: non-scaling-stroke;
-}
-
-.line-request {
-  fill: none;
-  stroke: var(--series-3);
-  stroke-width: 1.6;
-  stroke-dasharray: 4 4;
-  stroke-linejoin: round;
-  vector-effect: non-scaling-stroke;
-}
-
-.legend-line.token {
-  background: var(--series-1);
-}
-
-.legend-line.request {
-  background: var(--series-3);
-}
-
-.trend-y {
-  position: absolute;
-  top: 4px;
-  left: 0;
-  width: 34px;
-  height: 240px;
-  color: var(--ink-4);
-  font-size: 10px;
-  font-variant-numeric: tabular-nums;
-  pointer-events: none;
-}
-
-.trend-y span {
-  position: absolute;
-  right: 0;
-  transform: translateY(-50%);
-}
-
-.trend-y span:nth-child(1) {
-  top: 48px;
-}
-
-.trend-y span:nth-child(2) {
-  top: 144px;
-}
-
-.trend-y span:nth-child(3) {
-  top: 240px;
-}
-
-.trend-x {
-  position: relative;
-  height: 16px;
-  margin: 0 5.5556%;
-  color: var(--ink-4);
-  font-size: 10px;
-  font-variant-numeric: tabular-nums;
-}
-
-.trend-x span {
-  position: absolute;
-  top: 4px;
-  white-space: nowrap;
-}
-
-.donut-wrap {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 18px;
-}
-
-.donut {
-  display: grid;
-  place-items: center;
-  width: 164px;
-  height: 164px;
-  border-radius: 50%;
-}
-
-.donut-hole {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  width: 110px;
-  height: 110px;
-  border-radius: 50%;
-  background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--line);
-}
-
-.donut-hole strong {
-  font-size: 20px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-  font-variant-numeric: tabular-nums;
-}
-
-.donut-hole span {
-  color: var(--ink-3);
-  font-size: 11px;
-}
-
-.donut-wrap .series-list {
-  width: 100%;
-  gap: 9px;
-}
-
-.donut-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12.5px;
-}
-
-.donut-row strong {
-  flex: 0 0 auto;
-  min-width: 38px;
-  text-align: right;
-  font-weight: 600;
-}
-
-.donut-row .muted {
-  font-size: 11.5px;
-}
-
-@media (max-width: 820px) {
-  .donut-wrap {
-    align-items: stretch;
-  }
-
-  .donut {
-    align-self: center;
-  }
-
-  .series-head {
-    flex-wrap: wrap;
-    gap: 2px 10px;
-  }
+.overview-donut::after {
+  inset: 23px;
 }
 </style>

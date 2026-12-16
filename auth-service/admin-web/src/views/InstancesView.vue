@@ -33,55 +33,46 @@ onMounted(load)
         <p class="page-sub">查看账号与其专属 DSH Host 的绑定关系。实例标识必须与 Host 配置中的 audience 一致。</p>
       </div>
       <div class="page-actions">
-        <button type="button" class="btn" @click="load">刷新</button>
+        <button type="button" class="btn" :disabled="loading" @click="load">
+          <svg class="i"><use href="#i-refresh" /></svg>
+          {{ loading ? '刷新中…' : '刷新' }}
+        </button>
       </div>
     </div>
 
     <div v-if="error" class="alert alert-error" role="alert">{{ error }}</div>
 
-    <div class="stat-grid cols-4">
-      <article class="stat">
-        <div class="stat-head">
-          <span class="stat-label">已绑定实例</span>
-          <span class="stat-icon">
-            <svg viewBox="0 0 24 24"><use href="#i-server" /></svg>
-          </span>
+    <div class="metrics">
+      <article class="metric">
+        <div class="metric-label">
+          <span class="metric-icon brand"><svg class="i"><use href="#i-server" /></svg></span>已绑定实例
         </div>
-        <div class="stat-value">{{ items.length }}</div>
-        <div class="stat-foot">账号与专属 Host 的绑定</div>
+        <div class="metric-value">{{ items.length }}</div>
+        <div class="metric-foot">账号与专属 Host 的绑定</div>
       </article>
 
-      <article class="stat">
-        <div class="stat-head">
-          <span class="stat-label">启用</span>
-          <span class="stat-icon ok">
-            <svg viewBox="0 0 24 24"><use href="#i-shield" /></svg>
-          </span>
+      <article class="metric">
+        <div class="metric-label">
+          <span class="metric-icon ok"><svg class="i"><use href="#i-shield" /></svg></span>启用
         </div>
-        <div class="stat-value">{{ activeCount }}</div>
-        <div class="stat-foot">可正常连接 Host</div>
+        <div class="metric-value">{{ activeCount }}</div>
+        <div class="metric-foot">可正常连接 Host</div>
       </article>
 
-      <article class="stat">
-        <div class="stat-head">
-          <span class="stat-label">禁用</span>
-          <span class="stat-icon bad">
-            <svg viewBox="0 0 24 24"><use href="#i-shield" /></svg>
-          </span>
+      <article class="metric">
+        <div class="metric-label">
+          <span class="metric-icon bad"><svg class="i"><use href="#i-shield" /></svg></span>禁用
         </div>
-        <div class="stat-value">{{ disabledCount }}</div>
-        <div class="stat-foot">已停止实例访问</div>
+        <div class="metric-value">{{ disabledCount }}</div>
+        <div class="metric-foot">已停止实例访问</div>
       </article>
 
-      <article class="stat">
-        <div class="stat-head">
-          <span class="stat-label">Host URL</span>
-          <span class="stat-icon info">
-            <svg viewBox="0 0 24 24"><use href="#i-monitor" /></svg>
-          </span>
+      <article class="metric">
+        <div class="metric-label">
+          <span class="metric-icon info"><svg class="i"><use href="#i-monitor" /></svg></span>Host URL
         </div>
-        <div class="stat-value">{{ hostUrlCount }}</div>
-        <div class="stat-foot">已配置访问地址</div>
+        <div class="metric-value">{{ hostUrlCount }}</div>
+        <div class="metric-foot">已配置访问地址</div>
       </article>
     </div>
 

@@ -166,13 +166,16 @@ onMounted(load)
 
     <article class="card">
       <div class="filter-bar">
-        <input
-          v-model="query"
-          class="input search"
-          placeholder="搜索操作人 / 对象 / IP / 详情"
-          aria-label="搜索审计日志"
-          @keyup.enter="applyFilters"
-        >
+        <div class="field-search">
+          <svg class="i"><use href="#i-search" /></svg>
+          <input
+            v-model="query"
+            class="input"
+            placeholder="搜索操作人 / 对象 / IP / 详情"
+            aria-label="搜索审计日志"
+            @keyup.enter="applyFilters"
+          >
+        </div>
         <select v-model="action" class="select" aria-label="动作类型" @change="applyFilters">
           <option value="">全部动作</option>
           <option v-for="name in actions" :key="name" :value="name">{{ ACTION_LABELS[name] }}</option>
@@ -183,7 +186,7 @@ onMounted(load)
           <option value="FAILURE">失败</option>
         </select>
         <button type="button" class="btn btn-sm" @click="resetFilters">重置</button>
-        <span class="filter-count">共 {{ total }} 条</span>
+        <span class="filter-count spacer tiny muted">共 {{ total }} 条</span>
       </div>
 
       <div class="table-wrap">

@@ -25,6 +25,16 @@ const loading = ref(false)
 const error = ref('')
 const notice = ref('')
 const roleOptions = ref<RoleDefinition[]>([])
+const roleFilter = ref('')
+const statusFilter = ref<'ALL' | 'ACTIVE' | 'DISABLED'>('ALL')
+
+const visibleItems = computed(() =>
+  items.value.filter((user) => {
+    if (roleFilter.value !== '' && !user.roles.includes(roleFilter.value)) return false
+    if (statusFilter.value !== 'ALL' && user.status !== statusFilter.value) return false
+    return true
+  }),
+)
 
 const showCreate = ref(false)
 const createBusy = ref(false)
@@ -250,7 +260,10 @@ onMounted(load)
         <p class="page-sub">管理本地账号、角色，以及每个用户绑定的 DSH 实例。</p>
       </div>
       <div class="page-actions">
-        <button type="button" class="btn btn-primary" @click="openCreate">新建用户</button>
+        <button type="button" class="btn btn-primary" @click="openCreate">
+          <svg class="i"><use href="#i-plus" /></svg>
+          新建用户
+        </button>
       </div>
     </div>
 
@@ -258,17 +271,29 @@ onMounted(load)
     <div v-if="notice" class="alert alert-success" role="status">{{ notice }}</div>
 
     <article class="card">
-      <div class="filter-bar">
-        <input
-          v-model="query"
-          class="input search"
-          placeholder="搜索用户名或显示名"
-          aria-label="搜索用户"
-          @keyup.enter="search"
-        >
+      <div class="toolbar">
+        <div class="field-search">
+          <svg class="i"><use href="#i-search" /></svg>
+          <input
+            v-model="query"
+            class="input"
+            placeholder="搜索用户名或显示名"
+            aria-label="搜索用户"
+            @keyup.enter="search"
+          />
+        </div>
+        <select v-model="roleFilter" class="select" aria-label="角色筛选">
+          <option value="">全部角色</option>
+          <option v-for="role in roleOptions" :key="role.name" :value="role.name">{{ role.name }}</option>
+        </select>
+        <select v-model="statusFilter" class="select" aria-label="状态筛选">
+          <option value="ALL">全部状态</option>
+          <option value="ACTIVE">已启用</option>
+          <option value="DISABLED">已禁用</option>
+        </select>
         <button type="button" class="btn btn-sm" @click="search">搜索</button>
-        <button type="button" class="btn btn-sm btn-ghost" @click="clearSearch">清空</button>
-        <span class="filter-count">共 {{ total }} 个用户</span>
+        <button v-if="query !== ''" type="button" class="btn btn-sm btn-ghost" @click="clearSearch">清空</button>
+        <span class="spacer tiny muted">共 <b class="num">{{ total }}</b> 个用户</span>
       </div>
 
       <div class="table-wrap">
@@ -276,9 +301,8 @@ onMounted(load)
           <thead>
             <tr>
               <th>用户</th>
-              <th>邮箱</th>
               <th>角色</th>
-              <th>DSH 实例</th>
+              <th>实例绑定</th>
               <th>状态</th>
               <th>创建时间</th>
               <th class="num">操作</th>
@@ -286,50 +310,45 @@ onMounted(load)
           </thead>
           <tbody>
             <tr v-if="loading">
-              <td colspan="7">
+              <td colspan="6">
                 <div class="loading-row"><span class="spinner" aria-hidden="true"></span>加载中…</div>
               </td>
             </tr>
-            <tr v-else-if="items.length === 0">
-              <td colspan="7">
+            <tr v-else-if="visibleItems.length === 0">
+              <td colspan="6">
                 <div class="empty">
-                  <span class="empty-icon">
-                    <svg viewBox="0 0 24 24"><use href="#i-user" /></svg>
-                  </span>
+                  <span class="empty-icon"><svg class="i"><use href="#i-user" /></svg></span>
                   <span class="empty-title">没有匹配的用户</span>
                   <span class="empty-sub">调整搜索条件，或点击右上角“新建用户”创建账号。</span>
                 </div>
               </td>
             </tr>
-            <tr v-for="user in items" :key="user.id">
+            <tr v-for="user in visibleItems" :key="user.id">
               <td class="cell-main">
                 <div class="user-cell">
-                  <span class="user-avatar" aria-hidden="true">
+                  <span class="avatar" aria-hidden="true">
                     {{ (user.displayName || user.username).slice(0, 1).toUpperCase() }}
                   </span>
                   <span class="cell-stack">
-                    <span class="cell-title">{{ user.username }}</span>
-                    <span class="cell-sub">{{ user.displayName }}</span>
+                    <span class="cell-title">{{ user.displayName }}</span>
+                    <span class="cell-sub">{{ user.username }}<template v-if="user.email"> · {{ user.email }}</template></span>
                   </span>
                 </div>
-              </td>
-              <td class="cell-muted">
-                <span class="truncate email-text" :title="user.email ?? undefined">{{ user.email ?? '—' }}</span>
               </td>
               <td>
                 <div class="row-wrap">
                   <span
                     v-for="role in user.roles"
                     :key="role"
-                    class="badge"
-                    :class="role === 'ADMIN' ? 'badge-brand' : 'badge-outline'"
+                    class="tag"
+                    :class="role.includes('ADMIN') ? 'blue' : ''"
                   >{{ role }}</span>
                 </div>
               </td>
               <td class="instance-cell">
                 <div class="cell-stack">
-                  <span v-if="user.dshInstance" class="mono break-text">{{ user.dshInstance }}</span>
-                  <span v-else class="muted">未绑定</span>
+                  <span v-if="user.dshInstance" class="mono">{{ user.dshInstance }}</span>
+                  <span v-else class="cell-muted">未绑定</span>
                   <span v-if="user.hostUrl" class="cell-sub truncate" :title="user.hostUrl">{{ user.hostUrl }}</span>
                 </div>
               </td>
@@ -357,246 +376,196 @@ onMounted(load)
       <div class="pagination">
         <span>第 {{ page + 1 }} / {{ pageCount }} 页 · 共 {{ total }} 条</span>
         <div class="pagination-actions">
-          <button type="button" class="btn btn-sm" :disabled="page === 0" @click="changePage(-1)">
-            上一页
-          </button>
-          <button
-            type="button"
-            class="btn btn-sm"
-            :disabled="page + 1 >= pageCount"
-            @click="changePage(1)"
-          >
-            下一页
-          </button>
+          <button type="button" class="btn btn-sm" :disabled="page === 0" @click="changePage(-1)">上一页</button>
+          <button type="button" class="btn btn-sm" :disabled="page + 1 >= pageCount" @click="changePage(1)">下一页</button>
         </div>
       </div>
     </article>
 
-    <div v-if="showCreate" class="modal-backdrop" @click.self="showCreate = false">
-      <form class="modal modal-lg" @submit.prevent="submitCreate">
-        <header class="modal-header">
-          <div>
-            <h2>新建用户</h2>
-            <p>创建本地账号并分配角色；实例标识可稍后在编辑中补充。</p>
+    <template v-if="showCreate">
+      <div class="drawer-backdrop" @click="showCreate = false"></div>
+      <aside class="drawer wide" role="dialog" aria-modal="true" aria-label="新建用户">
+        <form class="drawer-form" @submit.prevent="submitCreate">
+          <header class="drawer-head">
+            <div>
+              <div class="drawer-title">新建用户</div>
+              <div class="drawer-sub">创建本地账号并分配角色；实例标识可稍后在编辑中补充。</div>
+            </div>
+            <button type="button" class="modal-close" aria-label="关闭" @click="showCreate = false">×</button>
+          </header>
+          <div class="drawer-body">
+            <div v-if="createError" class="alert alert-error" role="alert">{{ createError }}</div>
+            <div class="form-grid">
+              <div class="field">
+                <label class="field-label" for="create-username">用户名 <span class="req">*</span></label>
+                <input id="create-username" v-model="createForm.username" class="input" required autocomplete="off" />
+                <span class="field-hint">3-64 位字母、数字或 . _ -，将以小写保存</span>
+              </div>
+              <div class="field">
+                <label class="field-label" for="create-display-name">显示名 <span class="req">*</span></label>
+                <input id="create-display-name" v-model="createForm.displayName" class="input" required />
+              </div>
+              <div class="field">
+                <label class="field-label" for="create-email">邮箱</label>
+                <input id="create-email" v-model="createForm.email" class="input" type="email" autocomplete="off" />
+              </div>
+              <div class="field">
+                <label class="field-label" for="create-password">初始密码 <span class="req">*</span></label>
+                <input id="create-password" v-model="createForm.password" class="input" type="password" minlength="8" required autocomplete="new-password" />
+                <span class="field-hint">至少 8 位</span>
+              </div>
+              <div class="field span-2">
+                <label class="field-label" for="create-instance">DSH 实例标识</label>
+                <input id="create-instance" v-model="createForm.dshInstance" class="input mono" placeholder="dsh:instance-alice" autocomplete="off" />
+                <span class="field-hint">必须与 DSH Host 配置的 audience 完全一致；留空表示暂不绑定</span>
+              </div>
+              <div class="field span-2">
+                <label class="field-label" for="create-host">DSH Host URL</label>
+                <input id="create-host" v-model="createForm.hostUrl" class="input" placeholder="https://dsh-alice.example.com" autocomplete="off" />
+              </div>
+              <div class="field span-2">
+                <span class="field-label">角色</span>
+                <div class="role-options">
+                  <label v-for="role in roleOptions" :key="role.name" class="checkbox role-option">
+                    <input v-model="createForm.roles" type="checkbox" :value="role.name" />
+                    <span class="role-option-text">
+                      <span class="role-option-name">{{ role.name }}</span>
+                      <span class="role-option-desc">{{ role.description }}</span>
+                    </span>
+                  </label>
+                </div>
+              </div>
+            </div>
           </div>
-          <button type="button" class="modal-close" aria-label="关闭" @click="showCreate = false">×</button>
-        </header>
-        <div class="modal-body">
-          <div v-if="createError" class="alert alert-error" role="alert">{{ createError }}</div>
-          <div class="form-grid">
-            <div class="field">
-              <label class="field-label" for="create-username">用户名 <span class="req">*</span></label>
-              <input id="create-username" v-model="createForm.username" class="input" required autocomplete="off">
-              <span class="field-hint">3-64 位字母、数字或 . _ -，将以小写保存</span>
+          <footer class="drawer-foot">
+            <button type="button" class="btn" @click="showCreate = false">取消</button>
+            <button type="submit" class="btn btn-primary" :disabled="createBusy">
+              {{ createBusy ? '创建中…' : '创建用户' }}
+            </button>
+          </footer>
+        </form>
+      </aside>
+    </template>
+
+    <template v-if="editing">
+      <div class="drawer-backdrop" @click="editing = null"></div>
+      <aside class="drawer wide" role="dialog" aria-modal="true" aria-label="编辑用户">
+        <form class="drawer-form" @submit.prevent="submitEdit">
+          <header class="drawer-head">
+            <div>
+              <div class="drawer-title">编辑用户 · {{ editing.username }}</div>
+              <div class="drawer-sub">主体标识 {{ editing.id }}</div>
             </div>
-            <div class="field">
-              <label class="field-label" for="create-display-name">显示名 <span class="req">*</span></label>
-              <input id="create-display-name" v-model="createForm.displayName" class="input" required>
-            </div>
-            <div class="field">
-              <label class="field-label" for="create-email">邮箱</label>
-              <input id="create-email" v-model="createForm.email" class="input" type="email" autocomplete="off">
-            </div>
-            <div class="field">
-              <label class="field-label" for="create-password">初始密码 <span class="req">*</span></label>
-              <input
-                id="create-password"
-                v-model="createForm.password"
-                class="input"
-                type="password"
-                minlength="8"
-                required
-                autocomplete="new-password"
-              >
-              <span class="field-hint">至少 8 位</span>
-            </div>
-            <div class="field span-2">
-              <label class="field-label" for="create-instance">DSH 实例标识</label>
-              <input
-                id="create-instance"
-                v-model="createForm.dshInstance"
-                class="input"
-                placeholder="dsh:instance-alice"
-                autocomplete="off"
-              >
-              <span class="field-hint">必须与 DSH Host 配置的 audience 完全一致；留空表示暂不绑定</span>
-            </div>
-            <div class="field span-2">
-              <label class="field-label" for="create-host">DSH Host URL</label>
-              <input
-                id="create-host"
-                v-model="createForm.hostUrl"
-                class="input"
-                placeholder="https://dsh-alice.example.com"
-                autocomplete="off"
-              >
-            </div>
-            <div class="field span-2">
-              <span class="field-label">角色</span>
-              <div class="role-options">
-                <label v-for="role in roleOptions" :key="role.name" class="checkbox role-option">
-                  <input v-model="createForm.roles" type="checkbox" :value="role.name">
-                  <span class="role-option-text">
-                    <span class="role-option-name">{{ role.name }}</span>
-                    <span class="role-option-desc">{{ role.description }}</span>
-                  </span>
+            <button type="button" class="modal-close" aria-label="关闭" @click="editing = null">×</button>
+          </header>
+          <div class="drawer-body">
+            <div v-if="editError" class="alert alert-error" role="alert">{{ editError }}</div>
+            <div class="form-grid">
+              <div class="field">
+                <label class="field-label" for="edit-display-name">显示名 <span class="req">*</span></label>
+                <input id="edit-display-name" v-model="editForm.displayName" class="input" required />
+              </div>
+              <div class="field">
+                <label class="field-label" for="edit-email">邮箱</label>
+                <input id="edit-email" v-model="editForm.email" class="input" type="email" />
+              </div>
+              <div class="field span-2">
+                <label class="field-label" for="edit-instance">DSH 实例标识</label>
+                <input id="edit-instance" v-model="editForm.dshInstance" class="input mono" placeholder="dsh:instance-alice" />
+              </div>
+              <div class="field span-2">
+                <label class="field-label" for="edit-host">DSH Host URL</label>
+                <input id="edit-host" v-model="editForm.hostUrl" class="input" placeholder="https://dsh-alice.example.com" />
+              </div>
+              <div class="field span-2">
+                <span class="field-label">角色</span>
+                <div class="role-options">
+                  <label v-for="role in roleOptions" :key="role.name" class="checkbox role-option">
+                    <input v-model="editForm.roles" type="checkbox" :value="role.name" />
+                    <span class="role-option-text">
+                      <span class="role-option-name">{{ role.name }}</span>
+                      <span class="role-option-desc">{{ role.description }}</span>
+                    </span>
+                  </label>
+                </div>
+              </div>
+              <div class="switch-row span-2">
+                <div>
+                  <div class="switch-title">账号启用</div>
+                  <div class="switch-sub">停用后该账号无法登录，刷新令牌会被撤销。</div>
+                </div>
+                <label class="switch">
+                  <input v-model="editForm.active" type="checkbox" aria-label="账号启用" />
                 </label>
               </div>
             </div>
           </div>
-        </div>
-        <footer class="modal-footer">
-          <button type="button" class="btn" @click="showCreate = false">取消</button>
-          <button type="submit" class="btn btn-primary" :disabled="createBusy">
-            {{ createBusy ? '创建中…' : '创建用户' }}
-          </button>
-        </footer>
-      </form>
-    </div>
+          <footer class="drawer-foot">
+            <button type="button" class="btn btn-danger" @click="revoke(editing)">撤销会话</button>
+            <span class="grow"></span>
+            <button type="button" class="btn" @click="editing = null">取消</button>
+            <button type="submit" class="btn btn-primary" :disabled="editBusy">
+              {{ editBusy ? '保存中…' : '保存' }}
+            </button>
+          </footer>
+        </form>
+      </aside>
+    </template>
 
-    <div v-if="editing" class="modal-backdrop" @click.self="editing = null">
-      <form class="modal modal-lg" @submit.prevent="submitEdit">
-        <header class="modal-header">
-          <div>
-            <h2>编辑用户 · {{ editing.username }}</h2>
-            <p>主体标识 {{ editing.id }}</p>
-          </div>
-          <button type="button" class="modal-close" aria-label="关闭" @click="editing = null">×</button>
-        </header>
-        <div class="modal-body">
-          <div v-if="editError" class="alert alert-error" role="alert">{{ editError }}</div>
-          <div class="form-grid">
+    <template v-if="resetTarget">
+      <div class="drawer-backdrop" @click="resetTarget = null"></div>
+      <aside class="drawer" role="dialog" aria-modal="true" aria-label="重置密码">
+        <form class="drawer-form" @submit.prevent="submitReset">
+          <header class="drawer-head">
+            <div>
+              <div class="drawer-title">重置密码 · {{ resetTarget.username }}</div>
+              <div class="drawer-sub">该操作会立即撤销该用户的所有刷新令牌与授权。</div>
+            </div>
+            <button type="button" class="modal-close" aria-label="关闭" @click="resetTarget = null">×</button>
+          </header>
+          <div class="drawer-body">
+            <div v-if="resetError" class="alert alert-error" role="alert">{{ resetError }}</div>
             <div class="field">
-              <label class="field-label" for="edit-display-name">显示名 <span class="req">*</span></label>
-              <input id="edit-display-name" v-model="editForm.displayName" class="input" required>
-            </div>
-            <div class="field">
-              <label class="field-label" for="edit-email">邮箱</label>
-              <input id="edit-email" v-model="editForm.email" class="input" type="email">
-            </div>
-            <div class="field span-2">
-              <label class="field-label" for="edit-instance">DSH 实例标识</label>
-              <input
-                id="edit-instance"
-                v-model="editForm.dshInstance"
-                class="input"
-                placeholder="dsh:instance-alice"
-              >
-            </div>
-            <div class="field span-2">
-              <label class="field-label" for="edit-host">DSH Host URL</label>
-              <input
-                id="edit-host"
-                v-model="editForm.hostUrl"
-                class="input"
-                placeholder="https://dsh-alice.example.com"
-              >
-            </div>
-            <div class="field span-2">
-              <span class="field-label">角色</span>
-              <div class="role-options">
-                <label v-for="role in roleOptions" :key="role.name" class="checkbox role-option">
-                  <input v-model="editForm.roles" type="checkbox" :value="role.name">
-                  <span class="role-option-text">
-                    <span class="role-option-name">{{ role.name }}</span>
-                    <span class="role-option-desc">{{ role.description }}</span>
-                  </span>
-                </label>
-              </div>
-            </div>
-            <div class="switch-row span-2">
-              <div>
-                <div class="switch-title">账号启用</div>
-                <div class="switch-sub">停用后该账号无法登录，刷新令牌会被撤销。</div>
-              </div>
-              <label class="switch">
-                <input v-model="editForm.active" type="checkbox" aria-label="账号启用">
-              </label>
+              <label class="field-label" for="reset-password">新密码 <span class="req">*</span></label>
+              <input id="reset-password" v-model="resetValue" class="input" type="password" minlength="8" required autocomplete="new-password" />
+              <span class="field-hint">至少 8 位；已签发的访问令牌将在到期后失效。</span>
             </div>
           </div>
-        </div>
-        <footer class="modal-footer">
-          <button type="button" class="btn btn-danger" @click="revoke(editing)">撤销会话</button>
-          <span class="grow"></span>
-          <button type="button" class="btn" @click="editing = null">取消</button>
-          <button type="submit" class="btn btn-primary" :disabled="editBusy">
-            {{ editBusy ? '保存中…' : '保存' }}
-          </button>
-        </footer>
-      </form>
-    </div>
-
-    <div v-if="resetTarget" class="modal-backdrop" @click.self="resetTarget = null">
-      <form class="modal modal-sm" @submit.prevent="submitReset">
-        <header class="modal-header">
-          <div>
-            <h2>重置密码 · {{ resetTarget.username }}</h2>
-            <p>该操作会立即撤销该用户的所有刷新令牌与授权。</p>
-          </div>
-          <button type="button" class="modal-close" aria-label="关闭" @click="resetTarget = null">×</button>
-        </header>
-        <div class="modal-body">
-          <div v-if="resetError" class="alert alert-error" role="alert">{{ resetError }}</div>
-          <div class="field">
-            <label class="field-label" for="reset-password">新密码 <span class="req">*</span></label>
-            <input
-              id="reset-password"
-              v-model="resetValue"
-              class="input"
-              type="password"
-              minlength="8"
-              required
-              autocomplete="new-password"
-            >
-            <span class="field-hint">至少 8 位；已签发的访问令牌将在到期后失效。</span>
-          </div>
-        </div>
-        <footer class="modal-footer">
-          <button type="button" class="btn" @click="resetTarget = null">取消</button>
-          <button type="submit" class="btn btn-primary" :disabled="resetBusy">
-            {{ resetBusy ? '提交中…' : '重置密码' }}
-          </button>
-        </footer>
-      </form>
-    </div>
+          <footer class="drawer-foot">
+            <button type="button" class="btn" @click="resetTarget = null">取消</button>
+            <button type="submit" class="btn btn-primary" :disabled="resetBusy">
+              {{ resetBusy ? '提交中…' : '重置密码' }}
+            </button>
+          </footer>
+        </form>
+      </aside>
+    </template>
   </section>
 </template>
 
 <style scoped>
+.drawer-form {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
 .user-cell {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 9px;
   min-width: 0;
 }
 
-.user-avatar {
-  display: grid;
-  place-items: center;
-  flex: 0 0 auto;
-  width: 32px;
-  height: 32px;
-  border-radius: 10px;
-  background: var(--brand-soft);
-  color: var(--brand-ink);
-  font-size: 12.5px;
-  font-weight: 600;
-}
-
 .instance-cell {
-  max-width: 200px;
-}
-
-.email-text {
-  display: inline-block;
-  max-width: 186px;
-  vertical-align: bottom;
+  max-width: 210px;
 }
 
 .role-options {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 8px 18px;
+  gap: 4px 12px;
 }
 
 .role-option {
@@ -612,7 +581,7 @@ onMounted(load)
 
 .role-option-name {
   color: var(--ink);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 500;
 }
 

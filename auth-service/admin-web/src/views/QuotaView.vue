@@ -484,10 +484,11 @@ onBeforeUnmount(() => {
       </div>
       <div class="page-actions">
         <RouterLink to="/quota/ledger" class="btn">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-file" /></svg>
+          <svg class="i" aria-hidden="true"><use href="#i-file" /></svg>
           额度流水
         </RouterLink>
         <button type="button" class="btn" :disabled="loading" @click="load">
+          <svg class="i"><use href="#i-refresh" /></svg>
           {{ loading ? '刷新中…' : '刷新' }}
         </button>
         <button type="button" class="btn btn-primary" @click="openCreatePolicy">新建部门策略</button>
@@ -525,55 +526,43 @@ onBeforeUnmount(() => {
         <span class="small muted">按 UTC 自然月统计，成本最多保留 4 位小数</span>
       </div>
 
-      <div class="stat-grid cols-4">
-        <article class="stat">
-          <div class="stat-head">
-            <span class="stat-label">本月 Token 消耗</span>
-            <span class="stat-icon">
-              <svg viewBox="0 0 24 24"><use href="#i-sparkles" /></svg>
-            </span>
+      <div class="metrics">
+        <article class="metric">
+          <div class="metric-label">
+            <span class="metric-icon brand"><svg class="i"><use href="#i-sparkles" /></svg></span>本月 Token 消耗
           </div>
-          <div class="stat-value" :title="exactTokens(totalTokens)">{{ tokens(totalTokens) }}</div>
-          <div class="stat-foot">{{ activeMembers }} 名成员产生调用</div>
+          <div class="metric-value" :title="exactTokens(totalTokens)">{{ tokens(totalTokens) }}</div>
+          <div class="metric-foot">{{ activeMembers }} 名成员产生调用</div>
         </article>
 
-        <article class="stat">
-          <div class="stat-head">
-            <span class="stat-label">本月模型成本</span>
-            <span class="stat-icon ok">
-              <svg viewBox="0 0 24 24"><use href="#i-wallet" /></svg>
-            </span>
+        <article class="metric">
+          <div class="metric-label">
+            <span class="metric-icon ok"><svg class="i"><use href="#i-wallet" /></svg></span>本月模型成本
           </div>
-          <div class="stat-value sm">{{ cost(totalCost) }}</div>
-          <div class="stat-foot">按已上报用量与模型价格汇总</div>
+          <div class="metric-value">{{ cost(totalCost) }}</div>
+          <div class="metric-foot">按已上报用量与模型价格汇总</div>
         </article>
 
-        <article class="stat">
-          <div class="stat-head">
-            <span class="stat-label">需要关注的成员</span>
-            <span class="stat-icon" :class="riskCount > 0 ? 'warn' : 'ok'">
-              <svg viewBox="0 0 24 24"><use href="#i-shield" /></svg>
-            </span>
+        <article class="metric">
+          <div class="metric-label">
+            <span class="metric-icon" :class="riskCount > 0 ? 'warn' : 'ok'">
+              <svg class="i"><use href="#i-shield" /></svg>
+            </span>需要关注的成员
           </div>
-          <div class="stat-value">{{ riskCount }}<span class="stat-unit">人</span></div>
-          <div class="stat-foot">
+          <div class="metric-value">{{ riskCount }}<small>人</small></div>
+          <div class="metric-foot">
             <span :class="{ 'bad-text': overCount > 0 }">{{ overCount }} 人已超额</span>
             <span>·</span>
             <span :class="{ 'warn-text': nearCount > 0 }">{{ nearCount }} 人接近上限</span>
           </div>
         </article>
 
-        <article class="stat">
-          <div class="stat-head">
-            <span class="stat-label">独立额度配置</span>
-            <span class="stat-icon info">
-              <svg viewBox="0 0 24 24"><use href="#i-sliders" /></svg>
-            </span>
+        <article class="metric">
+          <div class="metric-label">
+            <span class="metric-icon info"><svg class="i"><use href="#i-sliders" /></svg></span>独立额度配置
           </div>
-          <div class="stat-value">
-            {{ personalCount + configuredDepartments }}<span class="stat-unit">项</span>
-          </div>
-          <div class="stat-foot">
+          <div class="metric-value">{{ personalCount + configuredDepartments }}<small>项</small></div>
+          <div class="metric-foot">
             {{ personalCount }} 人个人覆盖 · {{ configuredDepartments }} 个部门策略
           </div>
         </article>
@@ -596,38 +585,39 @@ onBeforeUnmount(() => {
       </div>
 
       <article class="card">
-        <header class="card-head">
-          <div class="tabs" role="group" aria-label="额度管理视图">
-            <button
-              type="button"
-              class="tab"
-              :class="{ active: tab === 'members' }"
-              :aria-pressed="tab === 'members'"
-              @click="tab = 'members'"
-            >
-              成员额度 <span class="tab-count">{{ rows.length }}</span>
-            </button>
-            <button
-              type="button"
-              class="tab"
-              :class="{ active: tab === 'departments' }"
-              :aria-pressed="tab === 'departments'"
-              @click="tab = 'departments'"
-            >
-              部门策略 <span class="tab-count">{{ organizations.length }}</span>
-            </button>
-          </div>
-        </header>
+        <div class="tabs" role="group" aria-label="额度管理视图">
+          <button
+            type="button"
+            class="tab"
+            :class="{ active: tab === 'members' }"
+            :aria-pressed="tab === 'members'"
+            @click="tab = 'members'"
+          >
+            成员额度 <span class="tab-count">{{ rows.length }}</span>
+          </button>
+          <button
+            type="button"
+            class="tab"
+            :class="{ active: tab === 'departments' }"
+            :aria-pressed="tab === 'departments'"
+            @click="tab = 'departments'"
+          >
+            部门策略 <span class="tab-count">{{ organizations.length }}</span>
+          </button>
+        </div>
 
         <template v-if="tab === 'members'">
-          <div class="filter-bar">
-            <input
-              v-model="search"
-              class="input search"
-              type="search"
-              placeholder="搜索成员、部门或模型"
-              aria-label="搜索成员额度"
-            />
+          <div class="toolbar">
+            <div class="field-search">
+              <svg class="i"><use href="#i-search" /></svg>
+              <input
+                v-model="search"
+                class="input"
+                type="search"
+                placeholder="搜索成员、部门或模型"
+                aria-label="搜索成员额度"
+              />
+            </div>
             <select v-model="departmentFilter" class="select" aria-label="按部门筛选">
               <option value="all">全部部门</option>
               <option v-for="department in departmentOptions" :key="department" :value="department">
@@ -886,20 +876,21 @@ onBeforeUnmount(() => {
       </article>
     </template>
 
-    <div v-if="editingMember" class="modal-backdrop" @click.self="closeMemberEditor">
+    <template v-if="editingMember">
+      <div class="drawer-backdrop" @click="closeMemberEditor"></div>
       <form
-        class="modal"
+        class="drawer drawer-form"
         role="dialog"
         aria-modal="true"
         aria-labelledby="member-dialog-title"
         @submit.prevent="saveMember"
       >
-        <header class="modal-header">
+        <header class="drawer-head">
           <div>
-            <h2 id="member-dialog-title">调整成员额度</h2>
-            <p>
+            <div id="member-dialog-title" class="drawer-title">调整成员额度</div>
+            <div class="drawer-sub">
               {{ editingMember.displayName }} · {{ editingMember.department ?? UNASSIGNED }} · 当前{{ sourceLabel(editingMember) }}
-            </p>
+            </div>
           </div>
           <button
             type="button"
@@ -909,7 +900,7 @@ onBeforeUnmount(() => {
             @click="closeMemberEditor"
           >×</button>
         </header>
-        <div class="modal-body">
+        <div class="drawer-body">
           <div v-if="memberError" class="alert alert-error" role="alert">{{ memberError }}</div>
           <div class="grid-2">
             <div class="surface-inset">
@@ -961,29 +952,30 @@ onBeforeUnmount(() => {
             将两个维度都设为不限
           </button>
         </div>
-        <footer class="modal-footer">
+        <footer class="drawer-foot">
           <button type="button" class="btn" :disabled="savingMember" @click="closeMemberEditor">取消</button>
           <button type="submit" class="btn btn-primary" :disabled="savingMember">
             {{ savingMember ? '保存中…' : '保存个人额度' }}
           </button>
         </footer>
       </form>
-    </div>
+    </template>
 
-    <div v-if="policyEditor" class="modal-backdrop" @click.self="closePolicyEditor">
+    <template v-if="policyEditor">
+      <div class="drawer-backdrop" @click="closePolicyEditor"></div>
       <form
-        class="modal"
+        class="drawer drawer-form"
         role="dialog"
         aria-modal="true"
         aria-labelledby="policy-dialog-title"
         @submit.prevent="savePolicy"
       >
-        <header class="modal-header">
+        <header class="drawer-head">
           <div>
-            <h2 id="policy-dialog-title">{{ policyTitle }}</h2>
-            <p>
+            <div id="policy-dialog-title" class="drawer-title">{{ policyTitle }}</div>
+            <div class="drawer-sub">
               {{ policyEditor.mode === 'global' ? '作为未配置部门或个人额度时的默认值' : '应用于部门内未设置个人额度的成员' }}
-            </p>
+            </div>
           </div>
           <button
             type="button"
@@ -993,7 +985,7 @@ onBeforeUnmount(() => {
             @click="closePolicyEditor"
           >×</button>
         </header>
-        <div class="modal-body">
+        <div class="drawer-body">
           <div v-if="policyError" class="alert alert-error" role="alert">{{ policyError }}</div>
           <div class="form-grid">
             <div v-if="policyEditor.mode === 'create'" class="field span-2">
@@ -1064,14 +1056,14 @@ onBeforeUnmount(() => {
             </div>
           </div>
         </div>
-        <footer class="modal-footer">
+        <footer class="drawer-foot">
           <button type="button" class="btn" :disabled="savingPolicy" @click="closePolicyEditor">取消</button>
           <button type="submit" class="btn btn-primary" :disabled="savingPolicy">
             {{ savingPolicy ? '保存中…' : '保存策略' }}
           </button>
         </footer>
       </form>
-    </div>
+    </template>
   </section>
 </template>
 

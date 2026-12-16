@@ -329,62 +329,57 @@ onMounted(load)
     <div v-if="error" class="alert alert-error" role="alert">{{ error }}</div>
     <div v-if="notice" class="alert alert-success" role="status">{{ notice }}</div>
 
-    <div class="stat-grid cols-4">
-      <article class="stat">
-        <div class="stat-head">
-          <span class="stat-label">设备 / 安装实例</span>
-          <span class="stat-icon">
-            <svg viewBox="0 0 24 24"><use href="#i-monitor" /></svg>
-          </span>
+    <div class="metrics">
+      <article class="metric">
+        <div class="metric-label">
+          <span class="metric-icon brand"><svg class="i"><use href="#i-monitor" /></svg></span>设备 / 安装实例
         </div>
-        <div class="stat-value">
-          {{ overviewGroups.length }}<span class="stat-unit"> / {{ totalInstallations }}</span>
+        <div class="metric-value">
+          {{ overviewGroups.length }}<small> / {{ totalInstallations }}</small>
         </div>
-        <div class="stat-foot">按成员与设备合并展示</div>
+        <div class="metric-foot">按成员与设备合并展示</div>
       </article>
 
-      <article class="stat">
-        <div class="stat-head">
-          <span class="stat-label">在线</span>
-          <span class="stat-icon ok">
-            <svg viewBox="0 0 24 24"><use href="#i-server" /></svg>
-          </span>
+      <article class="metric">
+        <div class="metric-label">
+          <span class="metric-icon ok"><svg class="i"><use href="#i-server" /></svg></span>在线
         </div>
-        <div class="stat-value">{{ onlineDevices }}</div>
-        <div class="stat-foot">{{ offlineInstallations }} 个离线安装实例</div>
+        <div class="metric-value">{{ onlineDevices }}</div>
+        <div class="metric-foot">{{ offlineInstallations }} 个离线安装实例</div>
       </article>
 
-      <article class="stat">
-        <div class="stat-head">
-          <span class="stat-label">待更新</span>
-          <span class="stat-icon" :class="pendingUpdateDevices > 0 ? 'warn' : 'ok'">
-            <svg viewBox="0 0 24 24"><use href="#i-download" /></svg>
-          </span>
+      <article class="metric">
+        <div class="metric-label">
+          <span class="metric-icon" :class="pendingUpdateDevices > 0 ? 'warn' : 'info'">
+            <svg class="i"><use href="#i-download" /></svg>
+          </span>待更新
         </div>
-        <div class="stat-value">{{ pendingUpdateDevices }}</div>
-        <div class="stat-foot">当前要求 {{ minVersion || '—' }}</div>
+        <div class="metric-value">{{ pendingUpdateDevices }}</div>
+        <div class="metric-foot">当前要求 {{ minVersion || '—' }}</div>
       </article>
 
-      <article class="stat">
-        <div class="stat-head">
-          <span class="stat-label">异常设备</span>
-          <span class="stat-icon" :class="nonCompliantDevices > 0 ? 'bad' : 'ok'">
-            <svg viewBox="0 0 24 24"><use href="#i-shield" /></svg>
-          </span>
+      <article class="metric">
+        <div class="metric-label">
+          <span class="metric-icon" :class="nonCompliantDevices > 0 ? 'bad' : 'ok'">
+            <svg class="i"><use href="#i-shield" /></svg>
+          </span>异常设备
         </div>
-        <div class="stat-value">{{ nonCompliantDevices }}</div>
-        <div class="stat-foot">版本或平台不符合策略</div>
+        <div class="metric-value">{{ nonCompliantDevices }}</div>
+        <div class="metric-foot">版本或平台不符合策略</div>
       </article>
     </div>
 
     <article class="card">
-      <div class="filter-bar">
-        <input
-          v-model="query"
-          class="input search"
-          placeholder="搜索成员 / 设备 / 实例"
-          aria-label="搜索客户端"
-        >
+      <div class="toolbar">
+        <div class="field-search">
+          <svg class="i"><use href="#i-search" /></svg>
+          <input
+            v-model="query"
+            class="input"
+            placeholder="搜索成员 / 设备 / 实例"
+            aria-label="搜索客户端"
+          >
+        </div>
         <select v-model="departmentFilter" class="select" aria-label="部门">
           <option value="">全部部门</option>
           <option v-for="department in departments" :key="department" :value="department">{{ department }}</option>
@@ -399,7 +394,7 @@ onMounted(load)
           <option value="">全部版本</option>
           <option v-for="version in versions" :key="version" :value="version">{{ version }}</option>
         </select>
-        <span class="filter-count">{{ filtered.length }} / {{ clients.length }} 台</span>
+        <span class="filter-count spacer tiny muted">{{ filtered.length }} / {{ clients.length }} 台</span>
       </div>
 
       <header class="card-head">
@@ -685,19 +680,20 @@ onMounted(load)
       </div>
     </article>
 
-    <div v-if="selectedClient" class="modal-backdrop" @click.self="selectedClient = null">
-      <div class="modal" role="dialog" aria-modal="true" aria-label="客户端详情">
-        <header class="modal-header">
+    <template v-if="selectedClient">
+      <div class="drawer-backdrop" @click="selectedClient = null"></div>
+      <aside class="drawer" role="dialog" aria-modal="true" aria-label="客户端详情">
+        <header class="drawer-head">
           <div>
-            <h2>客户端详情</h2>
-            <p>{{ selectedClient.deviceName ?? '未上报' }} · {{ selectedClient.username }}</p>
+            <div class="drawer-title">客户端详情</div>
+            <div class="drawer-sub">{{ selectedClient.deviceName ?? '未上报' }} · {{ selectedClient.username }}</div>
           </div>
           <button type="button" class="modal-close" aria-label="关闭" @click="selectedClient = null">×</button>
         </header>
-        <div class="modal-body">
-          <div class="detail-group">
-            <div class="section-title">设备与成员</div>
-            <dl class="kv">
+        <div class="drawer-body">
+          <div class="drawer-section">
+            <div class="sec-title">设备与成员</div>
+            <dl class="dl">
               <dt>设备</dt>
               <dd>{{ selectedClient.deviceName ?? '未上报' }}</dd>
               <dt>设备 ID</dt>
@@ -712,9 +708,9 @@ onMounted(load)
               <dd class="mono">{{ selectedClient.version ?? '—' }}</dd>
             </dl>
           </div>
-          <div class="detail-group">
-            <div class="section-title">策略与状态</div>
-            <dl class="kv">
+          <div class="drawer-section">
+            <div class="sec-title">策略与状态</div>
+            <dl class="dl">
               <dt>状态</dt>
               <dd>
                 <span class="badge" :class="clientStatus(selectedClient).tone">
@@ -735,8 +731,8 @@ onMounted(load)
               <dd>{{ formatRelative(selectedClient.lastSeenAt) }}</dd>
             </dl>
           </div>
-          <div class="detail-group">
-            <div class="section-title">合规检查</div>
+          <div class="drawer-section">
+            <div class="sec-title">合规检查</div>
             <div class="row-wrap">
               <span class="badge" :class="selectedClient.compliant ? 'badge-ok' : 'badge-bad'">
                 <span class="dot"></span>{{ selectedClient.compliant ? '符合客户端策略' : '不符合客户端策略' }}
@@ -747,11 +743,11 @@ onMounted(load)
             </div>
           </div>
         </div>
-        <footer class="modal-footer">
+        <footer class="drawer-foot">
           <button type="button" class="btn" @click="selectedClient = null">关闭</button>
         </footer>
-      </div>
-    </div>
+      </aside>
+    </template>
   </section>
 </template>
 

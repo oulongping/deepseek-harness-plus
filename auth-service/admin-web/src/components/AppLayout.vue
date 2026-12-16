@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
-import { fetchEnterpriseConfig, searchAdmin, type SearchHit, type SearchResponse } from '../api'
+import { fetchEnterpriseConfig, fetchPlugins, searchAdmin, type SearchHit, type SearchResponse } from '../api'
 import { currentClaims, logout } from '../oidc'
 
 const route = useRoute()
@@ -17,6 +17,15 @@ const username = computed(() =>
   typeof claims?.preferred_username === 'string' ? claims.preferred_username : '',
 )
 const avatarInitial = computed(() => (displayName.value || '管').slice(0, 1).toUpperCase())
+const roleLabel = computed(() => {
+  const roles = Array.isArray(claims?.roles) ? claims.roles : []
+  if (roles.length === 0) return username.value ? `@${username.value}` : '管理员'
+  const labels: Record<string, string> = { ADMIN: '系统管理员', USER: '成员', AUDITOR: '审计员' }
+  if (roles.includes('ADMIN')) return '系统管理员'
+  if (roles.includes('AUDITOR')) return '审计员'
+  return roles.map((role) => labels[role] ?? role).join(' · ')
+})
+const pendingPlugins = ref(0)
 
 const groups = [
   {
@@ -155,6 +164,11 @@ onMounted(async () => {
   } catch {
     // The shell keeps a neutral label when the organization name is unavailable.
   }
+  try {
+    pendingPlugins.value = (await fetchPlugins()).filter((entry) => entry.status === 'REVIEW').length
+  } catch {
+    // The shell omits the review badge when the plugin list is unavailable.
+  }
 })
 
 const stopAfterEach = router.afterEach(() => {
@@ -240,6 +254,76 @@ onBeforeUnmount(() => {
         <path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3" />
         <path d="M10 8l-4 4 4 4M6 12h9" />
       </symbol>
+      <symbol id="i-upload" viewBox="0 0 24 24">
+        <path d="M12 16V5M7.5 9.5L12 5l4.5 4.5M5 20h14" />
+      </symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24">
+        <path d="M12 5v14M5 12h14" />
+      </symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24">
+        <path d="M20 11a8 8 0 1 0-2.3 6.3" />
+        <path d="M20 5v6h-6" />
+      </symbol>
+      <symbol id="i-chevron-r" viewBox="0 0 24 24">
+        <path d="M9 6l6 6-6 6" />
+      </symbol>
+      <symbol id="i-chevron-d" viewBox="0 0 24 24">
+        <path d="M6 9l6 6 6-6" />
+      </symbol>
+      <symbol id="i-close" viewBox="0 0 24 24">
+        <path d="M6 6l12 12M18 6L6 18" />
+      </symbol>
+      <symbol id="i-check" viewBox="0 0 24 24">
+        <path d="M5 12.5l4.5 4.5L19 7.5" />
+      </symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24">
+        <rect x="9" y="9" width="11" height="11" rx="2" />
+        <path d="M5 15V5a2 2 0 0 1 2-2h10" />
+      </symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24">
+        <path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M6 7l1 13h10l1-13M10 11v6M14 11v6" />
+      </symbol>
+      <symbol id="i-edit" viewBox="0 0 24 24">
+        <path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4" />
+      </symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 7v5l3 2" />
+      </symbol>
+      <symbol id="i-key" viewBox="0 0 24 24">
+        <circle cx="7.5" cy="16.5" r="4" />
+        <path d="M10.5 13.5L21 3M15 7l3 3M12.5 9.5l2.5 2.5" />
+      </symbol>
+      <symbol id="i-alert" viewBox="0 0 24 24">
+        <path d="M12 4l9 16H3L12 4z" />
+        <path d="M12 10v4M12 17h.01" />
+      </symbol>
+      <symbol id="i-folder" viewBox="0 0 24 24">
+        <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" />
+      </symbol>
+      <symbol id="i-info" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 11v5M12 7.5h.01" />
+      </symbol>
+      <symbol id="i-building" viewBox="0 0 24 24">
+        <rect x="4" y="3" width="16" height="18" rx="2" />
+        <path d="M8 7h2M14 7h2M8 11h2M14 11h2M8 15h2M14 15h2M10 21v-3h4v3" />
+      </symbol>
+      <symbol id="i-bell" viewBox="0 0 24 24">
+        <path d="M18 9a6 6 0 1 0-12 0c0 5-2 6-2 6h16s-2-1-2-6" />
+        <path d="M10 20a2 2 0 0 0 4 0" />
+      </symbol>
+      <symbol id="i-award" viewBox="0 0 24 24">
+        <circle cx="12" cy="9" r="5.5" />
+        <path d="M8.5 13.5L7 21l5-2.5L17 21l-1.5-7.5" />
+      </symbol>
+      <symbol id="i-activity" viewBox="0 0 24 24">
+        <path d="M3 12h4l2.5-7 5 14 2.5-7h4" />
+      </symbol>
+      <symbol id="i-alert" viewBox="0 0 24 24">
+        <path d="M12 4l9 16H3L12 4z" />
+        <path d="M12 10v4M12 17h.01" />
+      </symbol>
     </svg>
 
     <aside class="side" aria-label="主导航">
@@ -251,13 +335,13 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <div class="side-org">
-        <div class="side-org-mark">{{ orgName.slice(0, 1) }}</div>
-        <div class="side-org-text">
-          <div class="side-org-name">{{ orgName }}</div>
-          <div class="side-org-sub">私有化部署</div>
-        </div>
-      </div>
+      <button type="button" class="side-org" title="当前组织">
+        <span class="side-org-mark">{{ orgName.slice(0, 1) }}</span>
+        <span class="side-org-text">
+          <span class="side-org-name">{{ orgName }}</span>
+          <span class="side-org-sub">私有化部署</span>
+        </span>
+      </button>
 
       <nav class="side-nav">
         <div v-for="group in groups" :key="group.label" class="nav-group">
@@ -265,6 +349,9 @@ onBeforeUnmount(() => {
           <RouterLink v-for="item in group.items" :key="item.to" :to="item.to" class="nav-link">
             <svg class="nav-icon"><use :href="`#${item.icon}`" /></svg>
             {{ item.label }}
+            <span v-if="item.to === '/plugins' && pendingPlugins > 0" class="nav-tag warn">
+              {{ pendingPlugins }}
+            </span>
           </RouterLink>
         </div>
       </nav>
@@ -273,7 +360,7 @@ onBeforeUnmount(() => {
         <span class="side-avatar">{{ avatarInitial }}</span>
         <span class="side-user">
           <span class="side-user-name">{{ displayName }}</span>
-          <span v-if="username" class="side-user-handle">@{{ username }}</span>
+          <span class="side-user-role">{{ roleLabel }}</span>
         </span>
         <button type="button" class="side-logout" aria-label="退出登录" title="退出登录" @click="signOut">
           <svg><use href="#i-logout" /></svg>
@@ -333,6 +420,7 @@ onBeforeUnmount(() => {
         </div>
 
         <span class="env-chip"><span class="status-dot"></span>认证服务正常</span>
+        <span class="avatar topbar-avatar" :title="displayName">{{ avatarInitial }}</span>
       </header>
 
       <main class="content">

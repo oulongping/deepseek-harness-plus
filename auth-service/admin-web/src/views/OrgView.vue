@@ -25,6 +25,8 @@ const members = ref<OrgMember[]>([])
 const roles = ref<RoleDefinition[]>([])
 const scim = ref<ScimStatus | null>(null)
 const statusFilter = ref<'ALL' | 'ACTIVE' | 'DISABLED'>('ALL')
+const memberQuery = ref('')
+const scimOpen = ref(false)
 const scimToken = ref('')
 const scimBusy = ref(false)
 const loading = ref(false)
@@ -42,16 +44,19 @@ const orgDialog = ref<{
 } | null>(null)
 const orgBusy = ref(false)
 
-const filteredMembers = computed(() =>
-  members.value.filter((member) => {
+const filteredMembers = computed(() => {
+  const needle = memberQuery.value.trim().toLowerCase()
+  return members.value.filter((member) => {
     if (statusFilter.value !== 'ALL' && member.status !== statusFilter.value) return false
     const department = member.department ?? '未分组'
     const team = member.team ?? '未分组'
     if (selectedDepartment.value !== '' && department !== selectedDepartment.value) return false
     if (selectedTeam.value !== '' && team !== selectedTeam.value) return false
-    return true
-  }),
-)
+    if (needle === '') return true
+    return [member.displayName, member.username, member.dshInstance ?? '']
+      .some((value) => value.toLowerCase().includes(needle))
+  })
+})
 
 function initials(value: string): string {
   return value.trim().slice(0, 2).toUpperCase()
@@ -312,10 +317,18 @@ onMounted(load)
         <p class="page-sub">维护部门与团队结构；每位成员只能归属一个部门和一个团队，更新即替换旧归属。</p>
       </div>
       <div class="page-actions">
+        <button type="button" class="btn" @click="scimOpen = true">
+          <span class="dot" :class="scim?.configured ? 'ok' : 'warn'"></span>
+          {{ scim?.configured ? '已配置 · SCIM' : '配置 SCIM' }}
+        </button>
         <button type="button" class="btn" :disabled="loading" @click="load">
+          <svg class="i"><use href="#i-refresh" /></svg>
           {{ loading ? '加载中…' : '刷新' }}
         </button>
-        <RouterLink to="/users" class="btn btn-primary">新增成员</RouterLink>
+        <RouterLink to="/users" class="btn btn-primary">
+          <svg class="i"><use href="#i-plus" /></svg>
+          新增成员
+        </RouterLink>
       </div>
     </div>
 
@@ -326,151 +339,163 @@ onMounted(load)
       <div class="loading-row"><span class="spinner" aria-hidden="true"></span>正在加载组织结构…</div>
     </div>
 
-    <div v-if="org" class="stack">
-      <article class="card">
+    <div v-if="org" class="split">
+      <aside class="card">
         <header class="card-head">
           <div>
-            <div class="card-title">组织架构</div>
-            <div class="card-sub">点击部门或团队筛选下方成员</div>
+            <div class="card-title">组织结构</div>
+            <div class="card-sub">共 {{ org.totalMembers }} 名成员</div>
           </div>
-          <button type="button" class="btn btn-sm" @click="openCreateDepartment">新建部门</button>
+          <button
+            type="button"
+            class="btn btn-ghost btn-sm btn-icon"
+            title="新建部门"
+            aria-label="新建部门"
+            @click="openCreateDepartment"
+          >
+            <svg class="i"><use href="#i-plus" /></svg>
+          </button>
         </header>
-        <div class="card-body">
-          <div class="tree-root">
+        <div class="tree">
+          <div
+            class="tree-row"
+            :class="{ active: selectedDepartment === '' }"
+            role="button"
+            tabindex="0"
+            @click="clearFilter"
+            @keydown.enter="clearFilter"
+          >
+            <svg class="i"><use href="#i-users" /></svg>
+            <span>全部成员</span>
+            <span class="tree-count">{{ org.totalMembers }}</span>
+          </div>
+          <div class="tree-label">部门与团队</div>
+          <div v-for="unit in org.units" :key="unit.department" class="tree-branch">
             <div
-              class="tree-item"
-              :class="{ active: selectedDepartment === '' }"
+              class="tree-row"
+              :class="{ active: selectedDepartment === unit.department && selectedTeam === '' }"
               role="button"
               tabindex="0"
-              @click="clearFilter"
-              @keydown.enter="clearFilter"
+              @click="selectUnit(unit.department)"
+              @keydown.enter="selectUnit(unit.department)"
             >
-              <span class="tree-label">全部成员 · 星云科技</span>
-              <span class="tree-meta num">{{ org.totalMembers }}</span>
+              <svg class="i"><use href="#i-folder" /></svg>
+              <span class="truncate" :title="unit.department">{{ unit.department }}</span>
+              <span class="tree-count">{{ unit.members }}</span>
             </div>
-          </div>
-          <div class="dept-grid">
-            <article
-              v-for="unit in org.units"
-              :key="unit.department"
-              class="dept-tile"
-              :class="{ active: selectedDepartment === unit.department }"
-            >
-              <div class="dept-head">
-                <button
-                  type="button"
-                  class="dept-select"
-                  :title="unit.department"
-                  @click="selectUnit(unit.department)"
+            <template v-if="unit.department !== '未分组'">
+              <div
+                v-for="team in unit.teams"
+                :key="team.team"
+                class="tree-row team"
+                :class="{
+                  active: selectedDepartment === unit.department && selectedTeam === team.team,
+                }"
+                role="button"
+                tabindex="0"
+                @click="selectUnit(unit.department, team.team)"
+                @keydown.enter="selectUnit(unit.department, team.team)"
+              >
+                <span class="truncate" :title="team.team">{{ team.team }}</span>
+                <span
+                  v-if="team.team !== '未分组'"
+                  class="tree-actions"
                 >
-                  <span class="dept-name">{{ unit.department }}</span>
-                  <span class="badge num">{{ unit.members }}</span>
-                </button>
-                <span v-if="unit.department !== '未分组'" class="tree-actions">
                   <button
                     type="button"
                     class="btn-link"
-                    title="新建团队"
-                    @click.stop="openCreateTeam(unit.department)"
-                  >新建团队</button>
-                  <button
-                    type="button"
-                    class="btn-link"
-                    title="重命名部门"
-                    @click.stop="openRenameDepartment(unit.department)"
-                  >重命名</button>
+                    title="重命名团队"
+                    @click.stop="openRenameTeam(unit.department, team.team)"
+                  >改</button>
                   <button
                     type="button"
                     class="btn-link danger"
-                    title="删除部门"
-                    @click.stop="removeDepartment(unit.department)"
-                  >删除</button>
+                    title="删除团队"
+                    @click.stop="removeTeam(unit.department, team.team)"
+                  >删</button>
                 </span>
+                <span class="tree-count">{{ team.members }}</span>
               </div>
-              <div class="dept-teams">
-                <div
-                  v-for="team in unit.teams"
-                  :key="team.team"
-                  class="team-row"
-                  :class="{ active: selectedDepartment === unit.department && selectedTeam === team.team }"
-                  role="button"
-                  tabindex="0"
-                  @click="selectUnit(unit.department, team.team)"
-                  @keydown.enter="selectUnit(unit.department, team.team)"
-                >
-                  <span class="team-name" :title="team.team">{{ team.team }}</span>
-                  <span class="tree-meta num">{{ team.members }}</span>
-                  <span
-                    v-if="unit.department !== '未分组' && team.team !== '未分组'"
-                    class="tree-actions"
-                  >
-                    <button
-                      type="button"
-                      class="btn-link"
-                      title="重命名团队"
-                      @click.stop="openRenameTeam(unit.department, team.team)"
-                    >重命名</button>
-                    <button
-                      type="button"
-                      class="btn-link danger"
-                      title="删除团队"
-                      @click.stop="removeTeam(unit.department, team.team)"
-                    >删除</button>
-                  </span>
-                </div>
+              <div class="tree-row tree-manage">
+                <button type="button" class="btn-link" @click.stop="openCreateTeam(unit.department)">+ 团队</button>
+                <button type="button" class="btn-link" @click.stop="openRenameDepartment(unit.department)">重命名部门</button>
+                <button type="button" class="btn-link danger" @click.stop="removeDepartment(unit.department)">删除部门</button>
               </div>
-            </article>
+            </template>
+            <template v-else>
+              <div
+                v-for="team in unit.teams"
+                :key="team.team"
+                class="tree-row team"
+                :class="{
+                  active: selectedDepartment === unit.department && selectedTeam === team.team,
+                }"
+                role="button"
+                tabindex="0"
+                @click="selectUnit(unit.department, team.team)"
+              >
+                <span class="truncate">{{ team.team }}</span>
+                <span class="tree-count">{{ team.members }}</span>
+              </div>
+            </template>
           </div>
         </div>
-        <footer class="card-foot">
+        <div class="card-foot">
+          <span>活跃 {{ org.units.reduce((sum, unit) => sum + unit.activeMembers, 0) }}</span>
           <span>未分组 {{ org.unassigned }}</span>
-          <span class="num">活跃 {{ org.units.reduce((sum, unit) => sum + unit.activeMembers, 0) }}</span>
-        </footer>
-      </article>
+        </div>
+      </aside>
 
       <article class="card">
         <header class="card-head">
           <div>
             <div class="card-title">成员</div>
-            <div class="card-sub">{{ filteredMembers.length }} 人 · {{ filterLabel }}</div>
+            <div class="card-sub">{{ filterLabel }} · 显示 <b>{{ filteredMembers.length }}</b> 人</div>
           </div>
-          <div class="row-wrap">
-            <div class="tabs">
-              <button
-                type="button"
-                class="tab"
-                :class="{ active: statusFilter === 'ALL' }"
-                @click="statusFilter = 'ALL'"
-              >全部</button>
-              <button
-                type="button"
-                class="tab"
-                :class="{ active: statusFilter === 'ACTIVE' }"
-                @click="statusFilter = 'ACTIVE'"
-              >已启用</button>
-              <button
-                type="button"
-                class="tab"
-                :class="{ active: statusFilter === 'DISABLED' }"
-                @click="statusFilter = 'DISABLED'"
-              >已禁用</button>
-            </div>
+          <div class="seg" role="group" aria-label="成员状态">
             <button
-              v-if="selectedDepartment !== ''"
               type="button"
-              class="btn btn-sm"
-              @click="clearFilter"
-            >全部成员</button>
+              :class="{ active: statusFilter === 'ALL' }"
+              @click="statusFilter = 'ALL'"
+            >全部</button>
+            <button
+              type="button"
+              :class="{ active: statusFilter === 'ACTIVE' }"
+              @click="statusFilter = 'ACTIVE'"
+            >已启用</button>
+            <button
+              type="button"
+              :class="{ active: statusFilter === 'DISABLED' }"
+              @click="statusFilter = 'DISABLED'"
+            >已禁用</button>
           </div>
         </header>
+        <div class="toolbar">
+          <div class="field-search">
+            <svg class="i"><use href="#i-search" /></svg>
+            <input
+              v-model="memberQuery"
+              class="input"
+              placeholder="搜索姓名或用户名"
+              aria-label="搜索成员"
+            />
+          </div>
+          <span class="tiny muted">可直接在表格内调整部门与团队，修改后点击保存</span>
+          <button
+            v-if="selectedDepartment !== ''"
+            type="button"
+            class="btn btn-sm btn-ghost spacer"
+            @click="clearFilter"
+          >全部成员</button>
+        </div>
         <div class="table-wrap">
           <table v-table-labels>
             <thead>
               <tr>
                 <th>成员</th>
-                <th>组织</th>
+                <th>部门 / 团队</th>
                 <th>角色</th>
-                <th>实例</th>
+                <th>实例标识</th>
                 <th>状态</th>
                 <th>最近登录</th>
                 <th class="num">操作</th>
@@ -496,7 +521,7 @@ onMounted(load)
               <tr v-for="member in filteredMembers" :key="member.userId">
                 <td class="cell-main">
                   <div class="member-cell">
-                    <span class="member-avatar" aria-hidden="true">{{ initials(member.displayName) }}</span>
+                    <span class="avatar" aria-hidden="true">{{ member.displayName.slice(0, 1).toUpperCase() }}</span>
                     <span class="cell-stack">
                       <span class="cell-title" :title="member.displayName">{{ member.displayName }}</span>
                       <span class="cell-sub">{{ member.username }}</span>
@@ -507,7 +532,7 @@ onMounted(load)
                   <div class="org-inputs">
                     <select
                       v-model="member.department"
-                      class="select select-sm"
+                      class="inline-select"
                       aria-label="部门"
                       @change="onDepartmentChange(member)"
                     >
@@ -518,7 +543,7 @@ onMounted(load)
                         :value="unit.department"
                       >{{ unit.department }}</option>
                     </select>
-                    <select v-model="member.team" class="select select-sm" aria-label="团队">
+                    <select v-model="member.team" class="inline-select sub" aria-label="团队">
                       <option value="">未分组</option>
                       <option v-for="team in teamsFor(member.department ?? '')" :key="team" :value="team">
                         {{ team }}
@@ -527,8 +552,13 @@ onMounted(load)
                   </div>
                 </td>
                 <td>
-                  <div class="row-wrap">
-                    <span v-for="role in member.roles" :key="role" class="badge badge-outline">{{ role }}</span>
+                  <div class="row-wrap" style="gap: 4px">
+                    <span
+                      v-for="role in member.roles"
+                      :key="role"
+                      class="tag"
+                      :class="role.includes('ADMIN') ? 'blue' : ''"
+                    >{{ role }}</span>
                   </div>
                 </td>
                 <td class="cell-mono nowrap">{{ member.dshInstance ?? '—' }}</td>
@@ -556,6 +586,10 @@ onMounted(load)
             </tbody>
           </table>
         </div>
+        <div class="card-foot">
+          <span>共 {{ org.totalMembers }} 名成员 · 当前显示 {{ filteredMembers.length }} 人</span>
+          <span>成员归属变更后立即生效</span>
+        </div>
       </article>
     </div>
 
@@ -574,48 +608,50 @@ onMounted(load)
       </article>
     </div>
 
-    <article class="card">
-      <header class="card-head">
-        <div>
-          <div class="card-title">SCIM 目录同步</div>
-          <div class="card-sub">
-            企业 IdP 使用 Bearer Token 调用 SCIM 2.0 的 Users / Groups 接口；Groups 的 displayName 映射为部门。
+    <template v-if="scimOpen">
+      <div class="drawer-backdrop" @click="scimOpen = false"></div>
+      <aside class="drawer" role="dialog" aria-modal="true" aria-label="SCIM 目录同步">
+        <header class="drawer-head">
+          <div>
+            <div class="drawer-title">SCIM 目录同步</div>
+            <div class="drawer-sub">
+              企业 IdP 使用 Bearer Token 调用 SCIM 2.0 的 Users / Groups 接口；Groups 的 displayName 映射为部门。
+            </div>
           </div>
-        </div>
-        <span class="badge" :class="scim?.configured ? 'badge-ok' : 'badge-warn'">
-          <span class="dot"></span>{{ scim?.configured ? '已配置' : '未配置' }}
-        </span>
-      </header>
-      <div class="card-body">
-        <div class="form-row">
-          <label>SCIM 地址</label>
-          <div class="form-control">
-            <div class="code-field">{{ scim?.endpoint || '—' }}</div>
+          <button type="button" class="modal-close" aria-label="关闭" @click="scimOpen = false">×</button>
+        </header>
+        <div class="drawer-body">
+          <div class="drawer-section">
+            <div class="sec-title">当前状态</div>
+            <div class="row-wrap">
+              <span class="badge" :class="scim?.configured ? 'badge-ok' : 'badge-warn'">
+                <span class="dot"></span>{{ scim?.configured ? '已配置' : '未配置' }}
+              </span>
+            </div>
+            <dl class="dl" style="margin-top: 12px">
+              <dt>SCIM 地址</dt>
+              <dd><div class="code-field">{{ scim?.endpoint || '—' }}</div></dd>
+              <dt>最近同步</dt>
+              <dd>{{ scim?.lastSyncAt ? formatDate(scim.lastSyncAt) : '尚未同步' }}</dd>
+            </dl>
           </div>
-        </div>
-        <div class="form-row">
-          <label>最近同步</label>
-          <div class="form-control">
-            <span class="muted">{{ scim?.lastSyncAt ? formatDate(scim.lastSyncAt) : '尚未同步' }}</span>
-          </div>
-        </div>
-        <div v-if="scimToken" class="form-row">
-          <label>新令牌</label>
-          <div class="form-control">
+          <div v-if="scimToken" class="drawer-section">
+            <div class="sec-title">新令牌</div>
             <div class="row">
               <div class="code-field grow" aria-label="新 SCIM 令牌">{{ scimToken }}</div>
               <button type="button" class="btn btn-sm" @click="copyScim">复制</button>
             </div>
-            <span class="field-hint">令牌仅显示这一次；重新生成会使旧令牌立即失效。</span>
+            <span class="field-hint" style="margin-top: 6px">令牌仅显示这一次；重新生成会使旧令牌立即失效。</span>
           </div>
         </div>
-        <div class="row scim-actions">
+        <footer class="drawer-foot">
+          <button type="button" class="btn" @click="scimOpen = false">关闭</button>
           <button type="button" class="btn btn-primary" :disabled="scimBusy" @click="rotateScim">
             {{ scimBusy ? '生成中…' : scim?.configured ? '重新生成令牌' : '生成 SCIM 令牌' }}
           </button>
-        </div>
-      </div>
-    </article>
+        </footer>
+      </aside>
+    </template>
 
     <div v-if="orgDialog" class="modal-backdrop" @click.self="orgDialog = null">
       <div class="modal" role="dialog" aria-modal="true" :aria-label="dialogTitle">
@@ -792,14 +828,47 @@ onMounted(load)
 
 .org-inputs {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
   min-width: 0;
 }
 
-.org-inputs .select {
-  width: 128px;
-  max-width: 100%;
+.tree-branch {
+  min-width: 0;
+}
+
+.tree-row .tree-actions {
+  display: inline-flex;
+  gap: 6px;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.tree-row:hover .tree-actions,
+.tree-row:focus-within .tree-actions {
+  opacity: 1;
+}
+
+.tree-row .tree-actions .btn-link {
+  font-size: 10.5px;
+}
+
+.tree-manage {
+  min-height: 26px;
+  padding-left: 34px;
+  gap: 8px;
+  background: transparent;
+}
+
+.tree-manage .btn-link {
+  font-size: 10.5px;
+}
+
+@media (hover: none) {
+  .tree-row .tree-actions {
+    opacity: 1;
+  }
 }
 
 .role-head {

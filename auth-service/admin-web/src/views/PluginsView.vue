@@ -350,8 +350,14 @@ onMounted(load)
         <p class="page-sub">发布企业私有插件；已发布的条目会进入客户端“插件 → 发现”的企业私有市场索引。</p>
       </div>
       <div class="page-actions">
-        <button type="button" class="btn" @click="settingsOpen = true">仓库设置</button>
-        <button type="button" class="btn btn-primary" @click="startCreate">上传插件</button>
+        <button type="button" class="btn" @click="settingsOpen = true">
+          <svg class="i"><use href="#i-sliders" /></svg>
+          仓库设置
+        </button>
+        <button type="button" class="btn btn-primary" @click="startCreate">
+          <svg class="i"><use href="#i-upload" /></svg>
+          上传插件
+        </button>
       </div>
     </div>
 
@@ -359,25 +365,26 @@ onMounted(load)
     <div v-if="notice" class="alert alert-success" role="status">{{ notice }}</div>
 
     <article class="card">
-      <div class="filter-bar">
-        <div class="tabs">
+      <div class="toolbar">
+        <div class="seg" role="group" aria-label="插件状态">
           <button
             v-for="item in tabs"
             :key="item.id"
             type="button"
-            class="tab"
             :class="{ active: tab === item.id }"
             @click="tab = item.id"
           >
-            {{ item.label }} <span class="tab-count">{{ counts[item.id] }}</span>
+            {{ item.label }} <span class="count">{{ counts[item.id] }}</span>
           </button>
         </div>
-        <input v-model="query" class="input search" placeholder="搜索插件" aria-label="搜索插件" />
-        <span class="filter-count">{{ filteredPlugins.length }} / {{ plugins.length }} 个版本</span>
-        <div class="tabs" role="group" aria-label="切换插件显示方式">
+        <div class="field-search">
+          <svg class="i"><use href="#i-search" /></svg>
+          <input v-model="query" class="input" placeholder="搜索插件" aria-label="搜索插件" />
+        </div>
+        <span class="filter-count tiny muted">{{ filteredPlugins.length }} / {{ plugins.length }} 个版本</span>
+        <div class="seg spacer" role="group" aria-label="切换插件显示方式">
           <button
             type="button"
-            class="tab"
             :class="{ active: viewMode === 'list' }"
             :aria-pressed="viewMode === 'list'"
             @click="setView('list')"
@@ -387,7 +394,6 @@ onMounted(load)
           </button>
           <button
             type="button"
-            class="tab"
             :class="{ active: viewMode === 'cards' }"
             :aria-pressed="viewMode === 'cards'"
             @click="setView('cards')"
@@ -561,15 +567,17 @@ onMounted(load)
       </div>
     </article>
 
-    <div v-if="formOpen" class="modal-backdrop" @click.self="cancel">
-      <div class="modal modal-lg" role="dialog" aria-modal="true" aria-label="插件条目">
-        <header class="modal-header">
+    <template v-if="formOpen">
+      <div class="drawer-backdrop" @click="cancel"></div>
+      <aside class="drawer wide" role="dialog" aria-modal="true" aria-label="插件条目">
+        <header class="drawer-head">
           <div>
-            <h2>{{ editingId ? '管理插件' : '上传插件' }}</h2>
+            <div class="drawer-title">{{ editingId ? '管理插件' : '上传插件' }}</div>
+            <div class="drawer-sub">打包为 .tgz 后可审核并分发给客户端</div>
           </div>
           <button type="button" class="modal-close" aria-label="关闭" @click="cancel">×</button>
         </header>
-        <div class="modal-body">
+        <div class="drawer-body">
           <div class="form-grid">
             <div class="field">
               <label class="field-label" for="plugin-name">包名</label>
@@ -661,7 +669,7 @@ onMounted(load)
             </div>
           </div>
         </div>
-        <footer class="modal-footer">
+        <footer class="drawer-foot">
           <button
             v-if="editingEntry && editingEntry.artifactSize !== null"
             type="button"
@@ -695,30 +703,31 @@ onMounted(load)
             {{ saving ? '保存中…' : '保存插件' }}
           </button>
         </footer>
-      </div>
-    </div>
+      </aside>
+    </template>
 
-    <div v-if="settingsOpen" class="modal-backdrop" @click.self="settingsOpen = false">
-      <div class="modal" role="dialog" aria-modal="true" aria-label="私有插件仓库设置">
-        <header class="modal-header">
+    <template v-if="settingsOpen">
+      <div class="drawer-backdrop" @click="settingsOpen = false"></div>
+      <aside class="drawer" role="dialog" aria-modal="true" aria-label="私有插件仓库设置">
+        <header class="drawer-head">
           <div>
-            <h2>私有市场仓库</h2>
-            <p>客户端“插件 → 发现”通过该索引读取企业私有插件。</p>
+            <div class="drawer-title">私有市场仓库</div>
+            <div class="drawer-sub">客户端“插件 → 发现”通过该索引读取企业私有插件。</div>
           </div>
           <button type="button" class="modal-close" aria-label="关闭" @click="settingsOpen = false">×</button>
         </header>
-        <div class="modal-body">
+        <div class="drawer-body">
           <div class="field">
             <span class="field-label">企业索引地址</span>
             <div class="code-field">{{ indexUrl || '加载中…' }}</div>
           </div>
         </div>
-        <footer class="modal-footer">
+        <footer class="drawer-foot">
           <button type="button" class="btn" @click="settingsOpen = false">关闭</button>
           <button type="button" class="btn btn-primary" @click="copyIndex">复制地址</button>
         </footer>
-      </div>
-    </div>
+      </aside>
+    </template>
   </section>
 </template>
 
