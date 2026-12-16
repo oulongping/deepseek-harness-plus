@@ -3,10 +3,16 @@
  * through `merge=ours`, then ask the drift gates whether the records still match.
  *
  * A protected tree never reports a conflict: git silently keeps this
- * distribution's copy of a file upstream also changed. Under `snapshots/` or
- * `tests/expected/` that silence hides an upstream behavior change instead of
- * showing it, which is worse than a conflict. This tool turns the silence into a
- * review list and names the regeneration command for each entry.
+ * distribution's copy of a file upstream also changed. Under `snapshots/`,
+ * `tests/expected/`, or a generated document that silence hides an upstream
+ * change instead of showing it, which is worse than a conflict. This tool turns
+ * the silence into a review list and names the regeneration command for each
+ * entry.
+ *
+ * The report compares the merged result with the upstream parent (`HEAD^2`), not
+ * with the pre-merge commit: a path upstream changed and the merge left as
+ * upstream's copy needs no review, while a path the merge silently kept local
+ * differs from the upstream parent and does.
  *
  * The remaining silence is semantic: this distribution edits the internals of
  * upstream packages, so an upstream refactor can merge cleanly and still drop a
@@ -17,11 +23,12 @@
  * files from a merge hook would dirty a tree that may still be under resolution.
  *
  * Usage:
- *   pnpm run enterprise:post-merge [--base <ref>]
+ *   pnpm run enterprise:post-merge [--merge <ref>] [--base <ref>]
  *
- * Without `--base` the baseline is the merge's first parent, so the report covers
- * what the merge brought in and how it was resolved. `ORIG_HEAD` does not serve
- * that purpose: it survives the merge and would report an older one.
+ * `--merge` names the merge commit to report on (default `HEAD`), so the report
+ * can be re-run after the reconciled artifacts land in a follow-up commit.
+ * Without `--base` the baseline is that merge's first parent. `ORIG_HEAD` does
+ * not serve that purpose: it survives the merge and would report an older one.
  * Exits non-zero when a drift gate fails; protected-tree changes alone exit 0,
  * because they are a review list rather than a failure.
  */
@@ -66,6 +73,24 @@ const PROTECTED_TREES: readonly ProtectedTree[] = [
       || path === 'packages/extensions/cordis-host-runner/src/api-catalog.ts',
     regenerate: 'pnpm run gen-client-catalog — the --check in CI proves the result is fresh',
   },
+  {
+    holds: path => path === 'docs/config-catalog.md' || path === 'docs/config-catalog.zh.md',
+    regenerate: 'pnpm run gen-config-catalog — the pair and its record are generated together',
+  },
+  {
+    holds: path => path === 'docs/capability-seams.md'
+      || path === 'docs/agent-lifecycle.md'
+      || path === 'docs/tool-execution-pipeline.md',
+    regenerate: 'pnpm run gen-doc-graphs — then bring the Chinese pair along',
+  },
+  {
+    holds: path => path.startsWith('docs/cordis-api/') && path.endsWith('.md') && !path.endsWith('.zh.md'),
+    regenerate: 'pnpm run gen-cordis-catalog — then bring the Chinese pair along',
+  },
+  {
+    holds: path => path === 'docs/tool-catalog.md',
+    regenerate: 'pnpm run gen-tool-catalog — then bring the Chinese pair along',
+  },
 ]
 
 /** One upstream package whose patched behavior a clean merge can still drop. */
@@ -103,6 +128,33 @@ const GUARDED_PATCHES: readonly GuardedPatch[] = [
     package: 'apps/desktop/src/',
     guards: 'desktop sign-in and sign-out stay bound to the issuer session',
     specs: ['apps/desktop/tests/private-auth.spec.ts'],
+  },
+  {
+    package: 'packages/client/ui-plugin-manager/',
+    guards: 'the plugin manager omits its own settings section from the config ledger',
+    specs: [
+      'packages/client/ui-plugin-manager/tests/config-ledger.client.spec.ts',
+      'packages/client/ui-plugin-manager/tests/components.client.spec.tsx',
+    ],
+  },
+  {
+    package: 'packages/client/ui-settings-account/',
+    guards: 'the signed-out account menu offers sign-in without opening settings',
+    specs: ['packages/client/ui-settings-account/tests/account.client.spec.tsx'],
+  },
+  {
+    package: 'packages/client/ui-conversation/',
+    guards: 'the composer holds a message until deployment sign-in succeeds',
+    specs: ['packages/client/ui-conversation/tests/assembly-surfaces.client.spec.tsx'],
+  },
+  {
+    package: 'apps/desktop-publisher/',
+    guards: 'desktop installers and update archives carry the Plus prefix and admin feed environment',
+    specs: [
+      'apps/desktop-publisher/tests/desktop-website-installer.spec.ts',
+      'apps/desktop-publisher/tests/publish-website-ci.spec.ts',
+      'apps/desktop-publisher/tests/desktop-auto-update-environment.spec.ts',
+    ],
   },
 ]
 
@@ -161,39 +213,61 @@ function gate(script: string, args: readonly string[]): boolean {
 
 const args = process.argv.slice(2)
 const explicitBase = option(args, '--base')
+const mergeRef = option(args, '--merge') ?? 'HEAD'
 
-/**
- * @returns the pre-merge commit of `HEAD`, when `HEAD` is a merge commit.
- */
-function firstParentOfMerge(): readonly string[] {
-  const [parents = ''] = gitOrEmpty('rev-list', '--parents', '-n', '1', 'HEAD')
-  const [, ...rest] = parents.split(' ')
-  return rest.length > 1 ? [rest[0] as string] : []
-}
+const [headLine = ''] = gitOrEmpty('rev-list', '--parents', '-n', '1', mergeRef)
+const [, ...parents] = headLine.split(' ')
 
-const base = explicitBase ?? firstParentOfMerge()[0]
-
-if (base === undefined) {
-  process.stderr.write('enterprise:post-merge: HEAD is not a merge commit; pass --base <ref>\n')
+if (parents.length < 2) {
+  process.stderr.write(`enterprise:post-merge: ${mergeRef} is not a merge commit; run it on the merge commit\n`)
   process.exit(2)
 }
 
-const changed = gitOrEmpty('diff', '--name-only', `${base}..HEAD`)
+const preMerge = explicitBase ?? (parents[0] as string)
+const upstream = parents[1] as string
+const [mergeBase] = gitOrEmpty('merge-base', preMerge, upstream)
 
-process.stdout.write(`enterprise:post-merge: ${String(changed.length)} path(s) changed by the merge of ${base}\n`)
+if (mergeBase === undefined) {
+  process.stderr.write(`enterprise:post-merge: no merge base between ${preMerge} and ${upstream}\n`)
+  process.exit(2)
+}
+
+const upstreamChanged = gitOrEmpty('diff', '--name-only', '--diff-filter=ACDMR', `${mergeBase}..${upstream}`)
+const forkChanged = new Set(gitOrEmpty('diff', '--name-only', '--diff-filter=ACDMR', `${mergeBase}..${preMerge}`))
+const differsFromUpstream = new Set(
+  gitOrEmpty('diff', '--name-only', '--diff-filter=ACDMR', `${upstream}..${mergeRef}`),
+)
+
+process.stdout.write(
+  `enterprise:post-merge: upstream changed ${String(upstreamChanged.length)} path(s) since ${mergeBase}; `
+  + `${String(differsFromUpstream.size)} path(s) differ from upstream after ${mergeRef}\n`,
+)
+
+/** @param path - repository-relative path. @returns whether a protected tree holds it. */
+function isProtected(path: string): boolean {
+  return PROTECTED_TREES.some(tree => tree.holds(path))
+}
 
 let reviewRequired = false
 for (const tree of PROTECTED_TREES) {
-  const held = changed.filter(tree.holds)
+  const held = upstreamChanged.filter(path => tree.holds(path) && differsFromUpstream.has(path))
   if (held.length === 0) continue
   reviewRequired = true
-  process.stdout.write(`\nkept this distribution's copy (${String(held.length)}):\n`)
+  process.stdout.write(`\nprotected paths differing from upstream (${String(held.length)}):\n`)
   for (const path of held) process.stdout.write(`  ${path}\n`)
   process.stdout.write(`  -> ${tree.regenerate}\n`)
 }
 
+const resolvedLocally = upstreamChanged.filter(path => (
+  forkChanged.has(path) && !isProtected(path) && differsFromUpstream.has(path)
+))
+if (resolvedLocally.length > 0) {
+  process.stdout.write(`\nresolved locally rather than taking upstream (${String(resolvedLocally.length)}):\n`)
+  for (const path of resolvedLocally) process.stdout.write(`  ${path}\n`)
+}
+
 if (reviewRequired) {
-  process.stdout.write('\nReview the list above: those upstream edits did not land in this tree.\n')
+  process.stdout.write('\nReview the list above: regenerate or verify each path against the merged sources.\n')
 }
 
 const gates = [
@@ -210,7 +284,7 @@ for (const [label, script, scriptArgs] of gates) {
   if (!passed) failed++
 }
 
-const touched = GUARDED_PATCHES.filter(patch => changed.some(path => path.startsWith(patch.package)))
+const touched = GUARDED_PATCHES.filter(patch => upstreamChanged.some(path => path.startsWith(patch.package)))
 if (touched.length > 0) {
   const specs = [...new Set(touched.flatMap(patch => patch.specs))]
   // Vitest exits zero when an argument selects no file, so a spec this

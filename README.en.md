@@ -82,7 +82,7 @@ Start with the [development guide](docs/development.md) and [architecture docume
 
 `pnpm run dev:web` builds, serves, and rebuilds client bundles on source edits in one terminal, and `make help` lists the matching Make targets for Web and Desktop; the guide's application commands section owns the full table.
 
-Enterprise deployment commands: `pnpm enterprise:deploy` generates private bundle deployment rows from `auth-service/.env`, `pnpm enterprise:deploy:check` reports stale rows, `pnpm enterprise:surface` checks the recorded fork surface, and `pnpm enterprise:brand` restores distribution branding after an upstream merge.
+Enterprise deployment commands: `pnpm enterprise:deploy` generates private bundle deployment rows from `auth-service/.env`, `pnpm enterprise:deploy:check` reports stale rows, `pnpm enterprise:surface` checks the recorded fork surface, and `pnpm enterprise:brand` restores distribution branding after an upstream merge. After merging an upstream tag, `pnpm enterprise:reconcile` refreshes the lockfile, generated catalogs and documents, bilingual pairing records, and the fork surface record, then runs the `pnpm enterprise:post-merge` review report and drift gates; `pnpm install` configures the `merge=ours` and brand merge drivers automatically.
 
 For agents, follow [AGENTS.md](AGENTS.md).
 

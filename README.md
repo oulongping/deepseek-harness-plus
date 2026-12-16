@@ -97,7 +97,7 @@ Windows 使用 `pnpm run package:desktop:win:x64:unsigned`（先执行 `--check`
 
 `pnpm run dev:web` 会在一个终端里完成构建、启动，并在源码修改时重建 client bundle；`make help` 列出 Web 与 Desktop 对应的 Make target。完整表格见开发指南的「应用命令」一节。
 
-企业部署相关的生成与校验命令：`pnpm enterprise:deploy` 从 `auth-service/.env` 生成私有 bundle 部署行，`pnpm enterprise:deploy:check` 检查是否过期，`pnpm enterprise:surface` 检查分叉改动记录，`pnpm enterprise:brand` 在上游合并后恢复发行版品牌名称。
+企业部署相关的生成与校验命令：`pnpm enterprise:deploy` 从 `auth-service/.env` 生成私有 bundle 部署行，`pnpm enterprise:deploy:check` 检查是否过期，`pnpm enterprise:surface` 检查分叉改动记录，`pnpm enterprise:brand` 在上游合并后恢复发行版品牌名称。合并上游 tag 后运行 `pnpm enterprise:reconcile`，依次更新 lockfile、生成目录与文档、双语配对记录、分叉改动记录，并运行 `pnpm enterprise:post-merge` 的复核报告与门禁；`pnpm install` 会自动配置 `merge=ours` 与品牌合并驱动。
 
 面向 agent：请遵循 [AGENTS.md](AGENTS.md)。
 

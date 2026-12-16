@@ -8,13 +8,17 @@
  * the next merge conflict.
  *
  * Usage:
- *   pnpm exec tsx enterprise/tools/verify-upstream-surface.ts [--base <ref>] [--write]
+ *   pnpm exec tsx enterprise/tools/verify-upstream-surface.ts [--base <ref>] [--cached] [--write]
  *
  * Without `--base` the baseline is the newest reachable `dsh-v*` tag, which is
- * the upstream release the branch last merged.
+ * the upstream release the branch last merged. `--cached` compares the index
+ * against that baseline instead of `HEAD`, so a pre-commit hook can demand the
+ * record in the same commit as the fork change that moves it; a merge in
+ * progress skips that check because the index still carries upstream's own
+ * changes until the merge commit exists.
  */
 import { execFileSync } from 'node:child_process'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 const root = resolve(import.meta.dirname, '../..')
@@ -22,26 +26,6 @@ const RECORD = join(import.meta.dirname, 'upstream-surface.json')
 
 /** Upstream-owned trees whose changes are the fork's merge surface. */
 const UPSTREAM_TREES = ['packages', 'apps', 'scripts', 'snapshots', 'vendor', 'docs', 'website', 'native', 'python', 'benchmarks'] as const
-
-/**
- * Upstream-owned files at the repository root. A tree list cannot express them,
- * and they are where the build, hook, and lint configuration lives: an edit here
- * conflicts on every upstream release that touches it, so the record has to name
- * the file rather than infer it.
- */
-const UPSTREAM_ROOT_FILES = [
-  '.gitattributes',
-  '.gitignore',
-  '.jscpd.json',
-  '.oxlintrc.json',
-  '.oxlintrc.staged.json',
-  'lefthook.yml',
-  'package.json',
-  'pnpm-lock.yaml',
-  'tsconfig.base.json',
-  'tsconfig.client.json',
-  'tsconfig.host.json',
-] as const
 
 /**
  * Private packages that live inside an upstream tree. Every file under one is
@@ -99,6 +83,20 @@ function git(...args: readonly string[]): string[] {
 }
 
 /**
+ * @param ref - upstream revision.
+ * @returns root-level files present in that revision, including symlinks.
+ */
+function rootFilesAt(ref: string): string[] {
+  return git('ls-tree', ref).flatMap((line) => {
+    const tab = line.indexOf('\t')
+    if (tab === -1) return []
+    const meta = line.slice(0, tab).split(' ')
+    const name = line.slice(tab + 1)
+    return meta[1] === 'blob' || meta[1] === 'commit' ? [name] : []
+  })
+}
+
+/**
  * @param path - repository-relative path.
  * @param entries - recorded paths and directory prefixes.
  * @returns whether an entry covers the path.
@@ -111,9 +109,20 @@ const args = process.argv.slice(2)
 const base = option(args, '--base') ?? git('describe', '--tags', '--abbrev=0', '--match', 'dsh-v*', 'HEAD')[0]
 if (base === undefined) throw new Error('verify-upstream-surface: no reachable dsh-v* tag names the upstream baseline; pass --base')
 
+const cached = args.includes('--cached')
+if (cached) {
+  const [mergeHead] = git('rev-parse', '--git-path', 'MERGE_HEAD')
+  if (mergeHead !== undefined && existsSync(resolve(root, mergeHead))) {
+    process.stdout.write('verify-upstream-surface: skipped while a merge is in progress\n')
+    process.exit(0)
+  }
+}
+
 const changed = git(
-  'diff', '--name-only', '--diff-filter=ACDMR', `${base}..HEAD`, '--',
-  ...UPSTREAM_TREES.map(tree => `${tree}/`), ...UPSTREAM_ROOT_FILES,
+  'diff', '--name-only', '--diff-filter=ACDMR',
+  ...(cached ? ['--cached', base] : [`${base}..HEAD`]),
+  '--',
+  ...UPSTREAM_TREES.map(tree => `${tree}/`), ...rootFilesAt(base),
 )
 
 /**
