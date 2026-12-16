@@ -2,33 +2,39 @@
 # section, a hash of its English and Chinese blocks outside code blocks and generated regions.
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write README.md
-/deepseek-harness:
-  en: f68c4f080ce55ff2
-  zh: 88a76d7f7f0b260e
-/deepseek-harness/developer-preview:
-  en: 4ef4d8a71ac143f0
-  zh: 1bfc3149ba8e5543
-/deepseek-harness/run:
-  en: 4e0248e4c6474fc6
-  zh: eb2fb8d78c7d6bc0
-/deepseek-harness/run/run-from-npm:
-  en: e22005cd42e6cbad
-  zh: 0f536f4208df1d60
-/deepseek-harness/run/run-from-source:
-  en: 819e3f7c144d0d64
-  zh: de815f040975dba7
-/deepseek-harness/community-and-support:
-  en: 20acf6451fdc869b
-  zh: d06246dd019ecef7
-/deepseek-harness/contributing:
+/deepseek-harness-plus-enterprise-edition:
+  en: 1d24dd3948239e14
+  zh: 7f5aa40cd2673bf8
+/deepseek-harness-plus-enterprise-edition/enterprise-edition-capabilities:
+  en: aac20b30ad36aacd
+  zh: 5b99e799d9a195d4
+/deepseek-harness-plus-enterprise-edition/developer-preview:
+  en: 526221a6c2267ac7
+  zh: 5da3295775dd07af
+/deepseek-harness-plus-enterprise-edition/quick-start:
+  en: d33a5c2d7fb0d1a7
+  zh: 1710c25437bffcd5
+/deepseek-harness-plus-enterprise-edition/quick-start/start-the-authentication-service-and-management-console:
+  en: b6649643c0d9b566
+  zh: 6e208c2306ca2efa
+/deepseek-harness-plus-enterprise-edition/quick-start/generate-deployment-configuration-and-start-dsh-web:
+  en: c07c9e89c0c6eaed
+  zh: 50c43742c3005797
+/deepseek-harness-plus-enterprise-edition/quick-start/package-the-desktop-client:
+  en: 4ea79282d65428a9
+  zh: 71db4128317998cc
+/deepseek-harness-plus-enterprise-edition/community-and-support:
+  en: 79ad8733743951f3
+  zh: 7014dad812886202
+/deepseek-harness-plus-enterprise-edition/contributing:
   en: cabc2d3e9f8898bd
-  zh: 83b6d238bae29ce3
-/deepseek-harness/development:
-  en: 803ca2b11b497bed
-  zh: 8b4071eb0e7783ef
-/deepseek-harness/citation:
+  zh: 426e1c1f76e8fa19
+/deepseek-harness-plus-enterprise-edition/development:
+  en: 7d62cfd41f4dd5f8
+  zh: ff0977eff0cd4bbf
+/deepseek-harness-plus-enterprise-edition/citation:
   en: 6704e9e5a8d49a91
   zh: 85c9cdd8d56f8e9d
-/deepseek-harness/license:
+/deepseek-harness-plus-enterprise-edition/license:
   en: 926995344fc1c72b
   zh: c92fab5abf85932f

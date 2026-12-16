@@ -1,48 +1,74 @@
-# DeepSeek Harness
+# DeepSeek Harness Plus (Enterprise Edition)
 
 English | [中文](README.zh.md)
 
-DeepSeek Harness (`dsh`) is an open-source agent harness developed by [DeepSeek AI](https://deepseek.com).
+DeepSeek Harness Plus is an enterprise private-deployment distribution of [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness). It keeps the upstream **everything-is-a-plugin** architecture and the [Cordis](https://github.com/cordiverse/cordis)-driven plugin system, and adds private authentication, an enterprise management console, enterprise policy and quotas, a private plugin market, client update channels, and desktop-client packaging.
 
-It is built on an **everything-is-a-plugin** architecture and powered by [Cordis](https://github.com/cordiverse/cordis), whose design is described in [_A Programming Paradigm for Spatiotemporal Composability_](https://arxiv.org/abs/2608.25512).
+## Enterprise edition capabilities
 
-Documentation: [https://deepseek-harness.github.io/deepseek-harness/](https://deepseek-harness.github.io/deepseek-harness/)
+- **Private authentication and management service**: `auth-service/` provides an OpenID Connect authorization server, account-to-DSH-instance binding, departments, roles, and SCIM, audit logs, usage and quotas, a model gateway, private plugin-market review, and client update publication, together with a Vue management console.
+- **Host enterprise auth plugin**: `packages/account/enterprise-auth/` completes OIDC sign-in inside the DSH Host, keeps sessions Host-side behind owner Peer authorization, and writes the access token for the model gateway.
+- **Enterprise settings and plugin market**: `packages/client/ui-settings-enterprise/` adds Account and device, Enterprise policy, Usage and allowance, Updates, and Diagnostics settings pages, and installs, updates, or manages enterprise plugins under Plugins → Enterprise market according to deployment policy.
+- **Private Web and Desktop composition**: `apps/web-private-bundle/` and `apps/desktop-private-auth/` are generated from deployment configuration by `pnpm enterprise:deploy`; `apps/desktop/` provides the Electron desktop client, and `apps/desktop-publisher/` publishes client releases and staged rollouts.
+- **Enterprise maintenance tooling**: `enterprise/tools/` generates and checks deployment rows, reapplies distribution branding, and reports upstream merge and fork-surface drift.
+
+Documentation:
+
+- Full deployment guide: [auth-service/DEPLOYMENT.md](auth-service/DEPLOYMENT.md)
+- Authentication service: [auth-service/README.md](auth-service/README.md)
+- Desktop client and packaging: [apps/desktop/README.md](apps/desktop/README.md)
+- Enterprise settings and plugin market: [packages/client/ui-settings-enterprise/README.md](packages/client/ui-settings-enterprise/README.md)
+- Enterprise auth contract: [docs/subsystems/enterprise-auth.md](docs/subsystems/enterprise-auth.md)
+- Upstream framework documentation: [https://deepseek-harness.github.io/deepseek-harness/](https://deepseek-harness.github.io/deepseek-harness/)
 
 ## Developer preview
 
-DeepSeek Harness is in _developer preview_ and iterating rapidly. **THERE WILL BE COMPATIBILITY-BREAKING CHANGES.**
+DeepSeek Harness Plus builds on the upstream DeepSeek Harness, which is in _developer preview_ and iterating rapidly. **THERE WILL BE COMPATIBILITY-BREAKING CHANGES.**
 
 Review the [safety notice](SAFETY.md) before running the project.
 
-## Run
+<a id="run"></a>
 
-### Run from `npm`
+<a id="run-from-source"></a>
 
-Install `Node.js`, then run:
+<a id="quick-start"></a>
+
+## Quick start
+
+The steps below chain the enterprise services, DSH Web, and the Desktop client for a local development deployment; the full parameters, callback allowlists, production checklist, and troubleshooting live in the [deployment guide](auth-service/DEPLOYMENT.md).
+
+### Start the authentication service and management console
 
 ```sh
-npx @deepseek-ai/dsh web
+cd auth-service
+cp .env.example .env
+docker compose up --build
 ```
 
-The command starts the Web UI at `http://127.0.0.1:3080` by default and opens it in the default browser for a local launch. An SSH launch only prints the host URL because the SSH client or editor owns the local forwarded address. Pass `--no-open` to run the server without opening a browser. See [Web UI guide](docs/user/guide/index.md).
+The authentication service listens on `http://localhost:8080` and the management console listens on `http://localhost:5173` by default. After first startup, create a user in the management console, bind the DSH instance, and write the subject UUID and instance identifier into `auth-service/.env`.
 
-### Run from source
-
-To run from a repository checkout:
+### Generate deployment configuration and start DSH Web
 
 ```sh
-git clone https://github.com/deepseek-ai/deepseek-harness.git
-cd deepseek-harness
 pnpm install
-pnpm run build
-pnpm dsh web
+pnpm enterprise:deploy
+pnpm run build:artifacts
+pnpm run start:web
 ```
 
-`pnpm run build` prepares the repository artifacts. `pnpm dsh web` uses those built artifacts without rebuilding.
+`pnpm enterprise:deploy` generates the deployment rows of the private Web and Desktop bundles from `auth-service/.env`. Open `http://localhost:3080/` in a browser to complete enterprise sign-in; the authentication service and DSH Web must share one site name (for example, both use `localhost` and do not mix in `127.0.0.1`), or the OIDC callback returns 403. During development, `pnpm run dev:web` rebuilds browser bundles as source changes.
+
+### Package the desktop client
+
+```sh
+pnpm run package:desktop:mac:arm64:unsigned
+```
+
+On Windows use `pnpm run package:desktop:win:x64:unsigned` (run `--check` first). Packaging requires `pnpm enterprise:deploy` and `pnpm run build:artifacts` first; update feeds, signing, and version upgrades are covered in the [deployment guide](auth-service/DEPLOYMENT.md) and the [Desktop reference](apps/desktop/README.md).
 
 ## Community and support
 
-- Submit feedback or bug reports through [GitHub Discussions](https://github.com/deepseek-ai/deepseek-harness/discussions).
+- Submit feedback or bug reports for upstream DeepSeek Harness through [GitHub Discussions](https://github.com/deepseek-ai/deepseek-harness/discussions).
 - Add the [`dsh-plugin`](https://github.com/topics/dsh-plugin) topic to your plugin repository for discoverability.
 - Join <a href="https://discord.gg/4MrtZUhpxg">DeepSeek Harness Discord community</a>.
 
@@ -55,6 +81,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 Start with the [development guide](docs/development.md) and [architecture documentation](docs/architecture.md).
 
 `pnpm run dev:web` builds, serves, and rebuilds client bundles on source edits in one terminal, and `make help` lists the matching Make targets for Web and Desktop; the guide's application commands section owns the full table.
+
+Enterprise deployment commands: `pnpm enterprise:deploy` generates private bundle deployment rows from `auth-service/.env`, `pnpm enterprise:deploy:check` reports stale rows, `pnpm enterprise:surface` checks the recorded fork surface, and `pnpm enterprise:brand` restores distribution branding after an upstream merge.
 
 For agents, follow [AGENTS.md](AGENTS.md).
 
