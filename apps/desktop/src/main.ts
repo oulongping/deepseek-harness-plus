@@ -571,7 +571,7 @@ async function main(): Promise<void> {
       inspectPort: developmentHostInspectPort(development),
       environment: {
         ...hostEnvironment,
-        DSH_CLIENT_VERSION: desktopClientVersion(),
+        DSH_CLIENT_VERSION: app.isPackaged ? app.getVersion() : desktopClientVersion(),
         ...(privateAuth === undefined ? {} : { DSH_DESKTOP_PRIVATE_AUTH_ORIGIN: privateAuth.origin }),
       },
       primaryRuntime,

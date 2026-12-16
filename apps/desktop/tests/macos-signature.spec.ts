@@ -14,6 +14,11 @@ import {
   assertMacOSSignatureDetails,
 } from '../scripts/verify-macos-signature.mjs'
 
+const applyLocalSignatureRequirement = vi.hoisted(() => vi.fn(async () => undefined))
+vi.mock('../scripts/macos-local-signature.mjs', () => ({
+  applyMacOSLocalSignatureRequirement: applyLocalSignatureRequirement,
+}))
+
 const require = createRequire(import.meta.url)
 const { validateConfiguration } = require('app-builder-lib/out/util/config/config.js') as {
   validateConfiguration: (config: object, logger: { isEnabled: false }) => Promise<void>
@@ -156,7 +161,7 @@ describe('desktop macOS release signature', () => {
     })
   })
 
-  it.each(['arm64', 'x64'])('builds local macOS %s DMGs without release credentials or update metadata', async (arch) => {
+  it.each(['arm64', 'x64'])('builds local macOS %s DMG and update ZIP without release credentials or update metadata', async (arch) => {
     const { createElectronBuilderConfig } = await import('../scripts/electron-builder-config.mjs')
     const config = createElectronBuilderConfig({
       DSH_DESKTOP_APP_ID: RELEASE_ENVIRONMENT.DSH_DESKTOP_APP_ID,
@@ -164,12 +169,39 @@ describe('desktop macOS release signature', () => {
     }, 'darwin', arch)
     expect(portablePath(config.directories.output)).toContain(`/targets/mac-${arch}/unsigned-artifacts`)
     expect(config.artifactName).toBe('deepseek-harness-plus-${version}-${os}-${arch}-unsigned.${ext}')
-    expect(config.mac).toMatchObject({ identity: '-', forceCodeSigning: false, notarize: false, target: ['dmg'] })
+    expect(config.mac).toMatchObject({ identity: '-', forceCodeSigning: false, notarize: false, target: ['dmg', 'zip'] })
     expect(config.dmg).toMatchObject({ sign: false, writeUpdateInfo: false })
     expect(config.publish).toBeNull()
     expect(config.extraMetadata).not.toHaveProperty('dshMandatoryUpdatePolicy')
-    await expect(config.afterSign({ electronPlatformName: 'darwin' } as Parameters<typeof config.afterSign>[0])).resolves.toBeUndefined()
+    applyLocalSignatureRequirement.mockClear()
+    await expect(config.afterSign({
+      electronPlatformName: 'darwin',
+      appOutDir: `/tmp/targets/mac-${arch}/unsigned-artifacts/mac-${arch}`,
+      packager: { appInfo: { productFilename: 'DeepSeek Harness Plus' } },
+    } as Parameters<typeof config.afterSign>[0])).resolves.toBeUndefined()
+    expect(applyLocalSignatureRequirement).toHaveBeenCalledWith({
+      appPath: `/tmp/targets/mac-${arch}/unsigned-artifacts/mac-${arch}/DeepSeek Harness Plus.app`,
+      appId: RELEASE_ENVIRONMENT.DSH_DESKTOP_APP_ID,
+      entitlements: expect.stringMatching(/\/scripts\/macos-entitlements\.plist$/u),
+    })
     expect(config.artifactBuildCompleted({ file: '/tmp/local-unsigned.dmg' })).toBeUndefined()
+  })
+
+  it('re-signs a local macOS bundle with a stable identifier requirement', async () => {
+    const actual = await vi.importActual<typeof import('../scripts/macos-local-signature.mjs')>('../scripts/macos-local-signature.mjs')
+    const runCommand = vi.fn(async () => undefined)
+    await actual.applyMacOSLocalSignatureRequirement({
+      appPath: '/Applications/Test.app',
+      appId: 'com.example.desktop',
+      entitlements: '/scripts/macos-entitlements.plist',
+      runCommand,
+    })
+    expect(runCommand.mock.calls).toEqual([
+      ['/usr/bin/codesign', ['--force', '--sign', '-', '--identifier', 'com.example.desktop',
+        '--requirements', '=designated => identifier "com.example.desktop"',
+        '--options', 'runtime', '--entitlements', '/scripts/macos-entitlements.plist', '/Applications/Test.app']],
+      ['/usr/bin/codesign', ['--verify', '--deep', '--strict', '--verbose=2', '/Applications/Test.app']],
+    ])
   })
 
   it('omits mandatory-update policy from local macOS builds even when release settings are supplied', async () => {

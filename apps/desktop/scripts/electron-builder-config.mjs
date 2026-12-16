@@ -14,6 +14,7 @@ import {
   resolveMacOSSigningEnvironment,
 } from './desktop-release-environment.mjs'
 import { notarizeMacOSDiskImageArtifact } from './notarize-macos-disk-images.mjs'
+import { applyMacOSLocalSignatureRequirement } from './macos-local-signature.mjs'
 import { verifyMacOSDiskImageSignature, verifyMacOSSignatureAfterSign } from './verify-macos-signature.mjs'
 import {
   createWindowsTokenSigner,
@@ -197,7 +198,9 @@ export function createElectronBuilderConfig(
       // Prepared runtime files retain their signatures; PAK resources are sealed by their enclosing bundle.
       signIgnore: ['/Contents/Resources/app\\.asar\\.unpacked/dsh(?:/|$)', '/Contents/Resources/runtime/primary-runtime(?:/|$)', '\\.pak$'],
       notarize: !unsigned && !skipNotarization,
-      target: unsigned ? ['dmg'] : ['dmg', 'zip'],
+      // Squirrel.Mac applies updates from a ZIP, so local unsigned builds emit one beside the DMG;
+      // an account-service feed still needs `DSH_DESKTOP_UPDATE_FEED_URL` to be packaged.
+      target: ['dmg', 'zip'],
     },
     dmg: {
       format: 'ULMO',
@@ -239,8 +242,16 @@ export function createElectronBuilderConfig(
         })
         await verifyWindowsAsarUnpack(buildPaths.dsh, context.packager.getResourcesDir(context.appOutDir), windowsCode)
       }
-      if (context.electronPlatformName !== 'darwin' || unsigned) return
+      if (context.electronPlatformName !== 'darwin') return
       const appPath = join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`)
+      if (unsigned) {
+        await applyMacOSLocalSignatureRequirement({
+          appPath,
+          appId,
+          entitlements: fileURLToPath(new URL('./macos-entitlements.plist', import.meta.url)),
+        })
+        return
+      }
       if (update !== undefined) {
         await verifyMacOSAppUpdateConfig(appPath, resolveMacOSAppUpdateFeed(context.packager.config.publish),
           context.packager.appInfo.updaterCacheDirName)

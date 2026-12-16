@@ -410,6 +410,8 @@ async function main(): Promise<void> {
     const output = desktopArtifactOutput(paths, invocation)
     const filename = `deepseek-harness-plus-${buildVersion}-mac-${target.arch}${output.suffix}.dmg`
     console.log(`DMG: ${join(output.directory, filename)}`)
+    // The ZIP beside it is the artifact an update feed serves to Squirrel.Mac.
+    console.log(`ZIP: ${join(output.directory, `deepseek-harness-plus-${buildVersion}-mac-${target.arch}${output.suffix}.zip`)}`)
   }
 }
 
