@@ -14,7 +14,8 @@ import type {
   EnterpriseUsageDay,
 } from '../types.ts'
 import {
-  formatCompliance, formatCount, formatCost, formatPlatforms, formatQuotaAlert, formatTimestamp, usagePercent,
+  formatCompliance, formatCount, formatCost, formatPlatforms, formatQuotaAlert, formatTimestamp, updateInstalled,
+  usagePercent,
 } from './presentation.ts'
 import type { EnterpriseLocaleKey } from './locales.ts'
 import css from './EnterpriseSection.module.css'
@@ -299,6 +300,8 @@ function UsageView({ t, state, policy }: ViewProps) {
 /** Current client version, published update, and release history. */
 function UpdateView({ t, state, policy }: ViewProps) {
   const update = policy.update
+  const installed = state.compliance?.version ?? ''
+  const installedPublished = updateInstalled(update, installed)
   const carrier = (globalThis as typeof globalThis & { dshDesktop?: DesktopUpdateCarrier }).dshDesktop
   const openDesktopUpdate = carrier?.protocolVersion === 1 ? carrier.updates : undefined
   const updateNow = useCallback((): void => { void openDesktopUpdate?.open() }, [openDesktopUpdate])
@@ -318,9 +321,12 @@ function UpdateView({ t, state, policy }: ViewProps) {
           : <>
             <div className={css.updateLine}>
               <span className={css.updateVersion}>{update.version}</span>
-              <span className={css.badge}>{update.mandatory ? t('mandatory') : t('optional')}</span>
-              {update.paused && <span className={css.badge}>{t('updatePaused')}</span>}
-              {!update.paused && !update.eligible && <span className={css.badge}>{t('updateNotEligible')}</span>}
+              <span className={css.badge}>
+                {installedPublished ? t('upToDate') : update.mandatory ? t('mandatory') : t('optional')}
+              </span>
+              {!installedPublished && update.paused && <span className={css.badge}>{t('updatePaused')}</span>}
+              {!installedPublished && !update.paused && !update.eligible
+                && <span className={css.badge}>{t('updateNotEligible')}</span>}
             </div>
             <Row label={t('updateChannel')}>{update.channel}</Row>
             <Row label={t('rollout')}>{`${String(update.rolloutPercent)}%`}</Row>
@@ -335,7 +341,7 @@ function UpdateView({ t, state, policy }: ViewProps) {
                 </ul>
               </div>
             )}
-            {openDesktopUpdate !== undefined && update.eligible && !update.paused && (
+            {openDesktopUpdate !== undefined && update.eligible && !update.paused && !installedPublished && (
               <div className={css.actions}>
                 <Button size="sm" onClick={updateNow}>{t('updateNow')}</Button>
               </div>

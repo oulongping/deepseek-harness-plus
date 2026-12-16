@@ -293,6 +293,28 @@ it('renders the current version, published update, history, and the Desktop upda
   }
 })
 
+it('marks a published release the client already runs as up to date', () => {
+  const open = vi.fn(async () => {})
+  Object.defineProperty(globalThis, 'dshDesktop', {
+    value: { protocolVersion: 1, updates: { open } }, configurable: true,
+  })
+  try {
+    const { props } = fixture({
+      status: 'ready',
+      policy,
+      compliance: { ...compliance, version: '0.2.4' },
+      failed: false,
+      refreshing: false,
+    }, 'update')
+    render(<EnterpriseSection {...props} />)
+    expect(screen.getByText(en.upToDate)).toBeTruthy()
+    expect(screen.queryByText(en.mandatory)).toBeNull()
+    expect(screen.queryByRole('button', { name: en.updateNow })).toBeNull()
+  } finally {
+    delete (globalThis as { dshDesktop?: unknown }).dshDesktop
+  }
+})
+
 it('explains an absent update and an empty release history', () => {
   const { props } = fixture({
     status: 'ready',

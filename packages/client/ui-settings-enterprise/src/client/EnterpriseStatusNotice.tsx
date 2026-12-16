@@ -8,7 +8,7 @@ import { useEffect, type ReactNode } from 'react'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { EnterprisePolicyState } from './policy-controller.ts'
-import { formatCount, usagePercent } from './presentation.ts'
+import { formatCount, updateInstalled, usagePercent } from './presentation.ts'
 import css from './EnterpriseSection.module.css'
 
 /** Injected policy state of {@link EnterpriseStatusNotice}. */
@@ -44,8 +44,8 @@ export function EnterpriseStatusNotice({ openSettings, usePolicy, ensure, t }: E
   const percent = usagePercent(quota.usedTokens, quota.monthlyTokens)
   const update = policy.update
   const installed = state.compliance?.version ?? ''
-  const showsUpdate = update !== null && update.eligible && !update.paused
-    && update.version !== '' && update.version !== installed
+  const showsUpdate = update !== null && update.version !== '' && update.eligible && !update.paused
+    && !updateInstalled(update, installed)
   return (
     <button type="button" className={css.statusNotice} onClick={() => { openSettings('enterprise-usage') }}>
       <span className={css.statusTop}>
