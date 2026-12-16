@@ -824,18 +824,14 @@ public class EnterpriseService {
     release.setCreatedBy(actor);
     releases.save(release);
     EnterpriseConfig policy = config();
-    List<UpdateChannel> updates = new ArrayList<>(policy.updates());
-    int index = -1;
-    for (int position = 0; position < updates.size(); position++) {
-      if (updates.get(position).channel().equalsIgnoreCase(update.channel())) {
-        index = position;
-        break;
+    List<UpdateChannel> updates = new ArrayList<>();
+    updates.add(update);
+    for (UpdateChannel row : policy.updates()) {
+      if (row.channel().equalsIgnoreCase(update.channel())
+          && row.version().equalsIgnoreCase(update.version())) {
+        continue;
       }
-    }
-    if (index >= 0) {
-      updates.set(index, update);
-    } else {
-      updates.add(update);
+      updates.add(row);
     }
     saveConfig(
         actor,

@@ -46,6 +46,7 @@ services:
       ADMIN_OIDC_REDIRECT_URIS: ${ADMIN_OIDC_REDIRECT_URIS:-http://localhost:5173/callback,http://localhost:5173/login}
       ADMIN_CONSOLE_ORIGINS: ${ADMIN_CONSOLE_ORIGINS:-http://localhost:5173}
       AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
+      AUTH_SESSION_TIMEOUT: ${AUTH_SESSION_TIMEOUT:-30d}
       MINIO_ENDPOINT: ${MINIO_ENDPOINT:-http://minio:9000}
       MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-minioadmin}
       MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}

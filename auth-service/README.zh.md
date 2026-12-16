@@ -209,6 +209,7 @@ npm run dev
 | `ADMIN_OIDC_REDIRECT_URIS` | `http://localhost:5173/callback,http://localhost:5173/login` | 管理端回调与登出白名单 |
 | `ADMIN_CONSOLE_ORIGINS` | `http://localhost:5173` | 管理端 CORS 来源 |
 | `AUTH_COOKIE_SECURE` | `false` | HTTPS 部署时设为 `true` |
+| `AUTH_SESSION_TIMEOUT` | `30d` | 登录会话有效期与 `AUTH_SESSION` 持久 Cookie 的 max-age；让桌面客户端更新重启后保持登录 |
 | `AUTH_ACCESS_TOKEN_TTL` / `AUTH_REFRESH_TOKEN_TTL` | `PT15M` / `PT8H` | 令牌有效期 |
 | `MINIO_ENDPOINT` / `MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY` / `MINIO_BUCKET` | 空 / 空 / 空 / `dsh-plugins` | 客户端提交插件包的对象存储；endpoint 为空时仍保存在 PostgreSQL。Compose 会把 MinIO root 凭据映射给后端。 |
 

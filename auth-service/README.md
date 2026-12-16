@@ -209,6 +209,7 @@ The console issues a bearer token under Organization; only its SHA-256 hash is s
 | `ADMIN_OIDC_REDIRECT_URIS` | `http://localhost:5173/callback,http://localhost:5173/login` | Admin callback and logout allowlist |
 | `ADMIN_CONSOLE_ORIGINS` | `http://localhost:5173` | Admin console CORS origins |
 | `AUTH_COOKIE_SECURE` | `false` | Set to `true` for HTTPS deployments |
+| `AUTH_SESSION_TIMEOUT` | `30d` | Login session lifetime and persistent `AUTH_SESSION` cookie max-age; keeps Desktop clients signed in across update restarts |
 | `AUTH_ACCESS_TOKEN_TTL` / `AUTH_REFRESH_TOKEN_TTL` | `PT15M` / `PT8H` | Token lifetimes |
 | `MINIO_ENDPOINT` / `MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY` / `MINIO_BUCKET` | empty / empty / empty / `dsh-plugins` | Object storage for client-submitted plugin packages; a blank endpoint keeps them in PostgreSQL. Compose maps its MinIO root credentials into the backend. |
 

@@ -12,6 +12,7 @@ import {
   type RoleDefinition,
   type User,
 } from '../api'
+import { confirmAction } from '../confirm'
 import { formatDate } from '../format'
 
 const PAGE_SIZE = 20
@@ -214,7 +215,15 @@ async function submitEdit(): Promise<void> {
 
 async function toggleStatus(user: User): Promise<void> {
   const next = user.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE'
-  if (next === 'DISABLED' && !window.confirm(`确定禁用用户 ${user.username}？其刷新令牌将被撤销。`)) {
+  if (
+    next === 'DISABLED' &&
+    !(await confirmAction({
+      title: '禁用用户',
+      message: `确定禁用用户 ${user.username}？其刷新令牌将被撤销。`,
+      confirmText: '禁用',
+      danger: true,
+    }))
+  ) {
     return
   }
   error.value = ''
@@ -257,7 +266,14 @@ async function submitReset(): Promise<void> {
 }
 
 async function revoke(target: User): Promise<void> {
-  if (!window.confirm(`确定撤销 ${target.username} 的全部刷新令牌与授权？`)) {
+  if (
+    !(await confirmAction({
+      title: '撤销用户授权',
+      message: `确定撤销 ${target.username} 的全部刷新令牌与授权？`,
+      confirmText: '撤销',
+      danger: true,
+    }))
+  ) {
     return
   }
   editError.value = ''
@@ -270,7 +286,14 @@ async function revoke(target: User): Promise<void> {
 }
 
 async function remove(user: User): Promise<void> {
-  if (!window.confirm(`确定删除用户 ${user.username}？该操作不可撤销。`)) {
+  if (
+    !(await confirmAction({
+      title: '删除用户',
+      message: `确定删除用户 ${user.username}？该操作不可撤销。`,
+      confirmText: '删除',
+      danger: true,
+    }))
+  ) {
     return
   }
   error.value = ''

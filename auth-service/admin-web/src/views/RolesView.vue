@@ -8,6 +8,7 @@ import {
   type PermissionDescriptor,
   type RoleDefinition,
 } from '../api'
+import { confirmAction } from '../confirm'
 
 const roles = ref<RoleDefinition[]>([])
 const permissions = ref<PermissionDescriptor[]>([])
@@ -183,7 +184,16 @@ async function save(): Promise<void> {
 }
 
 async function remove(role: RoleDefinition): Promise<void> {
-  if (!window.confirm(`删除角色 ${role.name}？已分配该角色的成员会失去它。`)) return
+  if (
+    !(await confirmAction({
+      title: '删除角色',
+      message: `删除角色 ${role.name}？已分配该角色的成员会失去它。`,
+      confirmText: '删除',
+      danger: true,
+    }))
+  ) {
+    return
+  }
   error.value = ''
   notice.value = ''
   try {

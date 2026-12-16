@@ -15,6 +15,7 @@ import {
   type ProviderCredentialStatus,
   type ProviderHealth,
 } from '../api'
+import { confirmAction } from '../confirm'
 
 interface EditableModel extends ModelEntry {
   capabilitiesText: string
@@ -252,7 +253,17 @@ async function saveCredential(provider: ModelProvider): Promise<void> {
 }
 
 async function clearCredential(provider: ModelProvider): Promise<void> {
-  if (provider.id === '' || !window.confirm(`清除 ${provider.name || provider.id} 的密钥？`)) return
+  if (
+    provider.id === '' ||
+    !(await confirmAction({
+      title: '清除密钥',
+      message: `清除 ${provider.name || provider.id} 的密钥？`,
+      confirmText: '清除',
+      danger: true,
+    }))
+  ) {
+    return
+  }
   savingCredential.value = provider.id
   error.value = ''
   notice.value = ''

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import {
   fetchClients,
   fetchDesktopUpdatePackages,
@@ -21,6 +21,7 @@ import {
   type UpdateReleaseRow,
   type UpdateRollout,
 } from '../api'
+import { confirmAction } from '../confirm'
 import { formatDate } from '../format'
 
 interface EditableUpdate extends UpdateChannel {
@@ -59,6 +60,8 @@ const editingChannel = ref<number | null>(null)
 const channelDraft = ref<EditableUpdate | null>(null)
 const channelIsNew = ref(false)
 const installerUploadOpen = ref(false)
+const rolloutHighlight = ref(false)
+let rolloutHighlightTimer: number | undefined
 
 function openInstallerUpload(): void {
   installerUploadOpen.value = true
@@ -79,17 +82,15 @@ function channelBadgeTone(channel: string): string {
 }
 
 function isCurrentRelease(entry: UpdateReleaseRow): boolean {
-  return (config.value?.updates ?? []).some(
-    (row) => row.channel === entry.channel && row.version === entry.version && row.publishedAt !== null,
-  )
+  const current = currentPublishedIndex.value >= 0 ? updates.value[currentPublishedIndex.value] : undefined
+  return current !== undefined && current.channel === entry.channel && current.version === entry.version
 }
 
 function historyState(entry: UpdateReleaseRow): { label: string; tone: string } {
-  const current = (config.value?.updates ?? []).find(
-    (row) => row.channel === entry.channel && row.version === entry.version && row.publishedAt !== null,
-  )
-  if (current) return current.paused ? { label: '已暂停', tone: 'badge-warn' } : { label: '当前版本', tone: 'badge-ok' }
-  return { label: '历史', tone: '' }
+  if (!isCurrentRelease(entry)) return { label: '历史', tone: '' }
+  const current = updates.value[currentPublishedIndex.value]
+  if (current?.paused) return { label: '已暂停', tone: 'badge-warn' }
+  return { label: '当前版本', tone: 'badge-ok' }
 }
 
 function entryProgress(entry: UpdateReleaseRow): string {
@@ -204,7 +205,16 @@ async function uploadPackage(): Promise<void> {
 }
 
 async function removePackage(entry: DesktopUpdatePackageRow): Promise<void> {
-  if (!window.confirm(`确认删除 ${entry.channel} ${entry.version} (${entry.target}) 的安装包 ${entry.filename}？`)) return
+  if (
+    !(await confirmAction({
+      title: '删除安装包',
+      message: `确认删除 ${entry.channel} ${entry.version} (${entry.target}) 的安装包 ${entry.filename}？`,
+      confirmText: '删除',
+      danger: true,
+    }))
+  ) {
+    return
+  }
   deletingPackage.value = entry.id
   error.value = ''
   notice.value = ''
@@ -270,28 +280,56 @@ function changeHistoryPage(delta: number): void {
   historyPage.value = next
 }
 
+const currentPublishedIndex = computed(() => {
+  const policyChannel = (config.value?.clientPolicy.updateChannel ?? '').trim().toLowerCase()
+  if (policyChannel === '') return -1
+  return updates.value.findIndex(
+    (row) =>
+      row.publishedAt !== null &&
+      row.version.trim() !== '' &&
+      row.channel.trim().toLowerCase() === policyChannel,
+  )
+})
+
 const channelCards = computed(() =>
   updates.value.map((row, index) => {
     const installed = clients.value.filter((client) => client.version === row.version).length
     const percent =
       clients.value.length === 0 ? 0 : Math.round((installed / clients.value.length) * 100)
-    return { ...row, index, installed, percent }
+    return { ...row, index, installed, percent, status: channelStatus(row, index) }
   }),
 )
 
-function channelStatus(row: EditableUpdate): { label: string; tone: string } {
-  if (row.paused) return { label: '已暂停', tone: 'badge-warn' }
+function channelStatus(row: EditableUpdate, index: number): { label: string; tone: string } {
   if (row.version.trim() === '') return { label: '未配置', tone: '' }
-  if (config.value?.clientPolicy.updateChannel === row.channel) {
-    return { label: '当前通道', tone: 'badge-ok' }
+  if (row.publishedAt === null) return { label: '待发布', tone: 'badge-outline' }
+  if (index === currentPublishedIndex.value) {
+    return row.paused
+      ? { label: '当前版本 · 已暂停', tone: 'badge-warn' }
+      : { label: '当前版本', tone: 'badge-ok' }
   }
-  return { label: '已配置', tone: 'badge-info' }
+  return row.paused
+    ? { label: '已发布 · 已暂停', tone: 'badge-warn' }
+    : { label: '已发布', tone: 'badge-info' }
 }
 
 const pendingClients = computed(() => clients.value.filter((client) => client.updateStatus === 'PENDING').length)
 
 function scrollToRollout(): void {
-  document.getElementById('update-rollout')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  const target = document.getElementById('update-rollout')
+  if (target === null) {
+    error.value = '当前没有可查看的灰度明细，请先发布版本并等待设备上报。'
+    return
+  }
+  target.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  rolloutHighlight.value = false
+  void nextTick(() => {
+    rolloutHighlight.value = true
+  })
+  if (rolloutHighlightTimer !== undefined) window.clearTimeout(rolloutHighlightTimer)
+  rolloutHighlightTimer = window.setTimeout(() => {
+    rolloutHighlight.value = false
+  }, 1600)
 }
 
 function editable(row: UpdateChannel): EditableUpdate {
@@ -375,6 +413,34 @@ async function commitChannelEdit(): Promise<void> {
   const index = editingChannel.value
   const draft = channelDraft.value
   if (index === null || draft === null || updates.value[index] === undefined) return
+  const channelName = draft.channel.trim().toLowerCase()
+  const versionName = draft.version.trim().toLowerCase()
+  const duplicate =
+    channelName === '' || versionName === ''
+      ? -1
+      : updates.value.findIndex(
+          (row, position) =>
+            position !== index &&
+            row.channel.trim().toLowerCase() === channelName &&
+            row.version.trim().toLowerCase() === versionName,
+        )
+  if (duplicate >= 0) {
+    if (
+      !(await confirmAction({
+        title: '覆盖已有版本',
+        message: `通道 ${draft.channel.trim()} 的版本 ${draft.version.trim()} 已存在，确认用当前配置覆盖？`,
+        confirmText: '覆盖',
+        danger: true,
+      }))
+    ) {
+      return
+    }
+    updates.value[duplicate] = { ...draft }
+    updates.value.splice(index, 1)
+    closeChannelDrawer()
+    await save()
+    return
+  }
   updates.value[index] = { ...draft }
   await save()
   if (error.value === '') closeChannelDrawer()
@@ -392,10 +458,19 @@ async function publishDraft(): Promise<void> {
 async function removeChannel(index: number): Promise<void> {
   const row = updates.value[index]
   if (!row) return
-  if (!window.confirm(`确认删除通道 ${row.channel || '未命名'}？`)) return
+  if (
+    !(await confirmAction({
+      title: '删除版本卡片',
+      message: `确认删除 ${row.channel || '未命名通道'} ${row.version} 的版本卡片？`,
+      confirmText: '删除',
+      danger: true,
+    }))
+  ) {
+    return
+  }
   updates.value.splice(index, 1)
   closeChannelDrawer()
-  await save('更新通道已删除')
+  await save('版本卡片已删除')
 }
 
 function payload(row: EditableUpdate): UpdateChannel {
@@ -432,6 +507,15 @@ async function save(successNotice = '更新通道已保存'): Promise<void> {
 }
 
 async function publish(row: EditableUpdate): Promise<void> {
+  if (
+    !(await confirmAction({
+      title: '发布版本',
+      message: `确认将 ${row.channel} 发布为版本 ${row.version}？发布后客户端会按通道获取该版本。`,
+      confirmText: '发布',
+    }))
+  ) {
+    return
+  }
   publishing.value = `${row.channel}:${row.version}`
   error.value = ''
   notice.value = ''
@@ -447,7 +531,16 @@ async function publish(row: EditableUpdate): Promise<void> {
 }
 
 async function rollback(entry: UpdateReleaseRow): Promise<void> {
-  if (!window.confirm(`确认将 ${entry.channel} 回滚到 ${entry.version}？`)) return
+  if (
+    !(await confirmAction({
+      title: '回滚版本',
+      message: `确认将 ${entry.channel} 回滚到 ${entry.version}？`,
+      confirmText: '回滚',
+      danger: true,
+    }))
+  ) {
+    return
+  }
   rollingBack.value = entry.id
   error.value = ''
   notice.value = ''
@@ -469,7 +562,16 @@ async function removeHistory(entry: UpdateReleaseRow): Promise<void> {
   const message = active
     ? `确认删除 ${entry.channel} ${entry.version} 的发布记录？该版本当前仍配置在更新通道中，删除历史不会修改通道配置。`
     : `确认删除 ${entry.channel} ${entry.version} 的发布记录？删除后不可回滚到该版本。`
-  if (!window.confirm(message)) return
+  if (
+    !(await confirmAction({
+      title: '删除发布记录',
+      message,
+      confirmText: '删除',
+      danger: true,
+    }))
+  ) {
+    return
+  }
   deleting.value = entry.id
   error.value = ''
   notice.value = ''
@@ -524,6 +626,10 @@ function checkLabel(status: UpdateCheck['status']): string {
 }
 
 onMounted(load)
+
+onUnmounted(() => {
+  if (rolloutHighlightTimer !== undefined) window.clearTimeout(rolloutHighlightTimer)
+})
 </script>
 
 <template>
@@ -593,13 +699,13 @@ onMounted(load)
             <span class="channel-name">
               <span
                 class="dot"
-                :class="channelStatus(card).tone === 'badge-ok' ? 'ok' : card.paused || card.publishedAt === null ? 'warn' : ''"
+                :class="card.status.tone === 'badge-ok' ? 'ok' : card.paused || card.publishedAt === null ? 'warn' : ''"
               />
               {{ card.channel || '未命名通道' }}
             </span>
-            <span class="badge" :class="channelStatus(card).tone">
-              <span v-if="channelStatus(card).tone !== ''" class="dot"></span>
-              {{ channelStatus(card).label }}
+            <span class="badge" :class="card.status.tone">
+              <span v-if="card.status.tone !== ''" class="dot"></span>
+              {{ card.status.label }}
             </span>
           </div>
           <div>
@@ -611,16 +717,21 @@ onMounted(load)
           </div>
           <div>
             <div class="channel-meta" style="margin-top: 0; margin-bottom: 6px">
-              <span>已安装 {{ card.installed }} / {{ clients.length }} 台</span>
-              <span class="num">{{ card.percent }}%</span>
+              <span v-if="card.publishedAt === null">发布后统计安装进度</span>
+              <span v-else>已安装 {{ card.installed }} / {{ clients.length }} 台</span>
+              <span class="num">{{ card.publishedAt === null ? '—' : `${card.percent}%` }}</span>
             </div>
-            <div class="progress" :class="card.percent >= 100 ? 'ok' : card.percent > 0 ? 'warn' : ''">
+            <div
+              v-if="card.publishedAt !== null"
+              class="progress"
+              :class="card.percent >= 100 ? 'ok' : card.percent > 0 ? 'warn' : ''"
+            >
               <span :style="{ width: `${card.percent}%` }" />
             </div>
           </div>
           <div class="channel-actions">
             <button
-              v-if="card.publishedAt !== null && card.version.trim() !== ''"
+              v-if="card.index === currentPublishedIndex"
               type="button"
               class="btn btn-sm"
               @click="scrollToRollout"
@@ -632,13 +743,20 @@ onMounted(load)
               :disabled="publishing !== ''"
               @click="publish(card)"
             >{{ publishing !== '' ? '发布中…' : `发布到 ${card.channel || '通道'}` }}</button>
+            <button
+              v-if="card.index !== currentPublishedIndex"
+              type="button"
+              class="btn btn-sm btn-ghost"
+              :disabled="saving"
+              @click="removeChannel(card.index)"
+            >删除</button>
             <button type="button" class="btn btn-sm btn-ghost" @click="startChannelEdit(card.index)">编辑</button>
           </div>
         </article>
       </div>
 
       <div v-if="rollout && updates.length > 0" class="grid-2-1">
-        <article id="update-rollout" class="card">
+        <article id="update-rollout" class="card" :class="{ 'is-highlight': rolloutHighlight }">
           <header class="card-head">
             <div>
               <div class="card-title">灰度批次 · {{ rollout.update.channel }} {{ rollout.update.version }}</div>
@@ -1069,7 +1187,7 @@ onMounted(load)
             class="btn btn-danger"
             :disabled="saving"
             @click="removeChannel(editingChannel)"
-          >删除通道</button>
+          >删除该版本</button>
           <span class="grow"></span>
           <button type="button" class="btn" :disabled="saving" @click="cancelChannelEdit">取消</button>
           <button
@@ -1240,5 +1358,21 @@ onMounted(load)
 
 .updates-tabbed > :not(.tabs) {
   margin: 16px 16px 0;
+}
+
+#update-rollout.is-highlight {
+  animation: rollout-highlight 1.6s ease;
+}
+
+@keyframes rollout-highlight {
+  0%,
+  100% {
+    box-shadow: none;
+  }
+
+  20%,
+  60% {
+    box-shadow: 0 0 0 3px var(--brand-line);
+  }
 }
 </style>

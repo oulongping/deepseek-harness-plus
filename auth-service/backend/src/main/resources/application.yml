@@ -3,11 +3,13 @@ server:
   forward-headers-strategy: framework
   servlet:
     session:
+      timeout: ${AUTH_SESSION_TIMEOUT:30d}
       cookie:
         name: AUTH_SESSION
         http-only: true
         secure: ${AUTH_COOKIE_SECURE:false}
         same-site: lax
+        max-age: ${AUTH_SESSION_TIMEOUT:30d}
 
 spring:
   application:

@@ -76,6 +76,12 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
      */
     'main': { kind: 'keyed'; scope: 'root' }
     /**
+     * Layer above the active central panel, clipped to the center column so a
+     * covering surface leaves the sidebar and right column visible. The layer
+     * is click-through; entries opt back into pointer events.
+     */
+    'main.overlay': { kind: 'list'; scope: 'root' }
+    /**
      * The right column: a track the centre makes room for, or nothing. OCCUPIED
      * by the right Sidebar, which uses the resolved column width in normal
      * mode and covers the viewport in fullscreen, retaining the wide-screen
@@ -208,6 +214,7 @@ export function apply(ctx: ClientContext): void {
       children: {
         'sidebar': { kind: 'single', scope: 'root' },
         'main': { kind: 'keyed', scope: 'root' },
+        'main.overlay': { kind: 'list', scope: 'root' },
         'rightbar': { kind: 'single', scope: 'root' },
         'shell.bottom': { kind: 'single', scope: 'root' },
         'shell.overlay': { kind: 'list', scope: 'root' },

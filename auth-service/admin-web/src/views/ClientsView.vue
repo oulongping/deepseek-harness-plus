@@ -11,6 +11,7 @@ import {
   type EnterpriseConfig,
   type PolicyGroup,
 } from '../api'
+import { confirmAction } from '../confirm'
 import { formatDate, formatRelative } from '../format'
 
 interface EditablePolicyGroup {
@@ -181,7 +182,16 @@ function toggleGroup(key: string): void {
 }
 
 async function removeInstallation(row: ClientRow): Promise<void> {
-  if (!window.confirm(`删除 ${row.deviceName ?? row.username} 的这条历史安装记录？账号和用量数据不会被删除。`)) return
+  if (
+    !(await confirmAction({
+      title: '删除安装记录',
+      message: `删除 ${row.deviceName ?? row.username} 的这条历史安装记录？账号和用量数据不会被删除。`,
+      confirmText: '删除',
+      danger: true,
+    }))
+  ) {
+    return
+  }
   if (!row.deviceId) return
   deletingDevice.value = row.deviceId
   error.value = ''
@@ -200,7 +210,16 @@ async function removeInstallation(row: ClientRow): Promise<void> {
 }
 
 async function removeStaleDevices(): Promise<void> {
-  if (!window.confirm(`清理超过 ${cleanupDays.value} 天未活跃的安装记录？在线设备和账号数据不会受影响。`)) return
+  if (
+    !(await confirmAction({
+      title: '清理离线安装记录',
+      message: `清理超过 ${cleanupDays.value} 天未活跃的安装记录？在线设备和账号数据不会受影响。`,
+      confirmText: '清理',
+      danger: true,
+    }))
+  ) {
+    return
+  }
   cleaningDevices.value = true
   error.value = ''
   notice.value = ''

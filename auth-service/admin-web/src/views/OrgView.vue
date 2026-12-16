@@ -16,6 +16,7 @@ import {
   type OrgResponse,
   type ScimStatus,
 } from '../api'
+import { confirmAction } from '../confirm'
 import { formatDate, formatRelative } from '../format'
 
 const UNASSIGNED_VALUE = '__unassigned__'
@@ -278,9 +279,12 @@ async function submitOrgDialog(): Promise<void> {
 
 async function removeDepartment(department: string): Promise<void> {
   if (
-    !window.confirm(
-      `删除部门「${department}」后，成员会移到未分组，部门额度与策略组引用也会移除，继续？`,
-    )
+    !(await confirmAction({
+      title: '删除部门',
+      message: `删除部门「${department}」后，成员会移到未分组，部门额度与策略组引用也会移除，继续？`,
+      confirmText: '删除',
+      danger: true,
+    }))
   ) {
     return
   }
@@ -299,7 +303,14 @@ async function removeDepartment(department: string): Promise<void> {
 }
 
 async function removeTeam(department: string, team: string): Promise<void> {
-  if (!window.confirm(`删除团队「${team}」后，成员会保留部门但移到未分组团队，继续？`)) {
+  if (
+    !(await confirmAction({
+      title: '删除团队',
+      message: `删除团队「${team}」后，成员会保留部门但移到未分组团队，继续？`,
+      confirmText: '删除',
+      danger: true,
+    }))
+  ) {
     return
   }
   error.value = ''
@@ -342,7 +353,17 @@ async function load(): Promise<void> {
 }
 
 async function rotateScim(): Promise<void> {
-  if (scim.value?.configured && !window.confirm('重新生成后旧 SCIM 令牌会立即失效，继续？')) return
+  if (
+    scim.value?.configured &&
+    !(await confirmAction({
+      title: '重新生成 SCIM 令牌',
+      message: '重新生成后旧 SCIM 令牌会立即失效，继续？',
+      confirmText: '重新生成',
+      danger: true,
+    }))
+  ) {
+    return
+  }
   scimBusy.value = true
   error.value = ''
   notice.value = ''

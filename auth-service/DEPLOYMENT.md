@@ -148,6 +148,7 @@ cp .env.example .env
 | `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` | `minioadmin` / 自定义 | MinIO 管理凭据；Compose 把它们映射为后端的 `MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY` |
 | `MINIO_BUCKET` | `dsh-plugins` | 客户端提交插件包的桶；endpoint 为空时回退到 PostgreSQL |
 | `AUTH_COOKIE_SECURE` | `false` | HTTPS 部署时必须改为 `true` |
+| `AUTH_SESSION_TIMEOUT` | `30d` | 登录会话有效期与 `AUTH_SESSION` 持久 Cookie 的 max-age；桌面客户端更新重启后保持登录，可按安全要求调整 |
 | `AUTH_SIGNING_KEY_FILE` | 可选 | 仅在 `auth_signing_keys` 为空时导入的旧 JWK 文件；导入后数据库为准，可移除该文件与卷 |
 
 `.env` 只供 Compose 做 `${...}` 插值；容器实际收到的变量由 `docker-compose.yml` 的 `auth-backend.environment` 逐项列出。不在 `.env.example` 里的后端变量——`SERVER_PORT`、`DB_URL`、`DB_USERNAME`、`AUTH_ACCESS_TOKEN_TTL`、`AUTH_REFRESH_TOKEN_TTL`、`AUTH_ADMIN_ACCESS_TOKEN_TTL`、`AUTH_PASSWORD_MIN_LENGTH`——要改时先在 `environment` 里加一行引用。
@@ -455,17 +456,17 @@ pnpm run package:desktop:win:x64
      DSH_DESKTOP_UPDATE_FEED_URL=http://localhost:8080/api/enterprise/updates/feed/win-x64/
      DSH_DESKTOP_UPDATE_CHANNEL=stable
      ```
-   - macOS：本地 unsigned 构建不读 `.env.macos`，直接放在命令行：
+   - macOS：本地 unsigned 构建完全不读 `.env.macos`（该文件只作用于签名/预设流程），也不继承 `.env.macos` 里的更新配置；每次打包都必须在命令行显式带上这两个变量（或先在当前 shell `export`）。只运行 `pnpm run package:desktop:mac:arm64:unsigned`、哪怕加了 `-- --build-version auto`，都不会写入更新源：
      ```sh
      DSH_DESKTOP_UPDATE_FEED_URL=http://localhost:8080/api/enterprise/updates/feed/mac-arm64/ \
      DSH_DESKTOP_UPDATE_CHANNEL=stable \
      pnpm run package:desktop:mac:arm64:unsigned
      ```
-3. 重新执行对应打包命令（Windows 先跑 `--check` 再跑 `package:desktop:win:x64:unsigned`）。设置 `DSH_DESKTOP_UPDATE_FEED_URL` 后，未签名包也会写入 `Contents/Resources/app-update.yml` 并从该 feed 查询更新；不设置时保持无自动更新配置。管理端通道名必须与 `DSH_DESKTOP_UPDATE_CHANNEL` 一致，且 feed 中发布的版本号必须高于已安装客户端版本。
+3. 重新执行对应打包命令（Windows 先跑 `--check` 再跑 `package:desktop:win:x64:unsigned`）。设置 `DSH_DESKTOP_UPDATE_FEED_URL` 后，未签名包也会写入 `Contents/Resources/app-update.yml` 并从该 feed 查询更新；不设置时保持无自动更新配置。管理端通道名必须与 `DSH_DESKTOP_UPDATE_CHANNEL` 一致，且 feed 中发布的版本号必须高于已安装客户端版本；打包后可用 `cat "apps/desktop/.desktop-build/targets/mac-arm64/unsigned-artifacts/mac-arm64/DeepSeek Harness Plus.app/Contents/Resources/app-update.yml"` 确认更新源已写入，并上传新的 zip 覆盖管理端同通道/版本/平台的安装包。
 
 macOS 注意事项：
 
-- 缺少 `DSH_DESKTOP_UPDATE_FEED_URL` 时不会写入 `app-update.yml`，客户端点更新会报 `desktop update: this application has no packaged update source`。
+- 缺少 `DSH_DESKTOP_UPDATE_FEED_URL` 时不会写入 `app-update.yml`，客户端点更新会报 `desktop update: this application has no packaged update source`；`--build-version auto` 只决定版本号（按当天已有产物顺延序号），与是否写入更新源无关。这种已打包出的应用无法通过应用内更新修复，必须按本节带上 feed 变量重新打包，上传新的 zip 并让客户端安装或替换为带 `app-update.yml` 的包。
 - 管理端必须上传 zip，dmg 只能用于首次安装。
 - 本地未签名构建在签名阶段会把外层 `.app` 重签为稳定的 `identifier "<appId>"` 指定要求（嵌套 ad-hoc 代码保留各自签名），这样使用同一打包命令生成的两版客户端才能通过 Squirrel.Mac 的代码签名校验；已安装的旧版本也需要用带该重签步骤的包重新安装一次。
 
@@ -490,13 +491,21 @@ pnpm run release:dsh 0.3.0-rc.3
 只想在同一产品版本下区分构建（不发布新产品版本）时，改打包参数而不是改清单：
 
 ```sh
+# 显式构建号
 pnpm run package:desktop:mac:arm64:unsigned -- --build-version 0.3.0-rc.3.20261216.1
+# 自动构建号（取当天已有产物的下一个序号）
 pnpm run package:desktop:mac:arm64:unsigned -- --build-version auto
 ```
 
 - 构建版本必须是产品版本的扩展：预发布 `0.3.0-rc.3` 对应 `0.3.0-rc.3.<日期>.<序号>`，稳定版对应 `<base>-test.<日期>.<序号>`；不允许 `+build` 元数据，也不能换成不相关的预发布标识（`0.3.0-rc.3-beta.1` 会被拒绝）。
 - 该版本进入产物文件名、更新 feed 与上传校验，并决定打包后应用的 `app.getVersion()`；桌面端企业页与心跳上报的客户端版本也取这个值，代码清单仍保持产品版本。
-- 若要测试客户端内更新，命令前还要带上第 7.3 节的 `DSH_DESKTOP_UPDATE_FEED_URL` 与 `DSH_DESKTOP_UPDATE_CHANNEL`。
+- 若要测试客户端内更新，或以后需要通过管理端 feed 自动更新，上面的命令必须同时带上第 7.3 节的 `DSH_DESKTOP_UPDATE_FEED_URL` 与 `DSH_DESKTOP_UPDATE_CHANNEL`，`--build-version auto` 也不能省略（macOS 本地 unsigned 构建不读 `.env.macos`，不带这两个变量就不会写入 `app-update.yml`，客户端会报 `desktop update: this application has no packaged update source`）：
+
+```sh
+DSH_DESKTOP_UPDATE_FEED_URL=http://localhost:8080/api/enterprise/updates/feed/mac-arm64/ \
+DSH_DESKTOP_UPDATE_CHANNEL=stable \
+pnpm run package:desktop:mac:arm64:unsigned -- --build-version auto
+```
 
 升级版本后按顺序补齐：
 
@@ -645,7 +654,7 @@ pnpm dsh web --dump-config | grep -E "enterprise-auth|plugin-market|llm-deepseek
 | 打包报 `must bind the same version of @deepseek-ai/dsh` | 根 `package.json` 与 `apps/desktop/package.json` 版本不一致；用 `pnpm run release:dsh <x.y.z>` 对齐，不要只改一处（见 7.4） |
 | 客户端上报的版本和安装包版本不同 | `.dsh-build/client-build-environment.json` 残留旧版本；重新执行 `pnpm run build:artifacts` 后重新打包 |
 | 安装包版本与通道版本相同但仍提示可更新 | 客户端未更新到带「已是最新」判断的构建；重新打包 Desktop（Web 端重新构建并刷新） |
-| 客户端更新报 `desktop update: this application has no packaged update source` | 打包时没设 `DSH_DESKTOP_UPDATE_FEED_URL`，应用内缺 `app-update.yml`；按 7.3 的 feed 步骤重新打包 |
+| 客户端更新报 `desktop update: this application has no packaged update source` | 打包时没设 `DSH_DESKTOP_UPDATE_FEED_URL`（macOS 本地 unsigned 构建不读 `.env.macos`，`--build-version auto` 也不会自动带上），应用内缺 `app-update.yml`；按 7.3 在打包命令前带上 feed 变量重新打包，上传新 zip 并让客户端更换为带更新源的包 |
 | macOS 更新下载后安装失败 | 管理端上传的是 dmg；Squirrel.Mac 只应用 zip，改传 `...-mac-arm64-unsigned.zip` |
 | macOS 更新安装报 `Code signature ... did not pass validation` 或「代码未能满足指定的代码要求」 | 旧包为普通 ad-hoc 签名（指定要求是 `cdhash`，每次构建都变），新包无法满足；本地包已改为外层重签为稳定 `identifier` 要求，重新打包旧版与更新包，并重新安装旧版后再试 |
 | 更新已安装但企业页「客户端版本」没变化 | 旧包把构建时内联的 `DSH_CLIENT_VERSION` 作为上报版本；需用包含 `app.getVersion()` 上报修复的包重新打包并重新安装 |

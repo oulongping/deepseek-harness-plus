@@ -31,6 +31,7 @@ import {
   EnterpriseSection, type EnterpriseSectionInjected, type EnterpriseSettingsView,
 } from './EnterpriseSection.tsx'
 import { EnterpriseStatusNotice, type EnterpriseStatusNoticeInjected } from './EnterpriseStatusNotice.tsx'
+import { UpdateReleaseNotes, type UpdateReleaseNotesInjected } from './UpdateReleaseNotes.tsx'
 import { EnterpriseMarketController } from './market-store.ts'
 import { EnterprisePolicyController } from './policy-controller.ts'
 import { en, ja, es, fr, de, ru, pt, zh, type EnterpriseLocaleKey } from './locales.ts'
@@ -65,6 +66,9 @@ interface DesktopPrivateAuthCarrier {
   }
 }
 
+/** Browser re-read interval of the Host policy cache for the sidebar summary. */
+const POLICY_REFRESH_INTERVAL_MS = 60_000
+
 /**
  * Mount the enterprise settings page and its navigation icon.
  * @param ctx - the browser plugin context.
@@ -79,6 +83,24 @@ export function apply(ctx: Context): void {
     fetch: (input, init) => fetch(input, init),
   })
   ctx.effect(() => () => { controller.dispose() }, 'ui-settings-enterprise: policy reads')
+  // The Host refreshes deployment policy on its own timer; re-read its cache so the
+  // sidebar summary reflects newly published versions without opening Settings.
+  ctx.effect(() => {
+    const refresh = (): void => {
+      if (document.visibilityState === 'hidden') return
+      const state = controller.state.getSnapshot()
+      if (state.policy === undefined || state.refreshing) return
+      void controller.load(false).catch(() => undefined)
+    }
+    const timer = window.setInterval(refresh, POLICY_REFRESH_INTERVAL_MS)
+    window.addEventListener('focus', refresh)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', refresh)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, 'ui-settings-enterprise: policy refresh timer')
   // The Models page lists the published catalog and refuses local additions
   // through this service; the page itself knows no deployment vocabulary.
   const deployment: DeploymentModelsService = {
@@ -244,6 +266,14 @@ export function apply(ctx: Context): void {
   ctx.slots.inject('shell.overlay', () => ctx.slots.register({
     name: 'shell.overlay', id: 'enterprise-compliance', locale: NS, inject: () => compliance,
   }, ComplianceBanner))
+  const releaseNotes: UpdateReleaseNotesInjected = {
+    hooks: { policy: controller.state },
+    desktop: (globalThis as typeof globalThis & { dshDesktop?: unknown }).dshDesktop !== undefined,
+    ensure: ensurePolicy,
+  }
+  ctx.slots.inject('main.overlay', () => ctx.slots.register({
+    name: 'main.overlay', id: 'enterprise-update-release-notes', locale: NS, inject: () => releaseNotes,
+  }, UpdateReleaseNotes))
   // The page list is shared by two independent injections: the settings shell declares
   // `settings.section` and `settings.section.icon` through different registrations, so binding
   // both to one declaration loses the icons whenever only the first is live.

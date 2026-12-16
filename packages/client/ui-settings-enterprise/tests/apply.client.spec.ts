@@ -297,6 +297,41 @@ it('treats a shell without sign-in events as a browser sign-in', async () => {
   }
 })
 
+it('re-reads the policy cache on a timer so the sidebar update notice stays current', async () => {
+  vi.useFakeTimers()
+  const ctx = new Context()
+  try {
+    await ctx.plugin(SlotRegistry).await()
+    ctx.provide('locale', new LocaleRuntime(ctx))
+    new TestRemote(ctx, { pluginManager: { listBundles: vi.fn(async () => ({ ok: true as const, value: [] })) } })
+    const fetchMock = vi.fn(async () => Response.json(READY_POLICY))
+    vi.stubGlobal('fetch', fetchMock)
+    const slots = ctx.get('slots') as SlotRegistry
+    slots.register({
+      name: 'root',
+      children: {
+        'settings.launcher': { kind: 'single', scope: 'root' },
+        'settings.section': { kind: 'list', scope: 'root' },
+        'plugins.tab': { kind: 'list', scope: 'root' },
+        'plugins.detail.actions': { kind: 'list', scope: 'root' },
+      },
+    } as never, () => null)
+    const fiber = ctx.plugin({ inject, apply })
+    await fiber.await()
+    await ctx.get('deploymentModels')!.ensure()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    await fiber.dispose()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  } finally {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+    await ctx.fiber.dispose()
+  }
+})
+
 it('sends a signed-out browser composer to the deployment login route', async () => {
   const ctx = new Context()
   try {

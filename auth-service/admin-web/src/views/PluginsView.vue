@@ -13,6 +13,7 @@ import {
   type PluginEntry,
   type PluginInput,
 } from '../api'
+import { confirmAction } from '../confirm'
 import { formatBytes, formatDate } from '../format'
 
 type PluginTab = 'ALL' | 'APPROVED' | 'REVIEW' | 'REJECTED' | 'DISABLED'
@@ -318,7 +319,16 @@ async function save(decision?: PluginDecision): Promise<void> {
 }
 
 async function remove(entry: PluginEntry): Promise<void> {
-  if (!window.confirm(`确定删除 ${entry.title || entry.name} ${entry.version}？`)) return
+  if (
+    !(await confirmAction({
+      title: '删除插件',
+      message: `确定删除 ${entry.title || entry.name} ${entry.version}？`,
+      confirmText: '删除',
+      danger: true,
+    }))
+  ) {
+    return
+  }
   error.value = ''
   notice.value = ''
   try {
