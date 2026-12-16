@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import {
   clearProviderCredential,
   fetchEnterpriseConfig,
@@ -47,6 +47,30 @@ const notice = ref('')
 const editingProvider = ref<number | null>(null)
 const providerDraft = ref<ModelProvider | null>(null)
 const editingModel = ref<number | null>(null)
+const modelQuery = ref('')
+const modelProviderFilter = ref('')
+
+const filteredModels = computed(() => {
+  const needle = modelQuery.value.trim().toLowerCase()
+  return models.value
+    .map((model, index) => ({ model, index }))
+    .filter(({ model }) => {
+      if (modelProviderFilter.value === '__none__') return model.providerId === ''
+      if (modelProviderFilter.value !== '' && model.providerId !== modelProviderFilter.value) return false
+      if (needle === '') return true
+      return [model.name, model.id, model.capabilitiesText]
+        .some((value) => value.toLowerCase().includes(needle))
+    })
+})
+
+function providerInitial(provider: ModelProvider): string {
+  const source = (provider.name || provider.id || '?').trim()
+  return source.slice(0, 2).toUpperCase()
+}
+
+function providerTone(index: number): string {
+  return ['', 'tone-2', 'tone-3', 'tone-4'][index % 4] ?? ''
+}
 
 function editable(model: ModelEntry): EditableModel {
   return { ...model, capabilities: [...model.capabilities], capabilitiesText: model.capabilities.join('、') }
@@ -111,17 +135,19 @@ function providerStatus(provider: ModelProvider): { label: string; tone: string 
   if (!provider.enabled) return { label: '已停用', tone: '' }
   const row = providerHealth(provider.id)
   if (row === undefined) return { label: '未探测', tone: '' }
-  return row.reachable ? { label: '连接正常', tone: 'badge-ok' } : { label: '不可达', tone: 'badge-bad' }
+  if (!row.reachable) return { label: '不可达', tone: 'badge-bad' }
+  if (row.latencyMs > 1000) return { label: '响应缓慢', tone: 'badge-warn' }
+  return { label: '正常', tone: 'badge-ok' }
+}
+
+function isDefaultProvider(providerId: string): boolean {
+  const model = models.value.find((entry) => entry.id !== '' && entry.id === defaultModel.value)
+  return model?.providerId === providerId
 }
 
 function providerLatency(providerId: string): string {
   const row = providerHealth(providerId)
   return row !== undefined && row.reachable ? `${row.latencyMs} ms` : '—'
-}
-
-function credentialLabel(provider: ModelProvider): string {
-  if (credentialConfigured(provider.id)) return '凭据：已保存'
-  return provider.credentialRef !== '' ? `凭据：${provider.credentialRef}` : '凭据：未配置'
 }
 
 function credentialConfigured(providerId: string): boolean {
@@ -189,6 +215,12 @@ function finishProviderEdit(): void {
 function addProvider(): void {
   providers.value.push({ id: '', name: '', endpoint: '', credentialRef: '', enabled: true })
   startProviderEdit(providers.value.length - 1)
+}
+
+function removeEditingProvider(): void {
+  const index = editingProvider.value
+  if (index === null) return
+  removeProvider(index)
 }
 
 function removeProvider(index: number): void {
@@ -290,10 +322,6 @@ function contextLabel(value: number): string {
   return `${Number((value / 1000).toFixed(value % 1000 === 0 ? 0 : 1))}K`
 }
 
-function priceLabel(model: EditableModel): string {
-  return `¥${model.inputPrice} / ¥${model.outputPrice}`
-}
-
 async function save(): Promise<void> {
   if (!config.value) return
   saving.value = true
@@ -358,12 +386,15 @@ onMounted(load)
     <div class="page-head">
       <div>
         <h1 class="page-title">模型配置</h1>
-        <p class="page-sub">供应商凭据、模型目录与下发策略。客户端只看到被授权的模型。</p>
+        <p class="page-sub">维护模型供应商、授权模型目录与下发策略；模型白名单和默认选择会随配置同步到客户端。</p>
       </div>
       <div class="page-actions">
-        <span v-if="config" class="badge badge-outline num">配置版本 v{{ config.configVersion }}</span>
+        <button type="button" class="btn" :disabled="checkingHealth || loading" @click="refreshHealth">
+          <svg class="i"><use href="#i-activity" /></svg>
+          {{ checkingHealth ? '探测中…' : '健康检查' }}
+        </button>
         <button type="button" class="btn btn-primary" :disabled="saving || loading" @click="save">
-          {{ saving ? '保存中…' : '下发模型策略' }}
+          {{ saving ? '保存中…' : '保存策略' }}
         </button>
       </div>
     </div>
@@ -375,12 +406,13 @@ onMounted(load)
     </div>
 
     <template v-else>
+      <div class="card models-tabbed">
       <div class="tabs">
         <button type="button" class="tab" :class="{ active: tab === 'providers' }" @click="tab = 'providers'">
-          供应商
+          供应商<span class="count">{{ providers.length }}</span>
         </button>
         <button type="button" class="tab" :class="{ active: tab === 'catalog' }" @click="tab = 'catalog'">
-          模型目录
+          模型目录<span class="count">{{ models.length }}</span>
         </button>
         <button type="button" class="tab" :class="{ active: tab === 'policy' }" @click="tab = 'policy'">
           下发策略
@@ -388,140 +420,74 @@ onMounted(load)
       </div>
 
       <div v-if="tab === 'providers'" class="stack">
-        <div class="row-between">
-          <span class="muted small">已配置 {{ providers.length }} 个供应商</span>
-          <button type="button" class="btn btn-sm" @click="addProvider">添加供应商</button>
+        <div v-if="providers.length === 0" class="empty">
+          <span class="empty-icon">
+            <svg viewBox="0 0 24 24"><use href="#i-server" /></svg>
+          </span>
+          <span class="empty-title">还没有供应商</span>
+          <span class="empty-sub">添加供应商并配置接口地址后，才能授权对应模型。</span>
         </div>
-        <div class="grid-3">
-          <div v-if="providers.length === 0" class="card">
-            <div class="empty">
-              <span class="empty-icon">
-                <svg viewBox="0 0 24 24"><use href="#i-server" /></svg>
+        <div v-else class="channel-grid">
+          <article v-for="(provider, index) in providers" :key="provider.id || index" class="channel-card">
+            <div class="channel-head">
+              <div class="row" style="min-width: 0">
+                <span class="provider-icon" :class="providerTone(index)">{{ providerInitial(provider) }}</span>
+                <div class="grow" style="min-width: 0">
+                  <div class="cell-title truncate" :title="provider.name">
+                    {{ provider.name || '未命名供应商' }}
+                  </div>
+                  <div class="cell-sub mono truncate" :title="provider.endpoint">
+                    {{ provider.endpoint || '未配置接口地址' }}
+                  </div>
+                </div>
+              </div>
+              <span class="badge" :class="providerStatus(provider).tone">
+                <span v-if="providerStatus(provider).tone !== ''" class="dot"></span>
+                {{ providerStatus(provider).label }}
               </span>
-              <span class="empty-title">还没有供应商</span>
-              <span class="empty-sub">添加供应商并配置接口地址后，才能授权对应模型。</span>
             </div>
-          </div>
-          <article v-for="(provider, index) in providers" :key="provider.id || index" class="card">
-            <header class="card-head">
-              <div class="provider-head-main">
-                <div class="card-title truncate">{{ provider.name || '未命名供应商' }}</div>
-                <div class="card-sub mono truncate" :title="provider.endpoint">
-                  {{ provider.endpoint || '未配置接口地址' }}
-                </div>
+            <div class="policy-strip">
+              <div class="policy-item">
+                <span class="policy-label">模型</span>
+                <span class="policy-value num">{{ modelCount(provider.id) }} 个</span>
               </div>
-              <span class="badge" :class="providerStatus(provider).tone">{{ providerStatus(provider).label }}</span>
-            </header>
-            <div class="card-body tight">
-              <div class="provider-metrics">
-                <div>
-                  <div class="metric-label">P95 延迟</div>
-                  <div class="metric-value num">{{ providerLatency(provider.id) }}</div>
-                </div>
-                <div>
-                  <div class="metric-label">模型数</div>
-                  <div class="metric-value num">{{ modelCount(provider.id) }}</div>
-                </div>
+              <div class="policy-item">
+                <span class="policy-label">延迟</span>
+                <span class="policy-value num">{{ providerLatency(provider.id) }}</span>
+              </div>
+              <div class="policy-item">
+                <span class="policy-label">默认供应商</span>
+                <span class="policy-value">{{ isDefaultProvider(provider.id) ? '是' : '否' }}</span>
               </div>
             </div>
-
-            <div v-if="editingProvider === index && providerDraft" class="card-body provider-editor">
-              <div class="stack-sm">
-                <div class="field">
-                  <label class="field-label" :for="`provider-id-${index}`">供应商 ID</label>
-                  <input
-                    :id="`provider-id-${index}`"
-                    v-model="providerDraft.id"
-                    class="input input-sm mono"
-                    placeholder="deepseek"
-                  >
-                </div>
-                <div class="field">
-                  <label class="field-label" :for="`provider-name-${index}`">显示名称</label>
-                  <input
-                    :id="`provider-name-${index}`"
-                    v-model="providerDraft.name"
-                    class="input input-sm"
-                    placeholder="DeepSeek 私有网关"
-                  >
-                </div>
-                <div class="field">
-                  <label class="field-label" :for="`provider-endpoint-${index}`">接口地址</label>
-                  <input
-                    :id="`provider-endpoint-${index}`"
-                    v-model="providerDraft.endpoint"
-                    class="input input-sm mono"
-                    placeholder="https://llm.example.com/v1"
-                  >
-                </div>
-                <div class="field">
-                  <label class="field-label" :for="`provider-credential-ref-${index}`">凭据引用</label>
-                  <input
-                    :id="`provider-credential-ref-${index}`"
-                    v-model="providerDraft.credentialRef"
-                    class="input input-sm mono"
-                    placeholder="DEEPSEEK_API_KEY"
-                  >
-                </div>
-                <label class="switch">
-                  <input v-model="providerDraft.enabled" type="checkbox">
-                  <span>启用该供应商</span>
-                </label>
-              </div>
-
-              <div class="credential-box">
-                <div class="row-between">
-                  <span class="field-label">上游 API Key</span>
-                  <span class="badge" :class="credentialConfigured(providerDraft.id) ? 'badge-ok' : 'badge-warn'">
-                    {{ credentialConfigured(providerDraft.id) ? '已配置' : '未配置' }}
-                  </span>
-                </div>
-                <div class="input-group">
-                  <input
-                    v-model="credentialDrafts[providerDraft.id]"
-                    :type="credentialFocused === providerDraft.id ? 'password' : 'text'"
-                    class="input input-sm mono"
-                    :placeholder="credentialConfigured(providerDraft.id) ? '输入新的 API Key 以替换' : '仅保存到服务端'"
-                    autocomplete="new-password"
-                    aria-label="上游 API Key"
-                    @focus="beginCredentialEdit(providerDraft.id)"
-                    @blur="endCredentialEdit(providerDraft.id)"
-                  >
-                  <button type="button" class="btn btn-sm"
-                    :disabled="savingCredential === providerDraft.id || providerDraft.id === ''
-                      || credentialDraftValue(providerDraft.id).trim() === ''
-                      || credentialUnchanged(providerDraft.id)"
-                    @click="saveCredential(providerDraft)">
-                    {{ savingCredential === providerDraft.id ? '保存中…' : '保存' }}
-                  </button>
-                  <button v-if="credentialConfigured(providerDraft.id)" type="button" class="btn btn-sm btn-danger"
-                    :disabled="savingCredential === providerDraft.id" @click="clearCredential(providerDraft)">
-                    清除
-                  </button>
-                </div>
-                <p class="field-hint">密钥只保存在服务端，由企业网关调用上游；不会进入策略或下发给客户端。已保存的密钥以掩码显示，聚焦输入新值后保存可替换。</p>
-              </div>
-
-              <div class="row provider-editor-actions">
-                <button type="button" class="btn btn-sm btn-danger" @click="removeProvider(index)">删除</button>
-                <span class="grow"></span>
-                <button type="button" class="btn btn-sm" @click="cancelProviderEdit">取消</button>
-                <button type="button" class="btn btn-sm btn-primary" @click="finishProviderEdit">完成</button>
-              </div>
+            <div class="code">
+              <span class="truncate mono">
+                {{ credentialStatuses[provider.id]?.maskedKey || provider.credentialRef || '未设置凭据' }}
+              </span>
+              <span class="badge" :class="credentialConfigured(provider.id) ? 'badge-ok' : 'badge-warn'">
+                {{ credentialConfigured(provider.id) ? '已配置' : '未配置' }}
+              </span>
             </div>
-            <footer class="card-foot">
-              <span class="badge badge-outline">{{ credentialLabel(provider) }}</span>
-              <button type="button" class="btn-link" @click="startProviderEdit(index)">配置</button>
-            </footer>
+            <div class="channel-actions">
+              <button type="button" class="btn btn-sm" @click="startProviderEdit(index)">编辑</button>
+              <button
+                type="button"
+                class="btn btn-sm btn-ghost"
+                :disabled="checkingHealth"
+                @click="refreshHealth"
+              >{{ checkingHealth ? '探测中…' : '测试连接' }}</button>
+            </div>
           </article>
-          <button type="button" class="card provider-add" @click="addProvider">
-            <span class="provider-add-icon" aria-hidden="true">+</span>
-            <span class="provider-add-title">添加供应商</span>
-            <span class="provider-add-hint">接入新的模型提供方</span>
-          </button>
         </div>
+        <button type="button" class="dropzone provider-add" @click="addProvider">
+          <span class="row">
+            <svg class="i"><use href="#i-plus" /></svg>
+            <span class="strong">添加供应商</span>
+          </span>
+          <span class="tiny muted">支持 OpenAI 兼容协议、Azure OpenAI 与内网网关</span>
+        </button>
 
-        <article class="card">
+        <article class="health-block">
           <header class="card-head">
             <div>
               <div class="card-title">健康检查</div>
@@ -586,197 +552,233 @@ onMounted(load)
       </div>
 
       <article v-else-if="tab === 'catalog'" class="card">
-        <header class="card-head">
-          <div>
-            <div class="card-title">授权模型</div>
-            <div class="card-sub">客户端模型选择器只展示这里启用的模型</div>
+        <div class="toolbar">
+          <div class="field-search">
+            <svg class="i"><use href="#i-search" /></svg>
+            <input v-model="modelQuery" class="input" placeholder="搜索模型名称或 ID" aria-label="搜索模型">
           </div>
-          <button type="button" class="btn btn-sm" @click="addModel">添加模型</button>
-        </header>
+          <select v-model="modelProviderFilter" class="select" aria-label="按供应商筛选">
+            <option value="">全部供应商</option>
+            <option v-for="provider in providers" :key="provider.id" :value="provider.id">
+              {{ provider.name || provider.id }}
+            </option>
+            <option value="__none__">未指定供应商</option>
+          </select>
+          <span class="spacer"></span>
+          <button type="button" class="btn btn-sm" @click="addModel">
+            <svg class="i"><use href="#i-plus" /></svg>
+            添加模型
+          </button>
+        </div>
         <div class="table-wrap">
           <table v-table-labels>
             <thead>
               <tr>
-                <th>模型别名</th>
-                <th>来源</th>
+                <th>模型</th>
+                <th>供应商</th>
                 <th>能力</th>
                 <th class="num">上下文</th>
-                <th class="num">价格 / 1M tokens</th>
-                <th>状态</th>
+                <th class="num">输入价格</th>
+                <th class="num">输出价格</th>
                 <th>默认</th>
-                <th class="num">操作</th>
+                <th>启用</th>
+                <th style="width: 48px"></th>
               </tr>
             </thead>
             <tbody>
-              <tr v-if="models.length === 0">
-                <td colspan="8">
+              <tr v-if="filteredModels.length === 0">
+                <td colspan="9">
                   <div class="empty">
                     <span class="empty-icon">
                       <svg viewBox="0 0 24 24"><use href="#i-sparkles" /></svg>
                     </span>
-                    <span class="empty-title">还没有模型</span>
-                    <span class="empty-sub">添加模型后，客户端模型选择器才会显示可选项。</span>
+                    <span class="empty-title">{{ models.length === 0 ? '还没有模型' : '没有匹配的模型' }}</span>
+                    <span class="empty-sub">
+                      {{ models.length === 0 ? '添加模型后，客户端模型选择器才会显示可选项。' : '调整搜索关键字或供应商筛选。' }}
+                    </span>
                   </div>
                 </td>
               </tr>
-              <tr v-for="(model, index) in models" :key="index">
-                <template v-if="editingModel === index">
+              <tr v-for="entry in filteredModels" :key="entry.index">
+                <template v-if="editingModel === entry.index">
                   <td>
                     <div class="cell-fields">
-                      <input v-model="model.name" class="table-input" placeholder="DeepSeek-V4.1" aria-label="模型名称">
-                      <input v-model="model.id" class="table-input mono" placeholder="deepseek-flash" aria-label="模型 ID">
+                      <input v-model="entry.model.name" class="table-input" placeholder="DeepSeek-V4.1" aria-label="模型名称">
+                      <input v-model="entry.model.id" class="table-input mono" placeholder="deepseek-flash" aria-label="模型 ID">
                     </div>
                   </td>
                   <td>
-                    <select v-model="model.providerId" class="select select-sm cell-select" aria-label="模型来源">
+                    <select v-model="entry.model.providerId" class="select select-sm cell-select" aria-label="模型来源">
                       <option value="">未指定</option>
                       <option v-for="provider in providers" :key="provider.id" :value="provider.id">
                         {{ provider.name || provider.id }}
                       </option>
                     </select>
                   </td>
-                  <td><input v-model="model.capabilitiesText" class="table-input" placeholder="推理、工具" aria-label="模型能力"></td>
+                  <td><input v-model="entry.model.capabilitiesText" class="table-input" placeholder="推理、工具" aria-label="模型能力"></td>
                   <td class="num">
-                    <input v-model.number="model.contextWindow" type="number" min="1" class="table-input num" aria-label="上下文窗口">
+                    <input v-model.number="entry.model.contextWindow" type="number" min="1" class="table-input num" aria-label="上下文窗口">
                   </td>
                   <td class="num">
-                    <div class="price-cell">
-                      <input v-model.number="model.inputPrice" type="number" min="0" step="0.01" class="table-input num" aria-label="输入价格">
-                      <input v-model.number="model.outputPrice" type="number" min="0" step="0.01" class="table-input num" aria-label="输出价格">
-                    </div>
+                    <input v-model.number="entry.model.inputPrice" type="number" min="0" step="0.001" class="table-input num" aria-label="输入价格">
                   </td>
-                  <td>
-                    <label class="switch">
-                      <input v-model="model.enabled" type="checkbox" aria-label="启用该模型">
-                    </label>
+                  <td class="num">
+                    <input v-model.number="entry.model.outputPrice" type="number" min="0" step="0.001" class="table-input num" aria-label="输出价格">
                   </td>
                   <td>
                     <input
                       type="radio"
                       name="default-model"
                       class="default-radio"
-                      :checked="defaultModel === model.id"
+                      :checked="defaultModel === entry.model.id"
                       aria-label="设为默认模型"
-                      @change="defaultModel = model.id"
+                      @change="defaultModel = entry.model.id"
                     >
+                  </td>
+                  <td>
+                    <label class="switch">
+                      <input v-model="entry.model.enabled" type="checkbox" aria-label="启用该模型">
+                    </label>
                   </td>
                   <td>
                     <div class="table-actions">
                       <button type="button" class="btn-link" @click="finishModelEdit">完成</button>
-                      <button type="button" class="btn-link danger" @click="removeModel(index)">删除</button>
+                      <button type="button" class="btn-link danger" @click="removeModel(entry.index)">删除</button>
                     </div>
                   </td>
                 </template>
                 <template v-else>
                   <td class="cell-main">
                     <div class="cell-stack">
-                      <span class="cell-title">{{ model.name || model.id || '未命名模型' }}</span>
-                      <span class="cell-sub mono">{{ model.id || '未设置 ID' }}</span>
+                      <span class="cell-title">{{ entry.model.name || entry.model.id || '未命名模型' }}</span>
+                      <span class="cell-sub mono">{{ entry.model.id || '未设置 ID' }}</span>
                     </div>
                   </td>
-                  <td>{{ providerName(model.providerId) || '未指定' }}</td>
-                  <td class="cell-muted">{{ model.capabilitiesText || '—' }}</td>
-                  <td class="num mono">{{ contextLabel(model.contextWindow) }}</td>
-                  <td class="num">{{ priceLabel(model) }}</td>
+                  <td>{{ providerName(entry.model.providerId) || '未指定' }}</td>
                   <td>
-                    <span class="badge" :class="model.enabled ? 'badge-ok' : 'badge-outline'">
-                      <span class="dot"></span>{{ model.enabled ? '启用' : '停用' }}
-                    </span>
-                  </td>
-                  <td>
-                    <span v-if="defaultModel === model.id" class="badge badge-brand">默认</span>
+                    <div v-if="splitCapabilities(entry.model.capabilitiesText).length > 0" class="row-wrap" style="gap: 4px">
+                      <span v-for="capability in splitCapabilities(entry.model.capabilitiesText)" :key="capability" class="tag">
+                        {{ capability }}
+                      </span>
+                    </div>
                     <span v-else class="cell-muted">—</span>
                   </td>
+                  <td class="num mono">{{ contextLabel(entry.model.contextWindow) }}</td>
+                  <td class="num">¥{{ entry.model.inputPrice }}</td>
+                  <td class="num">¥{{ entry.model.outputPrice }}</td>
                   <td>
-                    <div class="table-actions">
-                      <button type="button" class="btn-link" @click="startModelEdit(index)">编辑</button>
-                    </div>
+                    <input
+                      type="radio"
+                      name="default-model"
+                      class="default-radio"
+                      :checked="defaultModel === entry.model.id"
+                      :aria-label="`设为默认模型 ${entry.model.name || entry.model.id}`"
+                      @change="defaultModel = entry.model.id"
+                    >
+                  </td>
+                  <td>
+                    <label class="switch">
+                      <input
+                        v-model="entry.model.enabled"
+                        type="checkbox"
+                        :aria-label="`启用 ${entry.model.name || entry.model.id}`"
+                      >
+                    </label>
+                  </td>
+                  <td>
+                    <button
+                      type="button"
+                      class="btn btn-ghost btn-sm btn-icon"
+                      aria-label="编辑模型"
+                      title="编辑"
+                      @click="startModelEdit(entry.index)"
+                    >
+                      <svg class="i"><use href="#i-edit" /></svg>
+                    </button>
                   </td>
                 </template>
               </tr>
             </tbody>
           </table>
         </div>
+        <div class="card-foot">
+          <span>价格单位：元 / 百万 Token</span>
+          <span>停用模型后客户端不再展示</span>
+        </div>
       </article>
 
       <div v-else class="stack">
-        <div class="grid-2">
-          <article class="card">
-            <header class="card-head">
-              <div>
-                <div class="card-title">默认选择</div>
-                <div class="card-sub">新会话与降级时使用的模型</div>
-              </div>
-            </header>
-            <div class="card-body">
-              <div class="form-row">
-                <label for="policy-default-model">默认模型</label>
-                <div class="form-control">
-                  <select id="policy-default-model" v-model="defaultModel" class="select">
-                    <option value="">未设置</option>
-                    <option v-for="model in models" :key="model.id" :value="model.id">{{ model.name || model.id }}</option>
-                  </select>
-                </div>
-              </div>
-              <div class="form-row">
-                <label for="policy-reasoning-effort">推理强度</label>
-                <div class="form-control">
-                  <select id="policy-reasoning-effort" v-model="reasoningEffort" class="select">
-                    <option value="high">High</option>
-                    <option value="medium">Medium</option>
-                    <option value="low">Low</option>
-                  </select>
-                </div>
-              </div>
-              <div class="form-row">
-                <label for="policy-degrade-model">降级模型</label>
-                <div class="form-control">
-                  <select id="policy-degrade-model" v-model="degradeModel" class="select">
-                    <option value="">无</option>
-                    <option v-for="model in models" :key="model.id" :value="model.id">{{ model.name || model.id }}</option>
-                  </select>
-                </div>
-              </div>
+        <div class="channel-grid">
+          <article class="channel-card">
+            <div class="channel-head">
+              <div class="card-title">默认选择</div>
+              <span class="badge badge-outline">全局</span>
+            </div>
+            <div class="card-sub" style="margin-top: -6px">新会话与降级时使用的模型</div>
+            <div class="field">
+              <label class="field-label" for="policy-default-model">默认模型</label>
+              <select id="policy-default-model" v-model="defaultModel" class="select">
+                <option value="">未设置</option>
+                <option v-for="model in models" :key="model.id" :value="model.id">{{ model.name || model.id }}</option>
+              </select>
+            </div>
+            <div class="field">
+              <label class="field-label" for="policy-reasoning-effort">推理强度</label>
+              <select id="policy-reasoning-effort" v-model="reasoningEffort" class="select">
+                <option value="high">High</option>
+                <option value="medium">Medium</option>
+                <option value="low">Low</option>
+              </select>
+            </div>
+            <div class="field">
+              <label class="field-label" for="policy-degrade-model">降级模型</label>
+              <select id="policy-degrade-model" v-model="degradeModel" class="select">
+                <option value="">无</option>
+                <option v-for="model in models" :key="model.id" :value="model.id">{{ model.name || model.id }}</option>
+              </select>
             </div>
           </article>
-          <article class="card">
-            <header class="card-head">
+          <article class="channel-card">
+            <div class="channel-head">
+              <div class="card-title">客户端自定义模型</div>
+              <span class="badge" :class="allowCustomModels ? 'badge-ok' : ''">
+                <span class="dot"></span>{{ allowCustomModels ? '允许' : '禁止' }}
+              </span>
+            </div>
+            <div class="card-sub" style="margin-top: -6px">本地端点使用与上报策略</div>
+            <div class="switch-row">
               <div>
-                <div class="card-title">客户端自定义模型</div>
-                <div class="card-sub">本地端点使用与上报策略</div>
+                <div class="switch-title">允许使用本地自定义模型</div>
+                <div class="switch-sub">用户可添加 OpenAI 兼容端点</div>
               </div>
-            </header>
-            <div class="card-body">
-              <div class="switch-row">
-                <div>
-                  <div class="switch-title">允许使用本地自定义模型</div>
-                  <div class="switch-sub">用户可添加 OpenAI 兼容端点</div>
-                </div>
-                <label class="switch">
-                  <input v-model="allowCustomModels" type="checkbox" aria-label="允许使用本地自定义模型">
-                </label>
+              <label class="switch">
+                <input v-model="allowCustomModels" type="checkbox" aria-label="允许使用本地自定义模型">
+              </label>
+            </div>
+            <div class="switch-row">
+              <div>
+                <div class="switch-title">强制记录并上报使用量</div>
+                <div class="switch-sub">本地调用记录同步到控制台用于对账</div>
               </div>
-              <div class="switch-row">
-                <div>
-                  <div class="switch-title">强制记录并上报使用量</div>
-                  <div class="switch-sub">本地调用记录同步到控制台用于对账</div>
-                </div>
-                <label class="switch">
-                  <input v-model="telemetryEnabled" type="checkbox" aria-label="强制记录并上报使用量">
-                </label>
+              <label class="switch">
+                <input v-model="telemetryEnabled" type="checkbox" aria-label="强制记录并上报使用量">
+              </label>
+            </div>
+            <div class="switch-row">
+              <div>
+                <div class="switch-title">允许自定义端点访问外网</div>
+                <div class="switch-sub">默认只允许内网地址</div>
               </div>
-              <div class="switch-row">
-                <div>
-                  <div class="switch-title">允许自定义端点访问外网</div>
-                  <div class="switch-sub">默认只允许内网地址</div>
-                </div>
-                <label class="switch">
-                  <input v-model="allowExternalEndpoints" type="checkbox" aria-label="允许自定义端点访问外网">
-                </label>
-              </div>
-              <p class="field-hint policy-hint">保存并下发后，客户端会在下次心跳读取新策略。</p>
+              <label class="switch">
+                <input v-model="allowExternalEndpoints" type="checkbox" aria-label="允许自定义端点访问外网">
+              </label>
             </div>
           </article>
+        </div>
+
+        <div class="callout">
+          <svg><use href="#i-info" /></svg>
+          <span>模型与下发策略保存后，客户端下次同步配置时生效；正在进行的会话沿用当前模型。</span>
         </div>
 
         <article class="card">
@@ -838,83 +840,151 @@ onMounted(load)
           </div>
         </article>
       </div>
+      </div>
+    </template>
+
+    <template v-if="editingProvider !== null && providerDraft">
+      <div class="drawer-backdrop" @click="cancelProviderEdit"></div>
+      <aside class="drawer wide" role="dialog" aria-modal="true" aria-label="供应商配置">
+        <header class="drawer-head">
+          <div>
+            <div class="drawer-title">
+              {{ providerDraft.name || '供应商配置' }}
+            </div>
+            <div class="drawer-sub">接口地址、凭据引用与上游 API Key；密钥只保存在服务端</div>
+          </div>
+          <button type="button" class="modal-close" aria-label="关闭" @click="cancelProviderEdit">×</button>
+        </header>
+        <div class="drawer-body">
+          <section class="drawer-section">
+            <div class="sec-title">基本信息</div>
+            <div class="form-grid">
+              <div class="field">
+                <label class="field-label" :for="`provider-id-${editingProvider}`">供应商 ID</label>
+                <input
+                  :id="`provider-id-${editingProvider}`"
+                  v-model="providerDraft.id"
+                  class="input mono"
+                  placeholder="deepseek"
+                >
+              </div>
+              <div class="field">
+                <label class="field-label" :for="`provider-name-${editingProvider}`">显示名称</label>
+                <input
+                  :id="`provider-name-${editingProvider}`"
+                  v-model="providerDraft.name"
+                  class="input"
+                  placeholder="DeepSeek 私有网关"
+                >
+              </div>
+              <div class="field span-2">
+                <label class="field-label" :for="`provider-endpoint-${editingProvider}`">接口地址</label>
+                <input
+                  :id="`provider-endpoint-${editingProvider}`"
+                  v-model="providerDraft.endpoint"
+                  class="input mono"
+                  placeholder="https://llm.example.com/v1"
+                >
+              </div>
+              <div class="field">
+                <label class="field-label" :for="`provider-credential-ref-${editingProvider}`">凭据引用</label>
+                <input
+                  :id="`provider-credential-ref-${editingProvider}`"
+                  v-model="providerDraft.credentialRef"
+                  class="input mono"
+                  placeholder="DEEPSEEK_API_KEY"
+                >
+              </div>
+              <div class="field">
+                <span class="field-label">状态</span>
+                <label class="checkbox" style="height: 34px">
+                  <input v-model="providerDraft.enabled" type="checkbox">
+                  <span>启用该供应商</span>
+                </label>
+              </div>
+            </div>
+          </section>
+          <section class="drawer-section">
+            <div class="row-between" style="margin-bottom: 9px">
+              <span class="sec-title" style="margin-bottom: 0">上游 API Key</span>
+              <span class="badge" :class="credentialConfigured(providerDraft.id) ? 'badge-ok' : 'badge-warn'">
+                {{ credentialConfigured(providerDraft.id) ? '已配置' : '未配置' }}
+              </span>
+            </div>
+            <div class="input-group">
+              <input
+                v-model="credentialDrafts[providerDraft.id]"
+                :type="credentialFocused === providerDraft.id ? 'password' : 'text'"
+                class="input mono"
+                :placeholder="credentialConfigured(providerDraft.id) ? '输入新的 API Key 以替换' : '仅保存到服务端'"
+                autocomplete="new-password"
+                aria-label="上游 API Key"
+                @focus="beginCredentialEdit(providerDraft.id)"
+                @blur="endCredentialEdit(providerDraft.id)"
+              >
+              <button type="button" class="btn"
+                :disabled="savingCredential === providerDraft.id || providerDraft.id === ''
+                  || credentialDraftValue(providerDraft.id).trim() === ''
+                  || credentialUnchanged(providerDraft.id)"
+                @click="saveCredential(providerDraft)">
+                {{ savingCredential === providerDraft.id ? '保存中…' : '保存' }}
+              </button>
+              <button v-if="credentialConfigured(providerDraft.id)" type="button" class="btn btn-danger"
+                :disabled="savingCredential === providerDraft.id" @click="clearCredential(providerDraft)">
+                清除
+              </button>
+            </div>
+            <p class="field-hint" style="margin-top: 8px">
+              密钥只保存在服务端，由企业网关调用上游；不会进入策略或下发给客户端。已保存的密钥以掩码显示，聚焦输入新值后保存可替换。
+            </p>
+          </section>
+        </div>
+        <footer class="drawer-foot">
+          <button type="button" class="btn btn-danger" @click="removeEditingProvider">删除</button>
+          <span class="grow"></span>
+          <button type="button" class="btn" @click="cancelProviderEdit">取消</button>
+          <button type="button" class="btn btn-primary" @click="finishProviderEdit">完成</button>
+        </footer>
+      </aside>
     </template>
   </section>
 </template>
 
 <style scoped>
-.provider-head-main {
-  min-width: 0;
-  flex: 1 1 auto;
+.models-tabbed {
+  padding-bottom: 16px;
 }
-.provider-metrics {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+
+.models-tabbed > .stack,
+.models-tabbed > .card {
+  margin: 16px 16px 0;
 }
-.metric-label {
-  color: var(--ink-3);
-  font-size: 11.5px;
+
+.models-tabbed > .card {
+  border-color: transparent;
+  box-shadow: none;
 }
-.metric-value {
-  margin-top: 2px;
-  font-size: 17px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
+
+.models-tabbed .tabs {
+  padding: 4px 16px 0;
 }
-.provider-editor {
-  border-top: 1px solid var(--line);
-}
-.credential-box {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 14px;
-  padding-top: 14px;
-  border-top: 1px solid var(--line);
-}
-.provider-editor-actions {
-  margin-top: 14px;
-}
+
 .provider-add {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 150px;
-  padding: 16px;
-  border-style: dashed;
-  background: transparent;
-  color: var(--ink);
-  font: inherit;
-  text-align: center;
-  cursor: pointer;
-  transition: border-color 0.14s ease, background 0.14s ease;
+  width: 100%;
 }
-.provider-add:hover {
-  border-color: var(--brand-line);
-  background: var(--brand-soft);
+
+.health-block {
+  border-top: 1px solid var(--line);
 }
-.provider-add-icon {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border: 1px dashed var(--line-2);
-  border-radius: 50%;
-  color: var(--brand);
-  font-size: 18px;
-  line-height: 1;
+
+.health-block .card-head {
+  padding-top: 14px;
 }
-.provider-add-title {
-  font-size: 13px;
-  font-weight: 600;
+
+.health-block .table-wrap {
+  border-top: 1px solid var(--line);
 }
-.provider-add-hint {
-  color: var(--ink-3);
-  font-size: 12px;
-}
+
 .health-status {
   display: flex;
   flex-direction: column;
@@ -928,13 +998,6 @@ onMounted(load)
 }
 .cell-select {
   max-width: 168px;
-}
-.price-cell {
-  display: flex;
-  gap: 6px;
-}
-.price-cell .table-input {
-  max-width: 92px;
 }
 .default-radio {
   width: 16px;
@@ -979,10 +1042,6 @@ onMounted(load)
 
   .provider-editor-actions .btn {
     flex: 1 1 auto;
-  }
-
-  .price-cell {
-    flex-direction: column;
   }
 }
 

@@ -46,8 +46,64 @@ const query = ref('')
 const action = ref('')
 const outcome = ref('')
 const actions = Object.keys(ACTION_LABELS)
+const selectedEntry = ref<AuditEntry | null>(null)
 
 const pageCount = computed(() => Math.max(1, Math.ceil(total.value / PAGE_SIZE)))
+
+function startOfDay(date: Date): number {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
+}
+
+function formatClock(value: string): string {
+  const date = new Date(value)
+  const pad = (part: number): string => String(part).padStart(2, '0')
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+}
+
+function formatFull(value: string): string {
+  const date = new Date(value)
+  const pad = (part: number): string => String(part).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${formatClock(value)}`
+}
+
+function dateLabel(value: string): string {
+  const date = new Date(value)
+  const today = startOfDay(new Date())
+  const day = startOfDay(date)
+  const monthDay = `${date.getMonth() + 1} 月 ${date.getDate()} 日`
+  if (day === today) return `今天 · ${monthDay}`
+  if (day === today - 86400000) return `昨天 · ${monthDay}`
+  if (date.getFullYear() === new Date().getFullYear()) return monthDay
+  return `${date.getFullYear()} 年 ${monthDay}`
+}
+
+const groupedItems = computed(() => {
+  const groups: Array<{ key: string; label: string; items: AuditEntry[] }> = []
+  for (const entry of items.value) {
+    const date = new Date(entry.createdAt)
+    const key = `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`
+    const last = groups[groups.length - 1]
+    if (last && last.key === key) last.items.push(entry)
+    else groups.push({ key, label: dateLabel(entry.createdAt), items: [entry] })
+  }
+  return groups
+})
+
+function setOutcome(value: '' | 'SUCCESS' | 'FAILURE'): void {
+  if (outcome.value === value) return
+  outcome.value = value
+  applyFilters()
+}
+
+async function copyDetail(): Promise<void> {
+  const detail = selectedEntry.value?.detail
+  if (!detail) return
+  try {
+    await navigator.clipboard.writeText(detail)
+  } catch {
+    // Clipboard access can be unavailable in non-secure contexts.
+  }
+}
 
 function filters(): { query?: string; action?: string; outcome?: string } {
   return {
@@ -122,12 +178,6 @@ function actionTone(action: string): string {
   return ''
 }
 
-function formatTime(value: string): string {
-  const date = new Date(value)
-  const pad = (part: number): string => String(part).padStart(2, '0')
-  return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
-}
-
 async function downloadExport(): Promise<void> {
   error.value = ''
   try {
@@ -154,18 +204,18 @@ onMounted(load)
         <p class="page-sub">登录、权限变更、配置下发、插件安装与数据导出均记录在案。</p>
       </div>
       <div class="page-actions">
+        <RouterLink to="/settings" class="btn">保留策略</RouterLink>
         <button type="button" class="btn" @click="downloadExport">
-          <svg viewBox="0 0 24 24"><use href="#i-download" /></svg>
+          <svg class="i"><use href="#i-download" /></svg>
           导出
         </button>
-        <RouterLink to="/settings" class="btn">保留策略</RouterLink>
       </div>
     </div>
 
     <div v-if="error" class="alert alert-error" role="alert">{{ error }}</div>
 
     <article class="card">
-      <div class="filter-bar">
+      <div class="toolbar">
         <div class="field-search">
           <svg class="i"><use href="#i-search" /></svg>
           <input
@@ -180,13 +230,15 @@ onMounted(load)
           <option value="">全部动作</option>
           <option v-for="name in actions" :key="name" :value="name">{{ ACTION_LABELS[name] }}</option>
         </select>
-        <select v-model="outcome" class="select" aria-label="结果" @change="applyFilters">
-          <option value="">全部结果</option>
-          <option value="SUCCESS">成功</option>
-          <option value="FAILURE">失败</option>
-        </select>
-        <button type="button" class="btn btn-sm" @click="resetFilters">重置</button>
-        <span class="filter-count spacer tiny muted">共 {{ total }} 条</span>
+        <div class="seg" role="group" aria-label="结果筛选">
+          <button type="button" :class="{ active: outcome === '' }" @click="setOutcome('')">全部</button>
+          <button type="button" :class="{ active: outcome === 'SUCCESS' }" @click="setOutcome('SUCCESS')">成功</button>
+          <button type="button" :class="{ active: outcome === 'FAILURE' }" @click="setOutcome('FAILURE')">失败</button>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" @click="resetFilters">重置</button>
+        <span class="filter-count spacer tiny muted">
+          共 <b class="num">{{ total }}</b> 条记录
+        </span>
       </div>
 
       <div class="table-wrap">
@@ -202,13 +254,15 @@ onMounted(load)
               <th>详情</th>
             </tr>
           </thead>
-          <tbody>
-            <tr v-if="loading">
+          <tbody v-if="loading">
+            <tr>
               <td colspan="7">
                 <div class="loading-row"><span class="spinner" aria-hidden="true"></span>加载中…</div>
               </td>
             </tr>
-            <tr v-else-if="items.length === 0">
+          </tbody>
+          <tbody v-else-if="items.length === 0">
+            <tr>
               <td colspan="7">
                 <div class="empty">
                   <span class="empty-icon">
@@ -219,32 +273,48 @@ onMounted(load)
                 </div>
               </td>
             </tr>
-            <tr v-for="entry in items" :key="entry.id">
-              <td class="cell-mono nowrap">{{ formatTime(entry.createdAt) }}</td>
-              <td class="break-text">{{ entry.actor }}</td>
-              <td>
-                <span class="badge" :class="actionTone(entry.action)">{{ actionLabel(entry.action) }}</span>
-              </td>
-              <td class="cell-mono target-cell">
-                <div class="cell-stack">
-                  <span class="break-text">{{ entry.targetId ?? '—' }}</span>
-                  <span v-if="entry.targetType" class="cell-sub break-text">{{ entry.targetType }}</span>
-                </div>
-              </td>
-              <td class="cell-mono break-text">{{ entry.ipAddress ?? '—' }}</td>
-              <td>
-                <span
-                  class="badge"
-                  :class="entry.outcome === 'SUCCESS' ? 'badge-ok' : 'badge-bad'"
-                >
-                  <span class="dot"></span>{{ entry.outcome === 'SUCCESS' ? '成功' : '失败' }}
-                </span>
-              </td>
-              <td class="cell-muted audit-detail-cell">
-                <div class="audit-detail">{{ entry.detail ?? '—' }}</div>
-              </td>
-            </tr>
           </tbody>
+          <template v-else>
+            <tbody v-for="group in groupedItems" :key="group.key">
+              <tr class="group-row">
+                <td colspan="7">{{ group.label }}</td>
+              </tr>
+              <tr
+                v-for="entry in group.items"
+                :key="entry.id"
+                class="row-click"
+                @click="selectedEntry = entry"
+              >
+                <td class="cell-mono nowrap">{{ formatClock(entry.createdAt) }}</td>
+                <td>
+                  <div class="cell-flex">
+                    <span class="avatar sm" aria-hidden="true">
+                      {{ entry.actor.slice(0, 1).toUpperCase() }}
+                    </span>
+                    <span class="break-text">{{ entry.actor }}</span>
+                  </div>
+                </td>
+                <td>
+                  <span class="badge" :class="actionTone(entry.action)">{{ actionLabel(entry.action) }}</span>
+                </td>
+                <td class="cell-mono target-cell" :title="entry.targetType ?? undefined">
+                  <span class="break-text">{{ entry.targetId ?? '—' }}</span>
+                </td>
+                <td class="cell-mono break-text">{{ entry.ipAddress ?? '—' }}</td>
+                <td>
+                  <span
+                    class="badge"
+                    :class="entry.outcome === 'SUCCESS' ? 'badge-ok' : 'badge-bad'"
+                  >
+                    <span class="dot"></span>{{ entry.outcome === 'SUCCESS' ? '成功' : '失败' }}
+                  </span>
+                </td>
+                <td class="cell-muted audit-detail-cell">
+                  <div class="audit-detail" :title="entry.detail ?? undefined">{{ entry.detail ?? '—' }}</div>
+                </td>
+              </tr>
+            </tbody>
+          </template>
         </table>
       </div>
 
@@ -265,6 +335,78 @@ onMounted(load)
         </div>
       </div>
     </article>
+
+    <template v-if="selectedEntry">
+      <div class="drawer-backdrop" @click="selectedEntry = null"></div>
+      <aside class="drawer" role="dialog" aria-modal="true" aria-label="审计事件详情">
+        <header class="drawer-head">
+          <div>
+            <div class="drawer-title">{{ actionLabel(selectedEntry.action) }} · {{ selectedEntry.actor }}</div>
+            <div class="drawer-sub">
+              {{ formatFull(selectedEntry.createdAt) }} · {{ selectedEntry.ipAddress ?? '未知 IP' }} ·
+              {{ selectedEntry.outcome === 'SUCCESS' ? '成功' : '失败' }}
+            </div>
+          </div>
+          <button type="button" class="modal-close" aria-label="关闭" @click="selectedEntry = null">×</button>
+        </header>
+        <div class="drawer-body">
+          <section class="drawer-section">
+            <div class="sec-title">事件信息</div>
+            <dl class="dl">
+              <dt>时间</dt>
+              <dd>{{ formatFull(selectedEntry.createdAt) }}</dd>
+              <dt>操作人</dt>
+              <dd>{{ selectedEntry.actor }}</dd>
+              <dt>动作</dt>
+              <dd>
+                <span class="badge" :class="actionTone(selectedEntry.action)">
+                  {{ actionLabel(selectedEntry.action) }}
+                </span>
+              </dd>
+              <dt>对象</dt>
+              <dd class="mono">
+                <template v-if="selectedEntry.targetId || selectedEntry.targetType">
+                  {{ selectedEntry.targetId ?? '—' }}
+                  <span v-if="selectedEntry.targetType" class="muted">（{{ selectedEntry.targetType }}）</span>
+                </template>
+                <template v-else>—</template>
+              </dd>
+              <dt>来源 IP</dt>
+              <dd class="mono">{{ selectedEntry.ipAddress ?? '—' }}</dd>
+              <dt>结果</dt>
+              <dd>
+                <span class="badge" :class="selectedEntry.outcome === 'SUCCESS' ? 'badge-ok' : 'badge-bad'">
+                  <span class="dot"></span>{{ selectedEntry.outcome === 'SUCCESS' ? '成功' : '失败' }}
+                </span>
+              </dd>
+            </dl>
+          </section>
+          <section class="drawer-section">
+            <div class="sec-title">事件详情</div>
+            <div class="code audit-code">
+              <span>{{ selectedEntry.detail || '—' }}</span>
+              <button
+                v-if="selectedEntry.detail"
+                type="button"
+                class="icon-btn"
+                aria-label="复制详情"
+                title="复制详情"
+                @click="copyDetail"
+              >
+                <svg class="i"><use href="#i-copy" /></svg>
+              </button>
+            </div>
+          </section>
+          <div class="callout neutral">
+            <svg><use href="#i-info" /></svg>
+            <span>审计记录只追加不可修改，保留期在“系统设置 → 会话与审计”中配置。</span>
+          </div>
+        </div>
+        <footer class="drawer-foot">
+          <button type="button" class="btn btn-primary" @click="selectedEntry = null">关闭</button>
+        </footer>
+      </aside>
+    </template>
   </section>
 </template>
 
@@ -275,11 +417,11 @@ onMounted(load)
 }
 
 .audit-table th:nth-child(1) {
-  width: 126px;
+  width: 96px;
 }
 
 .audit-table th:nth-child(2) {
-  width: 120px;
+  width: 150px;
 }
 
 .audit-table th:nth-child(3) {
@@ -309,10 +451,62 @@ onMounted(load)
 }
 
 .audit-detail {
-  max-width: 360px;
-  line-height: 1.55;
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cell-flex {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.group-row td {
+  padding: 6px 14px !important;
+  background: var(--surface-2) !important;
+  color: var(--ink-3);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.audit-code {
+  align-items: flex-start;
+  min-height: 0;
+}
+
+.audit-code > span {
+  flex: 1 1 auto;
+  min-width: 0;
   overflow-wrap: anywhere;
-  white-space: normal;
+  white-space: pre-wrap;
+}
+
+.icon-btn {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  flex: 0 0 auto;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.icon-btn:hover {
+  border-color: var(--line-2);
+  color: var(--ink);
+}
+
+.icon-btn .i {
+  width: 14px;
+  height: 14px;
 }
 
 @media (max-width: 1100px) {

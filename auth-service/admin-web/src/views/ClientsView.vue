@@ -37,6 +37,7 @@ const statusFilter = ref<'ALL' | 'ONLINE' | 'OFFLINE' | 'NONCOMPLIANT'>('ALL')
 const versionFilter = ref('')
 const policyGroups = ref<EditablePolicyGroup[]>([])
 const selectedClient = ref<ClientRow | null>(null)
+const policyOpen = ref(false)
 const showInstallations = ref(false)
 const expandedGroups = ref<string[]>([])
 const deletingDevice = ref('')
@@ -154,6 +155,15 @@ const overviewGroups = computed(() => {
   return [...byDevice.values()].map((rows) =>
     [...rows].sort((left, right) => Date.parse(right.lastSeenAt ?? '') - Date.parse(left.lastSeenAt ?? ''))[0]!)
 })
+const selectedHistory = computed(() => {
+  const current = selectedClient.value
+  if (!current) return []
+  const key = `${current.userId}:${current.deviceName ?? '未上报'}:${current.platform ?? ''}`
+  return clients.value
+    .filter((row) => `${row.userId}:${row.deviceName ?? '未上报'}:${row.platform ?? ''}` === key)
+    .sort((left, right) => Date.parse(right.lastSeenAt ?? '') - Date.parse(left.lastSeenAt ?? ''))
+})
+
 const totalInstallations = computed(() => clients.value.length)
 const offlineInstallations = computed(() => clients.value.filter((client) => !client.online).length)
 const onlineDevices = computed(() => overviewGroups.value.filter((client) => client.online).length)
@@ -203,10 +213,6 @@ async function removeStaleDevices(): Promise<void> {
   } finally {
     cleaningDevices.value = false
   }
-}
-
-function scrollToPolicy(): void {
-  document.getElementById('client-policy')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 
 function exportCsv(): void {
@@ -260,6 +266,15 @@ async function load(): Promise<void> {
   }
 }
 
+function hasIssue(client: ClientRow, issue: string): boolean {
+  return client.complianceIssues.includes(issue)
+}
+
+function clientMinVersion(client: ClientRow): string {
+  const group = (config.value?.policyGroups ?? []).find((row) => row.name === (client.policyGroup ?? ''))
+  return group?.minVersion?.trim() || minVersion.value
+}
+
 function complianceLabel(client: ClientRow): string {
   if (client.complianceIssues.length === 0) {
     return client.compliant ? '符合客户端策略' : '尚未上报设备信息'
@@ -302,6 +317,7 @@ async function savePolicy(): Promise<void> {
     config.value = saved
     policyGroups.value = (saved.policyGroups ?? []).map(editableGroup)
     notice.value = '客户端策略已保存并下发'
+    policyOpen.value = false
     await load()
   } catch (failure) {
     error.value = failure instanceof Error ? failure.message : String(failure)
@@ -321,8 +337,11 @@ onMounted(load)
         <p class="page-sub">查看已绑定实例的客户端，并下发最低版本、更新通道与用量上报策略。</p>
       </div>
       <div class="page-actions">
-        <button type="button" class="btn" @click="exportCsv">导出清单</button>
-        <button type="button" class="btn btn-primary" @click="scrollToPolicy">批量下发策略</button>
+        <button type="button" class="btn" @click="exportCsv">
+          <svg class="i"><use href="#i-download" /></svg>
+          导出清单
+        </button>
+        <button type="button" class="btn btn-primary" @click="policyOpen = true">编辑策略</button>
       </div>
     </div>
 
@@ -370,25 +389,57 @@ onMounted(load)
     </div>
 
     <article class="card">
+      <div class="card-body" style="padding: 13px 18px">
+        <div class="row-between">
+          <div class="policy-strip">
+            <div class="policy-item">
+              <span class="policy-label">最低版本</span>
+              <span class="policy-value mono">{{ minVersion || '不限制' }}</span>
+            </div>
+            <div class="policy-item">
+              <span class="policy-label">更新通道</span>
+              <span class="policy-value">{{ updateChannel || '—' }}</span>
+            </div>
+            <div class="policy-item">
+              <span class="policy-label">用量上报</span>
+              <span class="policy-value">
+                <span class="badge" :class="telemetryEnabled ? 'badge-ok' : 'badge-bad'">
+                  <span class="dot"></span>{{ telemetryEnabled ? '开启' : '关闭' }}
+                </span>
+              </span>
+            </div>
+            <div class="policy-item">
+              <span class="policy-label">策略组</span>
+              <span class="policy-value">
+                {{ policyGroups.length > 0 ? policyGroups.map((group) => group.name || '未命名').join(' / ') : '仅全局默认' }}
+              </span>
+            </div>
+          </div>
+          <button type="button" class="btn btn-sm" @click="policyOpen = true">调整</button>
+        </div>
+      </div>
+    </article>
+
+    <article class="card">
       <div class="toolbar">
         <div class="field-search">
           <svg class="i"><use href="#i-search" /></svg>
           <input
             v-model="query"
             class="input"
-            placeholder="搜索成员 / 设备 / 实例"
+            placeholder="搜索成员、设备或实例标识"
             aria-label="搜索客户端"
           >
         </div>
-        <select v-model="departmentFilter" class="select" aria-label="部门">
-          <option value="">全部部门</option>
-          <option v-for="department in departments" :key="department" :value="department">{{ department }}</option>
-        </select>
         <select v-model="statusFilter" class="select" aria-label="在线状态">
           <option value="ALL">全部状态</option>
           <option value="ONLINE">在线</option>
           <option value="OFFLINE">离线</option>
           <option value="NONCOMPLIANT">不合规</option>
+        </select>
+        <select v-model="departmentFilter" class="select" aria-label="部门">
+          <option value="">全部部门</option>
+          <option v-for="department in departments" :key="department" :value="department">{{ department }}</option>
         </select>
         <select v-model="versionFilter" class="select" aria-label="版本">
           <option value="">全部版本</option>
@@ -397,27 +448,23 @@ onMounted(load)
         <span class="filter-count spacer tiny muted">{{ filtered.length }} / {{ clients.length }} 台</span>
       </div>
 
-      <header class="card-head">
-        <div>
-          <div class="card-title">设备与安装实例</div>
-          <div class="card-sub">同一成员、设备名和系统合并展示；每次启动生成的安装 ID 保留在历史实例中</div>
-        </div>
-        <div class="device-tools">
-          <label class="checkbox">
-            <input v-model="showInstallations" type="checkbox">
-            <span>显示全部安装实例</span>
-          </label>
-          <select v-model.number="cleanupDays" class="select select-sm cleanup-days" aria-label="离线清理天数">
-            <option :value="7">7 天未活跃</option>
-            <option :value="30">30 天未活跃</option>
-            <option :value="90">90 天未活跃</option>
-            <option :value="180">180 天未活跃</option>
-          </select>
-          <button type="button" class="btn btn-sm" :disabled="cleaningDevices" @click="removeStaleDevices">
-            {{ cleaningDevices ? '清理中…' : '清理离线记录' }}
-          </button>
-        </div>
-      </header>
+      <div class="device-bar">
+        <label class="checkbox">
+          <input v-model="showInstallations" type="checkbox">
+          <span>显示全部安装实例</span>
+        </label>
+        <span class="tiny muted">同一成员、设备名和系统合并展示；每次启动生成的安装 ID 保留在历史实例中</span>
+        <span class="spacer"></span>
+        <select v-model.number="cleanupDays" class="select select-sm cleanup-days" aria-label="离线清理天数">
+          <option :value="7">7 天未活跃</option>
+          <option :value="30">30 天未活跃</option>
+          <option :value="90">90 天未活跃</option>
+          <option :value="180">180 天未活跃</option>
+        </select>
+        <button type="button" class="btn btn-sm" :disabled="cleaningDevices" @click="removeStaleDevices">
+          {{ cleaningDevices ? '清理中…' : '清理离线记录' }}
+        </button>
+      </div>
 
       <div class="card-body flush">
         <div class="table-wrap">
@@ -447,7 +494,10 @@ onMounted(load)
                 </td>
               </tr>
               <template v-for="group in groups" :key="group.key">
-                <tr class="device-group-row">
+                <tr
+                  class="device-group-row row-click"
+                  @click="selectedClient = group.primary"
+                >
                   <td class="cell-main">
                     <div class="cell-stack">
                       <div class="cell-title device-name-line">
@@ -487,7 +537,7 @@ onMounted(load)
                   </td>
                   <td><span class="badge badge-outline">{{ group.primary.policyGroup ?? '默认' }}</span></td>
                   <td class="nowrap cell-muted">{{ formatRelative(group.primary.lastSeenAt) }}</td>
-                  <td>
+                  <td @click.stop>
                     <div class="table-actions">
                       <button
                         v-if="group.installationCount > 1"
@@ -498,11 +548,19 @@ onMounted(load)
                       >
                         {{ isExpanded(group.key) ? '收起' : '历史' }}
                       </button>
-                      <button type="button" class="btn-link" @click="selectedClient = group.primary">查看</button>
+                      <button
+                        type="button"
+                        class="btn btn-ghost btn-sm btn-icon"
+                        aria-label="查看客户端"
+                        title="查看详情"
+                        @click="selectedClient = group.primary"
+                      >
+                        <svg class="i"><use href="#i-chevron-r" /></svg>
+                      </button>
                     </div>
                   </td>
                 </tr>
-                <tr v-if="isExpanded(group.key)" class="installation-row">
+                <tr v-if="isExpanded(group.key)" class="installation-row" @click.stop>
                   <td colspan="8">
                     <div class="installation-history">
                       <div class="installation-head">
@@ -519,10 +577,18 @@ onMounted(load)
                           最后活跃 {{ row.lastSeenAt ? formatDate(row.lastSeenAt) : '—' }}
                         </div>
                         <button
+                          v-if="row.online"
+                          type="button"
+                          class="btn btn-sm"
+                          disabled
+                          title="在线设备不能删除"
+                        >在线</button>
+                        <button
+                          v-else
                           type="button"
                           class="btn btn-sm btn-danger"
-                          :disabled="row.online || deletingDevice === row.deviceId || row.deviceId === null"
-                          :title="row.online ? '在线设备不能删除' : '删除这条离线安装记录'"
+                          :disabled="deletingDevice === row.deviceId || row.deviceId === null"
+                          title="删除这条离线安装记录"
                           @click="removeInstallation(row)"
                         >
                           {{ deletingDevice === row.deviceId ? '删除中…' : '删除记录' }}
@@ -543,208 +609,233 @@ onMounted(load)
       </div>
     </article>
 
-    <article id="client-policy" class="card">
-      <header class="card-head">
-        <div>
-          <div class="card-title">客户端策略</div>
-          <div class="card-sub">全局默认值；策略组可按部门覆盖</div>
-        </div>
-        <span class="badge badge-info">下发给客户端</span>
-      </header>
-      <div class="card-body">
-        <div class="form-row">
-          <label for="policy-min-version">最低版本</label>
-          <div class="form-control">
-            <select id="policy-min-version" v-model="minVersion" class="select">
-              <option value="">不限制</option>
-              <option v-for="version in policyVersions" :key="version" :value="version">{{ version }}</option>
-            </select>
-            <span class="field-hint">来自更新通道中已配置的版本</span>
+    <template v-if="policyOpen">
+      <div class="drawer-backdrop" @click="policyOpen = false"></div>
+      <aside class="drawer wide" role="dialog" aria-modal="true" aria-label="客户端策略">
+        <header class="drawer-head">
+          <div>
+            <div class="drawer-title">客户端策略</div>
+            <div class="drawer-sub">全局默认值；策略组可按部门覆盖</div>
           </div>
+          <button type="button" class="modal-close" aria-label="关闭" @click="policyOpen = false">×</button>
+        </header>
+        <div class="drawer-body">
+          <section class="drawer-section">
+            <div class="sec-title">全局策略</div>
+            <div class="form-row">
+              <label for="policy-min-version">最低版本</label>
+              <div class="form-control">
+                <select id="policy-min-version" v-model="minVersion" class="select">
+                  <option value="">不限制</option>
+                  <option v-for="version in policyVersions" :key="version" :value="version">{{ version }}</option>
+                </select>
+                <span class="field-hint">来自更新通道中已配置的版本</span>
+              </div>
+            </div>
+            <div class="form-row">
+              <label for="policy-update-channel">更新通道</label>
+              <div class="form-control">
+                <select id="policy-update-channel" v-model="updateChannel" class="select">
+                  <option v-for="channel in config?.updates ?? []" :key="channel.channel" :value="channel.channel">
+                    {{ channel.channel }}
+                  </option>
+                </select>
+              </div>
+            </div>
+            <div class="form-row">
+              <label for="policy-telemetry">用量上报</label>
+              <div class="form-control">
+                <label class="switch">
+                  <input id="policy-telemetry" v-model="telemetryEnabled" type="checkbox">
+                  <span>允许客户端上报用量与成本</span>
+                </label>
+              </div>
+            </div>
+            <div class="form-row">
+              <label>允许平台</label>
+              <div class="form-control">
+                <span class="muted">{{ config?.clientPolicy.allowedPlatforms.join('、') ?? '—' }}</span>
+              </div>
+            </div>
+          </section>
+          <section class="drawer-section">
+            <div class="row-between" style="margin-bottom: 9px">
+              <div class="sec-title" style="margin-bottom: 0">策略组</div>
+              <button type="button" class="btn btn-sm" @click="addPolicyGroup">新增策略组</button>
+            </div>
+            <div class="table-wrap policy-table-wrap">
+              <table v-table-labels class="policy-groups-table">
+                <thead>
+                  <tr>
+                    <th>名称</th>
+                    <th>部门（ALL 表示全部）</th>
+                    <th>最低版本</th>
+                    <th>更新通道</th>
+                    <th>用量上报</th>
+                    <th class="num">操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-if="policyGroups.length === 0">
+                    <td colspan="6">
+                      <div class="empty">
+                        <span class="empty-icon">
+                          <svg viewBox="0 0 24 24"><use href="#i-sliders" /></svg>
+                        </span>
+                        <span class="empty-title">未设置策略组</span>
+                        <span class="empty-sub">全部客户端使用全局策略；点击“新增策略组”按部门覆盖。</span>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr v-for="(group, index) in policyGroups" :key="index">
+                    <td><input v-model="group.name" class="input input-sm" placeholder="研发-标准" aria-label="策略组名称"></td>
+                    <td>
+                      <input
+                        v-model="group.departmentsText"
+                        class="input input-sm"
+                        placeholder="研发中心, 平台组"
+                        aria-label="策略组部门"
+                      >
+                    </td>
+                    <td>
+                      <select v-model="group.minVersion" class="select select-sm" aria-label="策略组最低版本">
+                        <option value="">继承全局</option>
+                        <option v-for="version in policyVersions" :key="version" :value="version">
+                          {{ version }}
+                        </option>
+                      </select>
+                    </td>
+                    <td>
+                      <select v-model="group.updateChannel" class="select select-sm" aria-label="策略组更新通道">
+                        <option value="">继承全局</option>
+                        <option v-for="channel in config?.updates ?? []" :key="channel.channel" :value="channel.channel">
+                          {{ channel.channel }}
+                        </option>
+                      </select>
+                    </td>
+                    <td>
+                      <select v-model="group.telemetry" class="select select-sm" aria-label="策略组用量上报">
+                        <option value="inherit">继承全局</option>
+                        <option value="on">允许</option>
+                        <option value="off">禁止</option>
+                      </select>
+                    </td>
+                    <td>
+                      <div class="table-actions">
+                        <button type="button" class="btn-link danger" @click="removePolicyGroup(index)">删除</button>
+                      </div>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="field-hint" style="margin-top: 8px">与全局策略一起保存；客户端下次心跳读取新策略。</div>
+          </section>
         </div>
-        <div class="form-row">
-          <label for="policy-update-channel">更新通道</label>
-          <div class="form-control">
-            <select id="policy-update-channel" v-model="updateChannel" class="select">
-              <option v-for="channel in config?.updates ?? []" :key="channel.channel" :value="channel.channel">
-                {{ channel.channel }}
-              </option>
-            </select>
-          </div>
-        </div>
-        <div class="form-row">
-          <label for="policy-telemetry">用量上报</label>
-          <div class="form-control">
-            <label class="switch">
-              <input id="policy-telemetry" v-model="telemetryEnabled" type="checkbox">
-              <span>允许客户端上报用量与成本</span>
-            </label>
-          </div>
-        </div>
-        <div class="form-row">
-          <label>允许平台</label>
-          <div class="form-control">
-            <span class="muted">{{ config?.clientPolicy.allowedPlatforms.join('、') ?? '—' }}</span>
-          </div>
-        </div>
-      </div>
-      <div class="card-foot">
-        <span class="grow"></span>
-        <button type="button" class="btn btn-primary" :disabled="saving" @click="savePolicy">
-          {{ saving ? '保存中…' : '保存策略' }}
-        </button>
-      </div>
-    </article>
-
-    <article class="card">
-      <header class="card-head">
-        <div>
-          <div class="card-title">策略组</div>
-          <div class="card-sub">按部门覆盖最低版本、更新通道与用量上报；未设置的项继承全局策略</div>
-        </div>
-        <button type="button" class="btn btn-sm" @click="addPolicyGroup">新增策略组</button>
-      </header>
-      <div class="card-body flush">
-        <div class="table-wrap">
-          <table v-table-labels class="policy-groups-table">
-            <thead>
-              <tr>
-                <th>名称</th>
-                <th>部门（逗号分隔，ALL 表示全部）</th>
-                <th>最低版本</th>
-                <th>更新通道</th>
-                <th>用量上报</th>
-                <th class="num">操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-if="policyGroups.length === 0">
-                <td colspan="6">
-                  <div class="empty">
-                    <span class="empty-icon">
-                      <svg viewBox="0 0 24 24"><use href="#i-sliders" /></svg>
-                    </span>
-                    <span class="empty-title">未设置策略组</span>
-                    <span class="empty-sub">全部客户端使用全局策略；点击“新增策略组”按部门覆盖。</span>
-                  </div>
-                </td>
-              </tr>
-              <tr v-for="(group, index) in policyGroups" :key="index">
-                <td><input v-model="group.name" class="input input-sm" placeholder="研发-标准" aria-label="策略组名称"></td>
-                <td>
-                  <input
-                    v-model="group.departmentsText"
-                    class="input input-sm"
-                    placeholder="研发中心, 平台组"
-                    aria-label="策略组部门"
-                  >
-                </td>
-                <td>
-                  <select v-model="group.minVersion" class="select select-sm" aria-label="策略组最低版本">
-                    <option value="">继承全局</option>
-                    <option v-for="version in policyVersions" :key="version" :value="version">
-                      {{ version }}
-                    </option>
-                  </select>
-                </td>
-                <td>
-                  <select v-model="group.updateChannel" class="select select-sm" aria-label="策略组更新通道">
-                    <option value="">继承全局</option>
-                    <option v-for="channel in config?.updates ?? []" :key="channel.channel" :value="channel.channel">
-                      {{ channel.channel }}
-                    </option>
-                  </select>
-                </td>
-                <td>
-                  <select v-model="group.telemetry" class="select select-sm" aria-label="策略组用量上报">
-                    <option value="inherit">继承全局</option>
-                    <option value="on">允许</option>
-                    <option value="off">禁止</option>
-                  </select>
-                </td>
-                <td>
-                  <div class="table-actions">
-                    <button type="button" class="btn-link danger" @click="removePolicyGroup(index)">删除</button>
-                  </div>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-      <div class="card-foot">
-        <span>与上方全局策略一起保存；客户端下次心跳读取新策略。</span>
-        <button type="button" class="btn btn-primary" :disabled="saving" @click="savePolicy">
-          {{ saving ? '保存中…' : '保存策略' }}
-        </button>
-      </div>
-    </article>
+        <footer class="drawer-foot">
+          <button type="button" class="btn" @click="policyOpen = false">取消</button>
+          <button type="button" class="btn btn-primary" :disabled="saving" @click="savePolicy">
+            {{ saving ? '保存中…' : '保存策略' }}
+          </button>
+        </footer>
+      </aside>
+    </template>
 
     <template v-if="selectedClient">
       <div class="drawer-backdrop" @click="selectedClient = null"></div>
       <aside class="drawer" role="dialog" aria-modal="true" aria-label="客户端详情">
         <header class="drawer-head">
-          <div>
-            <div class="drawer-title">客户端详情</div>
-            <div class="drawer-sub">{{ selectedClient.deviceName ?? '未上报' }} · {{ selectedClient.username }}</div>
+          <div style="min-width: 0">
+            <div class="drawer-title truncate">{{ selectedClient.deviceName ?? '未上报设备' }}</div>
+            <div class="drawer-sub truncate">{{ selectedClient.deviceId ?? '—' }} · {{ selectedClient.displayName }}</div>
           </div>
-          <button type="button" class="modal-close" aria-label="关闭" @click="selectedClient = null">×</button>
+          <div class="row">
+            <span class="badge" :class="clientStatus(selectedClient).tone">
+              <span class="dot"></span>{{ clientStatus(selectedClient).label }}
+            </span>
+            <button type="button" class="modal-close" aria-label="关闭" @click="selectedClient = null">×</button>
+          </div>
         </header>
         <div class="drawer-body">
           <div class="drawer-section">
-            <div class="sec-title">设备与成员</div>
+            <div class="sec-title">设备信息</div>
             <dl class="dl">
-              <dt>设备</dt>
-              <dd>{{ selectedClient.deviceName ?? '未上报' }}</dd>
-              <dt>设备 ID</dt>
-              <dd class="mono">{{ selectedClient.deviceId ?? '—' }}</dd>
               <dt>成员</dt>
               <dd>{{ selectedClient.displayName }} · {{ selectedClient.username }}</dd>
               <dt>组织</dt>
               <dd>{{ selectedClient.department ?? '未分组' }} / {{ selectedClient.team ?? '未分组' }}</dd>
               <dt>系统</dt>
               <dd>{{ [selectedClient.platform, selectedClient.arch].filter(Boolean).join(' · ') || '—' }}</dd>
-              <dt>版本</dt>
+              <dt>客户端版本</dt>
               <dd class="mono">{{ selectedClient.version ?? '—' }}</dd>
-            </dl>
-          </div>
-          <div class="drawer-section">
-            <div class="sec-title">策略与状态</div>
-            <dl class="dl">
-              <dt>状态</dt>
-              <dd>
-                <span class="badge" :class="clientStatus(selectedClient).tone">
-                  <span class="dot"></span>{{ clientStatus(selectedClient).label }}
-                </span>
-              </dd>
               <dt>策略组</dt>
               <dd>{{ selectedClient.policyGroup ?? '默认' }}</dd>
-              <dt>策略同步</dt>
-              <dd>
-                <span class="badge" :class="selectedClient.policyUpToDate ? 'badge-ok' : 'badge-bad'">
-                  <span class="dot"></span>{{ selectedClient.policyUpToDate ? '已同步' : '待同步' }}
-                </span>
-              </dd>
-              <dt>实例</dt>
-              <dd class="mono">{{ selectedClient.dshInstance }}</dd>
               <dt>最后活跃</dt>
               <dd>{{ formatRelative(selectedClient.lastSeenAt) }}</dd>
+              <dt>实例标识</dt>
+              <dd class="mono">{{ selectedClient.dshInstance }}</dd>
+              <dt>Host URL</dt>
+              <dd class="mono break-text">{{ selectedClient.hostUrl ?? '—' }}</dd>
             </dl>
           </div>
           <div class="drawer-section">
-            <div class="sec-title">合规检查</div>
-            <div class="row-wrap">
-              <span class="badge" :class="selectedClient.compliant ? 'badge-ok' : 'badge-bad'">
-                <span class="dot"></span>{{ selectedClient.compliant ? '符合客户端策略' : '不符合客户端策略' }}
-              </span>
-              <span v-for="issue in selectedClient.complianceIssues" :key="issue" class="badge badge-bad">
-                {{ issue === 'VERSION' ? '版本低于最低要求' : issue === 'PLATFORM' ? '平台不受支持' : issue }}
-              </span>
+            <div class="sec-title">策略合规检查</div>
+            <div class="checklist">
+              <div class="check-item" :class="hasIssue(selectedClient, 'VERSION') ? 'bad' : 'ok'">
+                <span class="check-dot" />
+                <span class="grow">
+                  <template v-if="hasIssue(selectedClient, 'VERSION')">
+                    版本低于最低要求（当前 {{ selectedClient.version ?? '未上报' }}，要求 {{ clientMinVersion(selectedClient) || '—' }}）
+                  </template>
+                  <template v-else>
+                    最低版本 {{ clientMinVersion(selectedClient) || '不限制' }} 已满足
+                  </template>
+                </span>
+              </div>
+              <div class="check-item" :class="hasIssue(selectedClient, 'PLATFORM') ? 'bad' : 'ok'">
+                <span class="check-dot" />
+                <span class="grow">
+                  <template v-if="hasIssue(selectedClient, 'PLATFORM')">
+                    平台与架构不在允许范围内（{{ [selectedClient.platform, selectedClient.arch].filter(Boolean).join(' · ') || '未上报' }}）
+                  </template>
+                  <template v-else>平台与架构在允许范围内</template>
+                </span>
+              </div>
+              <div class="check-item" :class="selectedClient.policyUpToDate ? 'ok' : 'warn'">
+                <span class="check-dot" />
+                <span class="grow">
+                  {{ selectedClient.policyUpToDate ? '策略已同步到最新版本' : '策略尚未同步到最新版本' }}
+                </span>
+              </div>
+              <div
+                v-for="issue in selectedClient.complianceIssues.filter((item) => item !== 'VERSION' && item !== 'PLATFORM')"
+                :key="issue"
+                class="check-item bad"
+              >
+                <span class="check-dot" />
+                <span class="grow">{{ issue }}</span>
+              </div>
+            </div>
+          </div>
+          <div class="drawer-section">
+            <div class="sec-title">安装实例历史</div>
+            <div v-if="selectedHistory.length === 0" class="tiny muted">暂无安装记录</div>
+            <div v-for="row in selectedHistory" :key="row.deviceId ?? row.userId" class="history-item">
+              <span class="installation-dot" :class="{ online: row.online }" />
+              <code class="mono grow truncate" :title="row.deviceId ?? ''">{{ row.deviceId ?? '—' }}</code>
+              <span v-if="row === selectedClient" class="badge badge-info">最近活跃</span>
+              <span class="tiny muted nowrap">{{ row.lastSeenAt ? formatDate(row.lastSeenAt) : '—' }}</span>
             </div>
           </div>
         </div>
         <footer class="drawer-foot">
-          <button type="button" class="btn" @click="selectedClient = null">关闭</button>
+          <button
+            type="button"
+            class="btn"
+            @click="selectedClient = null; policyOpen = true"
+          >下发策略</button>
+          <span class="grow"></span>
+          <button type="button" class="btn btn-primary" @click="selectedClient = null">关闭</button>
         </footer>
       </aside>
     </template>
@@ -759,12 +850,70 @@ onMounted(load)
   letter-spacing: 0;
 }
 
-.device-tools {
+.device-bar {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
   flex-wrap: wrap;
   gap: 8px;
+  padding: 8px 18px;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-2);
+}
+
+.checklist {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.check-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--ink-2);
+}
+
+.check-dot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 auto;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: var(--ink-4);
+}
+
+.check-item.ok .check-dot {
+  background: var(--ok);
+}
+
+.check-item.warn .check-dot {
+  background: var(--warn);
+}
+
+.check-item.bad .check-dot {
+  background: var(--bad);
+}
+
+.history-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 7px 0;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+}
+
+.history-item:first-of-type {
+  border-top: 0;
+}
+
+.history-item code {
+  color: var(--ink-2);
+  font-size: 11px;
 }
 
 .cleanup-days {
@@ -841,6 +990,10 @@ onMounted(load)
 
 .installation-item .btn {
   min-width: 78px;
+}
+
+.clients-table tr.device-group-row:hover {
+  background: var(--surface-hover);
 }
 
 .detail-group + .detail-group {

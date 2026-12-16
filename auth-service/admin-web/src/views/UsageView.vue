@@ -82,6 +82,51 @@ const modelShares = computed(() => {
   }))
 })
 
+const currentRangeLabel = computed(
+  () => dayOptions.find((option) => option.value === days.value)?.label ?? `近 ${days.value} 天`,
+)
+
+const averageDailyRequests = computed(() =>
+  Math.round((data.value?.summary.requests ?? 0) / Math.max(1, data.value?.windowDays ?? days.value)),
+)
+
+const peakDay = computed(() => {
+  const rows = data.value?.days ?? []
+  if (rows.length === 0) return null
+  return rows.reduce((best, day) =>
+    day.inputTokens + day.outputTokens > best.inputTokens + best.outputTokens ? day : best,
+  )
+})
+
+const trendDots = computed(() => {
+  const rows = data.value?.days ?? []
+  if (rows.length === 0) return []
+  const peakIndex = rows.reduce(
+    (best, day, index) =>
+      day.inputTokens + day.outputTokens >
+      rows[best].inputTokens + rows[best].outputTokens
+        ? index
+        : best,
+    0,
+  )
+  const lastIndex = rows.length - 1
+  const indexes = peakIndex === lastIndex ? [lastIndex] : [peakIndex, lastIndex]
+  return indexes.map((index) => ({
+    key: `usage-dot-${index}`,
+    cx: dayX(index),
+    cy: dayY(rows[index].inputTokens + rows[index].outputTokens, maxDayTokens.value),
+  }))
+})
+
+const topDepartmentNote = computed(() => {
+  const rows = departmentRows.value
+  if (rows.length === 0) return null
+  const total = rows.reduce((sum, row) => sum + row.tokens, 0)
+  const top = rows[0]
+  const percent = total > 0 ? Math.round((top.tokens / total) * 100) : 0
+  return { name: top.department, percent, count: rows.length }
+})
+
 async function load(): Promise<void> {
   loading.value = true
   error.value = ''
@@ -162,7 +207,9 @@ onMounted(load)
             <span class="metric-icon brand"><svg class="i"><use href="#i-chart" /></svg></span>请求数
           </div>
           <div class="metric-value">{{ formatNumber(data.summary.requests) }}</div>
-          <div class="metric-foot">窗口内 {{ data.windowDays }} 天</div>
+          <div class="metric-foot">
+            {{ currentRangeLabel }} · 日均 {{ formatNumber(averageDailyRequests) }} 次
+          </div>
         </article>
 
         <article class="metric">
@@ -198,7 +245,7 @@ onMounted(load)
           <header class="card-head">
             <div>
               <div class="card-title">每日趋势</div>
-              <div class="card-sub">窗口内每日 Token 与请求</div>
+              <div class="card-sub">统计窗口：{{ currentRangeLabel }} · 每日 Token 与请求</div>
             </div>
             <div class="legend">
               <span><i class="line brand"></i>Token</span>
@@ -223,6 +270,14 @@ onMounted(load)
                 <polygon fill="url(#usage-area)" :points="tokenAreaPoints" />
                 <polyline class="chart-line brand" :points="tokenLinePoints" />
                 <polyline class="chart-line amber" :points="requestLinePoints" />
+                <circle
+                  v-for="dot in trendDots"
+                  :key="dot.key"
+                  :cx="dot.cx"
+                  :cy="dot.cy"
+                  r="3.5"
+                  class="chart-dot"
+                />
               </svg>
               <div class="chart-y">
                 <span>{{ formatNumber(maxDayTokens) }}</span>
@@ -242,8 +297,12 @@ onMounted(load)
             </div>
           </div>
           <div class="card-foot">
+            <span v-if="peakDay">
+              峰值：{{ peakDay.date }} · {{ formatNumber(peakDay.inputTokens + peakDay.outputTokens) }} Token /
+              {{ formatNumber(peakDay.requests) }} 次请求
+            </span>
+            <span v-else>窗口内暂无峰值</span>
             <span>数据按日聚合，客户端本地时区</span>
-            <span>窗口 {{ data.windowDays }} 天</span>
           </div>
         </article>
 
@@ -261,16 +320,27 @@ onMounted(load)
               <span class="empty-title">暂无部门用量</span>
               <span class="empty-sub">部门成员产生模型调用后，这里会显示各部门的 Token 用量。</span>
             </div>
-            <div v-else class="bar-list">
-              <div v-for="row in departmentRows" :key="row.department" class="bar-row">
-                <span class="bar-label" :title="row.department">{{ row.department }}</span>
-                <div class="progress"><span :style="{ width: `${row.width}%` }" /></div>
-                <span class="bar-value">{{ formatNumber(row.tokens) }}</span>
+            <template v-else>
+              <div class="bar-list">
+                <div v-for="row in departmentRows" :key="row.department" class="bar-row">
+                  <span class="bar-label" :title="row.department">{{ row.department }}</span>
+                  <div class="progress"><span :style="{ width: `${row.width}%` }" /></div>
+                  <span class="bar-value">{{ formatNumber(row.tokens) }}</span>
+                </div>
               </div>
-            </div>
+              <div v-if="topDepartmentNote" class="callout neutral" style="margin-top: 16px; font-size: 11.5px">
+                <svg><use href="#i-info" /></svg>
+                <span>
+                  {{ topDepartmentNote.name }} 占窗口内 Token 的 {{ topDepartmentNote.percent }}%，可结合额度策略关注成本。
+                </span>
+              </div>
+            </template>
           </div>
           <div class="card-foot">
-            <span>共 {{ departmentRows.length }} 个部门</span>
+            <span>
+              共 {{ departmentRows.length }} 个部门<template v-if="topDepartmentNote">
+                · {{ topDepartmentNote.name }} 占比 {{ topDepartmentNote.percent }}%</template>
+            </span>
             <button type="button" class="btn-link" @click="router.push('/quota')">查看部门额度 →</button>
           </div>
         </article>
@@ -328,7 +398,10 @@ onMounted(load)
           </table>
         </div>
         <div class="card-foot">
-          <span>共 {{ modelShares.length }} 个模型</span>
+          <span>
+            共 {{ modelShares.length }} 个模型 · 合计 {{ formatNumber(data.summary.tokens) }} Token /
+            {{ formatNumber(data.summary.requests) }} 次请求 / {{ formatCurrency(data.summary.cost) }}
+          </span>
           <span>成本按模型单价计算</span>
         </div>
       </article>

@@ -72,6 +72,38 @@ function messageOf(failure: unknown): string {
   return failure instanceof Error ? failure.message : String(failure)
 }
 
+function roleTagClass(role: string): string {
+  if (role.includes('ADMIN')) return 'blue'
+  if (role.includes('MANAGER')) return 'amber'
+  return ''
+}
+
+function exportCsv(): void {
+  const rows: string[][] = [
+    ['用户名', '显示名', '邮箱', '角色', '实例标识', 'Host URL', '状态', '创建时间'],
+    ...visibleItems.value.map((user) => [
+      user.username,
+      user.displayName,
+      user.email ?? '',
+      user.roles.join(' '),
+      user.dshInstance ?? '',
+      user.hostUrl ?? '',
+      user.status,
+      user.createdAt,
+    ]),
+  ]
+  const csv = rows
+    .map((row) => row.map((value) => `"${String(value).replaceAll('"', '""')}"`).join(','))
+    .join('\n')
+  const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = `users-${new Date().toISOString().slice(0, 10)}.csv`
+  anchor.click()
+  URL.revokeObjectURL(url)
+}
+
 async function load(): Promise<void> {
   loading.value = true
   error.value = ''
@@ -190,6 +222,11 @@ async function toggleStatus(user: User): Promise<void> {
     await updateUser(user.id, { status: next })
     notice.value = next === 'DISABLED' ? `用户 ${user.username} 已禁用` : `用户 ${user.username} 已启用`
     await load()
+    if (editing.value?.id === user.id) {
+      const refreshed = items.value.find((item) => item.id === user.id)
+      if (refreshed) openEdit(refreshed)
+      else editing.value = null
+    }
   } catch (failure) {
     error.value = messageOf(failure)
   }
@@ -240,6 +277,7 @@ async function remove(user: User): Promise<void> {
   try {
     await deleteUser(user.id)
     notice.value = `用户 ${user.username} 已删除`
+    if (editing.value?.id === user.id) editing.value = null
     if (items.value.length === 1 && page.value > 0) {
       page.value -= 1
     }
@@ -260,6 +298,10 @@ onMounted(load)
         <p class="page-sub">管理本地账号、角色，以及每个用户绑定的 DSH 实例。</p>
       </div>
       <div class="page-actions">
+        <button type="button" class="btn" :disabled="visibleItems.length === 0" @click="exportCsv">
+          <svg class="i"><use href="#i-download" /></svg>
+          导出
+        </button>
         <button type="button" class="btn btn-primary" @click="openCreate">
           <svg class="i"><use href="#i-plus" /></svg>
           新建用户
@@ -293,7 +335,9 @@ onMounted(load)
         </select>
         <button type="button" class="btn btn-sm" @click="search">搜索</button>
         <button v-if="query !== ''" type="button" class="btn btn-sm btn-ghost" @click="clearSearch">清空</button>
-        <span class="spacer tiny muted">共 <b class="num">{{ total }}</b> 个用户</span>
+        <span class="spacer tiny muted">
+          共 <b class="num">{{ total }}</b> 条 · 点击行查看账号详情
+        </span>
       </div>
 
       <div class="table-wrap">
@@ -305,7 +349,7 @@ onMounted(load)
               <th>实例绑定</th>
               <th>状态</th>
               <th>创建时间</th>
-              <th class="num">操作</th>
+              <th style="width: 44px"></th>
             </tr>
           </thead>
           <tbody>
@@ -323,7 +367,12 @@ onMounted(load)
                 </div>
               </td>
             </tr>
-            <tr v-for="user in visibleItems" :key="user.id">
+            <tr
+              v-for="user in visibleItems"
+              :key="user.id"
+              class="row-click"
+              @click="openEdit(user)"
+            >
               <td class="cell-main">
                 <div class="user-cell">
                   <span class="avatar" aria-hidden="true">
@@ -336,12 +385,12 @@ onMounted(load)
                 </div>
               </td>
               <td>
-                <div class="row-wrap">
+                <div class="row-wrap" style="gap: 4px">
                   <span
                     v-for="role in user.roles"
                     :key="role"
                     class="tag"
-                    :class="role.includes('ADMIN') ? 'blue' : ''"
+                    :class="roleTagClass(role)"
                   >{{ role }}</span>
                 </div>
               </td>
@@ -358,15 +407,16 @@ onMounted(load)
                 </span>
               </td>
               <td class="cell-muted nowrap">{{ formatDate(user.createdAt) }}</td>
-              <td>
-                <div class="table-actions">
-                  <button type="button" class="btn-link" @click="openEdit(user)">编辑</button>
-                  <button type="button" class="btn-link" @click="openReset(user)">重置密码</button>
-                  <button type="button" class="btn-link" @click="toggleStatus(user)">
-                    {{ user.status === 'ACTIVE' ? '禁用' : '启用' }}
-                  </button>
-                  <button type="button" class="btn-link danger" @click="remove(user)">删除</button>
-                </div>
+              <td @click.stop>
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-sm btn-icon"
+                  aria-label="查看用户详情"
+                  title="查看详情"
+                  @click="openEdit(user)"
+                >
+                  <svg class="i"><use href="#i-chevron-r" /></svg>
+                </button>
               </td>
             </tr>
           </tbody>
@@ -449,47 +499,69 @@ onMounted(load)
 
     <template v-if="editing">
       <div class="drawer-backdrop" @click="editing = null"></div>
-      <aside class="drawer wide" role="dialog" aria-modal="true" aria-label="编辑用户">
+      <aside class="drawer wide" role="dialog" aria-modal="true" aria-label="用户详情">
         <form class="drawer-form" @submit.prevent="submitEdit">
           <header class="drawer-head">
-            <div>
-              <div class="drawer-title">编辑用户 · {{ editing.username }}</div>
-              <div class="drawer-sub">主体标识 {{ editing.id }}</div>
+            <div class="row" style="min-width: 0">
+              <span class="avatar lg" aria-hidden="true">
+                {{ (editing.displayName || editing.username).slice(0, 1).toUpperCase() }}
+              </span>
+              <div class="grow" style="min-width: 0">
+                <div class="drawer-title truncate">{{ editing.displayName }}</div>
+                <div class="drawer-sub truncate">
+                  {{ editing.username }}<template v-if="editing.email"> · {{ editing.email }}</template>
+                </div>
+              </div>
+              <span class="badge" :class="editing.status === 'ACTIVE' ? 'badge-ok' : 'badge-bad'">
+                <span class="dot"></span>{{ editing.status === 'ACTIVE' ? '启用' : '禁用' }}
+              </span>
             </div>
             <button type="button" class="modal-close" aria-label="关闭" @click="editing = null">×</button>
           </header>
           <div class="drawer-body">
             <div v-if="editError" class="alert alert-error" role="alert">{{ editError }}</div>
-            <div class="form-grid">
-              <div class="field">
-                <label class="field-label" for="edit-display-name">显示名 <span class="req">*</span></label>
-                <input id="edit-display-name" v-model="editForm.displayName" class="input" required />
-              </div>
-              <div class="field">
-                <label class="field-label" for="edit-email">邮箱</label>
-                <input id="edit-email" v-model="editForm.email" class="input" type="email" />
-              </div>
-              <div class="field span-2">
-                <label class="field-label" for="edit-instance">DSH 实例标识</label>
-                <input id="edit-instance" v-model="editForm.dshInstance" class="input mono" placeholder="dsh:instance-alice" />
-              </div>
-              <div class="field span-2">
-                <label class="field-label" for="edit-host">DSH Host URL</label>
-                <input id="edit-host" v-model="editForm.hostUrl" class="input" placeholder="https://dsh-alice.example.com" />
-              </div>
-              <div class="field span-2">
-                <span class="field-label">角色</span>
-                <div class="role-options">
-                  <label v-for="role in roleOptions" :key="role.name" class="checkbox role-option">
-                    <input v-model="editForm.roles" type="checkbox" :value="role.name" />
-                    <span class="role-option-text">
-                      <span class="role-option-name">{{ role.name }}</span>
-                      <span class="role-option-desc">{{ role.description }}</span>
-                    </span>
-                  </label>
+            <section class="drawer-section">
+              <div class="sec-title">基本信息</div>
+              <div class="form-grid">
+                <div class="field">
+                  <label class="field-label" for="edit-display-name">显示名 <span class="req">*</span></label>
+                  <input id="edit-display-name" v-model="editForm.displayName" class="input" required />
+                </div>
+                <div class="field">
+                  <label class="field-label" for="edit-email">邮箱</label>
+                  <input id="edit-email" v-model="editForm.email" class="input" type="email" />
                 </div>
               </div>
-              <div class="switch-row span-2">
+            </section>
+            <section class="drawer-section">
+              <div class="sec-title">角色</div>
+              <div class="role-options">
+                <label v-for="role in roleOptions" :key="role.name" class="checkbox role-option">
+                  <input v-model="editForm.roles" type="checkbox" :value="role.name" />
+                  <span class="role-option-text">
+                    <span class="role-option-name">{{ role.name }}</span>
+                    <span class="role-option-desc">{{ role.description }}</span>
+                  </span>
+                </label>
+              </div>
+            </section>
+            <section class="drawer-section">
+              <div class="sec-title">DSH 实例绑定</div>
+              <div class="form-grid">
+                <div class="field span-2">
+                  <label class="field-label" for="edit-instance">DSH 实例标识</label>
+                  <input id="edit-instance" v-model="editForm.dshInstance" class="input mono" placeholder="dsh:instance-alice" />
+                  <span class="field-hint">必须与 DSH Host 配置的 audience 完全一致</span>
+                </div>
+                <div class="field span-2">
+                  <label class="field-label" for="edit-host">DSH Host URL</label>
+                  <input id="edit-host" v-model="editForm.hostUrl" class="input" placeholder="https://dsh-alice.example.com" />
+                </div>
+              </div>
+            </section>
+            <section class="drawer-section">
+              <div class="sec-title">账号状态与安全</div>
+              <div class="switch-row">
                 <div>
                   <div class="switch-title">账号启用</div>
                   <div class="switch-sub">停用后该账号无法登录，刷新令牌会被撤销。</div>
@@ -498,10 +570,27 @@ onMounted(load)
                   <input v-model="editForm.active" type="checkbox" aria-label="账号启用" />
                 </label>
               </div>
-            </div>
+              <div class="row-wrap" style="margin-top: 12px">
+                <button type="button" class="btn btn-sm" @click="openReset(editing)">重置密码</button>
+                <button type="button" class="btn btn-sm" @click="revoke(editing)">撤销会话</button>
+                <button type="button" class="btn btn-sm" @click="toggleStatus(editing)">
+                  {{ editing.status === 'ACTIVE' ? '禁用账号' : '启用账号' }}
+                </button>
+                <span class="grow"></span>
+                <button type="button" class="btn btn-sm btn-danger" @click="remove(editing)">删除用户</button>
+              </div>
+              <dl class="dl" style="margin-top: 14px">
+                <dt>主体标识</dt>
+                <dd class="mono">{{ editing.id }}</dd>
+                <dt>创建时间</dt>
+                <dd>{{ formatDate(editing.createdAt) }}</dd>
+                <dt>更新时间</dt>
+                <dd>{{ formatDate(editing.updatedAt) }}</dd>
+              </dl>
+            </section>
           </div>
           <footer class="drawer-foot">
-            <button type="button" class="btn btn-danger" @click="revoke(editing)">撤销会话</button>
+            <span class="tiny muted">修改后点击保存生效</span>
             <span class="grow"></span>
             <button type="button" class="btn" @click="editing = null">取消</button>
             <button type="submit" class="btn btn-primary" :disabled="editBusy">

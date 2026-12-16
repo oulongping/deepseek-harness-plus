@@ -12,7 +12,7 @@ import {
   type QuotaRow,
 } from '../api'
 type WorkspaceTab = 'members' | 'departments'
-type StatusFilter = 'all' | 'attention' | 'over' | 'healthy'
+type StatusFilter = 'all' | 'near' | 'over' | 'healthy'
 type SortOrder = 'usage' | 'cost' | 'risk' | 'name'
 type MemberStatus = 'over' | 'near' | 'normal' | 'unlimited'
 type PolicyEditorMode = 'create' | 'org' | 'global'
@@ -42,6 +42,8 @@ const editingMember = ref<QuotaRow | null>(null)
 const memberForm = ref({ tokens: 0, cost: 0 })
 const memberError = ref('')
 const savingMember = ref(false)
+const pickerOpen = ref(false)
+const pickerQuery = ref('')
 
 interface PolicyEditorState {
   mode: PolicyEditorMode
@@ -134,9 +136,9 @@ function statusOf(row: QuotaRow): MemberStatus {
 }
 
 const STATUS_META: Record<MemberStatus, { label: string; tag: string }> = {
-  over: { label: '已超额', tag: 'badge-bad' },
-  near: { label: '接近上限', tag: 'badge-warn' },
-  normal: { label: '使用正常', tag: 'badge-ok' },
+  over: { label: '超额', tag: 'badge-bad' },
+  near: { label: '预警', tag: 'badge-warn' },
+  normal: { label: '正常', tag: 'badge-ok' },
   unlimited: { label: '未设上限', tag: 'badge-outline' },
 }
 
@@ -148,6 +150,18 @@ function sourceLabel(row: QuotaRow): string {
 
 function percent(row: QuotaRow, metric: 'token' | 'cost'): number {
   return metric === 'token' ? row.tokenPercent : row.costPercent
+}
+
+function maxPercent(row: QuotaRow): number {
+  return Math.max(row.tokenPercent, row.costPercent)
+}
+
+function usageProgressClass(row: QuotaRow): string {
+  const status = statusOf(row)
+  if (status === 'unlimited') return 'progress is-unlimited'
+  if (status === 'over') return 'progress bad'
+  if (status === 'near') return 'progress warn'
+  return 'progress'
 }
 
 function limitOf(row: QuotaRow, metric: 'token' | 'cost'): number {
@@ -197,6 +211,14 @@ const configuredDepartments = computed(() => organizations.value.filter((row) =>
 const overCount = computed(() => rows.value.filter((row) => statusOf(row) === 'over').length)
 const nearCount = computed(() => rows.value.filter((row) => statusOf(row) === 'near').length)
 const riskCount = computed(() => overCount.value + nearCount.value)
+const totalCostLimit = computed(() =>
+  rows.value.reduce((sum, row) => sum + (row.monthlyCost > 0 ? row.monthlyCost : 0), 0),
+)
+const budgetPercent = computed(() =>
+  totalCostLimit.value > 0
+    ? Math.min(100, Math.round((totalCost.value / totalCostLimit.value) * 100))
+    : 0,
+)
 
 const departmentOptions = computed(() =>
   organizations.value
@@ -212,7 +234,7 @@ const filteredRows = computed(() => {
       if (department !== departmentFilter.value) return false
     }
     const status = statusOf(row)
-    if (statusFilter.value === 'attention' && status !== 'over' && status !== 'near') return false
+    if (statusFilter.value === 'near' && status !== 'near') return false
     if (statusFilter.value === 'over' && status !== 'over') return false
     if (statusFilter.value === 'healthy' && status !== 'normal' && status !== 'unlimited') return false
     if (needle === '') return true
@@ -246,6 +268,31 @@ const hasFilters = computed(
   () => search.value.trim() !== '' || departmentFilter.value !== 'all' || statusFilter.value !== 'all',
 )
 
+const pickerRows = computed(() => {
+  const needle = pickerQuery.value.trim().toLocaleLowerCase('zh-CN')
+  return [...rows.value]
+    .filter((row) => {
+      if (needle === '') return true
+      return [row.displayName, row.username, row.department ?? UNASSIGNED]
+        .some((value) => value.toLocaleLowerCase('zh-CN').includes(needle))
+    })
+    .sort((left, right) => maxPercent(right) - maxPercent(left))
+})
+
+function openPicker(): void {
+  pickerQuery.value = ''
+  pickerOpen.value = true
+}
+
+function closePicker(): void {
+  pickerOpen.value = false
+}
+
+function pickMember(row: QuotaRow): void {
+  pickerOpen.value = false
+  openMemberEditor(row)
+}
+
 function clearFilters(): void {
   search.value = ''
   departmentFilter.value = 'all'
@@ -254,9 +301,10 @@ function clearFilters(): void {
 
 function showRisk(): void {
   tab.value = 'members'
-  statusFilter.value = 'attention'
+  statusFilter.value = 'all'
   search.value = ''
   departmentFilter.value = 'all'
+  sortOrder.value = 'risk'
 }
 
 function notify(message: string): void {
@@ -271,6 +319,7 @@ function handleDialogKeydown(event: KeyboardEvent): void {
   if (event.key !== 'Escape') return
   if (policyEditor.value) closePolicyEditor()
   else if (editingMember.value) closeMemberEditor()
+  else if (pickerOpen.value) closePicker()
 }
 
 async function load(): Promise<void> {
@@ -483,15 +532,18 @@ onBeforeUnmount(() => {
         <p class="page-sub">按成员、部门和全局默认管理每月额度，及时发现超额风险。</p>
       </div>
       <div class="page-actions">
-        <RouterLink to="/quota/ledger" class="btn">
-          <svg class="i" aria-hidden="true"><use href="#i-file" /></svg>
-          额度流水
-        </RouterLink>
-        <button type="button" class="btn" :disabled="loading" @click="load">
+        <button
+          type="button"
+          class="btn btn-ghost btn-icon"
+          aria-label="刷新额度数据"
+          title="刷新"
+          :disabled="loading"
+          @click="load"
+        >
           <svg class="i"><use href="#i-refresh" /></svg>
-          {{ loading ? '刷新中…' : '刷新' }}
         </button>
-        <button type="button" class="btn btn-primary" @click="openCreatePolicy">新建部门策略</button>
+        <RouterLink to="/quota/ledger" class="btn">额度流水</RouterLink>
+        <button type="button" class="btn btn-primary" @click="openPicker">调整额度</button>
       </div>
     </div>
 
@@ -520,12 +572,6 @@ onBeforeUnmount(() => {
     </div>
 
     <template v-else-if="defaults">
-      <div class="row-wrap period-caption">
-        <span class="status-dot" aria-hidden="true"></span>
-        <strong class="subtle">{{ monthLabel }}用量</strong>
-        <span class="small muted">按 UTC 自然月统计，成本最多保留 4 位小数</span>
-      </div>
-
       <div class="metrics">
         <article class="metric">
           <div class="metric-label">
@@ -568,21 +614,54 @@ onBeforeUnmount(() => {
         </article>
       </div>
 
-      <div v-if="riskCount > 0" class="alert alert-warn health-strip">
-        <span class="health-mark" aria-hidden="true">!</span>
-        <div class="health-copy">
-          <strong>{{ riskCount }} 名成员达到 80% 预警线</strong>
-          <span>其中 {{ overCount }} 人已达到 Token 或成本上限，建议检查额度或超额策略。</span>
+      <article class="card">
+        <div class="card-body budget-body">
+          <div class="row-between">
+            <div class="policy-strip">
+              <div class="policy-item">
+                <span class="policy-label">本月总预算</span>
+                <span class="policy-value num" title="按成员已配置的成本额度合计估算">
+                  {{ totalCostLimit > 0 ? cost(totalCostLimit) : '未设上限' }}
+                </span>
+              </div>
+              <div class="policy-item">
+                <span class="policy-label">已消耗</span>
+                <span class="policy-value num">{{ cost(totalCost) }}</span>
+              </div>
+              <div class="policy-item">
+                <span class="policy-label">超额成员</span>
+                <span class="policy-value num" :class="{ 'bad-text': overCount > 0 }">{{ overCount }} 人</span>
+              </div>
+              <div class="policy-item">
+                <span class="policy-label">预警成员</span>
+                <span class="policy-value num" :class="{ 'warn-text': nearCount > 0 }">{{ nearCount }} 人</span>
+              </div>
+            </div>
+            <div class="row-wrap">
+              <span class="badge" :class="riskCount > 0 ? 'badge-warn' : 'badge-ok'">
+                <span class="dot"></span>
+                {{ totalCostLimit > 0 ? `${budgetPercent}% 已使用` : '未设置成本上限' }}
+              </span>
+              <button v-if="riskCount > 0" type="button" class="btn btn-sm" @click="showRisk">
+                查看风险成员
+              </button>
+            </div>
+          </div>
+          <div
+            v-if="totalCostLimit > 0"
+            class="progress lg budget-progress"
+            :class="budgetPercent >= 100 ? 'bad' : budgetPercent >= 80 ? 'warn' : ''"
+          >
+            <span :style="{ width: `${Math.max(2, budgetPercent)}%` }" />
+          </div>
+          <div class="row-between" style="margin-top: 10px">
+            <span class="tiny muted">
+              {{ monthLabel }}用量 · 按 UTC 自然月统计，成本最多保留 4 位小数
+            </span>
+            <span class="tiny muted">按成员已配置的成本额度合计估算</span>
+          </div>
         </div>
-        <button type="button" class="btn btn-sm" @click="showRisk">查看风险成员</button>
-      </div>
-      <div v-else class="alert alert-success health-strip">
-        <span class="health-mark" aria-hidden="true">✓</span>
-        <div class="health-copy">
-          <strong>本月额度使用平稳</strong>
-          <span>当前没有成员达到 80% 预警线。</span>
-        </div>
-      </div>
+      </article>
 
       <article class="card">
         <div class="tabs" role="group" aria-label="额度管理视图">
@@ -614,29 +693,45 @@ onBeforeUnmount(() => {
                 v-model="search"
                 class="input"
                 type="search"
-                placeholder="搜索成员、部门或模型"
+                placeholder="搜索成员或部门"
                 aria-label="搜索成员额度"
               />
             </div>
-            <select v-model="departmentFilter" class="select" aria-label="按部门筛选">
+            <div class="seg" role="group" aria-label="按额度状态筛选">
+              <button type="button" :class="{ active: statusFilter === 'all' }" @click="statusFilter = 'all'">
+                全部
+              </button>
+              <button type="button" :class="{ active: statusFilter === 'healthy' }" @click="statusFilter = 'healthy'">
+                正常
+              </button>
+              <button type="button" :class="{ active: statusFilter === 'near' }" @click="statusFilter = 'near'">
+                预警
+              </button>
+              <button type="button" :class="{ active: statusFilter === 'over' }" @click="statusFilter = 'over'">
+                超额
+              </button>
+            </div>
+            <span class="spacer tiny muted">
+              显示 <b class="num">{{ filteredRows.length }}</b> / {{ rows.length }} 名成员
+            </span>
+            <button v-if="hasFilters" type="button" class="btn-link" @click="clearFilters">清除筛选</button>
+          </div>
+
+          <div class="subbar">
+            <select v-model="departmentFilter" class="select select-sm" aria-label="按部门筛选">
               <option value="all">全部部门</option>
               <option v-for="department in departmentOptions" :key="department" :value="department">
                 {{ department }}
               </option>
               <option :value="UNASSIGNED">未分组</option>
             </select>
-            <select v-model="statusFilter" class="select" aria-label="按额度状态筛选">
-              <option value="all">全部状态</option>
-              <option value="attention">超额与接近上限</option>
-              <option value="over">仅已超额</option>
-              <option value="healthy">正常与未设限</option>
-            </select>
-            <select v-model="sortOrder" class="select" aria-label="排序方式">
+            <select v-model="sortOrder" class="select select-sm" aria-label="排序方式">
               <option value="usage">按 Token 用量</option>
               <option value="cost">按成本用量</option>
               <option value="risk">按使用比例</option>
               <option value="name">按成员名称</option>
             </select>
+            <span class="tiny muted">成员单独额度优先于部门与全局默认值</span>
           </div>
 
           <div class="table-wrap">
@@ -645,11 +740,11 @@ onBeforeUnmount(() => {
                 <tr>
                   <th>成员</th>
                   <th>部门</th>
-                  <th>Token 使用</th>
-                  <th>成本使用</th>
-                  <th>额度来源</th>
+                  <th class="num">本月用量</th>
+                  <th class="num">额度</th>
+                  <th style="width: 190px">使用率</th>
                   <th>状态</th>
-                  <th class="num">操作</th>
+                  <th style="width: 66px"></th>
                 </tr>
               </thead>
               <tbody>
@@ -680,7 +775,7 @@ onBeforeUnmount(() => {
                   </td>
                 </tr>
                 <tr v-for="row in filteredRows" :key="row.userId">
-                  <td class="cell-main">
+                  <td>
                     <div class="member-cell">
                       <span class="member-avatar" aria-hidden="true">
                         {{ (row.displayName || row.username).slice(0, 1).toUpperCase() }}
@@ -688,82 +783,64 @@ onBeforeUnmount(() => {
                       <span class="cell-stack">
                         <span class="cell-title truncate" :title="row.displayName">{{ row.displayName }}</span>
                         <span class="cell-sub">@{{ row.username }}</span>
-                        <span
-                          v-if="row.mainModel"
-                          class="cell-sub mono truncate main-model"
-                          :title="`主要模型：${row.mainModel}`"
-                        >{{ row.mainModel }}</span>
                       </span>
                     </div>
                   </td>
                   <td class="cell-muted">{{ row.department ?? UNASSIGNED }}</td>
-                  <td>
-                    <div class="quota-usage" :title="progressTitle(row, 'token')">
-                      <div class="quota-usage-head">
-                        <span class="quota-used">{{ tokens(row.usedTokens) }}</span>
-                        <span class="quota-limit">
-                          / {{ row.monthlyTokens > 0 ? tokens(row.monthlyTokens) : '不限' }}
-                        </span>
-                        <span v-if="row.monthlyTokens > 0" class="quota-percent">{{ row.tokenPercent }}%</span>
-                      </div>
-                      <div
-                        :class="progressClass(row, 'token')"
-                        role="progressbar"
-                        :aria-valuenow="Math.min(100, row.tokenPercent)"
-                        aria-valuemin="0"
-                        aria-valuemax="100"
-                      >
-                        <span :style="{ width: progressWidth(row, 'token') }" />
-                      </div>
-                      <div
-                        class="quota-caption"
-                        :class="{ 'bad-text': row.monthlyTokens > 0 && row.usedTokens > row.monthlyTokens }"
-                      >
-                        {{ remainingText(row, 'token') }}
-                      </div>
+                  <td class="num">
+                    <div class="cell-stack usage-figures">
+                      <span class="cell-title num">{{ cost(row.usedCost) }}</span>
+                      <span class="cell-sub num" :title="exactTokens(row.usedTokens)">
+                        {{ tokens(row.usedTokens) }} Token
+                      </span>
+                    </div>
+                  </td>
+                  <td class="num" :title="`额度来源：${sourceLabel(row)}`">
+                    <div class="cell-stack usage-figures">
+                      <span class="cell-title num">
+                        {{ row.monthlyCost > 0 ? cost(row.monthlyCost) : '不限' }}
+                      </span>
+                      <span class="cell-sub num">
+                        {{ row.monthlyTokens > 0 ? `${tokens(row.monthlyTokens)} Token` : '不限 Token' }}
+                      </span>
                     </div>
                   </td>
                   <td>
-                    <div class="quota-usage" :title="progressTitle(row, 'cost')">
-                      <div class="quota-usage-head">
-                        <span class="quota-used">{{ cost(row.usedCost) }}</span>
-                        <span class="quota-limit">
-                          / {{ row.monthlyCost > 0 ? cost(row.monthlyCost) : '不限' }}
-                        </span>
-                        <span v-if="row.monthlyCost > 0" class="quota-percent">{{ row.costPercent }}%</span>
-                      </div>
+                    <div
+                      class="usage-rate"
+                      :title="`${progressTitle(row, 'token')} · ${progressTitle(row, 'cost')}`"
+                    >
                       <div
-                        :class="progressClass(row, 'cost')"
+                        :class="usageProgressClass(row)"
                         role="progressbar"
-                        :aria-valuenow="Math.min(100, row.costPercent)"
+                        :aria-valuenow="Math.min(100, maxPercent(row))"
                         aria-valuemin="0"
                         aria-valuemax="100"
                       >
-                        <span :style="{ width: progressWidth(row, 'cost') }" />
+                        <span
+                          :style="{
+                            width: statusOf(row) === 'unlimited' ? '0%' : `${Math.min(100, maxPercent(row))}%`,
+                          }"
+                        />
                       </div>
-                      <div
-                        class="quota-caption"
-                        :class="{ 'bad-text': row.monthlyCost > 0 && row.usedCost > row.monthlyCost }"
-                      >
-                        {{ remainingText(row, 'cost') }}
-                      </div>
+                      <span class="tiny muted num usage-rate-value">
+                        {{ statusOf(row) === 'unlimited' ? '不限' : `${maxPercent(row)}%` }}
+                      </span>
                     </div>
-                  </td>
-                  <td>
-                    <span
-                      class="badge badge-outline"
-                      :title="row.quotaSource === 'USER' ? '优先使用成员个人额度' : row.quotaSource === 'DEPARTMENT' ? '未设置个人额度，继承所在部门策略' : '未设置个人或部门额度，继承全局默认'"
-                    >{{ sourceLabel(row) }}</span>
+                    <div
+                      class="quota-caption"
+                      :class="{ 'bad-text': statusOf(row) === 'over' }"
+                    >
+                      {{ remainingText(row, 'cost') }} · {{ remainingText(row, 'token') }}
+                    </div>
                   </td>
                   <td>
                     <span class="badge" :class="STATUS_META[statusOf(row)].tag">
-                      <span class="dot"></span>{{ STATUS_META[statusOf(row)].label }}
+                      {{ STATUS_META[statusOf(row)].label }}
                     </span>
                   </td>
                   <td>
-                    <div class="table-actions">
-                      <button type="button" class="btn btn-sm" @click="openMemberEditor(row)">调整</button>
-                    </div>
+                    <button type="button" class="btn-link" @click="openMemberEditor(row)">调整</button>
                   </td>
                 </tr>
               </tbody>
@@ -771,101 +848,102 @@ onBeforeUnmount(() => {
           </div>
 
           <div class="table-foot">
-            <span>显示 {{ filteredRows.length }} / {{ rows.length }} 名成员</span>
-            <span>0 表示对应维度不设上限；个人额度优先于部门与全局默认</span>
+            <span>成员单独额度优先于部门与全局默认值</span>
+            <span>达到 80% 触发预警，达到上限按超额策略处理</span>
           </div>
         </template>
 
         <template v-else>
-          <div class="card-body">
-            <div class="dept-grid">
-              <article class="dept-tile global-tile">
-                <div class="row-top">
-                  <div class="grow">
-                    <div class="dept-name">全局默认策略</div>
-                    <div class="dept-sub">未配置个人或部门额度时生效</div>
-                  </div>
-                  <span class="badge badge-brand">全局</span>
-                </div>
-                <div class="global-value">
-                  <strong>{{ tokens(defaults.monthlyTokens) }}</strong>
-                  <span>Tokens / 人 / 月</span>
-                </div>
-                <dl class="kv dept-kv">
-                  <dt>成本上限</dt>
-                  <dd class="num">{{ cost(defaults.monthlyCost) }} / 人</dd>
-                  <dt>超额动作</dt>
-                  <dd>{{ actionLabel(defaults.overLimitAction) }}</dd>
-                  <dt>降级模型</dt>
-                  <dd class="mono">{{ defaults.degradeModel ? modelName(defaults.degradeModel) : '未配置' }}</dd>
-                </dl>
-                <div class="dept-foot">
-                  <span class="dept-note">所有未覆盖成员适用</span>
-                  <button type="button" class="btn btn-sm" @click="openGlobalPolicy">编辑默认策略</button>
-                </div>
-              </article>
-
-              <article v-for="row in departmentCards" :key="row.department" class="dept-tile">
-                <div class="row-top">
-                  <div class="grow">
-                    <div class="dept-name" :title="row.department">{{ row.department }}</div>
-                    <div class="dept-sub">
-                      {{ row.members }} 名成员 · {{ row.configured ? '独立策略' : '继承全局默认' }}
-                    </div>
-                  </div>
-                  <span v-if="row.overLimitMembers > 0" class="badge badge-bad">{{ row.overLimitMembers }} 人超额</span>
-                  <span v-else-if="row.nearLimitMembers > 0" class="badge badge-warn">{{ row.nearLimitMembers }} 人预警</span>
-                  <span v-else class="badge badge-ok">平稳</span>
-                </div>
-
-                <div class="dept-usage">
-                  <div>
-                    <div class="dept-stat-label">本月成员 Token 合计</div>
-                    <div class="dept-stat-value" :title="exactTokens(row.usedTokens)">{{ tokens(row.usedTokens) }}</div>
-                  </div>
-                  <div>
-                    <div class="dept-stat-label">本月成本合计</div>
-                    <div class="dept-stat-value">{{ cost(row.usedCost) }}</div>
-                  </div>
-                </div>
-
-                <dl class="kv dept-kv">
-                  <dt>每人 Token / 月</dt>
-                  <dd class="num">{{ row.monthlyTokens > 0 ? tokens(row.monthlyTokens) : '不限' }}</dd>
-                  <dt>每人成本 / 月</dt>
-                  <dd class="num">{{ row.monthlyCost > 0 ? cost(row.monthlyCost) : '不限' }}</dd>
-                  <dt>超额动作</dt>
-                  <dd>{{ actionLabel(row.overLimitAction) }}</dd>
-                  <dt>降级模型</dt>
-                  <dd class="mono">{{ row.degradeModel ? modelName(row.degradeModel) : '未配置' }}</dd>
-                </dl>
-
-                <div class="dept-foot">
-                  <span class="dept-note">
-                    {{ row.department === UNASSIGNED
-                      ? '未分配部门的成员使用全局默认'
-                      : row.overLimitMembers + row.nearLimitMembers > 0
-                        ? `${row.overLimitMembers} 人超额 · ${row.nearLimitMembers} 人接近上限`
-                        : '暂无成员达到预警线' }}
-                  </span>
-                  <button
-                    v-if="row.department !== UNASSIGNED"
-                    type="button"
-                    class="btn btn-sm"
-                    @click="openOrgPolicy(row)"
-                  >
-                    {{ row.configured ? '编辑策略' : '配置部门' }}
-                  </button>
-                  <RouterLink v-else to="/org" class="btn btn-sm">分配部门</RouterLink>
-                </div>
-              </article>
-
-              <button type="button" class="dept-tile dept-add" @click="openCreatePolicy">
-                <span class="dept-add-icon" aria-hidden="true">+</span>
-                <span class="dept-add-title">新建部门策略</span>
-                <span class="dept-add-hint">为部门内未单独配置额度的成员设置每人每月上限</span>
-              </button>
+          <div class="toolbar">
+            <div class="policy-strip">
+              <div class="policy-item">
+                <span class="policy-label">全局默认（每人 / 月）</span>
+                <span class="policy-value num">
+                  {{ tokens(defaults.monthlyTokens) }} Token · {{ cost(defaults.monthlyCost) }}
+                </span>
+              </div>
+              <div class="policy-item">
+                <span class="policy-label">超额策略</span>
+                <span class="policy-value">{{ actionLabel(defaults.overLimitAction) }}</span>
+              </div>
+              <div class="policy-item">
+                <span class="policy-label">降级模型</span>
+                <span class="policy-value mono">
+                  {{ defaults.degradeModel ? modelName(defaults.degradeModel) : '未配置' }}
+                </span>
+              </div>
             </div>
+            <span class="spacer"></span>
+            <button type="button" class="btn btn-sm" @click="openGlobalPolicy">编辑默认策略</button>
+            <button type="button" class="btn btn-sm btn-primary" @click="openCreatePolicy">
+              <svg class="i"><use href="#i-plus" /></svg>
+              新增部门策略
+            </button>
+          </div>
+
+          <div class="table-wrap">
+            <table v-table-labels class="dept-table">
+              <thead>
+                <tr>
+                  <th>部门</th>
+                  <th class="num">成员数</th>
+                  <th class="num">默认额度</th>
+                  <th class="num">超额 / 预警</th>
+                  <th>超额策略</th>
+                  <th style="width: 88px"></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="row in departmentCards" :key="row.department">
+                  <td class="cell-main">
+                    <div class="cell-stack">
+                      <span class="cell-title">{{ row.department }}</span>
+                      <span class="cell-sub">
+                        {{ row.configured ? '独立策略' : '继承全局默认' }} ·
+                        本月 {{ cost(row.usedCost) }}
+                      </span>
+                    </div>
+                  </td>
+                  <td class="num">{{ row.members }}</td>
+                  <td class="num">
+                    <div class="cell-stack usage-figures">
+                      <span class="cell-title num">
+                        {{ row.monthlyCost > 0 ? cost(row.monthlyCost) : '不限' }}
+                      </span>
+                      <span class="cell-sub num">
+                        {{ row.monthlyTokens > 0 ? `${tokens(row.monthlyTokens)} Token` : '不限 Token' }}
+                      </span>
+                    </div>
+                  </td>
+                  <td
+                    class="num"
+                    :title="`${row.overLimitMembers} 人超额 · ${row.nearLimitMembers} 人预警`"
+                  >
+                    <span class="num" :class="{ 'bad-text': row.overLimitMembers > 0 }">
+                      {{ row.overLimitMembers }}
+                    </span>
+                    <span class="muted"> / </span>
+                    <span class="num" :class="{ 'warn-text': row.nearLimitMembers > 0 }">
+                      {{ row.nearLimitMembers }}
+                    </span>
+                  </td>
+                  <td>
+                    <span class="badge badge-outline">{{ actionLabel(row.overLimitAction) }}</span>
+                  </td>
+                  <td>
+                    <button
+                      v-if="row.department !== UNASSIGNED"
+                      type="button"
+                      class="btn-link"
+                      @click="openOrgPolicy(row)"
+                    >
+                      {{ row.configured ? '编辑' : '配置' }}
+                    </button>
+                    <RouterLink v-else to="/org" class="btn-link">分配部门</RouterLink>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
           </div>
 
           <div class="table-foot">
@@ -876,20 +954,71 @@ onBeforeUnmount(() => {
       </article>
     </template>
 
+    <template v-if="pickerOpen">
+      <div class="drawer-backdrop" @click="closePicker"></div>
+      <aside class="drawer drawer-form" role="dialog" aria-modal="true" aria-label="调整额度">
+        <header class="drawer-head">
+          <div>
+            <div class="drawer-title">调整额度</div>
+            <div class="drawer-sub">选择成员后设置本月个人额度</div>
+          </div>
+          <button type="button" class="modal-close" aria-label="关闭" @click="closePicker">×</button>
+        </header>
+        <div class="drawer-body">
+          <div class="field-search">
+            <svg class="i"><use href="#i-search" /></svg>
+            <input
+              v-model="pickerQuery"
+              class="input"
+              placeholder="搜索成员或部门"
+              aria-label="搜索成员"
+            />
+          </div>
+          <div v-if="pickerRows.length === 0" class="empty">
+            <span class="empty-title">没有匹配的成员</span>
+            <span class="empty-sub">调整搜索关键字后重试。</span>
+          </div>
+          <div v-else class="picker-list">
+            <button
+              v-for="row in pickerRows"
+              :key="row.userId"
+              type="button"
+              class="picker-row"
+              @click="pickMember(row)"
+            >
+              <span class="member-avatar" aria-hidden="true">
+                {{ (row.displayName || row.username).slice(0, 1).toUpperCase() }}
+              </span>
+              <span class="cell-stack grow">
+                <span class="cell-title">{{ row.displayName }}</span>
+                <span class="cell-sub">{{ row.department ?? UNASSIGNED }} · @{{ row.username }}</span>
+              </span>
+              <span class="badge" :class="STATUS_META[statusOf(row)].tag">
+                {{ STATUS_META[statusOf(row)].label }}
+              </span>
+            </button>
+          </div>
+        </div>
+        <footer class="drawer-foot">
+          <button type="button" class="btn" @click="closePicker">关闭</button>
+        </footer>
+      </aside>
+    </template>
+
     <template v-if="editingMember">
       <div class="drawer-backdrop" @click="closeMemberEditor"></div>
       <form
         class="drawer drawer-form"
         role="dialog"
         aria-modal="true"
-        aria-labelledby="member-dialog-title"
+        aria-label="调整成员额度"
         @submit.prevent="saveMember"
       >
         <header class="drawer-head">
           <div>
-            <div id="member-dialog-title" class="drawer-title">调整成员额度</div>
+            <div class="drawer-title">调整额度 · {{ editingMember.displayName }}</div>
             <div class="drawer-sub">
-              {{ editingMember.displayName }} · {{ editingMember.department ?? UNASSIGNED }} · 当前{{ sourceLabel(editingMember) }}
+              {{ editingMember.department ?? UNASSIGNED }} · {{ sourceLabel(editingMember) }}
             </div>
           </div>
           <button
@@ -902,60 +1031,98 @@ onBeforeUnmount(() => {
         </header>
         <div class="drawer-body">
           <div v-if="memberError" class="alert alert-error" role="alert">{{ memberError }}</div>
-          <div class="grid-2">
-            <div class="surface-inset">
-              <span class="tiny muted">本月已用 Token</span>
-              <strong class="current-figure" :title="exactTokens(editingMember.usedTokens)">
-                {{ tokens(editingMember.usedTokens) }}
-              </strong>
-            </div>
-            <div class="surface-inset">
-              <span class="tiny muted">本月已用成本</span>
-              <strong class="current-figure">{{ cost(editingMember.usedCost) }}</strong>
+          <div class="profile">
+            <span class="avatar lg" aria-hidden="true">
+              {{ (editingMember.displayName || editingMember.username).slice(0, 1).toUpperCase() }}
+            </span>
+            <div class="grow" style="min-width: 0">
+              <div class="profile-name">
+                <span class="truncate">{{ editingMember.displayName }}</span>
+                <span class="badge" :class="STATUS_META[statusOf(editingMember)].tag">
+                  {{ STATUS_META[statusOf(editingMember)].label }}
+                </span>
+              </div>
+              <div class="profile-sub truncate">
+                @{{ editingMember.username }} · {{ editingMember.department ?? UNASSIGNED }}
+              </div>
             </div>
           </div>
-          <div class="field">
-            <label class="field-label" for="member-token-limit">月度 Token 额度</label>
-            <div class="input-group">
-              <input
-                id="member-token-limit"
-                v-model.number="memberForm.tokens"
-                class="input"
-                type="number"
-                min="0"
-                step="1"
-              />
-              <span class="input-suffix">Tokens</span>
+          <section class="drawer-section">
+            <div class="sec-title">当前用量</div>
+            <div class="row-between" style="margin-bottom: 6px">
+              <span class="small muted">
+                已用 {{ cost(editingMember.usedCost) }} /
+                {{ editingMember.monthlyCost > 0 ? cost(editingMember.monthlyCost) : '不限' }}
+              </span>
+              <span
+                class="small num"
+                :class="
+                  statusOf(editingMember) === 'over'
+                    ? 'bad-text'
+                    : statusOf(editingMember) === 'near'
+                      ? 'warn-text'
+                      : ''
+                "
+              >
+                {{ statusOf(editingMember) === 'unlimited' ? '不限' : `${maxPercent(editingMember)}%` }}
+              </span>
             </div>
-            <span class="field-hint">0 表示不限制 Token 使用量；修改后仅影响后续额度判断，不会清空本月用量。</span>
-          </div>
-          <div class="field">
-            <label class="field-label" for="member-cost-limit">月度成本额度</label>
-            <div class="input-group">
-              <input
-                id="member-cost-limit"
-                v-model.number="memberForm.cost"
-                class="input"
-                type="number"
-                min="0"
-                step="0.01"
-              />
-              <span class="input-suffix">元</span>
+            <div :class="progressClass(editingMember, 'cost')">
+              <span :style="{ width: progressWidth(editingMember, 'cost') }" />
             </div>
-            <span class="field-hint">0 表示不限制成本。任一维度达到上限都会触发超额策略。</span>
+            <div class="row-wrap" style="margin-top: 10px">
+              <span class="tag" :title="exactTokens(editingMember.usedTokens)">
+                {{ tokens(editingMember.usedTokens) }} Token
+              </span>
+              <span class="tag">本月 {{ monthLabel }} 起</span>
+            </div>
+          </section>
+          <section class="drawer-section">
+            <div class="sec-title">额度设置</div>
+            <div class="form-grid">
+              <div class="field">
+                <label class="field-label" for="member-cost-limit">月度成本额度（元）</label>
+                <input
+                  id="member-cost-limit"
+                  v-model.number="memberForm.cost"
+                  class="input"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                />
+                <span class="field-hint">0 表示不限制成本；达到上限会触发超额策略。</span>
+              </div>
+              <div class="field">
+                <label class="field-label" for="member-token-limit">月度 Token 额度</label>
+                <input
+                  id="member-token-limit"
+                  v-model.number="memberForm.tokens"
+                  class="input"
+                  type="number"
+                  min="0"
+                  step="1"
+                />
+                <span class="field-hint">0 表示不限制 Token 使用量。</span>
+              </div>
+            </div>
+            <button
+              type="button"
+              class="btn-link"
+              style="margin-top: 10px"
+              @click="memberForm.tokens = 0; memberForm.cost = 0"
+            >
+              将两个维度都设为不限
+            </button>
+          </section>
+          <div class="callout neutral">
+            <svg><use href="#i-info" /></svg>
+            <span>调整后立即生效；已产生的用量不会清零，超额成员恢复请求前请确认新额度足够。</span>
           </div>
-          <button
-            type="button"
-            class="btn-link link-action"
-            @click="memberForm.tokens = 0; memberForm.cost = 0"
-          >
-            将两个维度都设为不限
-          </button>
         </div>
         <footer class="drawer-foot">
           <button type="button" class="btn" :disabled="savingMember" @click="closeMemberEditor">取消</button>
           <button type="submit" class="btn btn-primary" :disabled="savingMember">
-            {{ savingMember ? '保存中…' : '保存个人额度' }}
+            {{ savingMember ? '保存中…' : '保存额度' }}
           </button>
         </footer>
       </form>
@@ -1119,6 +1286,10 @@ onBeforeUnmount(() => {
 
 .bad-text {
   color: var(--bad);
+}
+
+.warn-text {
+  color: var(--warn);
 }
 
 .warn-text {
@@ -1443,5 +1614,111 @@ onBeforeUnmount(() => {
     left: 16px;
     max-width: none;
   }
+}
+
+.budget-body {
+  padding: 16px 18px;
+}
+
+.budget-body .policy-value {
+  font-size: 16px;
+}
+
+.budget-progress {
+  margin-top: 13px;
+}
+
+.usage-figures {
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.usage-rate {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.usage-rate .progress {
+  flex: 1 1 auto;
+}
+
+.usage-rate-value {
+  width: 34px;
+  flex: 0 0 auto;
+  text-align: right;
+}
+
+.profile {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+
+.profile-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.profile-sub {
+  margin-top: 2px;
+  color: var(--ink-3);
+  font-size: 11.5px;
+}
+
+.subbar .select {
+  width: auto;
+  flex: 0 0 auto;
+  min-width: 150px;
+}
+
+.drawer-body .field-search {
+  flex: 0 0 auto;
+}
+
+.picker-list {
+  display: flex;
+  flex-direction: column;
+  margin-top: 12px;
+}
+
+.picker-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 4px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.picker-row:first-child {
+  border-top: 0;
+}
+
+.picker-row:hover {
+  background: var(--surface-hover);
+}
+
+.subbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 9px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-2);
+}
+
+.dept-table {
+  min-width: 860px;
 }
 </style>

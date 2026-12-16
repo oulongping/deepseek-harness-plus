@@ -7,7 +7,6 @@ import {
   deleteOrgTeam,
   fetchOrg,
   fetchOrgMembers,
-  fetchRoleDefinitions,
   fetchScimStatus,
   renameOrgDepartment,
   renameOrgTeam,
@@ -15,14 +14,14 @@ import {
   updateOrg,
   type OrgMember,
   type OrgResponse,
-  type RoleDefinition,
   type ScimStatus,
 } from '../api'
 import { formatDate, formatRelative } from '../format'
 
+const UNASSIGNED_VALUE = '__unassigned__'
+
 const org = ref<OrgResponse | null>(null)
 const members = ref<OrgMember[]>([])
-const roles = ref<RoleDefinition[]>([])
 const scim = ref<ScimStatus | null>(null)
 const statusFilter = ref<'ALL' | 'ACTIVE' | 'DISABLED'>('ALL')
 const memberQuery = ref('')
@@ -31,6 +30,21 @@ const scimToken = ref('')
 const scimBusy = ref(false)
 const loading = ref(false)
 const savingId = ref('')
+const collapsed = ref<Record<string, boolean>>({})
+const selectedMember = ref<OrgMember | null>(null)
+const memberDraft = ref<{ department: string; team: string } | null>(null)
+const selectedIds = ref<string[]>([])
+const bulkDepartment = ref('')
+const bulkBusy = ref(false)
+const savedOwnership = ref<Record<string, string>>({})
+
+function ownershipKey(member: OrgMember): string {
+  return `${member.department ?? ''}|${member.team ?? ''}`
+}
+
+function isOwnershipDirty(member: OrgMember): boolean {
+  return savedOwnership.value[member.userId] !== ownershipKey(member)
+}
 const error = ref('')
 const notice = ref('')
 const selectedDepartment = ref('')
@@ -62,11 +76,76 @@ function initials(value: string): string {
   return value.trim().slice(0, 2).toUpperCase()
 }
 
-function roleIcon(name: string): string {
-  if (name.includes('ADMIN') || name.includes('管理')) return 'i-shield'
-  if (name.includes('审计')) return 'i-file'
-  if (name.includes('USER') || name.includes('成员')) return 'i-users'
-  return 'i-user'
+const visibleIds = computed(() => filteredMembers.value.map((member) => member.userId))
+const allVisibleSelected = computed(
+  () => visibleIds.value.length > 0 && visibleIds.value.every((id) => selectedIds.value.includes(id)),
+)
+
+function isSelected(member: OrgMember): boolean {
+  return selectedIds.value.includes(member.userId)
+}
+
+function toggleMember(member: OrgMember, checked: boolean): void {
+  if (checked) {
+    if (!selectedIds.value.includes(member.userId)) selectedIds.value = [...selectedIds.value, member.userId]
+  } else {
+    selectedIds.value = selectedIds.value.filter((id) => id !== member.userId)
+  }
+}
+
+function toggleAllVisible(checked: boolean): void {
+  if (checked) {
+    const merged = new Set([...selectedIds.value, ...visibleIds.value])
+    selectedIds.value = [...merged]
+  } else {
+    selectedIds.value = selectedIds.value.filter((id) => !visibleIds.value.includes(id))
+  }
+}
+
+function clearSelection(): void {
+  selectedIds.value = []
+  bulkDepartment.value = ''
+}
+
+function toggleUnit(department: string): void {
+  collapsed.value = { ...collapsed.value, [department]: !collapsed.value[department] }
+}
+
+function openMember(member: OrgMember): void {
+  selectedMember.value = member
+  memberDraft.value = { department: member.department ?? '', team: member.team ?? '' }
+}
+
+function closeMemberDrawer(): void {
+  if (savingId.value !== '') return
+  selectedMember.value = null
+  memberDraft.value = null
+}
+
+function onDraftDepartmentChange(): void {
+  if (memberDraft.value) memberDraft.value.team = ''
+}
+
+async function applyBulkDepartment(): Promise<void> {
+  if (bulkDepartment.value === '') return
+  if (selectedIds.value.length === 0) return
+  const department = bulkDepartment.value === UNASSIGNED_VALUE ? '' : bulkDepartment.value
+  bulkBusy.value = true
+  error.value = ''
+  notice.value = ''
+  try {
+    const targets = members.value.filter((member) => selectedIds.value.includes(member.userId))
+    for (const member of targets) {
+      await updateOrg(member.userId, { department, team: '' })
+    }
+    notice.value = `已将 ${targets.length} 名成员调整至 ${department || '未分组'}`
+    clearSelection()
+    await load()
+  } catch (failure) {
+    error.value = failure instanceof Error ? failure.message : String(failure)
+  } finally {
+    bulkBusy.value = false
+  }
 }
 
 const filterLabel = computed(() => {
@@ -241,11 +320,10 @@ async function load(): Promise<void> {
   loading.value = true
   error.value = ''
   try {
-    const [summary, rows, scimStatus, roleDefinitions] = await Promise.all([
+    const [summary, rows, scimStatus] = await Promise.all([
       fetchOrg(),
       fetchOrgMembers(),
       fetchScimStatus(),
-      fetchRoleDefinitions(),
     ])
     org.value = summary
     members.value = rows.map((row) => ({
@@ -253,8 +331,9 @@ async function load(): Promise<void> {
       department: row.department ?? '',
       team: row.team ?? '',
     }))
+    savedOwnership.value = Object.fromEntries(members.value.map((member) => [member.userId, ownershipKey(member)]))
     scim.value = scimStatus
-    roles.value = roleDefinitions.roles
+    selectedMember.value = null
   } catch (failure) {
     error.value = failure instanceof Error ? failure.message : String(failure)
   } finally {
@@ -298,12 +377,23 @@ async function saveMember(member: OrgMember): Promise<void> {
       team: member.team ?? '',
     })
     notice.value = `已更新 ${member.displayName} 的组织归属`
+    selectedMember.value = null
+    memberDraft.value = null
     await load()
   } catch (failure) {
     error.value = failure instanceof Error ? failure.message : String(failure)
   } finally {
     savingId.value = ''
   }
+}
+
+async function saveSelectedMember(): Promise<void> {
+  const member = selectedMember.value
+  const draft = memberDraft.value
+  if (!member || !draft) return
+  member.department = draft.department
+  member.team = draft.team
+  await saveMember(member)
 }
 
 onMounted(load)
@@ -320,10 +410,6 @@ onMounted(load)
         <button type="button" class="btn" @click="scimOpen = true">
           <span class="dot" :class="scim?.configured ? 'ok' : 'warn'"></span>
           {{ scim?.configured ? '已配置 · SCIM' : '配置 SCIM' }}
-        </button>
-        <button type="button" class="btn" :disabled="loading" @click="load">
-          <svg class="i"><use href="#i-refresh" /></svg>
-          {{ loading ? '加载中…' : '刷新' }}
         </button>
         <RouterLink to="/users" class="btn btn-primary">
           <svg class="i"><use href="#i-plus" /></svg>
@@ -365,6 +451,9 @@ onMounted(load)
             @click="clearFilter"
             @keydown.enter="clearFilter"
           >
+            <span class="tree-chev is-hidden" aria-hidden="true">
+              <svg class="i"><use href="#i-chevron-d" /></svg>
+            </span>
             <svg class="i"><use href="#i-users" /></svg>
             <span>全部成员</span>
             <span class="tree-count">{{ org.totalMembers }}</span>
@@ -379,63 +468,80 @@ onMounted(load)
               @click="selectUnit(unit.department)"
               @keydown.enter="selectUnit(unit.department)"
             >
+              <button
+                v-if="unit.department !== '未分组' && unit.teams.length > 0"
+                type="button"
+                class="tree-chev"
+                :class="{ collapsed: collapsed[unit.department] }"
+                :aria-label="collapsed[unit.department] ? '展开团队' : '收起团队'"
+                @click.stop="toggleUnit(unit.department)"
+              >
+                <svg class="i"><use href="#i-chevron-d" /></svg>
+              </button>
+              <span v-else class="tree-chev is-hidden" aria-hidden="true">
+                <svg class="i"><use href="#i-chevron-d" /></svg>
+              </span>
               <svg class="i"><use href="#i-folder" /></svg>
               <span class="truncate" :title="unit.department">{{ unit.department }}</span>
               <span class="tree-count">{{ unit.members }}</span>
             </div>
             <template v-if="unit.department !== '未分组'">
-              <div
-                v-for="team in unit.teams"
-                :key="team.team"
-                class="tree-row team"
-                :class="{
-                  active: selectedDepartment === unit.department && selectedTeam === team.team,
-                }"
-                role="button"
-                tabindex="0"
-                @click="selectUnit(unit.department, team.team)"
-                @keydown.enter="selectUnit(unit.department, team.team)"
-              >
-                <span class="truncate" :title="team.team">{{ team.team }}</span>
-                <span
-                  v-if="team.team !== '未分组'"
-                  class="tree-actions"
+              <div class="tree-teams" :class="{ collapsed: collapsed[unit.department] }">
+                <div
+                  v-for="team in unit.teams"
+                  :key="team.team"
+                  class="tree-row team"
+                  :class="{
+                    active: selectedDepartment === unit.department && selectedTeam === team.team,
+                  }"
+                  role="button"
+                  tabindex="0"
+                  @click="selectUnit(unit.department, team.team)"
+                  @keydown.enter="selectUnit(unit.department, team.team)"
                 >
-                  <button
-                    type="button"
-                    class="btn-link"
-                    title="重命名团队"
-                    @click.stop="openRenameTeam(unit.department, team.team)"
-                  >改</button>
-                  <button
-                    type="button"
-                    class="btn-link danger"
-                    title="删除团队"
-                    @click.stop="removeTeam(unit.department, team.team)"
-                  >删</button>
-                </span>
-                <span class="tree-count">{{ team.members }}</span>
-              </div>
-              <div class="tree-row tree-manage">
-                <button type="button" class="btn-link" @click.stop="openCreateTeam(unit.department)">+ 团队</button>
-                <button type="button" class="btn-link" @click.stop="openRenameDepartment(unit.department)">重命名部门</button>
-                <button type="button" class="btn-link danger" @click.stop="removeDepartment(unit.department)">删除部门</button>
+                  <span class="truncate" :title="team.team">{{ team.team }}</span>
+                  <span
+                    v-if="team.team !== '未分组'"
+                    class="tree-actions"
+                  >
+                    <button
+                      type="button"
+                      class="btn-link"
+                      title="重命名团队"
+                      @click.stop="openRenameTeam(unit.department, team.team)"
+                    >改</button>
+                    <button
+                      type="button"
+                      class="btn-link danger"
+                      title="删除团队"
+                      @click.stop="removeTeam(unit.department, team.team)"
+                    >删</button>
+                  </span>
+                  <span class="tree-count">{{ team.members }}</span>
+                </div>
+                <div class="tree-row tree-manage">
+                  <button type="button" class="btn-link" @click.stop="openCreateTeam(unit.department)">+ 团队</button>
+                  <button type="button" class="btn-link" @click.stop="openRenameDepartment(unit.department)">重命名部门</button>
+                  <button type="button" class="btn-link danger" @click.stop="removeDepartment(unit.department)">删除部门</button>
+                </div>
               </div>
             </template>
             <template v-else>
-              <div
-                v-for="team in unit.teams"
-                :key="team.team"
-                class="tree-row team"
-                :class="{
-                  active: selectedDepartment === unit.department && selectedTeam === team.team,
-                }"
-                role="button"
-                tabindex="0"
-                @click="selectUnit(unit.department, team.team)"
-              >
-                <span class="truncate">{{ team.team }}</span>
-                <span class="tree-count">{{ team.members }}</span>
+              <div class="tree-teams">
+                <div
+                  v-for="team in unit.teams"
+                  :key="team.team"
+                  class="tree-row team"
+                  :class="{
+                    active: selectedDepartment === unit.department && selectedTeam === team.team,
+                  }"
+                  role="button"
+                  tabindex="0"
+                  @click="selectUnit(unit.department, team.team)"
+                >
+                  <span class="truncate">{{ team.team }}</span>
+                  <span class="tree-count">{{ team.members }}</span>
+                </div>
               </div>
             </template>
           </div>
@@ -480,18 +586,31 @@ onMounted(load)
               aria-label="搜索成员"
             />
           </div>
-          <span class="tiny muted">可直接在表格内调整部门与团队，修改后点击保存</span>
+          <span class="tiny muted">点击成员行查看详情；可直接在表格内调整部门与团队</span>
           <button
             v-if="selectedDepartment !== ''"
             type="button"
-            class="btn btn-sm btn-ghost spacer"
+            class="btn btn-sm btn-ghost"
             @click="clearFilter"
           >全部成员</button>
+          <button type="button" class="btn btn-sm spacer" :disabled="loading" @click="load">
+            <svg class="i"><use href="#i-refresh" /></svg>
+            {{ loading ? '加载中…' : '刷新' }}
+          </button>
         </div>
         <div class="table-wrap">
           <table v-table-labels>
             <thead>
               <tr>
+                <th class="check-cell">
+                  <input
+                    type="checkbox"
+                    class="row-check"
+                    :checked="allVisibleSelected"
+                    aria-label="选择当前列表全部成员"
+                    @change="toggleAllVisible(($event.target as HTMLInputElement).checked)"
+                  >
+                </th>
                 <th>成员</th>
                 <th>部门 / 团队</th>
                 <th>角色</th>
@@ -503,12 +622,12 @@ onMounted(load)
             </thead>
             <tbody>
               <tr v-if="loading && members.length === 0">
-                <td colspan="7">
+                <td colspan="8">
                   <div class="loading-row"><span class="spinner" aria-hidden="true"></span>加载中…</div>
                 </td>
               </tr>
               <tr v-else-if="filteredMembers.length === 0">
-                <td colspan="7">
+                <td colspan="8">
                   <div class="empty">
                     <span class="empty-icon">
                       <svg viewBox="0 0 24 24"><use href="#i-users" /></svg>
@@ -518,7 +637,21 @@ onMounted(load)
                   </div>
                 </td>
               </tr>
-              <tr v-for="member in filteredMembers" :key="member.userId">
+              <tr
+                v-for="member in filteredMembers"
+                :key="member.userId"
+                class="row-click"
+                @click="openMember(member)"
+              >
+                <td class="check-cell" @click.stop>
+                  <input
+                    type="checkbox"
+                    class="row-check"
+                    :checked="isSelected(member)"
+                    :aria-label="`选择 ${member.displayName}`"
+                    @change="toggleMember(member, ($event.target as HTMLInputElement).checked)"
+                  >
+                </td>
                 <td class="cell-main">
                   <div class="member-cell">
                     <span class="avatar" aria-hidden="true">{{ member.displayName.slice(0, 1).toUpperCase() }}</span>
@@ -528,7 +661,7 @@ onMounted(load)
                     </span>
                   </div>
                 </td>
-                <td>
+                <td @click.stop>
                   <div class="org-inputs">
                     <select
                       v-model="member.department"
@@ -570,15 +703,23 @@ onMounted(load)
                 <td class="cell-muted nowrap">
                   {{ member.lastLoginAt ? formatRelative(member.lastLoginAt) : '未登录' }}
                 </td>
-                <td>
+                <td @click.stop>
                   <div class="table-actions">
                     <button
+                      v-if="isOwnershipDirty(member)"
                       type="button"
-                      class="btn btn-sm"
+                      class="btn-link"
                       :disabled="savingId === member.userId"
                       @click="saveMember(member)"
+                    >{{ savingId === member.userId ? '保存中…' : '保存' }}</button>
+                    <button
+                      type="button"
+                      class="btn btn-ghost btn-sm btn-icon"
+                      aria-label="查看成员详情"
+                      title="查看详情"
+                      @click="openMember(member)"
                     >
-                      {{ savingId === member.userId ? '保存中…' : '保存' }}
+                      <svg class="i"><use href="#i-chevron-r" /></svg>
                     </button>
                   </div>
                 </td>
@@ -593,20 +734,115 @@ onMounted(load)
       </article>
     </div>
 
-    <div v-if="roles.length > 0" class="grid-4">
-      <article v-for="role in roles" :key="role.id" class="card">
-        <div class="card-body">
-          <div class="row-between">
-            <span class="role-head">
-              <svg class="role-icon" aria-hidden="true"><use :href="`#${roleIcon(role.name)}`" /></svg>
-              <span class="strong truncate" :title="role.name">{{ role.name }}</span>
-            </span>
-            <span class="badge num">{{ role.userCount }} 人</span>
-          </div>
-          <p class="role-desc">{{ role.description || '未设置说明' }}</p>
-        </div>
-      </article>
+    <div v-if="selectedIds.length > 0" class="bulk-bar">
+      <span class="bulk-count">已选 <b class="num">{{ selectedIds.length }}</b> 人</span>
+      <span class="bulk-sep" aria-hidden="true"></span>
+      <select v-model="bulkDepartment" class="select select-sm" aria-label="批量调整部门">
+        <option value="">调整部门…</option>
+        <option
+          v-for="unit in (org?.units ?? []).filter((item) => item.department !== '未分组')"
+          :key="unit.department"
+          :value="unit.department"
+        >{{ unit.department }}</option>
+        <option :value="UNASSIGNED_VALUE">未分组</option>
+      </select>
+      <button
+        type="button"
+        class="btn btn-sm btn-primary"
+        :disabled="bulkDepartment === '' || bulkBusy"
+        @click="applyBulkDepartment"
+      >{{ bulkBusy ? '处理中…' : '移动' }}</button>
+      <button type="button" class="btn btn-sm btn-ghost" @click="clearSelection">取消</button>
     </div>
+
+    <template v-if="selectedMember && memberDraft">
+      <div class="drawer-backdrop" @click="closeMemberDrawer"></div>
+      <aside class="drawer" role="dialog" aria-modal="true" aria-label="成员详情">
+        <header class="drawer-head">
+          <div class="row">
+            <span class="avatar lg" aria-hidden="true">
+              {{ selectedMember.displayName.slice(0, 1).toUpperCase() }}
+            </span>
+            <div class="grow" style="min-width: 0">
+              <div class="drawer-title truncate">{{ selectedMember.displayName }}</div>
+              <div class="drawer-sub truncate">
+                {{ selectedMember.username }} · {{ selectedMember.department || '未分组' }}
+                <template v-if="selectedMember.team"> / {{ selectedMember.team }}</template>
+              </div>
+            </div>
+            <span class="badge" :class="selectedMember.status === 'ACTIVE' ? 'badge-ok' : 'badge-bad'">
+              <span class="dot"></span>{{ selectedMember.status === 'ACTIVE' ? '启用' : '禁用' }}
+            </span>
+          </div>
+          <button type="button" class="modal-close" aria-label="关闭" @click="closeMemberDrawer">×</button>
+        </header>
+        <div class="drawer-body">
+          <section class="drawer-section">
+            <div class="sec-title">组织归属</div>
+            <div class="form-grid">
+              <label class="field">
+                <span class="field-label">部门</span>
+                <select
+                  v-model="memberDraft.department"
+                  class="select"
+                  @change="onDraftDepartmentChange"
+                >
+                  <option value="">未分组</option>
+                  <option
+                    v-for="unit in (org?.units ?? []).filter((item) => item.department !== '未分组')"
+                    :key="unit.department"
+                    :value="unit.department"
+                  >{{ unit.department }}</option>
+                </select>
+              </label>
+              <label class="field">
+                <span class="field-label">团队</span>
+                <select v-model="memberDraft.team" class="select">
+                  <option value="">未分组</option>
+                  <option
+                    v-for="team in teamsFor(memberDraft.department)"
+                    :key="team"
+                    :value="team"
+                  >{{ team }}</option>
+                </select>
+              </label>
+            </div>
+            <p class="field-hint" style="margin-top: 8px">成员只能归属一个部门和一个团队；切换部门会清空原团队。</p>
+          </section>
+          <section class="drawer-section">
+            <div class="sec-title">账号信息</div>
+            <dl class="dl">
+              <dt>用户名</dt>
+              <dd class="mono">{{ selectedMember.username }}</dd>
+              <dt>角色</dt>
+              <dd>
+                <div class="row-wrap" style="gap: 4px">
+                  <span
+                    v-for="role in selectedMember.roles"
+                    :key="role"
+                    class="tag"
+                    :class="role.includes('ADMIN') ? 'blue' : ''"
+                  >{{ role }}</span>
+                </div>
+              </dd>
+              <dt>实例标识</dt>
+              <dd class="mono">{{ selectedMember.dshInstance ?? '—' }}</dd>
+              <dt>最近登录</dt>
+              <dd>{{ selectedMember.lastLoginAt ? formatDate(selectedMember.lastLoginAt) : '未登录' }}</dd>
+            </dl>
+          </section>
+        </div>
+        <footer class="drawer-foot">
+          <button type="button" class="btn" :disabled="savingId !== ''" @click="closeMemberDrawer">取消</button>
+          <button
+            type="button"
+            class="btn btn-primary"
+            :disabled="savingId !== ''"
+            @click="saveSelectedMember"
+          >{{ savingId === selectedMember.userId ? '保存中…' : '保存归属' }}</button>
+        </footer>
+      </aside>
+    </template>
 
     <template v-if="scimOpen">
       <div class="drawer-backdrop" @click="scimOpen = false"></div>
@@ -859,6 +1095,54 @@ onMounted(load)
   padding-left: 34px;
   gap: 8px;
   background: transparent;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.tree-branch:hover .tree-manage,
+.tree-branch:focus-within .tree-manage {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .tree-manage {
+    opacity: 1;
+  }
+}
+
+.tree-chev {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-4);
+  cursor: pointer;
+  transition: transform 0.14s, color 0.12s;
+}
+
+.tree-chev .i {
+  width: 12px;
+  height: 12px;
+}
+
+.tree-chev.collapsed {
+  transform: rotate(-90deg);
+}
+
+.tree-chev.is-hidden {
+  visibility: hidden;
+}
+
+button.tree-chev:hover {
+  color: var(--ink-2);
+}
+
+.tree-teams.collapsed {
+  display: none;
 }
 
 .tree-manage .btn-link {

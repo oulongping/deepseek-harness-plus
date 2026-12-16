@@ -133,10 +133,10 @@ const filteredPlugins = computed(() => {
 
 const tabs: Array<{ id: PluginTab; label: string }> = [
   { id: 'ALL', label: '全部' },
+  { id: 'REVIEW', label: '待审核' },
   { id: 'APPROVED', label: '已上架' },
-  { id: 'REVIEW', label: '审核中' },
-  { id: 'REJECTED', label: '未通过' },
   { id: 'DISABLED', label: '已停用' },
+  { id: 'REJECTED', label: '已驳回' },
 ]
 
 function emptyForm(): PluginInput {
@@ -163,9 +163,9 @@ function distributionLabel(distribution: string): string {
 
 function statusLabel(status: PluginEntry['status']): string {
   if (status === 'APPROVED') return '已上架'
-  if (status === 'REJECTED') return '未通过'
+  if (status === 'REJECTED') return '已驳回'
   if (status === 'DISABLED') return '已停用'
-  return '审核中'
+  return '待审核'
 }
 
 function statusClass(status: PluginEntry['status']): string {
@@ -350,10 +350,7 @@ onMounted(load)
         <p class="page-sub">发布企业私有插件；已发布的条目会进入客户端“插件 → 发现”的企业私有市场索引。</p>
       </div>
       <div class="page-actions">
-        <button type="button" class="btn" @click="settingsOpen = true">
-          <svg class="i"><use href="#i-sliders" /></svg>
-          仓库设置
-        </button>
+        <button type="button" class="btn" @click="settingsOpen = true">仓库设置</button>
         <button type="button" class="btn btn-primary" @click="startCreate">
           <svg class="i"><use href="#i-upload" /></svg>
           上传插件
@@ -377,21 +374,11 @@ onMounted(load)
             {{ item.label }} <span class="count">{{ counts[item.id] }}</span>
           </button>
         </div>
-        <div class="field-search">
+        <div class="field-search plugin-search">
           <svg class="i"><use href="#i-search" /></svg>
-          <input v-model="query" class="input" placeholder="搜索插件" aria-label="搜索插件" />
+          <input v-model="query" class="input" placeholder="搜索插件名称或标识" aria-label="搜索插件" />
         </div>
-        <span class="filter-count tiny muted">{{ filteredPlugins.length }} / {{ plugins.length }} 个版本</span>
         <div class="seg spacer" role="group" aria-label="切换插件显示方式">
-          <button
-            type="button"
-            :class="{ active: viewMode === 'list' }"
-            :aria-pressed="viewMode === 'list'"
-            @click="setView('list')"
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-menu" /></svg>
-            列表
-          </button>
           <button
             type="button"
             :class="{ active: viewMode === 'cards' }"
@@ -400,6 +387,15 @@ onMounted(load)
           >
             <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-grid" /></svg>
             卡片
+          </button>
+          <button
+            type="button"
+            :class="{ active: viewMode === 'list' }"
+            :aria-pressed="viewMode === 'list'"
+            @click="setView('list')"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-menu" /></svg>
+            列表
           </button>
         </div>
       </div>
@@ -521,7 +517,13 @@ onMounted(load)
           <span class="empty-sub">切换状态标签，或调整搜索关键词。</span>
         </div>
         <ul v-else class="plugin-grid">
-          <li v-for="entry in filteredPlugins" :key="entry.id" class="card plugin-card">
+          <li
+            v-for="entry in filteredPlugins"
+            :key="entry.id"
+            class="card plugin-card row-click"
+            :class="{ 'is-review': entry.status === 'REVIEW' }"
+            @click="startEdit(entry)"
+          >
             <div class="card-body plugin-card-body">
               <div class="row-top">
                 <span class="plugin-icon" :class="`tone-${iconTone(entry)}`" aria-hidden="true">
@@ -535,32 +537,38 @@ onMounted(load)
                 <span class="badge" :class="statusClass(entry.status)">{{ statusLabel(entry.status) }}</span>
               </div>
               <p class="plugin-card-desc">{{ entry.description || '暂无说明' }}</p>
-              <div class="row-wrap">
-                <span class="badge badge-outline mono">v{{ entry.version }}</span>
-                <span
-                  class="badge"
-                  :class="entry.distribution === 'REQUIRED' ? 'badge-warn' : 'badge-outline'"
-                >
+              <div class="row-wrap" style="gap: 5px">
+                <span class="tag">v{{ entry.version }}</span>
+                <span class="tag" :class="entry.distribution === 'REQUIRED' ? 'amber' : 'blue'">
                   {{ distributionLabel(entry.distribution) }}
                 </span>
-                <span class="badge badge-outline">
-                  {{ entry.visibility === 'ALL' ? '全部组织' : entry.visibility }}
-                </span>
-                <span v-if="entry.submittedBy" class="badge badge-brand">客户端提交</span>
-                <span v-if="entry.artifactSize !== null" class="badge badge-outline">
-                  {{ formatBytes(entry.artifactSize) }}
-                </span>
-                <span v-for="tag in entryTags(entry)" :key="tag" class="chip">{{ tag }}</span>
+                <span class="tag">{{ entry.visibility === 'ALL' ? '全部组织' : entry.visibility }}</span>
+                <span v-if="entry.submittedBy" class="tag amber">客户端提交</span>
+                <span v-for="tag in entryTags(entry)" :key="tag" class="tag">{{ tag }}</span>
               </div>
             </div>
             <div class="card-foot plugin-card-foot">
               <div class="meta-list">
-                <span>已安装 {{ entry.installs }} 台</span>
-                <span>{{ entry.status === 'REVIEW' ? '提交于' : '更新于' }} {{ relativeTime(entry.updatedAt) }}</span>
+                <template v-if="entry.status === 'REVIEW' && entry.submittedBy">
+                  <span>{{ entry.submittedBy }} · {{ relativeTime(entry.submittedAt ?? entry.createdAt) }}提交</span>
+                </template>
+                <template v-else>
+                  <span>已安装 {{ entry.installs }} 台</span>
+                  <span>{{ entry.status === 'REVIEW' ? '提交于' : '更新于' }} {{ relativeTime(entry.updatedAt) }}</span>
+                </template>
               </div>
-              <button type="button" class="btn btn-sm" @click="startEdit(entry)">
-                {{ entry.status === 'REVIEW' ? '审核' : '管理' }}
-              </button>
+              <button
+                v-if="entry.status === 'REVIEW'"
+                type="button"
+                class="btn-link"
+                @click.stop="startEdit(entry)"
+              >审核</button>
+              <button
+                v-else
+                type="button"
+                class="btn btn-sm"
+                @click.stop="startEdit(entry)"
+              >管理</button>
             </div>
           </li>
         </ul>
@@ -578,95 +586,148 @@ onMounted(load)
           <button type="button" class="modal-close" aria-label="关闭" @click="cancel">×</button>
         </header>
         <div class="drawer-body">
-          <div class="form-grid">
-            <div class="field">
-              <label class="field-label" for="plugin-name">包名</label>
-              <input id="plugin-name" v-model="form.name" class="input" placeholder="@acme/dsh-plugin" />
-            </div>
-            <div class="field">
-              <label class="field-label" for="plugin-title">显示名称</label>
-              <input id="plugin-title" v-model="form.title" class="input" placeholder="企业知识库连接器" />
-            </div>
-            <div class="field">
-              <label class="field-label" for="plugin-version">版本</label>
-              <input id="plugin-version" v-model="form.version" class="input" placeholder="1.0.0" />
-            </div>
-            <div class="field">
-              <label class="field-label" for="plugin-registry">注册表</label>
-              <input id="plugin-registry" v-model="form.registry" class="input" placeholder="https://npm.example.com" />
-            </div>
-            <div class="field span-2">
-              <label class="field-label" for="plugin-spec">安装 spec</label>
-              <div class="row">
-                <input
-                  id="plugin-spec"
-                  v-model="form.spec"
-                  class="input grow"
-                  placeholder="@acme/dsh-plugin@1.0.0"
-                  :disabled="editingArtifact !== null"
-                />
-                <button
-                  v-if="editingArtifact"
-                  type="button"
-                  class="btn"
-                  @click="downloadArtifact(editingArtifact)"
-                >下载插件包</button>
+          <div v-if="editingEntry" class="profile">
+            <span class="plugin-icon" :class="`tone-${iconTone(editingEntry)}`" aria-hidden="true">
+              <img v-if="iconUrl(editingEntry)" :src="iconUrl(editingEntry)" alt="" @error="failIcon(editingEntry)" />
+              <template v-else>{{ iconText(editingEntry) }}</template>
+            </span>
+            <div class="grow" style="min-width: 0">
+              <div class="profile-name">
+                <span class="truncate">{{ editingEntry.title || editingEntry.name }}</span>
+                <span class="badge" :class="statusClass(editingEntry.status)">{{ statusLabel(editingEntry.status) }}</span>
               </div>
-              <span v-if="editingArtifact" class="field-hint">
-                当前插件包由管理端托管，安装 spec 不可修改；审核通过后其他客户端会按此地址安装。
-              </span>
+              <div class="profile-sub truncate">
+                {{ editingEntry.name }} · v{{ editingEntry.version }}<template v-if="editingEntry.submittedBy"> · 客户端提交</template>
+              </div>
             </div>
-            <div class="field span-2">
-              <label class="field-label" for="plugin-artifact">插件包</label>
-              <input
-                id="plugin-artifact"
-                class="input"
-                type="file"
-                accept=".tgz,application/gzip"
-                @change="onArtifactChange"
-              />
-              <span class="field-hint">
-                可选。上传 .tgz 后会替换现有插件包并把条目置为待审核，审核通过后才对客户端分发。
-              </span>
+          </div>
+          <section class="drawer-section">
+            <div class="sec-title">基本信息</div>
+            <div class="form-grid">
+              <div class="field">
+                <label class="field-label" for="plugin-name">包名</label>
+                <input id="plugin-name" v-model="form.name" class="input mono" placeholder="@acme/dsh-plugin" />
+              </div>
+              <div class="field">
+                <label class="field-label" for="plugin-title">显示名称</label>
+                <input id="plugin-title" v-model="form.title" class="input" placeholder="企业知识库连接器" />
+              </div>
+              <div class="field">
+                <label class="field-label" for="plugin-version">版本</label>
+                <input id="plugin-version" v-model="form.version" class="input mono" placeholder="1.0.0" />
+              </div>
+              <div class="field">
+                <label class="field-label" for="plugin-registry">注册表</label>
+                <input id="plugin-registry" v-model="form.registry" class="input" placeholder="https://npm.example.com" />
+              </div>
+              <div class="field span-2">
+                <label class="field-label" for="plugin-spec">安装 spec</label>
+                <div class="row">
+                  <input
+                    id="plugin-spec"
+                    v-model="form.spec"
+                    class="input grow"
+                    placeholder="@acme/dsh-plugin@1.0.0"
+                    :disabled="editingArtifact !== null"
+                  />
+                  <button
+                    v-if="editingArtifact"
+                    type="button"
+                    class="btn"
+                    @click="downloadArtifact(editingArtifact)"
+                  >下载插件包</button>
+                </div>
+                <span v-if="editingArtifact" class="field-hint">
+                  当前插件包由管理端托管，安装 spec 不可修改；审核通过后其他客户端会按此地址安装。
+                </span>
+              </div>
+              <div class="field span-2">
+                <label class="field-label" for="plugin-artifact">插件包</label>
+                <input
+                  id="plugin-artifact"
+                  class="input"
+                  type="file"
+                  accept=".tgz,application/gzip"
+                  @change="onArtifactChange"
+                />
+                <span class="field-hint">
+                  可选。上传 .tgz 后会替换现有插件包并把条目置为待审核，审核通过后才对客户端分发。
+                </span>
+              </div>
+              <div class="field">
+                <label class="field-label" for="plugin-status">状态</label>
+                <select id="plugin-status" v-model="form.status" class="select">
+                  <option value="APPROVED">已上架</option>
+                  <option value="REVIEW">待审核</option>
+                  <option value="REJECTED">已驳回</option>
+                  <option value="DISABLED">已停用</option>
+                </select>
+              </div>
             </div>
-            <div class="field">
-              <label class="field-label" for="plugin-status">状态</label>
-              <select id="plugin-status" v-model="form.status" class="select">
-                <option value="APPROVED">已上架</option>
-                <option value="REVIEW">审核中</option>
-                <option value="REJECTED">未通过</option>
-                <option value="DISABLED">已停用</option>
-              </select>
+          </section>
+          <section class="drawer-section">
+            <div class="sec-title">市场信息</div>
+            <div class="form-grid">
+              <div class="field">
+                <label class="field-label" for="plugin-distribution">分发级别</label>
+                <select id="plugin-distribution" v-model="form.distribution" class="select">
+                  <option value="OPTIONAL">可选安装</option>
+                  <option value="RECOMMENDED">推荐安装</option>
+                  <option value="REQUIRED">强制安装</option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="field-label" for="plugin-visibility">可见范围</label>
+                <select id="plugin-visibility" v-model="form.visibility" class="select">
+                  <option value="ALL">全部组织</option>
+                  <option v-for="department in departments" :key="department" :value="department">
+                    {{ department }}
+                  </option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="field-label" for="plugin-icon">图标</label>
+                <input id="plugin-icon" v-model="form.icon" class="input" placeholder="KB 或 https://…" />
+              </div>
+              <div class="field">
+                <label class="field-label" for="plugin-tags">标签</label>
+                <input id="plugin-tags" v-model="form.tags" class="input" placeholder="知识库,推荐" />
+              </div>
+              <div class="field span-2">
+                <label class="field-label" for="plugin-description">说明</label>
+                <textarea
+                  id="plugin-description"
+                  v-model="form.description"
+                  class="textarea"
+                  rows="3"
+                  placeholder="插件用途与权限说明"
+                />
+              </div>
             </div>
-            <div class="field">
-              <label class="field-label" for="plugin-visibility">可见范围</label>
-              <select id="plugin-visibility" v-model="form.visibility" class="select">
-                <option value="ALL">全部组织</option>
-                <option v-for="department in departments" :key="department" :value="department">
-                  {{ department }}
-                </option>
-              </select>
-            </div>
-            <div class="field">
-              <label class="field-label" for="plugin-distribution">分发级别</label>
-              <select id="plugin-distribution" v-model="form.distribution" class="select">
-                <option value="OPTIONAL">可选安装</option>
-                <option value="RECOMMENDED">推荐安装</option>
-                <option value="REQUIRED">强制安装</option>
-              </select>
-            </div>
-            <div class="field">
-              <label class="field-label" for="plugin-icon">图标</label>
-              <input id="plugin-icon" v-model="form.icon" class="input" placeholder="KB 或 https://…" />
-            </div>
-            <div class="field">
-              <label class="field-label" for="plugin-tags">标签</label>
-              <input id="plugin-tags" v-model="form.tags" class="input" placeholder="知识库,推荐" />
-            </div>
-            <div class="field">
-              <label class="field-label" for="plugin-description">说明</label>
-              <input id="plugin-description" v-model="form.description" class="input" placeholder="插件用途与权限说明" />
-            </div>
+          </section>
+          <section v-if="editingEntry" class="drawer-section">
+            <div class="sec-title">提交信息</div>
+            <dl class="dl">
+              <dt>插件标识</dt>
+              <dd class="mono">{{ editingEntry.name }}</dd>
+              <template v-if="editingEntry.submittedBy">
+                <dt>提交人</dt>
+                <dd>{{ editingEntry.submittedBy }} · {{ relativeTime(editingEntry.submittedAt ?? editingEntry.createdAt) }}</dd>
+              </template>
+              <dt>安装包</dt>
+              <dd>
+                <template v-if="editingEntry.artifactSize !== null">
+                  {{ formatBytes(editingEntry.artifactSize) }}
+                </template>
+                <template v-else>未上传</template>
+              </dd>
+              <dt>更新时间</dt>
+              <dd>{{ formatDate(editingEntry.updatedAt) }}</dd>
+            </dl>
+          </section>
+          <div class="callout neutral">
+            <svg><use href="#i-info" /></svg>
+            <span>通过审核后条目会立即进入客户端“插件 → 发现”的企业私有市场索引，可按可见范围分发。</span>
           </div>
         </div>
         <footer class="drawer-foot">
@@ -711,16 +772,30 @@ onMounted(load)
       <aside class="drawer" role="dialog" aria-modal="true" aria-label="私有插件仓库设置">
         <header class="drawer-head">
           <div>
-            <div class="drawer-title">私有市场仓库</div>
-            <div class="drawer-sub">客户端“插件 → 发现”通过该索引读取企业私有插件。</div>
+            <div class="drawer-title">仓库设置</div>
+            <div class="drawer-sub">企业私有插件索引与客户端提交策略</div>
           </div>
           <button type="button" class="modal-close" aria-label="关闭" @click="settingsOpen = false">×</button>
         </header>
         <div class="drawer-body">
-          <div class="field">
-            <span class="field-label">企业索引地址</span>
-            <div class="code-field">{{ indexUrl || '加载中…' }}</div>
-          </div>
+          <section class="drawer-section">
+            <div class="sec-title">私有市场索引</div>
+            <div class="code">
+              <span class="truncate">{{ indexUrl || '加载中…' }}</span>
+              <button
+                type="button"
+                class="icon-btn"
+                aria-label="复制索引地址"
+                title="复制"
+                @click="copyIndex"
+              >
+                <svg class="i"><use href="#i-copy" /></svg>
+              </button>
+            </div>
+            <p class="field-hint" style="margin-top: 8px">
+              客户端“插件 → 发现”会读取该索引并展示可见范围内的已上架插件。
+            </p>
+          </section>
         </div>
         <footer class="drawer-foot">
           <button type="button" class="btn" @click="settingsOpen = false">关闭</button>
@@ -743,6 +818,11 @@ onMounted(load)
   stroke-linejoin: round;
 }
 
+.plugin-search {
+  max-width: 240px;
+  flex: 1 1 200px;
+}
+
 .plugin-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -761,6 +841,10 @@ onMounted(load)
   box-shadow: var(--shadow-md);
 }
 
+.plugin-card.is-review {
+  border-color: var(--warn-line);
+}
+
 .plugin-card-body {
   display: flex;
   flex-direction: column;
@@ -771,25 +855,19 @@ onMounted(load)
   margin-top: auto;
 }
 
-.plugin-card .chip {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .plugin-icon {
   display: grid;
   place-items: center;
   flex: 0 0 auto;
-  width: 38px;
-  height: 38px;
+  width: 36px;
+  height: 36px;
   overflow: hidden;
-  border-radius: var(--r-md);
-  background: var(--series-1);
-  color: var(--surface);
-  font-size: 12.5px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
+  border-radius: 9px;
+  background: #e8edff;
+  color: #3146c9;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
 }
 
 .plugin-icon img {
@@ -799,23 +877,75 @@ onMounted(load)
 }
 
 .plugin-icon.tone-1 {
-  background: var(--series-2);
+  background: #e6f6ef;
+  color: #0b7a54;
 }
 
 .plugin-icon.tone-2 {
-  background: var(--series-3);
+  background: #fdf1df;
+  color: #a16000;
 }
 
 .plugin-icon.tone-3 {
-  background: var(--series-4);
+  background: #fdeaf1;
+  color: #b33068;
 }
 
 .plugin-icon.tone-4 {
-  background: var(--series-5);
+  background: #f0ebfe;
+  color: #6733c7;
 }
 
 .plugin-icon.tone-5 {
-  background: var(--series-6);
+  background: #e4f5fa;
+  color: #0b6f8a;
+}
+
+.profile {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+  margin-bottom: 2px;
+}
+
+.profile-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.profile-sub {
+  margin-top: 2px;
+  color: var(--ink-3);
+  font-size: 11.5px;
+}
+
+.icon-btn {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  flex: 0 0 auto;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.icon-btn:hover {
+  border-color: var(--line-2);
+  color: var(--ink);
+}
+
+.icon-btn .i {
+  width: 14px;
+  height: 14px;
 }
 
 .plugin-card-desc {

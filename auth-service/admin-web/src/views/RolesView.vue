@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import {
   createRole,
   deleteRole,
@@ -41,7 +41,60 @@ const selectedRole = computed(
   () => roles.value.find((role) => role.name === selectedName.value) ?? roles.value[0] ?? null,
 )
 
-const builtInCount = computed(() => roles.value.filter((role) => role.builtIn).length)
+const customCount = computed(() => roles.value.filter((role) => !role.builtIn).length)
+const draftPermissions = ref<string[]>([])
+
+const draftDirty = computed(() => {
+  const role = selectedRole.value
+  if (!role || role.builtIn) return false
+  if (role.permissions.length !== draftPermissions.value.length) return true
+  return draftPermissions.value.some((id) => !role.permissions.includes(id))
+})
+
+function resetDraft(): void {
+  draftPermissions.value = [...(selectedRole.value?.permissions ?? [])]
+}
+
+watch(() => selectedRole.value?.name, resetDraft)
+
+function togglePermission(permissionId: string, checked: boolean): void {
+  if (selectedRole.value?.builtIn) return
+  if (checked) {
+    if (!draftPermissions.value.includes(permissionId)) {
+      draftPermissions.value = [...draftPermissions.value, permissionId]
+    }
+  } else {
+    draftPermissions.value = draftPermissions.value.filter((id) => id !== permissionId)
+  }
+}
+
+function groupGranted(prefixes: string[]): number {
+  return groupPermissions(prefixes).filter((permission) =>
+    draftPermissions.value.includes(permission.id),
+  ).length
+}
+
+async function savePermissions(): Promise<void> {
+  const role = selectedRole.value
+  if (!role || role.builtIn || !draftDirty.value) return
+  saving.value = true
+  error.value = ''
+  notice.value = ''
+  try {
+    await updateRole(role.id, {
+      name: role.name,
+      description: role.description,
+      dataScope: role.dataScope,
+      permissions: [...draftPermissions.value],
+    })
+    notice.value = `已更新角色 ${role.name} 的权限`
+    await load()
+  } catch (failure) {
+    error.value = failure instanceof Error ? failure.message : String(failure)
+  } finally {
+    saving.value = false
+  }
+}
 
 function permissionLabel(permissionId: string): string {
   return permissions.value.find((entry) => entry.id === permissionId)?.label ?? permissionId
@@ -71,6 +124,7 @@ async function load(): Promise<void> {
     if (!selectedName.value || !response.roles.some((role) => role.name === selectedName.value)) {
       selectedName.value = response.roles[0]?.name ?? ''
     }
+    resetDraft()
   } catch (failure) {
     error.value = failure instanceof Error ? failure.message : String(failure)
   } finally {
@@ -156,10 +210,6 @@ onMounted(load)
         <p class="page-sub">RBAC + 数据范围。角色决定“能做什么”，数据范围决定“能看哪些组织”。成员角色在“用户管理”中分配。</p>
       </div>
       <div class="page-actions">
-        <button type="button" class="btn" :disabled="loading" @click="load">
-          <svg class="i"><use href="#i-refresh" /></svg>
-          刷新
-        </button>
         <button type="button" class="btn btn-primary" @click="startCreate">
           <svg class="i"><use href="#i-plus" /></svg>
           新建角色
@@ -179,8 +229,18 @@ onMounted(load)
         <header class="card-head">
           <div>
             <div class="card-title">角色</div>
-            <div class="card-sub">{{ roles.length }} 个角色 · {{ builtInCount }} 个内置</div>
+            <div class="card-sub">{{ roles.length }} 个角色 · {{ customCount }} 个自定义</div>
           </div>
+          <button
+            type="button"
+            class="btn btn-ghost btn-sm btn-icon"
+            aria-label="刷新角色列表"
+            title="刷新"
+            :disabled="loading"
+            @click="load"
+          >
+            <svg class="i"><use href="#i-refresh" /></svg>
+          </button>
         </header>
         <div class="role-list">
           <button
@@ -220,21 +280,30 @@ onMounted(load)
             <div class="role-meta-row">
               <div class="role-meta-item">
                 <span class="role-meta-label">成员数</span>
-                <span class="role-meta-value">{{ selectedRole.userCount }} 人</span>
+                <span class="role-meta-value">{{ selectedRole.userCount }} 名</span>
               </div>
               <div class="role-meta-item">
                 <span class="role-meta-label">数据范围</span>
                 <span class="role-meta-value">{{ scopeLabel(selectedRole.dataScope) }}</span>
               </div>
               <div class="role-meta-item">
-                <span class="role-meta-label">已授予权限</span>
-                <span class="role-meta-value">{{ selectedRole.permissions.length }} 项</span>
+                <span class="role-meta-label">权限项</span>
+                <span class="role-meta-value">{{ draftPermissions.length }} 项</span>
               </div>
             </div>
           </div>
-          <div v-if="!selectedRole.builtIn" class="row-wrap">
-            <button type="button" class="btn btn-sm" @click="startEdit(selectedRole)">编辑</button>
+          <div v-if="selectedRole.builtIn" class="page-actions">
+            <button type="button" class="btn btn-sm" disabled title="内置角色权限不可修改">内置角色</button>
+          </div>
+          <div v-else class="page-actions">
             <button type="button" class="btn btn-sm btn-danger" @click="remove(selectedRole)">删除</button>
+            <button type="button" class="btn btn-sm" @click="startEdit(selectedRole)">编辑角色</button>
+            <button
+              type="button"
+              class="btn btn-sm btn-primary"
+              :disabled="!draftDirty || saving"
+              @click="savePermissions"
+            >{{ saving ? '保存中…' : draftDirty ? '保存角色' : '已保存' }}</button>
           </div>
         </div>
 
@@ -244,7 +313,7 @@ onMounted(load)
             class="tab"
             :class="{ active: detailTab === 'permissions' }"
             @click="detailTab = 'permissions'"
-          >权限明细</button>
+          >权限配置</button>
           <button
             type="button"
             class="tab"
@@ -254,28 +323,47 @@ onMounted(load)
         </div>
 
         <template v-if="detailTab === 'permissions'">
-          <div v-if="selectedRole.permissions.length === 0" class="empty">
-            <span class="empty-title">未授予管理权限</span>
-            <span class="empty-sub">该角色仅能使用基础功能；可在编辑中勾选权限。</span>
+          <div v-if="selectedRole.builtIn" class="card-body" style="padding-bottom: 0">
+            <div class="callout neutral">
+              <svg><use href="#i-info" /></svg>
+              <span class="grow">内置角色权限不可修改；如需调整权限组合，请创建自定义角色。</span>
+              <button type="button" class="btn-link" @click="startCreate">新建角色</button>
+            </div>
+          </div>
+          <div v-if="selectedRole.permissions.length === 0" class="card-body">
+            <div class="callout neutral">
+              <svg><use href="#i-info" /></svg>
+              <span>该角色不具备管理端权限，仅可使用客户端与个人会话。</span>
+            </div>
           </div>
           <div v-else class="perm-groups">
             <section v-for="group in featureGroups" :key="group.label" class="perm-group">
               <div class="perm-group-title">
                 {{ group.label }}
-                <span class="tiny muted">{{ groupAccess(selectedRole, group.prefixes).label }}</span>
+                <span class="tiny muted perm-group-count">
+                  {{ groupGranted(group.prefixes) }} / {{ groupPermissions(group.prefixes).length }}
+                </span>
               </div>
               <div class="perm-grid">
-                <span
+                <label
                   v-for="permission in groupPermissions(group.prefixes)"
                   :key="permission.id"
                   class="perm-item"
-                  :class="{ granted: selectedRole.permissions.includes(permission.id) }"
+                  :class="{
+                    granted: draftPermissions.includes(permission.id),
+                    readonly: selectedRole.builtIn,
+                  }"
                 >
-                  <span class="perm-mark">
-                    <svg v-if="selectedRole.permissions.includes(permission.id)" class="i"><use href="#i-check" /></svg>
-                  </span>
-                  <span class="grow truncate">{{ permissionLabel(permission.id) }}</span>
-                </span>
+                  <input
+                    class="perm-check"
+                    type="checkbox"
+                    :checked="draftPermissions.includes(permission.id)"
+                    :disabled="selectedRole.builtIn"
+                    :aria-label="permissionLabel(permission.id)"
+                    @change="togglePermission(permission.id, ($event.target as HTMLInputElement).checked)"
+                  >
+                  <span class="grow truncate" :title="permission.id">{{ permissionLabel(permission.id) }}</span>
+                </label>
               </div>
             </section>
           </div>
@@ -495,6 +583,10 @@ onMounted(load)
   font-weight: 600;
 }
 
+.perm-group-count {
+  font-weight: 400;
+}
+
 .perm-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -509,10 +601,27 @@ onMounted(load)
   padding: 4px 0;
   color: var(--ink-3);
   font-size: 12px;
+  cursor: pointer;
 }
 
 .perm-item.granted {
   color: var(--ink);
+}
+
+.perm-item.readonly {
+  cursor: default;
+}
+
+.perm-check {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 auto;
+  accent-color: var(--brand);
+  cursor: inherit;
+}
+
+.perm-check:disabled {
+  opacity: 0.85;
 }
 
 .perm-mark {
