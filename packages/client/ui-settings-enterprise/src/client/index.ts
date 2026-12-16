@@ -136,7 +136,7 @@ export function apply(ctx: Context): void {
   const market = new EnterpriseMarketController(async () => {
     const manager = ctx.get('remote.pluginManager') as typeof ctx.remote.pluginManager | undefined
     if (manager === undefined) throw new Error('ui-settings-enterprise: the Plugins page is not mounted')
-    const answer = await manager.listBundles()
+    const answer = await manager.listBundles({})
     if (!answer.ok) throw new Error(answer.error.message)
     return answer.value
   })

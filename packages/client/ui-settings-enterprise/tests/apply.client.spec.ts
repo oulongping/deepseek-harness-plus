@@ -61,6 +61,7 @@ it('registers the five enterprise sections, their icons, and the market tab, and
     expect(face.hooks.bundles.getSnapshot()).toEqual({ status: 'idle', bundles: {} })
     await face.refresh()
     expect(listBundles).toHaveBeenCalledOnce()
+    expect(listBundles).toHaveBeenCalledWith({})
     expect(face.hooks.bundles.getSnapshot().status).toBe('ready')
     expect(slots.entries('plugins.detail.actions').some(entry => entry.options.id === 'enterprise-submit')).toBe(true)
     const sectionFace = sections[0]!.inject!()
