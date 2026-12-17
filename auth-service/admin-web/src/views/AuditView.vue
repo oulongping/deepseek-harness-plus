@@ -152,6 +152,12 @@ function actionLabel(action: string): string {
   return ACTION_LABELS[action] ?? action
 }
 
+function shortTarget(value: string | null): string {
+  if (value === null || value === '') return '—'
+  if (value.length <= 18) return value
+  return `${value.slice(0, 8)}…${value.slice(-4)}`
+}
+
 function actionTone(action: string): string {
   if (
     action === 'USER_UPDATED' ||
@@ -297,8 +303,11 @@ onMounted(load)
                 <td>
                   <span class="badge" :class="actionTone(entry.action)">{{ actionLabel(entry.action) }}</span>
                 </td>
-                <td class="cell-mono target-cell" :title="entry.targetType ?? undefined">
-                  <span class="break-text">{{ entry.targetId ?? '—' }}</span>
+                <td
+                  class="cell-mono target-cell"
+                  :title="entry.targetId ? `${entry.targetId}${entry.targetType ? ` (${entry.targetType})` : ''}` : undefined"
+                >
+                  <span class="target-id">{{ shortTarget(entry.targetId) }}</span>
                 </td>
                 <td class="cell-mono break-text">{{ entry.ipAddress ?? '—' }}</td>
                 <td>
@@ -412,32 +421,32 @@ onMounted(load)
 
 <style scoped>
 .audit-table {
-  min-width: 1000px;
+  min-width: 960px;
   table-layout: fixed;
 }
 
 .audit-table th:nth-child(1) {
-  width: 96px;
+  width: 88px;
 }
 
 .audit-table th:nth-child(2) {
-  width: 150px;
-}
-
-.audit-table th:nth-child(3) {
-  width: 112px;
-}
-
-.audit-table th:nth-child(4) {
-  width: 190px;
-}
-
-.audit-table th:nth-child(5) {
   width: 132px;
 }
 
+.audit-table th:nth-child(3) {
+  width: 104px;
+}
+
+.audit-table th:nth-child(4) {
+  width: 168px;
+}
+
+.audit-table th:nth-child(5) {
+  width: 122px;
+}
+
 .audit-table th:nth-child(6) {
-  width: 76px;
+  width: 72px;
 }
 
 .audit-table .badge {
@@ -450,8 +459,16 @@ onMounted(load)
   min-width: 0;
 }
 
+.target-id {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .audit-detail {
-  max-width: 280px;
+  width: 100%;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -509,7 +526,7 @@ onMounted(load)
   height: 14px;
 }
 
-@media (max-width: 1100px) {
+@media (max-width: 1280px) {
   .audit-table {
     min-width: 0;
     table-layout: auto;

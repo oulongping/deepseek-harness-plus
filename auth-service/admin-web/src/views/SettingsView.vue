@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import {
   fetchEnterpriseConfig,
   fetchIdentitySettings,
@@ -26,6 +26,13 @@ const saving = ref(false)
 const error = ref('')
 const notice = ref('')
 const activeSection = ref('general')
+const savedSnapshot = ref('')
+
+function snapshot(): string {
+  return JSON.stringify({ system: system.value, quota: quota.value })
+}
+
+const dirty = computed(() => savedSnapshot.value !== '' && snapshot() !== savedSnapshot.value)
 
 const sections = [
   { id: 'general', label: '组织信息', icon: 'i-building' },
@@ -50,6 +57,7 @@ async function load(): Promise<void> {
     quota.value = { ...response.quotaDefaults }
     license.value = licenseStatus
     identity.value = identitySettings
+    savedSnapshot.value = snapshot()
   } catch (failure) {
     error.value = failure instanceof Error ? failure.message : String(failure)
   } finally {
@@ -85,6 +93,7 @@ async function save(): Promise<void> {
     })
     system.value = { ...config.value.system }
     quota.value = { ...config.value.quotaDefaults }
+    savedSnapshot.value = snapshot()
     license.value = await fetchLicenseStatus()
     notice.value = '系统设置已保存'
   } catch (failure) {
@@ -130,7 +139,7 @@ onMounted(load)
         <p class="page-sub">组织信息、会话策略、审计保留与默认额度；保存后客户端下次同步生效。</p>
       </div>
       <div class="page-actions">
-        <button type="button" class="btn btn-primary" :disabled="saving" @click="save">
+        <button type="button" class="btn btn-primary" :disabled="saving || !dirty" @click="save">
           <svg class="i"><use href="#i-check" /></svg>
           {{ saving ? '保存中…' : '保存设置' }}
         </button>
@@ -422,6 +431,19 @@ onMounted(load)
           </section>
         </div>
       </div>
+
+      <div class="settings-savebar">
+        <span class="save-state" :class="{ dirty }" role="status">
+          <span class="save-dot" aria-hidden="true"></span>
+          {{ dirty ? '有未保存的更改' : '所有更改已保存' }}
+        </span>
+        <span class="tiny muted">保存后客户端下次同步生效</span>
+        <span class="spacer"></span>
+        <button type="button" class="btn btn-primary" :disabled="saving || !dirty" @click="save">
+          <svg class="i"><use href="#i-check" /></svg>
+          {{ saving ? '保存中…' : '保存设置' }}
+        </button>
+      </div>
     </template>
   </section>
 </template>
@@ -443,6 +465,42 @@ onMounted(load)
 
 .webhook-result {
   font-size: 12px;
+}
+
+.settings-savebar {
+  position: sticky;
+  bottom: 10px;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-md);
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: var(--shadow-md);
+  backdrop-filter: blur(8px);
+}
+
+.save-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.save-state.dirty {
+  color: var(--warn);
+}
+
+.save-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
 }
 
 @media (max-width: 760px) {

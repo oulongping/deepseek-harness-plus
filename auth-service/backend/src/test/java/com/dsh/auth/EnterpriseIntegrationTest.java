@@ -1825,6 +1825,7 @@ class EnterpriseIntegrationTest {
   @Test
   void listsQuotaLedgerRows() throws Exception {
     reportUsage("deepseek-flash", 120, 30, "0.0004");
+    reportUsage("deepseek-flash", 80, 20, "0.0002");
     String month = LocalDate.now().toString().substring(0, 7);
 
     mockMvc
@@ -1834,8 +1835,12 @@ class EnterpriseIntegrationTest {
                 .with(admin()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.month").value(month))
-        .andExpect(jsonPath("$.rows[0].tokens").value(150))
-        .andExpect(jsonPath("$.totalTokens").value(150));
+        .andExpect(jsonPath("$.rows.length()").value(1))
+        .andExpect(jsonPath("$.rows[0].inputTokens").value(200))
+        .andExpect(jsonPath("$.rows[0].outputTokens").value(50))
+        .andExpect(jsonPath("$.rows[0].tokens").value(250))
+        .andExpect(jsonPath("$.rows[0].requests").value(2))
+        .andExpect(jsonPath("$.totalTokens").value(250));
 
     mockMvc
         .perform(

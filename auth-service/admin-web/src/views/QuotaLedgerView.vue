@@ -183,6 +183,10 @@ function dayValue(day: DayTotal): string {
   return metric.value === 'tokens' ? exactNumber(day.tokens) : cost(day.cost)
 }
 
+function axisValue(value: number): string {
+  return metric.value === 'tokens' ? tokens(value) : cost(value, 2)
+}
+
 function dayTitle(day: DayTotal): string {
   return `${day.date}\n${exactNumber(day.tokens)} tokens\n${cost(day.cost)} · ${day.requests} 次请求`
 }
@@ -325,18 +329,27 @@ onBeforeUnmount(() => {
             <span class="empty-title">该月暂无用量记录</span>
             <span class="empty-sub">客户端上报用量后，这里会显示每日 Token 与成本趋势。</span>
           </div>
-          <div
-            v-else
-            class="bar-chart"
-            role="img"
-            :aria-label="`${monthLabel}每日${metric === 'tokens' ? 'Token' : '成本'}趋势`"
-          >
-            <div v-for="day in days" :key="day.date" class="bar-column">
-              <div class="bar-plot" :title="dayTitle(day)">
-                <span class="bar-value">{{ dayValue(day) }}</span>
-                <span class="bar-fill" :style="{ height: dayHeight(day) }" />
+          <div v-else class="bar-chart-wrap">
+            <div class="bar-y" aria-hidden="true">
+              <span>{{ axisValue(maxDayValue) }}</span>
+              <span>{{ axisValue(maxDayValue / 2) }}</span>
+              <span>0</span>
+            </div>
+            <div
+              class="bar-chart"
+              role="img"
+              :aria-label="`${monthLabel}每日${metric === 'tokens' ? 'Token' : '成本'}趋势`"
+            >
+              <div class="bar-grid" aria-hidden="true">
+                <span /><span /><span />
               </div>
-              <span class="bar-label">{{ chartLabelIndexes.has(day.date) ? day.date.slice(8) : '' }}</span>
+              <div v-for="day in days" :key="day.date" class="bar-column">
+                <div class="bar-plot" :title="dayTitle(day)">
+                  <span class="bar-value">{{ dayValue(day) }}</span>
+                  <span class="bar-fill" :style="{ height: dayHeight(day) }" />
+                </div>
+                <span class="bar-label">{{ chartLabelIndexes.has(day.date) ? day.date.slice(8) : '' }}</span>
+              </div>
             </div>
           </div>
         </div>
@@ -486,15 +499,59 @@ onBeforeUnmount(() => {
   overflow-x: auto;
 }
 
-.bar-chart {
+.bar-chart-wrap {
   display: flex;
   align-items: stretch;
+  gap: 8px;
+  min-width: 570px;
+}
+
+.bar-y {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  justify-content: space-between;
+  width: 58px;
+  height: 154px;
+  padding-right: 2px;
+  color: var(--ink-3);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.bar-chart {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  flex: 1 1 auto;
   gap: 4px;
-  min-width: 520px;
+  min-width: 500px;
   min-height: 190px;
 }
 
+.bar-grid {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  height: 154px;
+  pointer-events: none;
+}
+
+.bar-grid span {
+  display: block;
+  border-top: 1px dashed var(--line);
+}
+
 .bar-column {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex: 1 1 0;
   min-width: 0;

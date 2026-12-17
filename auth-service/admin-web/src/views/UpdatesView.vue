@@ -374,6 +374,35 @@ const channelCards = computed(() =>
   }),
 )
 
+const channelSections = computed(() => {
+  const sections = new Map<
+    string,
+    { name: string; cards: Array<(typeof channelCards.value)[number]> }
+  >()
+  for (const card of channelCards.value) {
+    const name = card.channel.trim() || '未命名通道'
+    const key = name.toLowerCase()
+    const existing = sections.get(key)
+    if (existing) existing.cards.push(card)
+    else sections.set(key, { name, cards: [card] })
+  }
+  return [...sections.values()]
+    .map((section) => ({
+      ...section,
+      cards: [...section.cards].sort((left, right) => {
+        if (left.index === currentPublishedIndex.value) return -1
+        if (right.index === currentPublishedIndex.value) return 1
+        return (right.publishedAt ?? '').localeCompare(left.publishedAt ?? '')
+      }),
+    }))
+    .sort((left, right) => {
+      const leftCurrent = left.cards.some((card) => card.index === currentPublishedIndex.value)
+      const rightCurrent = right.cards.some((card) => card.index === currentPublishedIndex.value)
+      if (leftCurrent !== rightCurrent) return leftCurrent ? -1 : 1
+      return left.name.localeCompare(right.name)
+    })
+})
+
 function channelStatus(row: EditableUpdate, index: number): { label: string; tone: string } {
   if (row.version.trim() === '') return { label: '未配置', tone: '' }
   if (row.publishedAt === null) return { label: '待发布', tone: 'badge-outline' }
@@ -905,71 +934,77 @@ onUnmounted(() => {
         <span class="empty-title">还没有更新通道</span>
         <span class="empty-sub">点击右上角“发布新版本”开始配置。</span>
       </div>
-      <div v-else class="channel-grid">
-        <article
-          v-for="card in channelCards"
-          :key="card.index"
-          class="channel-card"
-          :class="{ 'is-warn': card.paused || card.publishedAt === null }"
-        >
-          <div class="channel-head">
+      <div v-else class="channel-sections">
+        <section v-for="section in channelSections" :key="section.name" class="channel-section">
+          <header class="channel-section-head">
             <span class="channel-name">
               <span
                 class="dot"
-                :class="card.status.tone === 'badge-ok' ? 'ok' : card.paused || card.publishedAt === null ? 'warn' : ''"
+                :class="section.cards.some((card) => card.index === currentPublishedIndex) ? 'ok' : ''"
               />
-              {{ card.channel || '未命名通道' }}
+              {{ section.name }}
             </span>
-            <span class="badge" :class="card.status.tone">
-              <span v-if="card.status.tone !== ''" class="dot"></span>
-              {{ card.status.label }}
-            </span>
-          </div>
-          <div>
-            <div class="channel-ver mono">{{ card.version || '—' }}</div>
-            <div class="channel-meta">
-              <span>{{ card.rolloutPercent >= 100 ? '全量' : `灰度 ${card.rolloutPercent}%` }} · {{ card.mandatory ? '强制更新开启' : '强制更新关闭' }}</span>
-              <span>{{ card.publishedAt ? shortPublished(card.publishedAt) : '尚未发布' }}</span>
-            </div>
-          </div>
-          <div>
-            <div class="channel-meta" style="margin-top: 0; margin-bottom: 6px">
-              <span v-if="card.publishedAt === null">发布后统计安装进度</span>
-              <span v-else>已安装 {{ card.installed }} / {{ latestClients.length }} 台</span>
-              <span class="num">{{ card.publishedAt === null ? '—' : `${card.percent}%` }}</span>
-            </div>
-            <div
-              v-if="card.publishedAt !== null"
-              class="progress"
-              :class="card.percent >= 100 ? 'ok' : card.percent > 0 ? 'warn' : ''"
+            <span class="tiny muted">{{ section.cards.length }} 个版本</span>
+          </header>
+          <div class="channel-grid">
+            <article
+              v-for="card in section.cards"
+              :key="card.index"
+              class="channel-card"
+              :class="{
+                'is-warn': card.paused || card.publishedAt === null,
+                'is-current': card.index === currentPublishedIndex,
+              }"
             >
-              <span :style="{ width: `${card.percent}%` }" />
-            </div>
+              <div class="channel-head">
+                <span class="tiny muted">{{ card.publishedAt ? shortPublished(card.publishedAt) : '尚未发布' }}</span>
+                <span class="badge" :class="card.status.tone">
+                  <span v-if="card.status.tone !== ''" class="dot"></span>
+                  {{ card.status.label }}
+                </span>
+              </div>
+              <div class="channel-ver mono">{{ card.version || '—' }}</div>
+              <div>
+                <div class="channel-meta">
+                  <span>{{ card.rolloutPercent >= 100 ? '全量' : `灰度 ${card.rolloutPercent}%` }} · {{ card.mandatory ? '强制更新开启' : '强制更新关闭' }}</span>
+                  <span v-if="card.publishedAt === null">发布后统计安装进度</span>
+                  <span v-else class="num">已安装 {{ card.installed }} / {{ latestClients.length }} 台 · {{ card.percent }}%</span>
+                </div>
+                <div
+                  v-if="card.publishedAt !== null"
+                  class="progress"
+                  :class="card.percent >= 100 ? 'ok' : card.percent > 0 ? 'warn' : ''"
+                  style="margin-top: 6px"
+                >
+                  <span :style="{ width: `${card.percent}%` }" />
+                </div>
+              </div>
+              <div class="channel-actions">
+                <button
+                  v-if="card.index === currentPublishedIndex"
+                  type="button"
+                  class="btn btn-sm"
+                  @click="scrollToRollout"
+                >灰度明细</button>
+                <button
+                  v-if="card.publishedAt === null && card.version.trim() !== ''"
+                  type="button"
+                  class="btn btn-sm btn-soft"
+                  :disabled="publishing !== ''"
+                  @click="publish(card)"
+                >{{ publishing !== '' ? '发布中…' : `发布到 ${card.channel || '通道'}` }}</button>
+                <button type="button" class="btn btn-sm btn-ghost" @click="startChannelEdit(card.index)">编辑</button>
+                <button
+                  v-if="card.index !== currentPublishedIndex"
+                  type="button"
+                  class="btn btn-sm btn-ghost danger"
+                  :disabled="saving"
+                  @click="removeChannel(card.index)"
+                >删除</button>
+              </div>
+            </article>
           </div>
-          <div class="channel-actions">
-            <button
-              v-if="card.index === currentPublishedIndex"
-              type="button"
-              class="btn btn-sm"
-              @click="scrollToRollout"
-            >灰度明细</button>
-            <button
-              v-if="card.publishedAt === null && card.version.trim() !== ''"
-              type="button"
-              class="btn btn-sm btn-soft"
-              :disabled="publishing !== ''"
-              @click="publish(card)"
-            >{{ publishing !== '' ? '发布中…' : `发布到 ${card.channel || '通道'}` }}</button>
-            <button
-              v-if="card.index !== currentPublishedIndex"
-              type="button"
-              class="btn btn-sm btn-ghost"
-              :disabled="saving"
-              @click="removeChannel(card.index)"
-            >删除</button>
-            <button type="button" class="btn btn-sm btn-ghost" @click="startChannelEdit(card.index)">编辑</button>
-          </div>
-        </article>
+        </section>
       </div>
 
       <div v-if="rollout && updates.length > 0" class="grid-2-1">
@@ -1708,7 +1743,7 @@ onUnmounted(() => {
   margin-left: auto;
 }
 
-@media (max-width: 1100px) {
+@media (max-width: 1280px) {
   .rollout-table td:first-child:not([colspan]),
   .rollout-table td:last-child:not([colspan]) {
     display: block;

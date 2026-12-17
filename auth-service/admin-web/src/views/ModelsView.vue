@@ -132,13 +132,24 @@ function providerHealth(providerId: string): ProviderHealth | undefined {
   return health.value.find((row) => row.providerId === providerId)
 }
 
+function healthStatus(row: ProviderHealth): { label: string; tone: string } {
+  if (!row.reachable) return { label: '不可达', tone: 'badge-bad' }
+  if (row.statusCode === null) return { label: '已响应', tone: 'badge-ok' }
+  if (row.statusCode >= 500) return { label: '服务异常', tone: 'badge-bad' }
+  if (row.statusCode === 401 || row.statusCode === 403) return { label: '需鉴权', tone: 'badge-warn' }
+  if (row.statusCode >= 400) return { label: `HTTP ${row.statusCode}`, tone: 'badge-warn' }
+  return { label: '连接正常', tone: 'badge-ok' }
+}
+
 function providerStatus(provider: ModelProvider): { label: string; tone: string } {
   if (!provider.enabled) return { label: '已停用', tone: '' }
   const row = providerHealth(provider.id)
   if (row === undefined) return { label: '未探测', tone: '' }
-  if (!row.reachable) return { label: '不可达', tone: 'badge-bad' }
-  if (row.latencyMs > 1000) return { label: '响应缓慢', tone: 'badge-warn' }
-  return { label: '正常', tone: 'badge-ok' }
+  const status = healthStatus(row)
+  if (status.label === '连接正常' && row.latencyMs > 1000) {
+    return { label: '响应缓慢', tone: 'badge-warn' }
+  }
+  return status
 }
 
 function isDefaultProvider(providerId: string): boolean {
@@ -447,15 +458,15 @@ onMounted(load)
                   <div class="cell-title truncate" :title="provider.name">
                     {{ provider.name || '未命名供应商' }}
                   </div>
-                  <div class="cell-sub mono truncate" :title="provider.endpoint">
-                    {{ provider.endpoint || '未配置接口地址' }}
-                  </div>
                 </div>
               </div>
               <span class="badge" :class="providerStatus(provider).tone">
                 <span v-if="providerStatus(provider).tone !== ''" class="dot"></span>
                 {{ providerStatus(provider).label }}
               </span>
+            </div>
+            <div class="cell-sub mono break-text" :title="provider.endpoint">
+              {{ provider.endpoint || '未配置接口地址' }}
             </div>
             <div class="policy-strip">
               <div class="policy-item">
@@ -541,10 +552,14 @@ onMounted(load)
                   </td>
                   <td>
                     <div class="health-status">
-                      <span class="badge" :class="row.reachable ? 'badge-ok' : 'badge-bad'">
-                        <span class="dot"></span>{{ row.reachable ? '连接正常' : '不可达' }}
+                      <span class="badge" :class="healthStatus(row).tone">
+                        <span class="dot"></span>{{ healthStatus(row).label }}
                       </span>
                       <span v-if="row.error" class="cell-sub break-text">{{ row.error }}</span>
+                      <span
+                        v-else-if="healthStatus(row).label === '需鉴权'"
+                        class="cell-sub break-text"
+                      >探测不携带凭据，网络可达但需要鉴权</span>
                     </div>
                   </td>
                   <td>

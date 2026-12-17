@@ -1337,7 +1337,7 @@ onBeforeUnmount(() => {
 }
 
 .quota-table {
-  min-width: 1040px;
+  min-width: 960px;
 }
 
 .member-cell {
@@ -1588,7 +1588,7 @@ onBeforeUnmount(() => {
   }
 }
 
-@media (max-width: 1100px) {
+@media (max-width: 1280px) {
   .quota-table {
     min-width: 0;
   }

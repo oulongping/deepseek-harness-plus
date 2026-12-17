@@ -301,7 +301,7 @@ onMounted(load)
   text-underline-offset: 2px;
 }
 
-@media (max-width: 1100px) {
+@media (max-width: 1280px) {
   .instances-table {
     table-layout: auto;
   }

@@ -534,6 +534,15 @@ textarea {
   color: var(--ink);
 }
 
+.btn-ghost.danger {
+  color: var(--bad);
+}
+
+.btn-ghost.danger:hover:not(:disabled) {
+  background: var(--bad-soft);
+  color: var(--bad);
+}
+
 .btn-sm {
   height: var(--control-h-sm);
   padding: 0 10px;
@@ -1785,7 +1794,7 @@ textarea {
   }
 }
 
-@media (max-width: 1100px) {
+@media (max-width: 1280px) {
   .data-table.responsive-cards {
     min-width: 0;
   }
@@ -2750,6 +2759,32 @@ svg.i {
   gap: 12px;
 }
 
+.channel-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+
+.channel-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.channel-section-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 0 2px;
+}
+
+.channel-section-head .channel-name {
+  font-size: 12.5px;
+}
+
 .channel-card {
   display: flex;
   flex-direction: column;
@@ -2764,6 +2799,11 @@ svg.i {
 
 .channel-card.is-warn {
   border-color: var(--warn-line);
+}
+
+.channel-card.is-current {
+  border-color: var(--brand-line);
+  box-shadow: 0 0 0 1px var(--brand-soft);
 }
 
 .channel-head {
@@ -2813,6 +2853,7 @@ svg.i {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
   margin-top: 6px;
   color: var(--ink-3);
@@ -3027,7 +3068,7 @@ svg.i {
   top: 4px;
   width: 34px;
   height: 230px;
-  color: var(--ink-4);
+  color: var(--brand-ink);
   font-size: 10px;
   font-variant-numeric: tabular-nums;
   pointer-events: none;
@@ -3037,6 +3078,18 @@ svg.i {
   position: absolute;
   right: 0;
   transform: translateY(-50%);
+}
+
+.chart-y.request-axis {
+  right: 0;
+  left: auto;
+  width: 28px;
+  color: var(--warn);
+}
+
+.chart-y.request-axis span {
+  right: auto;
+  left: 0;
 }
 
 .chart-y span:nth-child(1) {
@@ -3079,6 +3132,12 @@ svg.i {
   fill: #fff;
   stroke: var(--brand);
   stroke-width: 2;
+}
+
+@media (max-width: 560px) {
+  .chart-box {
+    padding-right: 16px;
+  }
 }
 
 .donut-wrap {
@@ -3570,8 +3629,6 @@ svg.i {
 }
 
 @media (max-width: 1180px) {
-  .split,
-  .split.wide-left,
   .grid-main-side {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -3602,6 +3659,13 @@ svg.i {
 
   .settings-nav a {
     white-space: nowrap;
+  }
+}
+
+@media (max-width: 1360px) {
+  .split,
+  .split.wide-left {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

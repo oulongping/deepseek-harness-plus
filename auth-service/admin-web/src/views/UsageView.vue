@@ -279,9 +279,14 @@ onMounted(load)
                   class="chart-dot"
                 />
               </svg>
-              <div class="chart-y">
+              <div class="chart-y token-axis" title="Token（左轴）">
                 <span>{{ formatNumber(maxDayTokens) }}</span>
                 <span>{{ formatNumber(Math.round(maxDayTokens / 2)) }}</span>
+                <span>0</span>
+              </div>
+              <div class="chart-y request-axis" title="请求数（右轴）">
+                <span>{{ formatNumber(maxDayRequests) }}</span>
+                <span>{{ formatNumber(Math.round(maxDayRequests / 2)) }}</span>
                 <span>0</span>
               </div>
               <div class="chart-x">
@@ -302,7 +307,7 @@ onMounted(load)
               {{ formatNumber(peakDay.requests) }} 次请求
             </span>
             <span v-else>窗口内暂无峰值</span>
-            <span>数据按日聚合，客户端本地时区</span>
+            <span>Token 与请求分别按各自峰值归一化 · 数据按日聚合，客户端本地时区</span>
           </div>
         </article>
 

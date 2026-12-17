@@ -1023,13 +1023,13 @@ onMounted(load)
   margin-bottom: 10px;
 }
 
-@media (min-width: 1101px) {
+@media (min-width: 1281px) {
   .clients-table td {
     max-width: 280px;
   }
 }
 
-@media (max-width: 1100px) {
+@media (max-width: 1280px) {
   .clients-table tr.installation-row {
     grid-column: 1 / -1;
   }

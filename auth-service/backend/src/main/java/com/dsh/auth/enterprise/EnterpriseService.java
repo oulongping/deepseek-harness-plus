@@ -1536,29 +1536,41 @@ public class EnterpriseService {
         users.findAllByOrderByUsernameAsc().stream()
             .filter(user -> visible(scope, user))
             .collect(Collectors.toMap(User::getId, Function.identity(), (left, right) -> left));
+    Map<LedgerKey, MutableTotals> grouped = new LinkedHashMap<>();
+    for (UsageDaily row : usage.findByUsageDateGreaterThanEqualOrderByUsageDateDesc(from)) {
+      if (row.getUsageDate().isAfter(to) || !visibleUsers.containsKey(row.getUserId())) {
+        continue;
+      }
+      grouped
+          .computeIfAbsent(
+              new LedgerKey(row.getUsageDate(), row.getUserId(), row.getModel()),
+              key -> new MutableTotals())
+          .add(row);
+    }
     List<QuotaLedgerRow> rows =
-        usage.findByUsageDateGreaterThanEqualOrderByUsageDateDesc(from).stream()
-            .filter(row -> !row.getUsageDate().isAfter(to))
-            .filter(row -> visibleUsers.containsKey(row.getUserId()))
+        grouped.entrySet().stream()
             .map(
-                row -> {
-                  User user = visibleUsers.get(row.getUserId());
+                entry -> {
+                  LedgerKey key = entry.getKey();
+                  MutableTotals total = entry.getValue();
+                  User user = visibleUsers.get(key.userId());
                   return new QuotaLedgerRow(
-                      row.getUsageDate(),
+                      key.date(),
                       user.getId(),
                       user.getUsername(),
                       user.getDisplayName(),
-                      row.getModel(),
-                      row.getInputTokens(),
-                      row.getOutputTokens(),
-                      row.getInputTokens() + row.getOutputTokens(),
-                      row.getRequests(),
-                      row.getCost());
+                      key.model(),
+                      total.input,
+                      total.output,
+                      total.input + total.output,
+                      Math.toIntExact(total.requests),
+                      scaleCost(total.cost));
                 })
             .sorted(
                 Comparator.comparing(QuotaLedgerRow::date)
                     .reversed()
-                    .thenComparing(QuotaLedgerRow::username))
+                    .thenComparing(QuotaLedgerRow::username)
+                    .thenComparing(QuotaLedgerRow::model))
             .toList();
     long totalTokens = rows.stream().mapToLong(QuotaLedgerRow::tokens).sum();
     BigDecimal totalCost =
@@ -3956,4 +3968,6 @@ public class EnterpriseService {
     private static final UsageTotals EMPTY =
         new UsageTotals(0, 0, BigDecimal.ZERO);
   }
+
+  private record LedgerKey(LocalDate date, UUID userId, String model) {}
 }

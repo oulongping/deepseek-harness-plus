@@ -15,10 +15,14 @@
       justify-content: center;
       padding: 20px;
       background:
-        radial-gradient(circle at 50% 0%, rgba(36, 70, 111, 0.08), transparent 42%),
-        #f4f6f8;
-      color: #121a24;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+        radial-gradient(circle at 50% 0%, rgba(77, 107, 254, 0.10), transparent 42%),
+        #f5f5f2;
+      color: #18181b;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "PingFang SC",
+        "HarmonyOS Sans SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+      font-size: 13px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
     }
     .card {
       position: relative;
@@ -26,50 +30,56 @@
       padding: 32px;
       overflow: hidden;
       background: #ffffff;
-      border: 1px solid #e4e8ed;
+      border: 1px solid #e8e7e2;
       border-radius: 16px;
-      box-shadow: 0 1px 2px rgba(16, 28, 36, 0.05), 0 18px 44px -18px rgba(16, 28, 36, 0.18);
+      box-shadow: 0 1px 2px rgba(24, 24, 27, 0.04),
+        0 30px 70px -24px rgba(24, 24, 27, 0.20), 0 10px 24px -10px rgba(24, 24, 27, 0.08);
     }
     .card::before {
       position: absolute;
       inset: 0 0 auto;
       height: 3px;
-      background: linear-gradient(90deg, #16857a, #24466f);
+      background: linear-gradient(90deg, #4d6bfe, #7c92ff);
       content: "";
     }
     .brand { display: flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 10px; }
     .mark {
-      width: 32px; height: 32px; border-radius: 9px;
-      background: linear-gradient(145deg, #2f4f7a, #1a3352); color: #fff;
+      width: 32px; height: 32px; border-radius: 8px;
+      background: #18181b; color: #fff;
       display: flex; align-items: center; justify-content: center;
-      font-weight: 600; font-size: 12px;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24);
+      font-weight: 700; font-size: 10.5px;
+      letter-spacing: 0.02em;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
     }
     h1 { margin: 0; font-size: 19px; font-weight: 600; letter-spacing: -0.02em; }
-    .subtitle { margin: 0 0 24px; color: #5d6a7a; font-size: 12.5px; line-height: 1.6; text-align: center; }
-    label { display: block; margin: 16px 0 6px; font-size: 13px; font-weight: 500; color: #333; }
+    .subtitle { margin: 0 0 24px; color: #84848c; font-size: 12.5px; line-height: 1.6; text-align: center; }
+    label { display: block; margin: 16px 0 6px; font-size: 13px; font-weight: 500; color: #52525b; }
     input {
       width: 100%; height: 40px; padding: 0 12px;
-      border: 1px solid #d0d3d9; border-radius: 8px;
-      font-size: 14px; outline: none; transition: border-color .15s;
+      border: 1px solid #dbdad4; border-radius: 8px;
+      background: #ffffff; color: #18181b;
+      font-family: inherit; font-size: 14px; outline: none;
+      transition: border-color .15s, box-shadow .15s;
     }
-    input:focus { outline: none; border-color: #24466f; box-shadow: 0 0 0 3px rgba(36, 70, 111, .14); }
+    input:focus { outline: none; border-color: #4d6bfe; box-shadow: 0 0 0 3px rgba(77, 107, 254, .16); }
     button {
       width: 100%; height: 42px; margin-top: 24px;
-      border: 1px solid #193552; border-radius: 9px;
-      background: linear-gradient(180deg, #127067, #24466f); color: #fff;
-      font-size: 14px; font-weight: 600; cursor: pointer;
-      box-shadow: 0 1px 2px rgba(10, 74, 68, .22);
+      border: 1px solid #4d6bfe; border-radius: 8px;
+      background: #4d6bfe; color: #fff;
+      font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
+      box-shadow: 0 1px 2px rgba(42, 63, 196, .28), inset 0 1px 0 rgba(255, 255, 255, .18);
+      transition: background .15s, border-color .15s;
     }
-    button:hover { background: linear-gradient(180deg, #0f6259, #193552); }
-    button:focus-visible { outline: 2px solid #24466f; outline-offset: 2px; }
+    button:hover { background: #3c59ee; border-color: #3c59ee; }
+    button:active { background: #3149d6; border-color: #3149d6; }
+    button:focus-visible { outline: 2px solid #4d6bfe; outline-offset: 2px; }
     @media (max-width: 480px) {
       .card { padding: 26px 22px; }
     }
     .alert { padding: 10px 12px; border-radius: 8px; font-size: 13px; margin-bottom: 8px; }
-    .alert-error { background: #fef0f0; color: #d93026; border: 1px solid #fbc4c0; }
-    .alert-info { background: #eef5ff; color: #1a5fce; border: 1px solid #c7dcff; }
-    .footer { margin-top: 24px; text-align: center; color: #8f959e; font-size: 12px; }
+    .alert-error { background: #fceceb; color: #c23b33; border: 1px solid #f3c6c2; }
+    .alert-info { background: #eaf2fe; color: #16559f; border: 1px solid #c4daf9; }
+    .footer { margin-top: 24px; text-align: center; color: #84848c; font-size: 12px; }
   </style>
 </head>
 <body>

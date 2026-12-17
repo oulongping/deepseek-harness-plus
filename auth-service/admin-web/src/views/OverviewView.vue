@@ -423,9 +423,14 @@ onMounted(load)
                   class="chart-dot"
                 />
               </svg>
-              <div class="chart-y">
+              <div class="chart-y token-axis" title="Token（左轴）">
                 <span>{{ formatNumber(maxTrendTokens) }}</span>
                 <span>{{ formatNumber(Math.round(maxTrendTokens / 2)) }}</span>
+                <span>0</span>
+              </div>
+              <div class="chart-y request-axis" title="请求数（右轴）">
+                <span>{{ formatNumber(maxTrendRequests) }}</span>
+                <span>{{ formatNumber(Math.round(maxTrendRequests / 2)) }}</span>
                 <span>0</span>
               </div>
               <div class="chart-x">
