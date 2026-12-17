@@ -517,7 +517,7 @@ public class EnterpriseService {
   public UpdateRolloutResponse updateRollout() {
     EnterpriseConfig policy = config();
     UpdateChannel update = updateChannel(policy);
-    List<ClientRow> rows = clients().clients();
+    List<ClientRow> rows = latestClientRows(clients().clients());
     Map<String, long[]> grouped = new TreeMap<>();
     for (ClientRow row : rows) {
       String department = blankTo(row.department(), UNASSIGNED);
@@ -1849,6 +1849,29 @@ public class EnterpriseService {
         complianceIssues.isEmpty(),
         complianceIssues,
         updateStatus(device.getAppVersion(), update));
+  }
+
+  /**
+   * Keeps one current installation per physical device group for rollout statistics.
+   * Historical installation rows with different device ids can share the same account,
+   * device name, and platform; counting them separately would overstate the fleet and
+   * hide the devices that still run an older version.
+   */
+  private static List<ClientRow> latestClientRows(List<ClientRow> rows) {
+    Map<String, ClientRow> latest = new LinkedHashMap<>();
+    for (ClientRow row : rows) {
+      String device = row.deviceName() != null
+          ? row.deviceName()
+          : row.deviceId() != null ? row.deviceId() : "未上报";
+      String key = row.userId() + ":" + device + ":" + blankTo(row.platform(), "");
+      ClientRow current = latest.get(key);
+      if (current == null
+          || (row.lastSeenAt() != null
+              && (current.lastSeenAt() == null || row.lastSeenAt().isAfter(current.lastSeenAt())))) {
+        latest.put(key, row);
+      }
+    }
+    return new ArrayList<>(latest.values());
   }
 
   /** @param policy - normalized policy. @return the release published for the channel its client policy names. */

@@ -48,8 +48,10 @@ const historyChannel = ref('')
 const historyQuery = ref('')
 const historyPage = ref(1)
 const packages = ref<DesktopUpdatePackageRow[]>([])
+const CUSTOM_VERSION = '__custom__'
 const uploadChannel = ref('stable')
 const uploadVersion = ref('')
+const uploadCustomVersion = ref('')
 const uploadTarget = ref('win-x64')
 const uploadFile = ref<File | null>(null)
 const uploading = ref(false)
@@ -59,11 +61,70 @@ const dragActive = ref(false)
 const editingChannel = ref<number | null>(null)
 const channelDraft = ref<EditableUpdate | null>(null)
 const channelIsNew = ref(false)
+const draftFiles = ref<Record<string, File>>({})
+const draftFileInput = ref<HTMLInputElement | null>(null)
+const draftFileTarget = ref<string | null>(null)
+const draftDragTarget = ref<string | null>(null)
 const installerUploadOpen = ref(false)
 const rolloutHighlight = ref(false)
 let rolloutHighlightTimer: number | undefined
 
+const uploadChannelOptions = computed(() => {
+  const channels = new Map<string, string>()
+  for (const row of config.value?.updates ?? []) {
+    const channel = row.channel.trim()
+    if (channel === '') continue
+    const key = channel.toLowerCase()
+    if (!channels.has(key)) channels.set(key, channel)
+  }
+  return [...channels.values()].sort((left, right) => left.localeCompare(right))
+})
+
+function uploadVersionsForChannel(channelName: string): string[] {
+  const channel = channelName.trim().toLowerCase()
+  const versions = new Set<string>()
+  if (channel !== '') {
+    const collect = (rowChannel: string, version: string): void => {
+      if (rowChannel.trim().toLowerCase() !== channel) return
+      const normalized = version.trim()
+      if (normalized !== '') versions.add(normalized)
+    }
+    for (const row of config.value?.updates ?? []) collect(row.channel, row.version)
+    for (const row of history.value) collect(row.channel, row.version)
+    for (const row of packages.value) collect(row.channel, row.version)
+  }
+  return [...versions].sort((left, right) => right.localeCompare(left, undefined, { numeric: true }))
+}
+
+const uploadVersionOptions = computed(() => uploadVersionsForChannel(uploadChannel.value))
+
+const resolvedUploadVersion = computed(() =>
+  uploadVersion.value === CUSTOM_VERSION ? uploadCustomVersion.value.trim() : uploadVersion.value.trim(),
+)
+
+function syncUploadSelection(): void {
+  const channels = uploadChannelOptions.value
+  if (channels.length > 0) {
+    const current = channels.find(
+      (channel) => channel.toLowerCase() === uploadChannel.value.trim().toLowerCase(),
+    )
+    uploadChannel.value = current ?? channels[0]!
+  }
+  if (uploadVersion.value === CUSTOM_VERSION) return
+  const versions = uploadVersionOptions.value
+  if (!versions.includes(uploadVersion.value)) {
+    uploadVersion.value = versions[0] ?? ''
+  }
+}
+
+function onUploadChannelChange(event: Event): void {
+  const channel = (event.target as HTMLSelectElement).value
+  uploadVersion.value = uploadVersionsForChannel(channel)[0] ?? ''
+  uploadCustomVersion.value = ''
+}
+
 function openInstallerUpload(): void {
+  syncUploadSelection()
   installerUploadOpen.value = true
 }
 
@@ -178,8 +239,9 @@ async function uploadPackage(): Promise<void> {
     error.value = '请选择安装包文件'
     return
   }
-  if (uploadVersion.value.trim() === '') {
-    error.value = '请填写版本号'
+  const version = resolvedUploadVersion.value
+  if (version === '') {
+    error.value = uploadVersion.value === CUSTOM_VERSION ? '请填写版本号' : '请选择版本'
     return
   }
   uploading.value = true
@@ -189,10 +251,10 @@ async function uploadPackage(): Promise<void> {
     await uploadDesktopUpdatePackage({
       file: uploadFile.value,
       channel: uploadChannel.value,
-      version: uploadVersion.value.trim(),
+      version,
       target: uploadTarget.value,
     })
-    notice.value = `${uploadChannel.value} ${uploadVersion.value.trim()} 安装包已上传`
+    notice.value = `${uploadChannel.value} ${version} 安装包已上传`
     uploadFile.value = null
     if (fileInput.value) fileInput.value.value = ''
     installerUploadOpen.value = false
@@ -291,11 +353,23 @@ const currentPublishedIndex = computed(() => {
   )
 })
 
+const latestClients = computed(() => {
+  const byDevice = new Map<string, ClientRow>()
+  for (const client of clients.value) {
+    const key = `${client.userId}:${client.deviceName ?? client.deviceId ?? '未上报'}:${client.platform ?? ''}`
+    const current = byDevice.get(key)
+    const seen = client.lastSeenAt == null ? Number.NEGATIVE_INFINITY : Date.parse(client.lastSeenAt)
+    const currentSeen = current?.lastSeenAt == null ? Number.NEGATIVE_INFINITY : Date.parse(current.lastSeenAt)
+    if (current === undefined || seen > currentSeen) byDevice.set(key, client)
+  }
+  return [...byDevice.values()]
+})
+
 const channelCards = computed(() =>
   updates.value.map((row, index) => {
-    const installed = clients.value.filter((client) => client.version === row.version).length
+    const installed = latestClients.value.filter((client) => client.version === row.version).length
     const percent =
-      clients.value.length === 0 ? 0 : Math.round((installed / clients.value.length) * 100)
+      latestClients.value.length === 0 ? 0 : Math.round((installed / latestClients.value.length) * 100)
     return { ...row, index, installed, percent, status: channelStatus(row, index) }
   }),
 )
@@ -313,7 +387,7 @@ function channelStatus(row: EditableUpdate, index: number): { label: string; ton
     : { label: '已发布', tone: 'badge-info' }
 }
 
-const pendingClients = computed(() => clients.value.filter((client) => client.updateStatus === 'PENDING').length)
+const pendingClients = computed(() => latestClients.value.filter((client) => client.updateStatus === 'PENDING').length)
 
 function scrollToRollout(): void {
   const target = document.getElementById('update-rollout')
@@ -353,10 +427,7 @@ async function load(): Promise<void> {
     history.value = releases
     rollout.value = rolloutResponse
     packages.value = packageRows
-    const channels = response.updates.map((row) => row.channel).filter((name) => name.trim() !== '')
-    if (channels.length > 0 && !channels.includes(uploadChannel.value)) {
-      uploadChannel.value = channels[0]!
-    }
+    syncUploadSelection()
   } catch (failure) {
     error.value = failure instanceof Error ? failure.message : String(failure)
   } finally {
@@ -364,10 +435,116 @@ async function load(): Promise<void> {
   }
 }
 
+function draftPackage(target: string): DesktopUpdatePackageRow | undefined {
+  const draft = channelDraft.value
+  if (!draft) return undefined
+  const channel = draft.channel.trim().toLowerCase()
+  const version = draft.version.trim().toLowerCase()
+  if (channel === '' || version === '') return undefined
+  return packages.value.find(
+    (entry) =>
+      entry.target === target &&
+      entry.channel.trim().toLowerCase() === channel &&
+      entry.version.trim().toLowerCase() === version,
+  )
+}
+
+function pickDraftInstaller(target: string): void {
+  if (saving.value || publishing.value !== '') return
+  draftFileTarget.value = target
+  draftFileInput.value?.click()
+}
+
+function acceptDraftFile(target: string, file: File | undefined): void {
+  if (file === undefined) {
+    error.value = '没有读取到文件，请重新选择安装包'
+    return
+  }
+  // Browsers surface a dropped directory as a zero-byte entry.
+  if (file.size === 0) {
+    error.value = '无法读取该文件，请选择安装包文件而不是文件夹'
+    return
+  }
+  draftFiles.value = { ...draftFiles.value, [target]: file }
+  error.value = ''
+}
+
+function onDraftFileChange(event: Event): void {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  const target = draftFileTarget.value
+  input.value = ''
+  draftFileTarget.value = null
+  if (target === null) return
+  acceptDraftFile(target, file)
+}
+
+function onDraftDragEnter(target: string): void {
+  if (saving.value || publishing.value !== '') return
+  draftDragTarget.value = target
+}
+
+function onDraftDragOver(target: string, event: DragEvent): void {
+  if (saving.value || publishing.value !== '') return
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'
+  draftDragTarget.value = target
+}
+
+function onDraftDragLeave(target: string, event: DragEvent): void {
+  const current = event.currentTarget as HTMLElement | null
+  if (current !== null && event.relatedTarget instanceof Node && current.contains(event.relatedTarget)) return
+  if (draftDragTarget.value === target) draftDragTarget.value = null
+}
+
+function onDraftDrop(target: string, event: DragEvent): void {
+  draftDragTarget.value = null
+  if (saving.value || publishing.value !== '') return
+  acceptDraftFile(target, event.dataTransfer?.files?.[0])
+}
+
+function clearDraftInstaller(target: string): void {
+  const next = { ...draftFiles.value }
+  delete next[target]
+  draftFiles.value = next
+}
+
+async function uploadDraftInstallers(): Promise<number> {
+  const draft = channelDraft.value
+  if (!draft) return 0
+  const channel = draft.channel.trim()
+  const version = draft.version.trim()
+  const entries = Object.entries(draftFiles.value)
+  if (entries.length === 0) return 0
+  if (channel === '' || version === '') {
+    throw new Error('请先填写通道名称和版本，再上传安装包')
+  }
+  let uploaded = 0
+  for (const [target, file] of entries) {
+    const row = await uploadDesktopUpdatePackage({ file, channel, version, target })
+    packages.value = [
+      ...packages.value.filter(
+        (entry) =>
+          entry.target !== row.target ||
+          entry.channel.trim().toLowerCase() !== row.channel.trim().toLowerCase() ||
+          entry.version.trim().toLowerCase() !== row.version.trim().toLowerCase(),
+      ),
+      row,
+    ]
+    const next = { ...draftFiles.value }
+    delete next[target]
+    draftFiles.value = next
+    uploaded += 1
+  }
+  return uploaded
+}
+
 function closeChannelDrawer(): void {
   editingChannel.value = null
   channelDraft.value = null
   channelIsNew.value = false
+  draftFiles.value = {}
+  draftFileTarget.value = null
+  draftDragTarget.value = null
 }
 
 function startChannelEdit(index: number): void {
@@ -376,6 +553,7 @@ function startChannelEdit(index: number): void {
   editingChannel.value = index
   channelDraft.value = { ...row, releaseNotesText: row.releaseNotesText }
   channelIsNew.value = false
+  draftFiles.value = {}
 }
 
 function startAddChannel(): void {
@@ -397,6 +575,7 @@ function startAddChannel(): void {
   editingChannel.value = index
   channelDraft.value = { ...row }
   channelIsNew.value = true
+  draftFiles.value = {}
 }
 
 function cancelChannelEdit(): void {
@@ -435,24 +614,66 @@ async function commitChannelEdit(): Promise<void> {
     ) {
       return
     }
-    updates.value[duplicate] = { ...draft }
-    updates.value.splice(index, 1)
-    closeChannelDrawer()
-    await save()
-    return
   }
-  updates.value[index] = { ...draft }
-  await save()
-  if (error.value === '') closeChannelDrawer()
+  saving.value = true
+  error.value = ''
+  notice.value = ''
+  try {
+    const uploaded = await uploadDraftInstallers()
+    const successNotice = uploaded > 0 ? `更新通道已保存，已上传 ${uploaded} 个安装包` : '更新通道已保存'
+    if (duplicate >= 0) {
+      updates.value[duplicate] = { ...draft }
+      updates.value.splice(index, 1)
+      closeChannelDrawer()
+      await save(successNotice)
+      return
+    }
+    updates.value[index] = { ...draft }
+    await save(successNotice)
+    if (error.value === '') closeChannelDrawer()
+  } catch (failure) {
+    error.value = failure instanceof Error ? failure.message : String(failure)
+  } finally {
+    saving.value = false
+  }
 }
 
 async function publishDraft(): Promise<void> {
   const index = editingChannel.value
   const draft = channelDraft.value
   if (index === null || draft === null || updates.value[index] === undefined) return
-  updates.value[index] = { ...draft }
-  closeChannelDrawer()
-  await publish(updates.value[index])
+  const channel = draft.channel.trim()
+  const version = draft.version.trim()
+  if (channel === '' || version === '') return
+  const pending = Object.keys(draftFiles.value).length
+  const hasInstaller = PACKAGE_TARGETS.some(
+    (target) => draftFiles.value[target] !== undefined || draftPackage(target) !== undefined,
+  )
+  if (
+    !(await confirmAction({
+      title: '发布版本',
+      message: `${hasInstaller ? '' : '当前版本还没有任何平台的安装包，'}确认将 ${channel} 发布为版本 ${version}${pending > 0 ? `，并上传 ${pending} 个安装包` : ''}？发布后客户端会按通道获取该版本。`,
+      confirmText: pending > 0 ? '上传并发布' : '发布',
+    }))
+  ) {
+    return
+  }
+  publishing.value = `${channel}:${version}`
+  error.value = ''
+  notice.value = ''
+  try {
+    const uploaded = await uploadDraftInstallers()
+    await publishUpdate(payload(draft))
+    notice.value = uploaded > 0
+      ? `${channel} ${version} 已发布，已上传 ${uploaded} 个安装包`
+      : `${channel} ${version} 已发布`
+    closeChannelDrawer()
+    await load()
+  } catch (failure) {
+    error.value = failure instanceof Error ? failure.message : String(failure)
+  } finally {
+    publishing.value = ''
+  }
 }
 
 async function removeChannel(index: number): Promise<void> {
@@ -637,13 +858,9 @@ onUnmounted(() => {
     <div class="page-head">
       <div>
         <h1 class="page-title">更新推送</h1>
-        <p class="page-sub">发布版本、灰度比例与强制更新截止时间；客户端按“客户端策略”中的通道读取版本，并据设备 ID 判定是否进入灰度。</p>
+        <p class="page-sub">发布版本、上传平台安装包、灰度比例与强制更新截止时间；客户端按“客户端策略”中的通道读取版本，并据设备 ID 判定是否进入灰度。</p>
       </div>
       <div class="page-actions">
-        <button type="button" class="btn" @click="openInstallerUpload">
-          <svg class="i"><use href="#i-upload" /></svg>
-          上传安装包
-        </button>
         <button type="button" class="btn btn-primary" @click="activeTab = 'channels'; startAddChannel()">
           <svg class="i"><use href="#i-plus" /></svg>
           发布新版本
@@ -718,7 +935,7 @@ onUnmounted(() => {
           <div>
             <div class="channel-meta" style="margin-top: 0; margin-bottom: 6px">
               <span v-if="card.publishedAt === null">发布后统计安装进度</span>
-              <span v-else>已安装 {{ card.installed }} / {{ clients.length }} 台</span>
+              <span v-else>已安装 {{ card.installed }} / {{ latestClients.length }} 台</span>
               <span class="num">{{ card.publishedAt === null ? '—' : `${card.percent}%` }}</span>
             </div>
             <div
@@ -842,12 +1059,20 @@ onUnmounted(() => {
       </template>
 
       <template v-if="activeTab === 'installers'">
+      <div class="toolbar">
+        <span class="tiny muted">安装包按通道 / 版本 / 平台关联，发布新版本时也可直接上传。</span>
+        <span class="spacer"></span>
+        <button type="button" class="btn btn-sm" @click="openInstallerUpload">
+          <svg class="i"><use href="#i-upload" /></svg>
+          上传安装包
+        </button>
+      </div>
       <div v-if="packages.length === 0" class="empty">
         <span class="empty-icon">
           <svg viewBox="0 0 24 24"><use href="#i-download" /></svg>
         </span>
         <span class="empty-title">还没有上传安装包</span>
-        <span class="empty-sub">点击右上角“上传安装包”选择通道、版本和平台。</span>
+        <span class="empty-sub">点击上方“上传安装包”，或在“发布新版本”时一并上传。</span>
       </div>
       <div v-else class="table-wrap">
         <table v-table-labels class="packages-table">
@@ -1029,7 +1254,7 @@ onUnmounted(() => {
         <header class="drawer-head">
           <div>
             <div class="drawer-title">上传安装包</div>
-            <div class="drawer-sub">上传后可在通道发布时关联对应平台安装包</div>
+            <div class="drawer-sub">单独上传安装包；也可在“发布新版本”时一并上传</div>
           </div>
           <button
             type="button"
@@ -1043,9 +1268,14 @@ onUnmounted(() => {
           <div class="form-grid">
             <label class="field">
               <span class="field-label">通道</span>
-              <select v-model="uploadChannel" class="select" aria-label="安装包通道">
+              <select
+                v-model="uploadChannel"
+                class="select"
+                aria-label="安装包通道"
+                @change="onUploadChannelChange"
+              >
                 <option
-                  v-for="channel in (config?.updates ?? []).map((row) => row.channel).filter((name) => name.trim() !== '')"
+                  v-for="channel in uploadChannelOptions"
                   :key="channel"
                   :value="channel"
                 >{{ channel }}</option>
@@ -1053,7 +1283,22 @@ onUnmounted(() => {
             </label>
             <label class="field">
               <span class="field-label">版本 <span class="req">*</span></span>
-              <input v-model="uploadVersion" class="input" placeholder="0.2.4" aria-label="安装包版本">
+              <select v-model="uploadVersion" class="select" aria-label="安装包版本">
+                <option value="" disabled>请选择版本</option>
+                <option v-for="version in uploadVersionOptions" :key="version" :value="version">
+                  {{ version }}
+                </option>
+                <option :value="CUSTOM_VERSION">自定义版本…</option>
+              </select>
+            </label>
+            <label v-if="uploadVersion === CUSTOM_VERSION" class="field span-2">
+              <span class="field-label">自定义版本 <span class="req">*</span></span>
+              <input
+                v-model="uploadCustomVersion"
+                class="input mono"
+                placeholder="0.2.4"
+                aria-label="安装包自定义版本"
+              >
             </label>
             <label class="field span-2">
               <span class="field-label">平台</span>
@@ -1126,11 +1371,26 @@ onUnmounted(() => {
             <div class="drawer-title">
               {{ channelIsNew ? '发布新版本' : `编辑通道 · ${channelDraft.channel || '未命名'}` }}
             </div>
-            <div class="drawer-sub">通道版本、灰度范围与更新说明；客户端按通道读取版本</div>
+            <div class="drawer-sub">通道版本、灰度范围、更新说明与平台安装包；客户端按通道读取版本</div>
           </div>
-          <button type="button" class="modal-close" aria-label="关闭" :disabled="saving" @click="cancelChannelEdit">×</button>
+          <button
+            type="button"
+            class="modal-close"
+            aria-label="关闭"
+            :disabled="saving || publishing !== ''"
+            @click="cancelChannelEdit"
+          >×</button>
         </header>
         <div class="drawer-body">
+          <input
+            ref="draftFileInput"
+            class="upload-input"
+            type="file"
+            :accept="PACKAGE_ACCEPT"
+            tabindex="-1"
+            aria-hidden="true"
+            @change="onDraftFileChange"
+          >
           <div class="form-grid">
             <label class="field">
               <span class="field-label">通道名称 <span class="req">*</span></span>
@@ -1178,6 +1438,50 @@ onUnmounted(() => {
                 placeholder="修复长时间会话的内存增长&#10;插件市场支持离线包导入"
               />
             </label>
+            <div class="field span-2">
+              <span class="field-label">平台安装包</span>
+              <div class="release-installers">
+                <div
+                  v-for="target in PACKAGE_TARGETS"
+                  :key="target"
+                  class="release-installer-row"
+                  :class="{ 'is-drag': draftDragTarget === target }"
+                  @dragenter.prevent="onDraftDragEnter(target)"
+                  @dragover.prevent="onDraftDragOver(target, $event)"
+                  @dragleave.prevent="onDraftDragLeave(target, $event)"
+                  @drop.prevent="onDraftDrop(target, $event)"
+                >
+                  <div class="release-installer-info">
+                    <span class="release-installer-platform">{{ targetLabel(target) }}</span>
+                    <span v-if="draftFiles[target]" class="release-installer-state is-pending">
+                      待上传：{{ draftFiles[target]?.name }} · {{ formatBytes(draftFiles[target]?.size ?? 0) }}
+                    </span>
+                    <span v-else-if="draftPackage(target)" class="release-installer-state">
+                      已上传：{{ draftPackage(target)?.filename }} · {{ formatBytes(draftPackage(target)?.size ?? 0) }}
+                    </span>
+                    <span v-else class="release-installer-state">未上传</span>
+                  </div>
+                  <div class="release-installer-actions">
+                    <button
+                      type="button"
+                      class="btn btn-sm"
+                      :disabled="saving || publishing !== ''"
+                      @click="pickDraftInstaller(target)"
+                    >{{ draftFiles[target] || draftPackage(target) ? '替换文件' : '选择文件' }}</button>
+                    <button
+                      v-if="draftFiles[target]"
+                      type="button"
+                      class="btn btn-sm btn-ghost"
+                      :disabled="saving || publishing !== ''"
+                      @click="clearDraftInstaller(target)"
+                    >取消选择</button>
+                  </div>
+                </div>
+              </div>
+              <p class="field-hint">
+                点击选择或把安装包文件拖到对应平台行即可；相同「通道 / 版本 / 平台」的安装包会被覆盖，macOS 自动更新需要 zip 安装包。未选择文件的平台不会改动已有安装包。
+              </p>
+            </div>
           </div>
         </div>
         <footer class="drawer-foot">
@@ -1185,21 +1489,29 @@ onUnmounted(() => {
             v-if="!channelIsNew"
             type="button"
             class="btn btn-danger"
-            :disabled="saving"
+            :disabled="saving || publishing !== ''"
             @click="removeChannel(editingChannel)"
           >删除该版本</button>
           <span class="grow"></span>
-          <button type="button" class="btn" :disabled="saving" @click="cancelChannelEdit">取消</button>
+          <button
+            type="button"
+            class="btn"
+            :disabled="saving || publishing !== ''"
+            @click="cancelChannelEdit"
+          >取消</button>
           <button
             v-if="channelDraft.channel.trim() !== '' && channelDraft.version.trim() !== ''"
             type="button"
             class="btn"
-            :disabled="publishing !== ''"
+            :disabled="saving || publishing !== ''"
             @click="publishDraft"
-          >{{ publishing !== '' ? '发布中…' : '发布' }}</button>
-          <button type="button" class="btn btn-primary" :disabled="saving" @click="commitChannelEdit">
-            {{ saving ? '保存中…' : '保存' }}
-          </button>
+          >{{ publishing !== '' ? '发布中…' : Object.keys(draftFiles).length > 0 ? '上传并发布' : '发布' }}</button>
+          <button
+            type="button"
+            class="btn btn-primary"
+            :disabled="saving || publishing !== ''"
+            @click="commitChannelEdit"
+          >{{ saving ? '保存中…' : Object.keys(draftFiles).length > 0 ? '保存并上传' : '保存' }}</button>
         </footer>
       </aside>
     </template>
@@ -1338,6 +1650,62 @@ onUnmounted(() => {
 
 .packages-table td {
   vertical-align: middle;
+}
+
+.release-installers {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.release-installer-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease;
+}
+
+.release-installer-row.is-drag {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+
+.release-installer-info {
+  display: flex;
+  flex: 1 1 220px;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.release-installer-platform {
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.release-installer-state {
+  color: var(--ink-3);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.release-installer-state.is-pending {
+  color: var(--brand-ink);
+}
+
+.release-installer-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
 }
 
 @media (max-width: 1100px) {

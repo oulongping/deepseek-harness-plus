@@ -1640,6 +1640,23 @@ class EnterpriseIntegrationTest {
         .andExpect(jsonPath("$.checks[3].status").value("WARN"));
   }
 
+  /** Counts one physical device group once in rollout progress despite historical installation rows. */
+  @Test
+  void countsOneRolloutTargetPerDeviceGroup() throws Exception {
+    saveUpdates(updateRow(100, false));
+    heartbeat("device-old", "Studio", "macOS", "0.2.3");
+    heartbeat("device-new", "Studio", "macOS", "0.2.4");
+    mockMvc
+        .perform(get("/api/admin/enterprise/clients").with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.clients.length()").value(2));
+    mockMvc
+        .perform(get("/api/admin/enterprise/updates/rollout").with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.target").value(1))
+        .andExpect(jsonPath("$.upgraded").value(1));
+  }
+
   /** Probes provider endpoints without exposing credentials. */
   @Test
   void probesProviderHealth() throws Exception {
@@ -1984,6 +2001,23 @@ class EnterpriseIntegrationTest {
                 .content(
                     objectMapper.writeValueAsString(
                         Map.of("deviceId", deviceId, "appVersion", appVersion))))
+        .andExpect(status().isOk());
+  }
+
+  private void heartbeat(String deviceId, String deviceName, String platform, String appVersion)
+      throws Exception {
+    mockMvc
+        .perform(
+            post("/api/enterprise/heartbeat")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    objectMapper.writeValueAsString(
+                        Map.of(
+                            "deviceId", deviceId,
+                            "deviceName", deviceName,
+                            "platform", platform,
+                            "appVersion", appVersion))))
         .andExpect(status().isOk());
   }
 
