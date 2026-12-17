@@ -20,6 +20,17 @@ export function updateInstalled(update: EnterpriseUpdate | null, installed: stri
 }
 
 /**
+ * Whether the deployment published an update this installation can install now.
+ * @param update - release published for this installation's channel, when any.
+ * @param installed - running client version, empty when the launcher provides none.
+ * @returns whether the release is eligible, unpaused, and differs from the running version.
+ */
+export function updateAvailable(update: EnterpriseUpdate | null, installed: string): boolean {
+  return update !== null && update.version !== '' && update.eligible && !update.paused
+    && !updateInstalled(update, installed)
+}
+
+/**
  * Compact display of token counts and other large integers.
  * @param value - non-negative count.
  * @returns the locale-formatted count.

@@ -8,7 +8,7 @@ import { bindSnapshotSelector } from '@deepseek-ai/dsh-client-test-runtime'
 import { EnterpriseAccountMenu } from '../src/client/EnterpriseAccountMenu.tsx'
 import type { EnterprisePolicyState } from '../src/client/policy-controller.ts'
 import { en } from '../src/client/locales.ts'
-import type { EnterprisePolicySnapshot } from '../src/types.ts'
+import type { EnterprisePolicySnapshot, EnterpriseUpdate } from '../src/types.ts'
 
 afterEach(() => {
   cleanup()
@@ -46,6 +46,19 @@ const policy: EnterprisePolicySnapshot = {
   updateHistory: [],
 }
 
+const update: EnterpriseUpdate = {
+  channel: 'stable',
+  version: '0.3.1',
+  rolloutPercent: 100,
+  mandatory: false,
+  paused: false,
+  publishedAt: '2026-12-17',
+  deadline: null,
+  notes: '',
+  releaseNotes: [],
+  eligible: true,
+}
+
 /** Rendered launcher props over one ready policy state. */
 function fixture(options: {
   name?: string | undefined
@@ -55,19 +68,26 @@ function fixture(options: {
   wide?: boolean
   shortcut?: boolean
   signOut?: () => Promise<void>
+  update?: EnterpriseUpdate | null
+  installedVersion?: string
+  shellUpdateActive?: boolean
+  openUpdate?: () => void
 } = {}) {
   const name = 'name' in options ? options.name : 'Alice'
   const email = 'email' in options ? options.email : 'alice@example.com'
   const { signedIn = true, status = signedIn ? 'ready' : 'unavailable', wide = true, shortcut = false } = options
   const store = createSnapshotStore<EnterprisePolicyState>({
     status,
-    policy: signedIn ? { ...policy, identity: { ...policy.identity, name, email } } : undefined,
-    compliance: undefined,
+    policy: signedIn ? { ...policy, identity: { ...policy.identity, name, email }, update: options.update ?? null } : undefined,
+    compliance: options.installedVersion === undefined ? undefined : {
+      compliant: true, issues: [], platform: 'macOS', version: options.installedVersion, minVersion: '0.2.3',
+    },
     failed: false,
     refreshing: false,
     pluginStates: [],
     localUsage: undefined,
   })
+  const updateStore = createSnapshotStore(options.shellUpdateActive ?? false)
   const openSettings = vi.fn()
   const signIn = vi.fn(async () => {})
   const signOut = vi.fn(options.signOut ?? (async () => {}))
@@ -78,10 +98,18 @@ function fixture(options: {
     openSettings,
     openOnboarding: vi.fn(),
     usePolicy: bindSnapshotSelector(store),
-    hooks: { policy: store },
+    useShellUpdateActive: bindSnapshotSelector(updateStore),
+    hooks: { policy: store, shellUpdateActive: updateStore },
     signIn,
     signOut,
-    t: (key: string): string => key in en ? en[key as keyof typeof en] : key,
+    ...options.openUpdate === undefined ? {} : { openUpdate: options.openUpdate },
+    t: (key: string, params?: Record<string, unknown>): string => {
+      const text = key in en ? en[key as keyof typeof en] : key
+      return params === undefined ? text : text.replace(/\{(\w+)\}/g, (_, name: string) => {
+        const value = params[name]
+        return typeof value === 'string' ? value : ''
+      })
+    },
   }
   return { props, openSettings, signIn, signOut }
 }
@@ -175,4 +203,30 @@ it('starts sign-in directly from the sidebar and reports a failed attempt', asyn
   expect(screen.getByText(en.signInFailed)).toBeTruthy()
   act(() => { vi.advanceTimersByTime(4000) })
   expect(screen.queryByText(en.signInFailed)).toBeNull()
+})
+
+it('shows a direct update button beside the account when an update is available', () => {
+  const openUpdate = vi.fn()
+  const { props } = fixture({ update, installedVersion: '0.3.0', openUpdate })
+  render(<EnterpriseAccountMenu {...globals} {...props} />)
+  const button = screen.getByRole('button', { name: en.updateButtonDetail.replace('{version}', update.version) })
+  expect(button.textContent).toBe(en.updateButton)
+  fireEvent.click(button)
+  expect(openUpdate).toHaveBeenCalledOnce()
+})
+
+it('hides the direct update button when installed, paused, ineligible, in the rail, or superseded by the shell indicator', () => {
+  const openUpdate = vi.fn()
+  const cases = [
+    fixture({ update, installedVersion: update.version, openUpdate }),
+    fixture({ update: { ...update, paused: true }, installedVersion: '0.3.0', openUpdate }),
+    fixture({ update: { ...update, eligible: false }, installedVersion: '0.3.0', openUpdate }),
+    fixture({ update, installedVersion: '0.3.0', openUpdate, wide: false }),
+    fixture({ update, installedVersion: '0.3.0', openUpdate, shellUpdateActive: true }),
+  ]
+  for (const { props } of cases) {
+    const view = render(<EnterpriseAccountMenu {...globals} {...props} />)
+    expect(screen.queryByRole('button', { name: en.updateButtonDetail.replace('{version}', update.version) })).toBeNull()
+    view.unmount()
+  }
 })

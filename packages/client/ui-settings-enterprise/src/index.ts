@@ -58,8 +58,8 @@ export const Config: Schema<Config> = Schema.object({
 
 /** Stable plugin name. */
 export const name = 'enterprise-policy'
-/** Services owning the private sign-in sessions and the Host web listener. */
-export const inject = ['enterpriseSessions', 'webServer']
+/** Services owning the private sign-in sessions, the Host web listener, and the installation record store. */
+export const inject = ['enterpriseSessions', 'webServer', 'credentials']
 
 /** Browser route serving the latest policy snapshot. */
 const POLICY_PATH = '/api/enterprise/policy'

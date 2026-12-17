@@ -15,6 +15,7 @@ import type {} from '@deepseek-ai/dsh-api-remotes/client'
 // Type-only: the Plugins page tab contract.
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type { Context } from '@deepseek-ai/cordis'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { ModelSignInService } from '@deepseek-ai/dsh-client-ui-conversation/client'
 // Type-only: the Model catalog service this bundle provides to the Models page.
 import type { DeploymentModelsService } from '@deepseek-ai/dsh-client-ui-settings-models/client'
@@ -56,6 +57,7 @@ export const inject = ['slots', 'locale', 'remote']
 
 /** Optional Desktop bridge for private-deployment authentication. */
 interface DesktopPrivateAuthCarrier {
+  readonly protocolVersion?: number
   readonly privateAuth?: {
     signIn(): Promise<boolean>
     signOut(): Promise<boolean>
@@ -64,6 +66,17 @@ interface DesktopPrivateAuthCarrier {
     /** Observe a completed deployment sign-out; absent on an older shell. */
     onSignedOut?(this: void, listener: () => void): () => void
   }
+  readonly updates?: {
+    status(): Promise<DesktopShellUpdateState>
+    open(): Promise<void>
+    subscribe(listener: (state: DesktopShellUpdateState) => void): () => void
+  }
+}
+
+/** Update presentation fields the sidebar uses to yield to the shell's own indicator. */
+interface DesktopShellUpdateState {
+  readonly phase: string
+  readonly configurationError?: unknown
 }
 
 /** Browser re-read interval of the Host policy cache for the sidebar summary. */
@@ -75,8 +88,33 @@ const POLICY_REFRESH_INTERVAL_MS = 60_000
  */
 export function apply(ctx: Context): void {
   const t = ctx.locale.bind(NS)
-  const desktopAuth = (globalThis as typeof globalThis & { dshDesktop?: DesktopPrivateAuthCarrier })
-    .dshDesktop?.privateAuth
+  const desktopCarrier = (globalThis as typeof globalThis & { dshDesktop?: DesktopPrivateAuthCarrier })
+    .dshDesktop
+  const desktopAuth = desktopCarrier?.privateAuth
+  const desktopUpdates = desktopCarrier?.protocolVersion === 1 ? desktopCarrier.updates : undefined
+  const shellUpdateActive = createSnapshotStore(false)
+  if (desktopUpdates !== undefined) {
+    ctx.effect(() => {
+      let live = true
+      let received = false
+      const setActive = (state: DesktopShellUpdateState): void => {
+        if (live) shellUpdateActive.set(state.phase !== 'idle' || state.configurationError !== undefined)
+      }
+      const unsubscribe = desktopUpdates.subscribe((state) => {
+        received = true
+        setActive(state)
+      })
+      void desktopUpdates.status().then((state) => {
+        if (!received) setActive(state)
+      }, () => {
+        if (!received && live) shellUpdateActive.set(true)
+      })
+      return () => {
+        live = false
+        unsubscribe()
+      }
+    }, 'ui-settings-enterprise: desktop update state')
+  }
   ctx.effect(() => ctx.locale.register(NS, { en, zh, ja, es, fr, de, ru, pt }), 'ui-settings-enterprise: dictionaries')
   const controller = new EnterprisePolicyController({
     base: () => document.baseURI,
@@ -248,10 +286,16 @@ export function apply(ctx: Context): void {
     signIn,
     signOut,
   })
+  const openUpdate = desktopUpdates === undefined ? undefined : (): void => { void desktopUpdates.open() }
   ctx.slots.inject('settings.launcher', () => ctx.slots.register({
     name: 'settings.launcher',
     locale: NS,
-    inject: (): EnterpriseAccountMenuInjected => ({ hooks: { policy: controller.state }, signIn, signOut }),
+    inject: (): EnterpriseAccountMenuInjected => ({
+      hooks: { policy: controller.state, shellUpdateActive },
+      signIn,
+      signOut,
+      ...(openUpdate === undefined ? {} : { openUpdate }),
+    }),
   }, EnterpriseAccountMenu))
   const compliance: ComplianceBannerInjected = { hooks: { policy: controller.state } }
   const ensurePolicy = async (): Promise<void> => {

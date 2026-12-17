@@ -14,7 +14,8 @@ import type {
   EnterpriseUsageDay,
 } from '../types.ts'
 import {
-  formatCompliance, formatCount, formatCost, formatPlatforms, formatQuotaAlert, formatTimestamp, updateInstalled,
+  formatCompliance, formatCount, formatCost, formatPlatforms, formatQuotaAlert, formatTimestamp, updateAvailable,
+  updateInstalled,
   usagePercent,
 } from './presentation.ts'
 import type { EnterpriseLocaleKey } from './locales.ts'
@@ -341,7 +342,7 @@ function UpdateView({ t, state, policy }: ViewProps) {
                 </ul>
               </div>
             )}
-            {openDesktopUpdate !== undefined && update.eligible && !update.paused && !installedPublished && (
+            {openDesktopUpdate !== undefined && updateAvailable(update, installed) && (
               <div className={css.actions}>
                 <Button size="sm" onClick={updateNow}>{t('updateNow')}</Button>
               </div>
