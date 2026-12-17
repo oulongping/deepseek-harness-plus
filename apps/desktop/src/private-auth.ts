@@ -166,3 +166,26 @@ export async function validatePrivateAuthSession(
     return false
   }
 }
+
+/**
+ * Retry the current-user check while a restored Host session becomes visible after launch.
+ * @param origin - Host origin whose `/auth/me` route answers the question.
+ * @param cookie - Cookie header built from the Electron cookie jar.
+ * @param send - HTTP client for the Host request.
+ * @param attempts - maximum checks before giving up.
+ * @param delayMs - wait between failed checks.
+ * @returns true once the Host accepts the cookie within the attempts.
+ */
+export async function waitForPrivateAuthSession(
+  origin: string,
+  cookie: string,
+  send: (input: string, init: RequestInit) => Promise<Response> = fetch,
+  attempts = 5,
+  delayMs = 200,
+): Promise<boolean> {
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    if (await validatePrivateAuthSession(origin, cookie, send)) return true
+    if (attempt + 1 < attempts) await new Promise(resolve => setTimeout(resolve, delayMs))
+  }
+  return false
+}

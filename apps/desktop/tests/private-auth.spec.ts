@@ -8,6 +8,7 @@ import {
   privateAuthCookieHeader,
   readDesktopPrivateAuth,
   validatePrivateAuthSession,
+  waitForPrivateAuthSession,
 } from '../src/private-auth.ts'
 
 const created: string[] = []
@@ -166,5 +167,27 @@ describe('validatePrivateAuthSession', () => {
       async () => new Response('{"error":"unauthenticated"}', { status: 401 }))).resolves.toBe(false)
     await expect(validatePrivateAuthSession('http://localhost:3090', 'stale=value',
       async () => { throw new Error('connect ECONNREFUSED') })).resolves.toBe(false)
+  })
+})
+
+describe('waitForPrivateAuthSession', () => {
+  it('accepts a restored Host session once the current-user route answers', async () => {
+    let calls = 0
+    const send = vi.fn(async () => {
+      calls += 1
+      return calls === 1
+        ? new Response(null, { status: 401 })
+        : new Response('{"sub":"alice"}', { status: 200 })
+    })
+    await expect(waitForPrivateAuthSession('http://localhost:3090', 'dsh_desktop_session=session', send, 3, 1))
+      .resolves.toBe(true)
+    expect(send).toHaveBeenCalledTimes(2)
+  })
+
+  it('gives up after the configured attempts', async () => {
+    const send = vi.fn(async () => new Response(null, { status: 401 }))
+    await expect(waitForPrivateAuthSession('http://localhost:3090', 'stale=value', send, 3, 1))
+      .resolves.toBe(false)
+    expect(send).toHaveBeenCalledTimes(3)
   })
 })

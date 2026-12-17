@@ -94,7 +94,7 @@ None; no model request content changes.
 - **Installation needs the Plugins page.** The enterprise market registers into `plugins.tab` and calls the page's dialogs; a profile without `ui-plugin-manager` shows the Settings section only, and its plugin rows stay informational.
 - **Uploaded packages use MinIO or the auth database.** A deployment that configures MinIO keeps packages there; otherwise their base64 bytes stay in the auth database. The hosted artifact URL uses the deployment issuer, so clients must reach that host; one package is capped at 20 MB.
 - **Submissions cover installed third-party bundles.** Shipped DSH bundles and installed packages whose directory cannot be resolved are refused.
-- **Signed-in session required.** Without a live `enterprise-auth` session the Host route answers `503`, and the page's unavailable state offers **Sign in** as well as a retry.
+- **Signed-in session required.** Without a live `enterprise-auth` session the Host route refuses the read, and the page's unavailable state offers **Sign in** as well as a retry. An unavailable first read retries a few times with backoff and again on window focus, so a Desktop session restored after launch appears without another click.
 - **In-memory policy.** The Host restarts with an empty cache and re-reads after the next sign-in or poll.
 - **Optional market integration.** The private index appears in Discover only while a profile mounts `plugin-market` and its Settings document is writable.
 - **Removal needs the index dialog.** A policy that stops publishing an index does not remove one an earlier Host process added; remove it under Manage index sources.

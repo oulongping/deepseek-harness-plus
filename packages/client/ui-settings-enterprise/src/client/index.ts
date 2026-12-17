@@ -81,6 +81,12 @@ interface DesktopShellUpdateState {
 
 /** Browser re-read interval of the Host policy cache for the sidebar summary. */
 const POLICY_REFRESH_INTERVAL_MS = 60_000
+/** First delay before retrying a policy read that settled unavailable. */
+const POLICY_RETRY_INITIAL_MS = 1_000
+/** Upper bound of one policy retry delay. */
+const POLICY_RETRY_MAX_MS = 16_000
+/** Maximum automatic policy retries after an unavailable read. */
+const POLICY_RETRY_LIMIT = 5
 
 /**
  * Mount the enterprise settings page and its navigation icon.
@@ -120,23 +126,71 @@ export function apply(ctx: Context): void {
     base: () => document.baseURI,
     fetch: (input, init) => fetch(input, init),
   })
-  ctx.effect(() => () => { controller.dispose() }, 'ui-settings-enterprise: policy reads')
+  let policyRetryTimer: number | undefined
+  let policyRetryAttempt = 0
+  let policyDisposed = false
+  const clearPolicyRetry = (): void => {
+    if (policyRetryTimer === undefined) return
+    window.clearTimeout(policyRetryTimer)
+    policyRetryTimer = undefined
+  }
+  function settlePolicyLoad(): void {
+    const state = controller.state.getSnapshot()
+    if (state.policy !== undefined) {
+      policyRetryAttempt = 0
+      clearPolicyRetry()
+      return
+    }
+    if (state.status !== 'unavailable' || state.refreshing || policyRetryTimer !== undefined) return
+    if (policyRetryAttempt >= POLICY_RETRY_LIMIT) return
+    const delay = Math.min(POLICY_RETRY_INITIAL_MS * 2 ** policyRetryAttempt, POLICY_RETRY_MAX_MS)
+    policyRetryAttempt += 1
+    policyRetryTimer = window.setTimeout(() => {
+      policyRetryTimer = undefined
+      if (policyDisposed) return
+      const next = controller.state.getSnapshot()
+      if (next.policy !== undefined || next.status !== 'unavailable' || next.refreshing) return
+      void loadPolicy(false, false).catch(() => undefined)
+    }, delay)
+  }
+  async function loadPolicy(refresh: boolean, resetRetry: boolean = refresh): Promise<void> {
+    if (resetRetry) {
+      policyRetryAttempt = 0
+      clearPolicyRetry()
+    }
+    try {
+      await controller.load(refresh)
+    } finally {
+      if (!policyDisposed) settlePolicyLoad()
+    }
+  }
+  ctx.effect(() => () => {
+    policyDisposed = true
+    clearPolicyRetry()
+    controller.dispose()
+  }, 'ui-settings-enterprise: policy reads')
   // The Host refreshes deployment policy on its own timer; re-read its cache so the
   // sidebar summary reflects newly published versions without opening Settings.
   ctx.effect(() => {
-    const refresh = (): void => {
+    const refresh = (retryUnavailable: boolean): void => {
       if (document.visibilityState === 'hidden') return
       const state = controller.state.getSnapshot()
-      if (state.policy === undefined || state.refreshing) return
-      void controller.load(false).catch(() => undefined)
+      if (state.refreshing) return
+      if (state.policy === undefined) {
+        if (!retryUnavailable || state.status !== 'unavailable') return
+        void loadPolicy(false, true).catch(() => undefined)
+        return
+      }
+      void loadPolicy(false, false).catch(() => undefined)
     }
-    const timer = window.setInterval(refresh, POLICY_REFRESH_INTERVAL_MS)
-    window.addEventListener('focus', refresh)
-    document.addEventListener('visibilitychange', refresh)
+    const onFocus = (): void => { refresh(true) }
+    const timer = window.setInterval(() => { refresh(false) }, POLICY_REFRESH_INTERVAL_MS)
+    window.addEventListener('focus', onFocus)
+    document.addEventListener('visibilitychange', onFocus)
     return () => {
       window.clearInterval(timer)
-      window.removeEventListener('focus', refresh)
-      document.removeEventListener('visibilitychange', refresh)
+      window.removeEventListener('focus', onFocus)
+      document.removeEventListener('visibilitychange', onFocus)
     }
   }, 'ui-settings-enterprise: policy refresh timer')
   // The Models page lists the published catalog and refuses local additions
@@ -144,7 +198,7 @@ export function apply(ctx: Context): void {
   const deployment: DeploymentModelsService = {
     policy: controller.state,
     ensure: async () => {
-      if (controller.state.getSnapshot().policy === undefined) await controller.load(false)
+      if (controller.state.getSnapshot().policy === undefined) await loadPolicy(false)
     },
   }
   ctx.provide('deploymentModels', deployment)
@@ -174,7 +228,7 @@ export function apply(ctx: Context): void {
         return false
       }
       if (!await settled) return false
-      await controller.load(true).catch(() => undefined)
+      await loadPolicy(true).catch(() => undefined)
       return true
     },
   }
@@ -182,13 +236,15 @@ export function apply(ctx: Context): void {
   const onSignInSettled = desktopAuth?.onSettled
   if (onSignInSettled !== undefined) {
     ctx.effect(() => onSignInSettled((signedIn) => {
-      if (signedIn) void controller.load(true).catch(() => undefined)
+      if (signedIn) void loadPolicy(true).catch(() => undefined)
     }), 'ui-settings-enterprise: policy refresh after sign-in')
   }
   const onSignedOut = desktopAuth?.onSignedOut
   if (onSignedOut !== undefined) {
     ctx.effect(() => onSignedOut(() => {
       // The workspace stays; only the deployment identity goes away.
+      policyRetryAttempt = 0
+      clearPolicyRetry()
       controller.reset()
       void controller.load(false).catch(() => undefined)
     }), 'ui-settings-enterprise: signed-out state')
@@ -211,11 +267,11 @@ export function apply(ctx: Context): void {
   }, 'ui-settings-enterprise: market invalidations')
   const ensureMarket = async (): Promise<void> => {
     const state = controller.state.getSnapshot()
-    if (state.policy === undefined && !state.refreshing) await controller.load(false)
+    if (state.policy === undefined && !state.refreshing) await loadPolicy(false)
     market.ensure()
   }
   const refreshMarket = async (): Promise<void> => {
-    await controller.load(true)
+    await loadPolicy(true)
     await market.refresh()
   }
   ctx.slots.inject('plugins.tab', () => ctx.slots.register({
@@ -282,7 +338,7 @@ export function apply(ctx: Context): void {
   const operations = (view: EnterpriseSettingsView): EnterpriseSectionInjected => ({
     hooks: { policy: controller.state },
     view,
-    reload: refresh => controller.load(refresh),
+    reload: refresh => loadPolicy(refresh, true),
     signIn,
     signOut,
   })
@@ -300,7 +356,7 @@ export function apply(ctx: Context): void {
   const compliance: ComplianceBannerInjected = { hooks: { policy: controller.state } }
   const ensurePolicy = async (): Promise<void> => {
     const state = controller.state.getSnapshot()
-    if (state.policy === undefined && !state.refreshing) await controller.load(false)
+    if (state.policy === undefined && !state.refreshing) await loadPolicy(false, true)
   }
   ctx.slots.inject('settings.notice', () => ctx.slots.register({
     name: 'settings.notice',

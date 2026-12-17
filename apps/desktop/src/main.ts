@@ -37,7 +37,8 @@ import { installDesktopFileDrag } from './file-drag.ts'
 import { installDesktopDirectoryPicker } from './directory-picker.ts'
 import { installMicrophonePermissions } from './microphone-permissions.ts'
 import {
-  readDesktopPrivateAuth, privateAuthCookieHeader, validatePrivateAuthSession, desktopPrivateAuthBundlePatch,
+  readDesktopPrivateAuth, privateAuthCookieHeader, validatePrivateAuthSession, waitForPrivateAuthSession,
+  desktopPrivateAuthBundlePatch,
 } from './private-auth.ts'
 import { DesktopBackendController } from './backend-controller.ts'
 import { DESKTOP_IPC, SCHEME, assertDesktopSender, type DesktopUpdateState } from './ipc.ts'
@@ -603,7 +604,10 @@ async function main(): Promise<void> {
           // enterprise session replaces it so Host actions run for the signed-in identity.
           const cookies = await session.defaultSession.cookies.get({ url: privateAuth.origin })
           const enterpriseCookie = privateAuthCookieHeader(cookies)
-          hostCookie = enterpriseCookie !== undefined && await validatePrivateAuthSession(privateAuth.origin, enterpriseCookie)
+          // A restored Host session may answer shortly after readiness; keep the deployment
+          // cookie so the first workspace document opens signed in without another click.
+          hostCookie = enterpriseCookie !== undefined
+            && await waitForPrivateAuthSession(privateAuth.origin, enterpriseCookie)
             ? enterpriseCookie
             : ready.authenticationCookie
           desktopCookie = ready.authenticationCookie

@@ -332,6 +332,68 @@ it('re-reads the policy cache on a timer so the sidebar update notice stays curr
   }
 })
 
+it('retries an unavailable policy read so a restored session appears without another click', async () => {
+  vi.useFakeTimers()
+  const ctx = new Context()
+  try {
+    await ctx.plugin(SlotRegistry).await()
+    ctx.provide('locale', new LocaleRuntime(ctx))
+    new TestRemote(ctx, { pluginManager: { listBundles: vi.fn(async () => ({ ok: true as const, value: [] })) } })
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(Response.json(READY_POLICY))
+    vi.stubGlobal('fetch', fetchMock)
+    const slots = ctx.get('slots') as SlotRegistry
+    slots.register({ name: 'root', children: { 'settings.launcher': { kind: 'single', scope: 'root' } } } as never, () => null)
+    const fiber = ctx.plugin({ inject, apply })
+    await fiber.await()
+    const deployment = ctx.get('deploymentModels')!
+    const gate = ctx.get('modelSignIn') as ModelSignInService
+    await deployment.ensure()
+    expect(gate.required()).toBe(true)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(gate.required()).toBe(false)
+    expect(deployment.policy.getSnapshot().policy).toBeDefined()
+    await fiber.dispose()
+  } finally {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+    await ctx.fiber.dispose()
+  }
+})
+
+it('stops unavailable policy retries after the bounded attempts and on disposal', async () => {
+  vi.useFakeTimers()
+  const ctx = new Context()
+  try {
+    await ctx.plugin(SlotRegistry).await()
+    ctx.provide('locale', new LocaleRuntime(ctx))
+    new TestRemote(ctx, { pluginManager: { listBundles: vi.fn(async () => ({ ok: true as const, value: [] })) } })
+    const fetchMock = vi.fn(async () => new Response(null, { status: 503 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const slots = ctx.get('slots') as SlotRegistry
+    slots.register({ name: 'root', children: { 'settings.launcher': { kind: 'single', scope: 'root' } } } as never, () => null)
+    const fiber = ctx.plugin({ inject, apply })
+    await fiber.await()
+    const deployment = ctx.get('deploymentModels')!
+    await deployment.ensure()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(31_000)
+    expect(fetchMock).toHaveBeenCalledTimes(6)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(fetchMock).toHaveBeenCalledTimes(6)
+    await fiber.dispose()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(fetchMock).toHaveBeenCalledTimes(6)
+  } finally {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+    await ctx.fiber.dispose()
+  }
+})
+
 it('sends a signed-out browser composer to the deployment login route', async () => {
   const ctx = new Context()
   try {
