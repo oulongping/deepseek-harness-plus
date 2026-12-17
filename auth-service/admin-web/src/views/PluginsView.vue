@@ -110,26 +110,72 @@ function relativeTime(value: string): string {
   return new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short' }).format(new Date(time))
 }
 
+type PluginGroupStatus = PluginEntry['status']
+
+interface PluginGroup {
+  name: string
+  versions: PluginEntry[]
+  status: PluginGroupStatus
+  primary: PluginEntry
+}
+
+/** @param versions - one package's entries, newest first. @returns the status that best represents the package. */
+function groupStatus(versions: PluginEntry[]): PluginGroupStatus {
+  if (versions.some((entry) => entry.status === 'REVIEW')) return 'REVIEW'
+  if (versions.some((entry) => entry.status === 'APPROVED')) return 'APPROVED'
+  if (versions.some((entry) => entry.status === 'REJECTED')) return 'REJECTED'
+  return 'DISABLED'
+}
+
+const pluginGroups = computed<PluginGroup[]>(() => {
+  const byName = new Map<string, PluginEntry[]>()
+  for (const entry of plugins.value) {
+    const versions = byName.get(entry.name)
+    if (versions) versions.push(entry)
+    else byName.set(entry.name, [entry])
+  }
+  return [...byName.entries()].map(([name, versions]) => {
+    const status = groupStatus(versions)
+    return {
+      name,
+      versions,
+      status,
+      primary: versions.find((entry) => entry.status === status) ?? versions[0]!,
+    }
+  })
+})
+
 const counts = computed(() => ({
-  ALL: plugins.value.length,
-  APPROVED: plugins.value.filter((entry) => entry.status === 'APPROVED').length,
-  REVIEW: plugins.value.filter((entry) => entry.status === 'REVIEW').length,
-  REJECTED: plugins.value.filter((entry) => entry.status === 'REJECTED').length,
-  DISABLED: plugins.value.filter((entry) => entry.status === 'DISABLED').length,
+  ALL: pluginGroups.value.length,
+  APPROVED: pluginGroups.value.filter((group) => group.status === 'APPROVED').length,
+  REVIEW: pluginGroups.value.filter((group) => group.status === 'REVIEW').length,
+  REJECTED: pluginGroups.value.filter((group) => group.status === 'REJECTED').length,
+  DISABLED: pluginGroups.value.filter((group) => group.status === 'DISABLED').length,
 }))
 
-const filteredPlugins = computed(() => {
+const filteredGroups = computed(() => {
   const base =
     tab.value === 'ALL'
-      ? plugins.value
-      : plugins.value.filter((entry) => entry.status === tab.value)
+      ? pluginGroups.value
+      : pluginGroups.value.filter((group) => group.status === tab.value)
   const needle = query.value.trim().toLowerCase()
   if (needle === '') return base
-  return base.filter((entry) =>
-    [entry.name, entry.title, entry.description, entry.tags]
-      .filter((value): value is string => value !== null)
-      .some((value) => value.toLowerCase().includes(needle)),
+  return base.filter((group) =>
+    group.versions.some((entry) =>
+      [entry.name, entry.title, entry.description, entry.tags]
+        .filter((value): value is string => value !== null)
+        .some((value) => value.toLowerCase().includes(needle)),
+    ),
   )
+})
+
+const filteredRows = computed(() =>
+  filteredGroups.value.map((group) => ({ group, entry: group.primary })),
+)
+
+const editingVersions = computed<PluginEntry[]>(() => {
+  const current = editingEntry.value
+  return current === null ? [] : plugins.value.filter((entry) => entry.name === current.name)
 })
 
 const tabs: Array<{ id: PluginTab; label: string }> = [
@@ -431,7 +477,7 @@ onMounted(load)
                 <div class="loading-row"><span class="spinner" aria-hidden="true"></span>加载中…</div>
               </td>
             </tr>
-            <tr v-else-if="filteredPlugins.length === 0">
+            <tr v-else-if="filteredRows.length === 0">
               <td colspan="9">
                 <div class="empty">
                   <span class="empty-icon">
@@ -442,72 +488,77 @@ onMounted(load)
                 </div>
               </td>
             </tr>
-            <tr v-for="entry in filteredPlugins" :key="entry.id">
+            <tr v-for="row in filteredRows" :key="row.group.name">
               <td class="cell-main">
                 <div class="cell-stack">
-                  <span class="cell-title">{{ entry.title || entry.name }}</span>
-                  <span class="cell-sub mono truncate" :title="entry.name">{{ entry.name }}</span>
-                  <span v-if="entry.submittedBy" class="cell-sub submitted-line">
-                    客户端提交 · {{ entry.submittedBy }} · {{ relativeTime(entry.submittedAt ?? entry.createdAt) }}
+                  <span class="cell-title">{{ row.entry.title || row.entry.name }}</span>
+                  <span class="cell-sub mono truncate" :title="row.entry.name">{{ row.entry.name }}</span>
+                  <span v-if="row.entry.submittedBy" class="cell-sub submitted-line">
+                    客户端提交 · {{ row.entry.submittedBy }} · {{ relativeTime(row.entry.submittedAt ?? row.entry.createdAt) }}
                   </span>
                 </div>
               </td>
-              <td class="cell-mono nowrap">{{ entry.version }}</td>
+              <td class="cell-mono nowrap">
+                {{ row.entry.version }}
+                <span v-if="row.group.versions.length > 1" class="cell-sub version-count">
+                  共 {{ row.group.versions.length }} 个版本
+                </span>
+              </td>
               <td>
-                <span class="badge" :class="statusClass(entry.status)">{{ statusLabel(entry.status) }}</span>
+                <span class="badge" :class="statusClass(row.entry.status)">{{ statusLabel(row.entry.status) }}</span>
               </td>
               <td>
                 <span
                   class="badge"
-                  :class="entry.distribution === 'REQUIRED' ? 'badge-warn' : 'badge-outline'"
+                  :class="row.entry.distribution === 'REQUIRED' ? 'badge-warn' : 'badge-outline'"
                 >
-                  {{ distributionLabel(entry.distribution) }}
+                  {{ distributionLabel(row.entry.distribution) }}
                 </span>
               </td>
-              <td class="cell-muted">{{ entry.visibility === 'ALL' ? '全部组织' : entry.visibility }}</td>
-              <td class="cell-muted">{{ entry.tags || '—' }}</td>
-              <td class="num">{{ entry.installs }}</td>
-              <td class="cell-muted nowrap">{{ formatDate(entry.updatedAt) }}</td>
+              <td class="cell-muted">{{ row.entry.visibility === 'ALL' ? '全部组织' : row.entry.visibility }}</td>
+              <td class="cell-muted">{{ row.entry.tags || '—' }}</td>
+              <td class="num">{{ row.entry.installs }}</td>
+              <td class="cell-muted nowrap">{{ formatDate(row.entry.updatedAt) }}</td>
               <td>
                 <div class="table-actions">
-                  <template v-if="entry.status === 'REVIEW'">
+                  <template v-if="row.entry.status === 'REVIEW'">
                     <button
                       type="button"
                       class="btn btn-sm btn-primary"
-                      @click="setStatus(entry, 'APPROVED')"
+                      @click="setStatus(row.entry, 'APPROVED')"
                     >通过</button>
                     <button
                       type="button"
                       class="btn btn-sm btn-danger"
-                      @click="setStatus(entry, 'REJECTED')"
+                      @click="setStatus(row.entry, 'REJECTED')"
                     >不通过</button>
                   </template>
                   <button
-                    v-else-if="entry.status === 'DISABLED'"
+                    v-else-if="row.entry.status === 'DISABLED'"
                     type="button"
                     class="btn btn-sm"
-                    @click="setStatus(entry, 'APPROVED')"
+                    @click="setStatus(row.entry, 'APPROVED')"
                   >恢复</button>
                   <button
-                    v-else-if="entry.status === 'REJECTED'"
+                    v-else-if="row.entry.status === 'REJECTED'"
                     type="button"
                     class="btn btn-sm"
-                    @click="setStatus(entry, 'APPROVED')"
+                    @click="setStatus(row.entry, 'APPROVED')"
                   >通过</button>
                   <button
                     v-else
                     type="button"
                     class="btn btn-sm"
-                    @click="setStatus(entry, 'DISABLED')"
+                    @click="setStatus(row.entry, 'DISABLED')"
                   >停用</button>
                   <button
-                    v-if="entry.artifactSize !== null"
+                    v-if="row.entry.artifactSize !== null"
                     type="button"
                     class="btn btn-sm"
-                    @click="downloadArtifact(entry)"
+                    @click="downloadArtifact(row.entry)"
                   >下载包</button>
-                  <button type="button" class="btn btn-sm" @click="startEdit(entry)">编辑</button>
-                  <button type="button" class="btn btn-sm btn-danger" @click="remove(entry)">删除</button>
+                  <button type="button" class="btn btn-sm" @click="startEdit(row.entry)">编辑</button>
+                  <button type="button" class="btn btn-sm btn-danger" @click="remove(row.entry)">删除</button>
                 </div>
               </td>
             </tr>
@@ -519,7 +570,7 @@ onMounted(load)
         <div v-if="loading && plugins.length === 0" class="loading-row">
           <span class="spinner" aria-hidden="true"></span>加载中…
         </div>
-        <div v-else-if="filteredPlugins.length === 0" class="empty">
+        <div v-else-if="filteredRows.length === 0" class="empty">
           <span class="empty-icon">
             <svg viewBox="0 0 24 24"><use href="#i-box" /></svg>
           </span>
@@ -528,56 +579,59 @@ onMounted(load)
         </div>
         <ul v-else class="plugin-grid">
           <li
-            v-for="entry in filteredPlugins"
-            :key="entry.id"
+            v-for="row in filteredRows"
+            :key="row.group.name"
             class="card plugin-card row-click"
-            :class="{ 'is-review': entry.status === 'REVIEW' }"
-            @click="startEdit(entry)"
+            :class="{ 'is-review': row.entry.status === 'REVIEW' }"
+            @click="startEdit(row.entry)"
           >
             <div class="card-body plugin-card-body">
               <div class="row-top">
-                <span class="plugin-icon" :class="`tone-${iconTone(entry)}`" aria-hidden="true">
-                  <img v-if="iconUrl(entry)" :src="iconUrl(entry)" alt="" @error="failIcon(entry)" />
-                  <template v-else>{{ iconText(entry) }}</template>
+                <span class="plugin-icon" :class="`tone-${iconTone(row.entry)}`" aria-hidden="true">
+                  <img v-if="iconUrl(row.entry)" :src="iconUrl(row.entry)" alt="" @error="failIcon(row.entry)" />
+                  <template v-else>{{ iconText(row.entry) }}</template>
                 </span>
                 <div class="grow">
-                  <div class="cell-title">{{ entry.title || entry.name }}</div>
-                  <div class="cell-sub mono truncate" :title="entry.name">{{ entry.name }}</div>
+                  <div class="cell-title">{{ row.entry.title || row.entry.name }}</div>
+                  <div class="cell-sub mono truncate" :title="row.entry.name">{{ row.entry.name }}</div>
                 </div>
-                <span class="badge" :class="statusClass(entry.status)">{{ statusLabel(entry.status) }}</span>
+                <span class="badge" :class="statusClass(row.entry.status)">{{ statusLabel(row.entry.status) }}</span>
               </div>
-              <p class="plugin-card-desc">{{ entry.description || '暂无说明' }}</p>
+              <p class="plugin-card-desc">{{ row.entry.description || '暂无说明' }}</p>
               <div class="row-wrap" style="gap: 5px">
-                <span class="tag">v{{ entry.version }}</span>
-                <span class="tag" :class="entry.distribution === 'REQUIRED' ? 'amber' : 'blue'">
-                  {{ distributionLabel(entry.distribution) }}
+                <span class="tag">v{{ row.entry.version }}</span>
+                <span v-if="row.group.versions.length > 1" class="tag">
+                  共 {{ row.group.versions.length }} 个版本
                 </span>
-                <span class="tag">{{ entry.visibility === 'ALL' ? '全部组织' : entry.visibility }}</span>
-                <span v-if="entry.submittedBy" class="tag amber">客户端提交</span>
-                <span v-for="tag in entryTags(entry)" :key="tag" class="tag">{{ tag }}</span>
+                <span class="tag" :class="row.entry.distribution === 'REQUIRED' ? 'amber' : 'blue'">
+                  {{ distributionLabel(row.entry.distribution) }}
+                </span>
+                <span class="tag">{{ row.entry.visibility === 'ALL' ? '全部组织' : row.entry.visibility }}</span>
+                <span v-if="row.entry.submittedBy" class="tag amber">客户端提交</span>
+                <span v-for="tag in entryTags(row.entry)" :key="tag" class="tag">{{ tag }}</span>
               </div>
             </div>
             <div class="card-foot plugin-card-foot">
               <div class="meta-list">
-                <template v-if="entry.status === 'REVIEW' && entry.submittedBy">
-                  <span>{{ entry.submittedBy }} · {{ relativeTime(entry.submittedAt ?? entry.createdAt) }}提交</span>
+                <template v-if="row.entry.status === 'REVIEW' && row.entry.submittedBy">
+                  <span>{{ row.entry.submittedBy }} · {{ relativeTime(row.entry.submittedAt ?? row.entry.createdAt) }}提交</span>
                 </template>
                 <template v-else>
-                  <span>已安装 {{ entry.installs }} 台</span>
-                  <span>{{ entry.status === 'REVIEW' ? '提交于' : '更新于' }} {{ relativeTime(entry.updatedAt) }}</span>
+                  <span>已安装 {{ row.entry.installs }} 台</span>
+                  <span>{{ row.entry.status === 'REVIEW' ? '提交于' : '更新于' }} {{ relativeTime(row.entry.updatedAt) }}</span>
                 </template>
               </div>
               <button
-                v-if="entry.status === 'REVIEW'"
+                v-if="row.entry.status === 'REVIEW'"
                 type="button"
                 class="btn-link"
-                @click.stop="startEdit(entry)"
+                @click.stop="startEdit(row.entry)"
               >审核</button>
               <button
                 v-else
                 type="button"
                 class="btn btn-sm"
-                @click.stop="startEdit(entry)"
+                @click.stop="startEdit(row.entry)"
               >管理</button>
             </div>
           </li>
@@ -611,6 +665,23 @@ onMounted(load)
               </div>
             </div>
           </div>
+          <section v-if="editingVersions.length > 1" class="drawer-section">
+            <div class="sec-title">版本记录（{{ editingVersions.length }}）</div>
+            <div class="version-list">
+              <button
+                v-for="version in editingVersions"
+                :key="version.id"
+                type="button"
+                class="version-row"
+                :class="{ active: version.id === editingId }"
+                @click="startEdit(version)"
+              >
+                <span class="mono">v{{ version.version }}</span>
+                <span class="badge" :class="statusClass(version.status)">{{ statusLabel(version.status) }}</span>
+                <span class="version-meta">{{ relativeTime(version.updatedAt) }}</span>
+              </button>
+            </div>
+          </section>
           <section class="drawer-section">
             <div class="sec-title">基本信息</div>
             <div class="form-grid">
@@ -973,6 +1044,49 @@ onMounted(load)
 .submitted-line {
   color: var(--brand);
   font-size: 11px;
+}
+
+.version-count {
+  display: block;
+  margin-top: 2px;
+}
+
+.version-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.version-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.version-row:hover {
+  border-color: var(--line-2);
+}
+
+.version-row.active {
+  border-color: var(--brand-line);
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+}
+
+.version-meta {
+  margin-left: auto;
+  color: var(--ink-3);
+  font-size: 11.5px;
 }
 
 @media (max-width: 1100px) {
