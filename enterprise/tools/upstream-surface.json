@@ -1,5 +1,5 @@
 {
-  "base": "dsh-v0.3.0-rc.3",
+  "base": "dsh-v0.3.0-rc.4",
   "entries": [
     ".gitattributes",
     ".gitignore",
