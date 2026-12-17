@@ -208,7 +208,11 @@ export class EnterprisePolicyController {
     const revision = ++this.revision
     const previous = this.state.getSnapshot()
     this.state.update((state) => {
-      state.status = previous.policy === undefined ? 'loading' : 'ready'
+      // Keep a settled signed-out state visible while a retry runs so sign-in affordances
+      // and the model gate do not flicker between loading and unavailable.
+      state.status = previous.policy !== undefined
+        ? 'ready'
+        : previous.status === 'unavailable' ? 'unavailable' : 'loading'
       state.refreshing = true
       state.failed = false
     })

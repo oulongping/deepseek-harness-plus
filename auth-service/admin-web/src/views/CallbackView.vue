@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { RouterLink, useRouter } from 'vue-router'
+import AuthShell from '../components/AuthShell.vue'
 import { completeLogin } from '../oidc'
 
 const router = useRouter()
@@ -17,21 +18,23 @@ onMounted(async () => {
 </script>
 
 <template>
-  <main class="auth">
-    <div class="auth-card">
-      <div class="auth-brand">
-        <span class="auth-mark">DS</span>
-        <span>DeepSeek Harness</span>
-      </div>
-      <h1>正在完成登录</h1>
-      <template v-if="error">
-        <div class="alert alert-error" role="alert">{{ error }}</div>
-        <a class="btn btn-primary btn-block" href="/login">返回登录</a>
-      </template>
-      <template v-else>
-        <div class="spinner" aria-hidden="true"></div>
-        <p>正在校验授权码并建立会话…</p>
-      </template>
+  <AuthShell
+    title="正在完成登录"
+    description="正在校验授权码并建立安全会话，请稍候。"
+  >
+    <div v-if="error" class="auth-flow">
+      <div class="alert alert-error" role="alert">{{ error }}</div>
+      <RouterLink to="/login" class="btn btn-primary btn-block auth-action">返回登录</RouterLink>
+      <RouterLink to="/" class="btn btn-ghost btn-block">返回首页</RouterLink>
     </div>
-  </main>
+    <div v-else class="auth-flow" role="status" aria-live="polite">
+      <div class="auth-loading">
+        <span class="spinner" aria-hidden="true"></span>
+        <div>
+          <strong>正在建立会话</strong>
+          <p>验证完成后会自动进入管理控制台</p>
+        </div>
+      </div>
+    </div>
+  </AuthShell>
 </template>

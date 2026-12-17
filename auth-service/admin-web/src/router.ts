@@ -4,6 +4,7 @@ import { getAccessToken } from './oidc'
 import AuditView from './views/AuditView.vue'
 import CallbackView from './views/CallbackView.vue'
 import ClientsView from './views/ClientsView.vue'
+import HomeView from './views/HomeView.vue'
 import InstancesView from './views/InstancesView.vue'
 import LoginView from './views/LoginView.vue'
 import ModelsView from './views/ModelsView.vue'
@@ -21,6 +22,7 @@ import UsersView from './views/UsersView.vue'
 const router = createRouter({
   history: createWebHistory(),
   routes: [
+    { path: '/', component: HomeView },
     { path: '/login', component: LoginView },
     { path: '/callback', component: CallbackView },
     {
@@ -49,7 +51,7 @@ const router = createRouter({
 })
 
 router.beforeEach(async (to) => {
-  if (to.path === '/login' || to.path === '/callback') {
+  if (to.path === '/' || to.path === '/login' || to.path === '/callback') {
     return true
   }
   const token = await getAccessToken()

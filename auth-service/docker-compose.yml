@@ -43,7 +43,7 @@ services:
       DSH_OIDC_CLIENT_SECRET: ${DSH_OIDC_CLIENT_SECRET:-change-me-dsh-secret}
       DSH_OIDC_REDIRECT_URIS: ${DSH_OIDC_REDIRECT_URIS:-http://localhost:8787/auth/callback}
       DSH_OIDC_POST_LOGOUT_REDIRECT_URIS: ${DSH_OIDC_POST_LOGOUT_REDIRECT_URIS:-}
-      ADMIN_OIDC_REDIRECT_URIS: ${ADMIN_OIDC_REDIRECT_URIS:-http://localhost:5173/callback,http://localhost:5173/login}
+      ADMIN_OIDC_REDIRECT_URIS: ${ADMIN_OIDC_REDIRECT_URIS:-http://localhost:5173/callback,http://localhost:5173/login,http://localhost:5173/}
       ADMIN_CONSOLE_ORIGINS: ${ADMIN_CONSOLE_ORIGINS:-http://localhost:5173}
       AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
       AUTH_SESSION_TIMEOUT: ${AUTH_SESSION_TIMEOUT:-30d}

@@ -74,9 +74,9 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     await credentials.set(resolved.inferenceCredential, session.accessToken)
     inferenceOwner = session.id
   }
-  const clearInference = async (session: EnterpriseSession): Promise<void> => {
+  const clearInference = async (): Promise<void> => {
     if (credentials === undefined || resolved.inferenceCredential === undefined
-      || inferenceOwner !== session.id) return
+      || inferenceOwner === undefined) return
     await credentials.unset(resolved.inferenceCredential)
     inferenceOwner = undefined
   }

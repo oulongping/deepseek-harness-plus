@@ -15,7 +15,8 @@
     "src/policy.ts",
     "src/submission.ts",
     "src/types.ts",
-    "src/usage.ts"
+    "src/usage.ts",
+    "src/version.ts"
   ],
   "references": [
     {

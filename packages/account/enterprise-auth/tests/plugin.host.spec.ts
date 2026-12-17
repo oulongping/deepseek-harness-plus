@@ -303,6 +303,23 @@ describe('enterprise-auth plugin', () => {
     await vi.waitFor(() => { expect(peer.signal.aborted).toBe(true) })
   })
 
+  it('signs out every stored session and clears the inference credential', async () => {
+    const result = await mounted({ inferenceCredential: 'DSH_LLM_TOKEN' })
+    const first = await signIn(result)
+    const second = await signIn(result)
+    expect(result.credentials.values.get('DSH_LLM_TOKEN')).toBe('access-2')
+    const logout = response()
+    await route(result.routes, '/auth/logout', request('/auth/logout', {
+      method: 'POST',
+      cookie: first,
+      origin: 'http://127.0.0.1:3080',
+    }), logout.res)
+    expect(logout.state.status).toBe(302)
+    expect(result.providers[0]?.authenticate({ headers: { host: '127.0.0.1:3080', cookie: first } })).toBeUndefined()
+    expect(result.providers[0]?.authenticate({ headers: { host: '127.0.0.1:3080', cookie: second } })).toBeUndefined()
+    expect(result.credentials.values.has('DSH_LLM_TOKEN')).toBe(false)
+  })
+
   it('ends the issuer session through its end-session endpoint', async () => {
     const result = await mounted()
     result.issuer.includeEndSession = true
@@ -382,6 +399,17 @@ describe('enterprise-auth plugin', () => {
       ), reply.res)
       expect(reply.state.headers.location).toBe(expected)
     }
+  })
+
+  it('starts a fresh authorization when force skips an existing session', async () => {
+    const result = await mounted()
+    const session = await signIn(result)
+    const reply = response()
+    await route(result.routes, '/auth/login', request('/auth/login?force=1', { cookie: session }), reply.res)
+    expect(reply.state.status).toBe(302)
+    const location = new URL(String(reply.state.headers.location))
+    expect(location.origin).toBe(result.issuer.origin)
+    expect(location.pathname).toBe('/authorize')
   })
 
   it('treats a missing request target as the page root', async () => {

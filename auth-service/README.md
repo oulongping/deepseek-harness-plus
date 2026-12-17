@@ -206,7 +206,7 @@ The console issues a bearer token under Organization; only its SHA-256 hash is s
 | `DSH_OIDC_REDIRECT_URIS` | `http://localhost:8787/auth/callback` | DSH Host callback allowlist, comma-separated |
 | `DSH_OIDC_POST_LOGOUT_REDIRECT_URIS` | origin root of each `DSH_OIDC_REDIRECT_URIS` entry | DSH Host post-logout allowlist, comma-separated |
 | `ADMIN_CLIENT_ID` / `ADMIN_CONSOLE_URL` | `dsh-admin` / `http://localhost:5173` | Admin client and address; build variables derive from the address |
-| `ADMIN_OIDC_REDIRECT_URIS` | `http://localhost:5173/callback,http://localhost:5173/login` | Admin callback and logout allowlist |
+| `ADMIN_OIDC_REDIRECT_URIS` | `http://localhost:5173/callback,http://localhost:5173/login,http://localhost:5173/` | Admin callback and logout allowlist |
 | `ADMIN_CONSOLE_ORIGINS` | `http://localhost:5173` | Admin console CORS origins |
 | `AUTH_COOKIE_SECURE` | `false` | Set to `true` for HTTPS deployments |
 | `AUTH_SESSION_TIMEOUT` | `30d` | Login session lifetime and persistent `AUTH_SESSION` cookie max-age; keeps Desktop clients signed in across update restarts |

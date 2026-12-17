@@ -167,8 +167,13 @@ function allowlistProblems(values: Record<string, string>, deployment: Deploymen
     .map(uri => `DSH_OIDC_REDIRECT_URIS is missing ${uri}`)
   const consoleOrigin = deployment.adminConsole
   const consoleCallback = `${consoleOrigin}/callback`
-  if (!entries('ADMIN_OIDC_REDIRECT_URIS', values.ADMIN_OIDC_REDIRECT_URIS).includes(consoleCallback)) {
+  const consoleHome = `${consoleOrigin}/`
+  const adminRedirectUris = entries('ADMIN_OIDC_REDIRECT_URIS', values.ADMIN_OIDC_REDIRECT_URIS)
+  if (!adminRedirectUris.includes(consoleCallback)) {
     problems.push(`ADMIN_OIDC_REDIRECT_URIS is missing ${consoleCallback}`)
+  }
+  if (!adminRedirectUris.includes(consoleHome)) {
+    problems.push(`ADMIN_OIDC_REDIRECT_URIS is missing ${consoleHome}`)
   }
   if (!entries('ADMIN_CONSOLE_ORIGINS', values.ADMIN_CONSOLE_ORIGINS).includes(consoleOrigin)) {
     problems.push(`ADMIN_CONSOLE_ORIGINS is missing ${consoleOrigin}`)

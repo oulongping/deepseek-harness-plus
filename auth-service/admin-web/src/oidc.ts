@@ -65,9 +65,14 @@ export function discover(): Promise<DiscoveryDocument> {
 }
 
 async function loadDiscovery(): Promise<DiscoveryDocument> {
-  const response = await fetch(`${ISSUER}/.well-known/openid-configuration`, {
-    headers: { Accept: 'application/json' },
-  })
+  let response: Response
+  try {
+    response = await fetch(`${ISSUER}/.well-known/openid-configuration`, {
+      headers: { Accept: 'application/json' },
+    })
+  } catch {
+    throw new Error('无法连接认证服务，请检查网络或服务地址')
+  }
   if (!response.ok) {
     throw new Error(`无法读取认证服务发现文档（HTTP ${response.status}）`)
   }
@@ -83,7 +88,7 @@ async function loadDiscovery(): Promise<DiscoveryDocument> {
  *
  * @param returnTo same-origin path to open after sign-in
  */
-export async function startLogin(returnTo = '/users'): Promise<void> {
+export async function startLogin(returnTo = '/overview'): Promise<void> {
   const document = await discover()
   const pending: PendingAuthorization = {
     state: randomString(),
@@ -211,14 +216,14 @@ export async function logout(): Promise<void> {
     if (tokens?.idToken && document.end_session_endpoint) {
       const url = new URL(document.end_session_endpoint)
       url.searchParams.set('id_token_hint', tokens.idToken)
-      url.searchParams.set('post_logout_redirect_uri', `${window.location.origin}/login`)
+      url.searchParams.set('post_logout_redirect_uri', `${window.location.origin}/`)
       window.location.assign(url.toString())
       return
     }
   } catch {
-    // Fall through to the local login page when discovery or logout is unavailable.
+    // Fall through to the local home page when discovery or logout is unavailable.
   }
-  window.location.assign('/login')
+  window.location.assign('/')
 }
 
 /**
@@ -259,11 +264,16 @@ async function requestTokens(
   endpoint: string,
   params: Record<string, string>,
 ): Promise<TokenSet> {
-  const response = await fetch(endpoint, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams(params).toString(),
-  })
+  let response: Response
+  try {
+    response = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams(params).toString(),
+    })
+  } catch {
+    throw new Error('无法连接认证服务，请检查网络或服务地址')
+  }
   if (!response.ok) {
     let detail = ''
     try {
@@ -347,7 +357,7 @@ function base64Url(bytes: Uint8Array): string {
 }
 
 function safeReturnTo(value: string): string {
-  return value.startsWith('/') && !value.startsWith('//') ? value : '/users'
+  return value.startsWith('/') && !value.startsWith('//') ? value : '/overview'
 }
 
 function stripTrailingSlash(value: string): string {

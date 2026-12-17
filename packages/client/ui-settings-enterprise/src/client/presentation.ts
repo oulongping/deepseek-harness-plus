@@ -3,20 +3,21 @@
  * formatted text only; raw counters never reach the DOM unformatted.
  * @module @deepseek-ai/dsh-client-ui-settings-enterprise/src/client/presentation
  */
+import { compareVersions } from '../version.ts'
 import type { EnterpriseCompliance, EnterpriseQuota, EnterpriseUpdate } from '../types.ts'
 import type { EnterpriseLocaleKey } from './locales.ts'
 
 /**
- * Whether the running client already carries the published release. Publication
- * data describes the channel, so an installation on the published version needs
- * no update until the administrator publishes another one.
+ * Whether the running client already carries the published release or a newer
+ * one. Publication data describes the channel, so an installation newer than
+ * the published version needs no update until the administrator publishes another.
  * @param update - release published for this installation's channel, when any.
  * @param installed - running client version, empty when the launcher provides none.
- * @returns whether the installation already runs the published release.
+ * @returns whether the installation runs the published release or a newer one.
  */
 export function updateInstalled(update: EnterpriseUpdate | null, installed: string): boolean {
   if (update === null || installed === '') return false
-  return installed === update.version
+  return compareVersions(installed, update.version) >= 0
 }
 
 /**

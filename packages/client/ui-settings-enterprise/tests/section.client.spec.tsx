@@ -315,6 +315,30 @@ it('marks a published release the client already runs as up to date', () => {
   }
 })
 
+it('treats an installed version newer than the published release as up to date', () => {
+  const open = vi.fn(async () => {})
+  Object.defineProperty(globalThis, 'dshDesktop', {
+    value: { protocolVersion: 1, updates: { open } }, configurable: true,
+  })
+  try {
+    const { props } = fixture({
+      status: 'ready',
+      policy: {
+        ...policy,
+        update: { ...policy.update!, version: '0.3.0-rc.4.20261217.4' },
+      },
+      compliance: { ...compliance, version: '0.3.0-rc.4.20261218.3' },
+      failed: false,
+      refreshing: false,
+    }, 'update')
+    render(<EnterpriseSection {...props} />)
+    expect(screen.getByText(en.upToDate)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: en.updateNow })).toBeNull()
+  } finally {
+    delete (globalThis as { dshDesktop?: unknown }).dshDesktop
+  }
+})
+
 it('explains an absent update and an empty release history', () => {
   const { props } = fixture({
     status: 'ready',

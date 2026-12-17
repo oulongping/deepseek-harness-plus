@@ -1609,7 +1609,11 @@ async function main(): Promise<void> {
       const destination = new URL(url)
       if (destination.protocol !== 'http:' && destination.protocol !== 'https:') event.preventDefault()
     })
-    window.loadURL(new URL('/auth/login', origin).href).catch((error: unknown) => {
+    // An explicit sign-in must always reach the issuer; a restored cookie may still answer
+    // /auth/me even when its upstream access token is no longer accepted.
+    const loginUrl = new URL('/auth/login', origin)
+    loginUrl.searchParams.set('force', '1')
+    window.loadURL(loginUrl.href).catch((error: unknown) => {
       console.error('desktop private auth: sign-in page failed to load', error)
     })
     return window

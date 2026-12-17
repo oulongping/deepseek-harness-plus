@@ -142,7 +142,7 @@ cp .env.example .env
 | `DSH_OIDC_REDIRECT_URIS` | `http://localhost:3080/auth/callback,http://localhost:3090/auth/callback` | 回调白名单，必须覆盖上面派生的两个回调，逗号分隔 |
 | `DSH_OIDC_POST_LOGOUT_REDIRECT_URIS` | 留空 | DSH 客户端登出后跳回的白名单；留空时按每个回调地址的源根地址注册，例如 `http://localhost:3080/` |
 | `ADMIN_CLIENT_ID` / `ADMIN_CONSOLE_URL` | `dsh-admin` / `http://localhost:5173` | 管理端公共客户端 id 与地址，回调与构建变量由地址派生 |
-| `ADMIN_OIDC_REDIRECT_URIS` | `http://localhost:5173/callback,http://localhost:5173/login` | 管理端回调与登出 |
+| `ADMIN_OIDC_REDIRECT_URIS` | `http://localhost:5173/callback,http://localhost:5173/login,http://localhost:5173/` | 管理端回调与登出 |
 | `ADMIN_CONSOLE_ORIGINS` | `http://localhost:5173` | 管理端 CORS 来源 |
 | `MINIO_ENDPOINT` | `http://minio:9000` | 插件包对象存储；留空时插件包存 PostgreSQL |
 | `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` | `minioadmin` / 自定义 | MinIO 管理凭据；Compose 把它们映射为后端的 `MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY` |
@@ -190,7 +190,7 @@ WHERE client_id = 'dsh-web';
 
 `post_logout_redirect_uris` 缺失时，客户端登出只会清除 DSH Host 自己的会话，账号服务仍保留浏览器登录态，下一次进入会直接静默重新登录。升级已有部署时必须同时补齐这一列；升级前生成的客户端行不会因重启而被重新写入。
 
-管理端客户端同理，需要时更新 `dsh-admin` 的 `redirect_uris` 与 `post_logout_redirect_uris`。
+管理端客户端同理，需要时更新 `dsh-admin` 的 `redirect_uris` 与 `post_logout_redirect_uris`；管理端退出后跳回首页，因此两者都必须包含 `${ADMIN_CONSOLE_URL}/`。
 
 ### 4.4 创建用户并绑定实例
 
@@ -213,7 +213,7 @@ pnpm enterprise:deploy:check   # 只检查是否过期，用于提交前或 CI
 生成器会先校验 `.env` 自身的自洽性，任一不满足就拒绝写入：
 
 - `DSH_WEB_URL`、`DSH_DESKTOP_URL` 派生的回调必须出现在 `DSH_OIDC_REDIRECT_URIS`；
-- `${ADMIN_CONSOLE_URL}/callback` 与其源站必须出现在 `ADMIN_OIDC_REDIRECT_URIS`、`ADMIN_CONSOLE_ORIGINS`；
+- `${ADMIN_CONSOLE_URL}/callback` 与 `${ADMIN_CONSOLE_URL}/` 必须出现在 `ADMIN_OIDC_REDIRECT_URIS`，其源站必须出现在 `ADMIN_CONSOLE_ORIGINS`；
 - `DSH_EXPECTED_SUBJECT` 必须是管理端显示的账号 UUID；
 - 任一地址是 loopback HTTP 时写入 `allowLoopbackHttp: true`。Desktop 回调 `http://localhost:3090` 始终是 loopback，所以即使在 HTTPS 内网部署下也会写入；但非 loopback 的 `http://` 地址仍会被 Host 拒绝，内网必须用 HTTPS。
 
@@ -686,7 +686,7 @@ pnpm dsh web --dump-config | grep -E "enterprise-auth|plugin-market|llm-deepseek
 | `DSH_DESKTOP_URL` | 保持 `http://localhost:3090`：Desktop Host 在每台用户机器上监听 | 生成后重新打包 |
 | `DSH_OIDC_REDIRECT_URIS` | 换成新回调，并保留 `http://localhost:3090/auth/callback` | 首次启动写库；已有库按 4.3 更新 |
 | `DSH_OIDC_POST_LOGOUT_REDIRECT_URIS` | 同步新地址；留空时按回调源根派生 | 同上 |
-| `ADMIN_CONSOLE_URL` / `ADMIN_CONSOLE_ORIGINS` / `ADMIN_OIDC_REDIRECT_URIS` | `https://admin.<内网域名>` 及其 `/callback`、`/login` | 重建 `admin-web` 与 backend |
+| `ADMIN_CONSOLE_URL` / `ADMIN_CONSOLE_ORIGINS` / `ADMIN_OIDC_REDIRECT_URIS` | `https://admin.<内网域名>` 及其 `/`、`/callback`、`/login` | 重建 `admin-web` 与 backend |
 | `AUTH_COOKIE_SECURE` | `true` | 重建 backend |
 | `DB_PASSWORD` / `DB_PORT` | 新密码；用外部 PostgreSQL 时删除 `DB_PORT` 映射，并在 `environment` 里改 `DB_URL`、`DB_USERNAME` | 重建 |
 | `DSH_OIDC_CLIENT_SECRET` / `AUTH_ADMIN_PASSWORD` / `MINIO_ROOT_PASSWORD` | 换随机长值 | 重建；客户端需重新生成并打包 |

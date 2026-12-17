@@ -5,107 +5,338 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>登录 · DeepSeek Harness</title>
   <style>
-    :root { color-scheme: light; }
+    :root {
+      color-scheme: light;
+      --canvas: #f5f5f2;
+      --surface: #ffffff;
+      --surface-2: #fafaf8;
+      --line: #e8e7e2;
+      --line-2: #dbdad4;
+      --line-3: #c9c8c1;
+      --ink: #18181b;
+      --ink-2: #52525b;
+      --ink-3: #84848c;
+      --brand: #4d6bfe;
+      --brand-hover: #3c59ee;
+      --brand-active: #3149d6;
+    }
     * { box-sizing: border-box; }
+    html, body { min-height: 100%; }
     body {
       margin: 0;
       min-height: 100vh;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 20px;
+      display: grid;
+      place-items: center;
+      padding: 24px;
       background:
-        radial-gradient(circle at 50% 0%, rgba(77, 107, 254, 0.10), transparent 42%),
-        #f5f5f2;
-      color: #18181b;
+        radial-gradient(800px 500px at 12% 8%, rgba(77, 107, 254, 0.13), transparent 62%),
+        radial-gradient(640px 420px at 92% 92%, rgba(14, 165, 164, 0.08), transparent 66%),
+        var(--canvas);
+      color: var(--ink);
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "PingFang SC",
         "HarmonyOS Sans SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
       font-size: 13px;
       line-height: 1.5;
       -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
     }
-    .card {
-      position: relative;
-      width: min(400px, 100%);
-      padding: 32px;
+    .shell {
+      display: grid;
+      grid-template-columns: minmax(0, 1.04fr) minmax(0, 0.96fr);
+      width: min(1040px, 100%);
+      min-height: 580px;
       overflow: hidden;
-      background: #ffffff;
-      border: 1px solid #e8e7e2;
-      border-radius: 16px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 24px;
       box-shadow: 0 1px 2px rgba(24, 24, 27, 0.04),
-        0 30px 70px -24px rgba(24, 24, 27, 0.20), 0 10px 24px -10px rgba(24, 24, 27, 0.08);
+        0 30px 70px -24px rgba(24, 24, 27, 0.24), 0 10px 24px -10px rgba(24, 24, 27, 0.1);
     }
-    .card::before {
+    .story {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      padding: 40px 42px;
+      overflow: hidden;
+      background: linear-gradient(155deg, #101426 0%, #18204a 55%, #2a3fc4 120%);
+      color: #ffffff;
+    }
+    .story::before {
       position: absolute;
-      inset: 0 0 auto;
-      height: 3px;
-      background: linear-gradient(90deg, #4d6bfe, #7c92ff);
+      inset: 0;
+      background:
+        radial-gradient(420px 280px at 88% 8%, rgba(77, 107, 254, 0.42), transparent 68%),
+        linear-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+      background-size: auto, 40px 40px, 40px 40px;
+      content: "";
+      pointer-events: none;
+    }
+    .story > * { position: relative; z-index: 1; }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      align-self: flex-start;
+      gap: 10px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .mark {
+      display: grid;
+      place-items: center;
+      flex: 0 0 auto;
+      width: 30px;
+      height: 30px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 9px;
+      background: rgba(255, 255, 255, 0.12);
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+    }
+    .story-copy { margin: auto 0; padding: 40px 0; }
+    .kicker {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      color: #afbdff;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+    }
+    .kicker::before {
+      width: 18px;
+      height: 1.5px;
+      border-radius: 1px;
+      background: currentColor;
       content: "";
     }
-    .brand { display: flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 10px; }
-    .mark {
-      width: 32px; height: 32px; border-radius: 8px;
-      background: #18181b; color: #fff;
-      display: flex; align-items: center; justify-content: center;
-      font-weight: 700; font-size: 10.5px;
-      letter-spacing: 0.02em;
-      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+    .story h2 {
+      margin: 14px 0 0;
+      font-size: clamp(28px, 3vw, 34px);
+      font-weight: 600;
+      line-height: 1.24;
+      letter-spacing: -0.03em;
     }
-    h1 { margin: 0; font-size: 19px; font-weight: 600; letter-spacing: -0.02em; }
-    .subtitle { margin: 0 0 24px; color: #84848c; font-size: 12.5px; line-height: 1.6; text-align: center; }
-    label { display: block; margin: 16px 0 6px; font-size: 13px; font-weight: 500; color: #52525b; }
+    .story-copy p {
+      margin: 16px 0 0;
+      color: rgba(255, 255, 255, 0.68);
+      font-size: 14px;
+      line-height: 1.8;
+    }
+    .points {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      margin: 28px 0 0;
+      padding: 0;
+      list-style: none;
+    }
+    .points li {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: rgba(255, 255, 255, 0.82);
+      font-size: 12.5px;
+    }
+    .points svg {
+      width: 18px;
+      height: 18px;
+      flex: 0 0 auto;
+      padding: 3px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.14);
+      fill: none;
+      stroke: #ffffff;
+      stroke-width: 2.2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .story-foot {
+      color: rgba(255, 255, 255, 0.5);
+      font-size: 11.5px;
+      letter-spacing: 0.04em;
+    }
+    .panel {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      min-width: 0;
+      padding: 40px 42px;
+    }
+    .panel-inner {
+      width: 100%;
+      max-width: 360px;
+      margin: 0 auto;
+    }
+    .panel h1 {
+      margin: 0;
+      font-size: 26px;
+      font-weight: 600;
+      line-height: 1.25;
+      letter-spacing: -0.03em;
+    }
+    .subtitle {
+      margin: 10px 0 24px;
+      color: var(--ink-2);
+      font-size: 13.5px;
+      line-height: 1.7;
+    }
+    .alert {
+      margin: 0 0 16px;
+      padding: 11px 13px;
+      border: 1px solid transparent;
+      border-radius: 10px;
+      font-size: 12.5px;
+      line-height: 1.55;
+    }
+    .alert-error {
+      background: #fceceb;
+      border-color: #f3c6c2;
+      color: #8f231d;
+    }
+    .alert-info {
+      background: #eaf2fe;
+      border-color: #c4daf9;
+      color: #16559f;
+    }
+    label {
+      display: block;
+      margin: 0 0 6px;
+      color: var(--ink-2);
+      font-size: 12.5px;
+      font-weight: 500;
+    }
+    .field + .field { margin-top: 16px; }
     input {
-      width: 100%; height: 40px; padding: 0 12px;
-      border: 1px solid #dbdad4; border-radius: 8px;
-      background: #ffffff; color: #18181b;
-      font-family: inherit; font-size: 14px; outline: none;
-      transition: border-color .15s, box-shadow .15s;
+      width: 100%;
+      height: 42px;
+      padding: 0 12px;
+      border: 1px solid var(--line-2);
+      border-radius: 9px;
+      background: var(--surface);
+      color: var(--ink);
+      font-family: inherit;
+      font-size: 14px;
+      outline: none;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
     }
-    input:focus { outline: none; border-color: #4d6bfe; box-shadow: 0 0 0 3px rgba(77, 107, 254, .16); }
+    input::placeholder { color: #aeaea8; }
+    input:hover { border-color: var(--line-3); }
+    input:focus {
+      border-color: var(--brand);
+      box-shadow: 0 0 0 3px rgba(77, 107, 254, 0.16);
+    }
     button {
-      width: 100%; height: 42px; margin-top: 24px;
-      border: 1px solid #4d6bfe; border-radius: 8px;
-      background: #4d6bfe; color: #fff;
-      font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
-      box-shadow: 0 1px 2px rgba(42, 63, 196, .28), inset 0 1px 0 rgba(255, 255, 255, .18);
-      transition: background .15s, border-color .15s;
+      width: 100%;
+      height: 44px;
+      margin-top: 22px;
+      border: 1px solid var(--brand);
+      border-radius: 10px;
+      background: var(--brand);
+      color: #ffffff;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      box-shadow: 0 1px 2px rgba(42, 63, 196, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+      transition: background 0.15s ease, border-color 0.15s ease, transform 0.06s ease;
     }
-    button:hover { background: #3c59ee; border-color: #3c59ee; }
-    button:active { background: #3149d6; border-color: #3149d6; }
-    button:focus-visible { outline: 2px solid #4d6bfe; outline-offset: 2px; }
-    @media (max-width: 480px) {
-      .card { padding: 26px 22px; }
+    button:hover { background: var(--brand-hover); border-color: var(--brand-hover); }
+    button:active {
+      background: var(--brand-active);
+      border-color: var(--brand-active);
+      transform: translateY(0.5px);
     }
-    .alert { padding: 10px 12px; border-radius: 8px; font-size: 13px; margin-bottom: 8px; }
-    .alert-error { background: #fceceb; color: #c23b33; border: 1px solid #f3c6c2; }
-    .alert-info { background: #eaf2fe; color: #16559f; border: 1px solid #c4daf9; }
-    .footer { margin-top: 24px; text-align: center; color: #84848c; font-size: 12px; }
+    button:focus-visible {
+      outline: 2px solid var(--brand);
+      outline-offset: 2px;
+    }
+    .footer {
+      margin: 24px 0 0;
+      padding-top: 18px;
+      border-top: 1px solid var(--line);
+      color: var(--ink-3);
+      font-size: 11.5px;
+      text-align: center;
+    }
+    @media (max-width: 860px) {
+      body { padding: 16px; }
+      .shell { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+      .story { padding: 22px 24px; }
+      .story-copy { margin: 0; padding: 18px 0 0; }
+      .story h2 { font-size: 22px; }
+      .story-copy p, .points, .story-foot { display: none; }
+      .panel { padding: 24px; }
+    }
+    @media (max-width: 420px) {
+      body { padding: 12px; }
+      .story { padding: 20px; }
+      .panel { padding: 22px 20px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      * { transition: none !important; }
+    }
   </style>
 </head>
 <body>
-<main class="card">
-  <div class="brand">
-    <div class="mark">DS</div>
-    <h1>DeepSeek Harness</h1>
-  </div>
-  <p class="subtitle">私有化部署统一认证</p>
+<main class="shell">
+  <aside class="story">
+    <div class="brand">
+      <span class="mark">DS</span>
+      <span>DeepSeek Harness</span>
+    </div>
+    <div class="story-copy">
+      <span class="kicker">私有化部署统一认证</span>
+      <h2>统一身份，<br>连接企业 AI 工作空间。</h2>
+      <p>面向私有化部署的 DeepSeek Harness，集中管理组织成员、客户端分发、模型接入与额度。</p>
+      <ul class="points">
+        <li>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+          <span>OIDC + PKCE 统一认证</span>
+        </li>
+        <li>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+          <span>角色权限与部门数据范围</span>
+        </li>
+        <li>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+          <span>客户端、模型与额度集中管理</span>
+        </li>
+      </ul>
+    </div>
+    <span class="story-foot">私有化部署 · OIDC + PKCE</span>
+  </aside>
 
-  <div th:if="${param.error}" class="alert alert-error" role="alert">
-    用户名或密码错误，或账号已被禁用。
-  </div>
-  <div th:if="${param.logout}" class="alert alert-info" role="status">
-    已安全退出登录。
-  </div>
+  <section class="panel">
+    <div class="panel-inner">
+      <h1>登录 DeepSeek Harness</h1>
+      <p class="subtitle">使用组织分配的账号登录，继续访问你的工作空间。</p>
 
-  <form th:action="@{/login}" method="post">
-    <label for="username">用户名</label>
-    <input id="username" name="username" autocomplete="username" autofocus required>
-    <label for="password">密码</label>
-    <input id="password" name="password" type="password" autocomplete="current-password" required>
-    <button type="submit">登录</button>
-  </form>
+      <div th:if="${param.error}" class="alert alert-error" role="alert">
+        用户名或密码错误，或账号已被禁用。
+      </div>
+      <div th:if="${param.logout}" class="alert alert-info" role="status">
+        已安全退出登录。
+      </div>
 
-  <p class="footer">账号由组织管理员统一分配</p>
+      <form th:action="@{/login}" method="post">
+        <div class="field">
+          <label for="username">用户名</label>
+          <input id="username" name="username" autocomplete="username" placeholder="请输入用户名" autofocus required>
+        </div>
+        <div class="field">
+          <label for="password">密码</label>
+          <input id="password" name="password" type="password" autocomplete="current-password" placeholder="请输入密码" required>
+        </div>
+        <button type="submit">登录</button>
+      </form>
+
+      <p class="footer">账号由组织管理员统一分配</p>
+    </div>
+  </section>
 </main>
 </body>
 </html>

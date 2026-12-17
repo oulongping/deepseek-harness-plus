@@ -26,8 +26,8 @@ export interface RouteOptions {
   readonly sessions: SessionStore
   /** Persist the session's current access token for the private LLM gateway. */
   readonly storeInference: (session: EnterpriseSession) => Promise<void>
-  /** Remove the stored inference token when its writer signs out. */
-  readonly clearInference: (session: EnterpriseSession) => Promise<void>
+  /** Remove the stored inference token when the owner signs out. */
+  readonly clearInference: () => Promise<void>
   /** Wait for queued session writes to settle before answering a state-changing request. */
   readonly persist: () => Promise<void>
 }
@@ -110,9 +110,17 @@ async function handleLogin(options: RouteOptions, req: IncomingMessage, res: Ser
   const url = new URL(req.url ?? '/', options.config.authority)
   const returnTo = safeReturnTo(url.searchParams.get('returnTo'), options.config.authority)
   const existing = options.sessions.fromRequest({ headers: req.headers })
-  if (existing !== undefined) {
-    redirect(res, returnTo)
-    return
+  if (existing !== undefined && url.searchParams.get('force') !== '1') {
+    // An explicit sign-in request must leave with a token the deployment accepts; a
+    // restored cookie can outlive an issuer key rotation or an expired access token.
+    const [outcome] = await Promise.all([
+      refreshSession(options, existing),
+      refreshDueSessions(options),
+    ])
+    if (outcome !== 'expired') {
+      redirect(res, returnTo)
+      return
+    }
   }
   const pending = options.sessions.createPending({ returnTo })
   try {
@@ -210,35 +218,39 @@ async function handleLogout(options: RouteOptions, req: IncomingMessage, res: Se
     text(res, 403, 'Cross-origin sign-out is refused.\n')
     return
   }
-  const session = options.sessions.fromRequest({ headers: req.headers })
+  const requestSession = options.sessions.fromRequest({ headers: req.headers })
+  const sessions = new Map(options.sessions.snapshot().map(session => [session.id, session]))
+  if (requestSession !== undefined) sessions.set(requestSession.id, requestSession)
   let location = options.config.postLogoutRedirectUri
-  if (session !== undefined) {
-    if (session.refreshToken !== undefined) {
-      try {
-        await options.oidc.revoke(session.refreshToken)
-      } catch (error) {
-        // Local sign-out must not depend on the issuer's revocation endpoint.
-        report(options, 'logout revocation', error)
-      }
-    }
-    options.sessions.remove(session.id)
+  await Promise.all([...sessions.values()].map(async (session) => {
+    if (session.refreshToken === undefined) return
     try {
-      await options.clearInference(session)
+      await options.oidc.revoke(session.refreshToken)
     } catch (error) {
-      options.ctx.logger.warn('enterprise-auth: clearing the inference credential failed', error)
+      // Local sign-out must not depend on the issuer's revocation endpoint.
+      report(options, 'logout revocation', error)
     }
-    await options.persist()
-    if (session.idToken !== undefined) {
-      try {
-        const endSession = await options.oidc.endSessionUrl({
-          idTokenHint: session.idToken,
-          postLogoutRedirectUri: new URL(options.config.postLogoutRedirectUri, options.config.authority).href,
-        })
-        if (endSession !== undefined) location = endSession
-      } catch (error) {
-        // Leaving this Host still succeeds; an unreachable issuer keeps its own session.
-        report(options, 'logout', error)
-      }
+  }))
+  for (const session of sessions.values()) options.sessions.remove(session.id)
+  try {
+    await options.clearInference()
+  } catch (error) {
+    options.ctx.logger.warn('enterprise-auth: clearing the inference credential failed', error)
+  }
+  await options.persist()
+  const ended = requestSession?.idToken !== undefined
+    ? requestSession
+    : [...sessions.values()].find(session => session.idToken !== undefined)
+  if (ended?.idToken !== undefined) {
+    try {
+      const endSession = await options.oidc.endSessionUrl({
+        idTokenHint: ended.idToken,
+        postLogoutRedirectUri: new URL(options.config.postLogoutRedirectUri, options.config.authority).href,
+      })
+      if (endSession !== undefined) location = endSession
+    } catch (error) {
+      // Leaving this Host still succeeds; an unreachable issuer keeps its own session.
+      report(options, 'logout', error)
     }
   }
   const cookies = [options.sessions.clearSessionCookie(), options.sessions.clearPendingCookie()]
@@ -332,13 +344,20 @@ async function refreshSession(options: RouteOptions, session: EnterpriseSession)
   return pending
 }
 
+/** Refresh every live session whose access token is due for renewal. */
+async function refreshDueSessions(options: RouteOptions): Promise<void> {
+  const now = options.sessions.nowMs()
+  const due = options.sessions.snapshot().filter(session => session.refreshAt <= now)
+  await Promise.all(due.map(session => refreshSession(options, session)))
+}
+
 /** Whether one request targets an auth endpoint that must not trigger a refresh. */
 function isAuthEndpoint(options: RouteOptions, rawUrl: string | undefined): boolean {
   const path = new URL(rawUrl ?? '/', options.config.authority).pathname
   return path === LOGIN_PATH || path === LOGOUT_PATH || path === ME_PATH || path === options.config.redirectPath
 }
 
-/** Refresh an expiring token before any ordinary request is dispatched. */
+/** Refresh expiring tokens before any ordinary request is dispatched. */
 async function refreshListener(
   options: RouteOptions,
   req: IncomingMessage,
@@ -349,10 +368,7 @@ async function refreshListener(
     await next()
     return
   }
-  const session = options.sessions.fromRequest({ headers: req.headers })
-  if (session !== undefined && session.refreshAt <= options.sessions.nowMs()) {
-    await refreshSession(options, session)
-  }
+  await refreshDueSessions(options)
   await next()
 }
 

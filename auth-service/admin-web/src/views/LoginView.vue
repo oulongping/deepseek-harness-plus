@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
+import AuthShell from '../components/AuthShell.vue'
 import { getAccessToken, startLogin } from '../oidc'
 
 const route = useRoute()
@@ -8,7 +9,7 @@ const router = useRouter()
 const error = ref('')
 const busy = ref(true)
 
-const returnTo = typeof route.query.returnTo === 'string' ? route.query.returnTo : '/users'
+const returnTo = typeof route.query.returnTo === 'string' ? route.query.returnTo : '/overview'
 
 async function begin(): Promise<void> {
   busy.value = true
@@ -30,22 +31,26 @@ onMounted(begin)
 </script>
 
 <template>
-  <main class="auth">
-    <div class="auth-card">
-      <div class="auth-brand">
-        <span class="auth-mark">DS</span>
-        <span>DeepSeek Harness</span>
-      </div>
-      <h1>管理控制台</h1>
-      <p>统一管理成员、客户端、模型与企业额度</p>
-      <template v-if="error">
-        <div class="alert alert-error" role="alert">{{ error }}</div>
-        <button type="button" class="btn btn-primary btn-block" @click="begin">重新登录</button>
-      </template>
-      <template v-else>
-        <div v-if="busy" class="spinner" aria-hidden="true"></div>
-        <p>正在跳转到统一认证服务…</p>
-      </template>
+  <AuthShell
+    title="登录管理控制台"
+    description="使用组织分配的账号，通过统一身份认证进入管理控制台。"
+  >
+    <div v-if="error" class="auth-flow">
+      <div class="alert alert-error" role="alert">{{ error }}</div>
+      <button type="button" class="btn btn-primary btn-block auth-action" @click="begin">
+        重新登录
+      </button>
+      <RouterLink to="/" class="btn btn-ghost btn-block">返回首页</RouterLink>
     </div>
-  </main>
+    <div v-else class="auth-flow" role="status" aria-live="polite">
+      <div class="auth-loading">
+        <span class="spinner" aria-hidden="true"></span>
+        <div>
+          <strong>{{ busy ? '正在前往统一身份认证…' : '正在确认登录状态…' }}</strong>
+          <p>验证通过后会自动进入管理控制台</p>
+        </div>
+      </div>
+      <RouterLink to="/" class="btn btn-ghost btn-block">返回首页</RouterLink>
+    </div>
+  </AuthShell>
 </template>

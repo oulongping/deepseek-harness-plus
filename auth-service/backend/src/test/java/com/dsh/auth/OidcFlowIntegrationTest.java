@@ -153,6 +153,32 @@ class OidcFlowIntegrationTest {
         .andExpect(header().string(HttpHeaders.LOCATION, "http://127.0.0.1:8787/"));
   }
 
+  /** Ends the admin issuer session and returns the browser to the console home page. */
+  @Test
+  void endsAdminIssuerSessionAtConsoleHome() throws Exception {
+    MockHttpSession session = login("admin", "ChangeMe123!");
+    String verifier = randomVerifier();
+    String code =
+        authorize(
+            session,
+            "dsh-admin",
+            ADMIN_REDIRECT_URI,
+            "openid profile admin",
+            "state-admin-logout",
+            "nonce-admin-logout",
+            s256(verifier));
+    JsonNode tokens = exchangeCode("dsh-admin", null, code, ADMIN_REDIRECT_URI, verifier);
+
+    mockMvc
+        .perform(
+            get("/connect/logout")
+                .queryParam("id_token_hint", tokens.get("id_token").asText())
+                .queryParam("post_logout_redirect_uri", "http://localhost:5173/")
+                .session(session))
+        .andExpect(status().is3xxRedirection())
+        .andExpect(header().string(HttpHeaders.LOCATION, "http://localhost:5173/"));
+  }
+
   /** Verifies the public admin-console flow, role gate, CORS, and account creation. */
   @Test
   void adminConsoleCanReadAndMutateAccounts() throws Exception {
