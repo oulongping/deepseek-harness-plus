@@ -91,7 +91,7 @@ The identity service exposes an authenticated admin API for users, groups, roles
 
 ### Package
 
-[`packages/account/enterprise-auth`](../../packages/account/enterprise-auth/README.md) is a Host function plugin. It registers an `AuthenticationProvider` with `ctx.connection.authentication`, so every route with `auth: required`, the `/api` channel, and the Remote stream WebSocket authenticate through the same session store. It registers `/auth/login`, the callback path from `redirectUri`, `/auth/logout`, and `/auth/me`, plus two `webserver/request` listeners: one refreshes an expiring access token, and one redirects an unauthenticated page root to the issuer.
+[`packages/account/enterprise-auth`](../../packages/account/enterprise-auth/README.md) is a Host function plugin. It registers an `AuthenticationProvider` with `ctx.connection.authentication`, so every route with `auth: required`, the `/api` channel, and the Remote stream WebSocket authenticate through the same session store. It registers `/auth/login`, the callback path from `redirectUri`, `/auth/logout`, and `/auth/me`, plus two `webserver/request` listeners: one refreshes an expiring access token, and one redirects an unauthenticated page root to the issuer. Live sessions are written to the `enterprise-auth` session record in the Host credential store and restored after a Host restart or desktop client update.
 
 ### Login flow
 
@@ -100,7 +100,7 @@ The identity service exposes an authenticated admin API for users, groups, roles
 3. The login route creates state, nonce, and a PKCE verifier, stores them in Host memory, sets the state cookie, and redirects to the issuer.
 4. The user signs in with a local account, MFA, or a federated identity.
 5. The issuer redirects to `https://dsh-alice.example.com/auth/callback?code=…&state=…`.
-6. The Host compares the state cookie, exchanges the code, validates the ID token, applies the subject and instance binding, and sets `__Host-dsh_session`.
+6. The Host compares the state cookie, exchanges the code, validates the ID token, applies the subject and instance binding, writes the session to the credential record, and sets `__Host-dsh_session`.
 7. The Host redirects to the same-origin return path. Every later request, API call, and WebSocket upgrade reads the opaque session cookie.
 
 ### Sign-out
@@ -215,7 +215,7 @@ The identity service runs with PostgreSQL for users, sessions, audit, and instan
 <a id="known-limitations"></a>
 ## Known limitations
 
-- Sessions are in Host memory, so a Host restart requires a new sign-in.
+- Session persistence uses the Host credential store; profiles that load this plugin must mount the credential service.
 - The package verifies browser sessions only; a CLI or personal-access-token provider is separate work.
 - Logout clears the local session but does not end the issuer's browser session.
 - The identity service, admin console, provisioner, and gateway are separate services, not part of this package.

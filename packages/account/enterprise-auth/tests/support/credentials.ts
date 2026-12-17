@@ -13,6 +13,7 @@ import {
 /** In-memory credential provider whose writes can be made to fail. */
 export class TestCredentials extends CredentialProvider {
   readonly values = new Map<string, string>()
+  readonly records = new Map<string, CredentialRecord>()
   failSet = false
   failUnset = false
 
@@ -35,24 +36,32 @@ export class TestCredentials extends CredentialProvider {
     this.values.delete(ref)
   }
 
-  override async readRecord(_key: CredentialKey): Promise<CredentialRecord | undefined> {
-    return undefined
+  override async readRecord(key: CredentialKey): Promise<CredentialRecord | undefined> {
+    return this.records.get(key)
   }
 
-  override async describeRecord(_key: CredentialKey): Promise<CredentialRecordInfo> {
-    return { configured: false, writable: true }
+  override async describeRecord(key: CredentialKey): Promise<CredentialRecordInfo> {
+    const record = this.records.get(key)
+    return record === undefined
+      ? { configured: false, writable: true }
+      : { configured: true, kind: record.kind, writable: true }
   }
 
   override async listRecords(): Promise<readonly CredentialRecordEntry[]> {
-    return []
+    return [...this.records.entries()].map(([key, record]) => ({ key: key as CredentialKey, kind: record.kind }))
   }
 
   override async modifyRecord(
-    _key: CredentialKey,
-    _mutate: (current: CredentialRecord | undefined) => Promise<CredentialRecord | undefined>,
+    key: CredentialKey,
+    mutate: (current: CredentialRecord | undefined) => Promise<CredentialRecord | undefined>,
   ): Promise<CredentialRecord | undefined> {
-    return undefined
+    const next = await mutate(this.records.get(key))
+    if (next === undefined) return undefined
+    this.records.set(key, next)
+    return next
   }
 
-  override async deleteRecord(_key: CredentialKey): Promise<void> {}
+  override async deleteRecord(key: CredentialKey): Promise<void> {
+    this.records.delete(key)
+  }
 }

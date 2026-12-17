@@ -86,7 +86,7 @@ kind: "package-reference"
 
 `GET /auth/login` 生成随机 state、nonce 和 PKCE verifier，把待处理请求存入 Host 内存，设置 state Cookie，并跳转到 issuer 的授权端点。回调会比对 state Cookie，携带 verifier 和 client secret 交换授权码，按签名、issuer、audience、生命周期和 nonce 校验 ID Token，应用 subject 和 instance 绑定，设置会话 Cookie，然后跳转到同源返回路径。
 
-连接提供方在每个 required 请求上读取会话 Cookie，并返回该会话的 owner Peer。首个已认证请求创建 Peer；登出、过期或 Host 卸载会销毁它。请求监听器会在访问令牌过期前刷新，并在 issuer 暂时失败后稍后重试。`/auth/me` 返回 `sub`、`email`、`name` 和会话过期时间，不返回任何令牌。
+连接提供方在每个 required 请求上读取会话 Cookie，并返回该会话的 owner Peer。首个已认证请求创建 Peer；登出、过期或 Host 卸载会销毁它。请求监听器会在访问令牌过期前刷新，并在 issuer 暂时失败后稍后重试。`/auth/me` 返回 `sub`、`email`、`name` 和会话过期时间，不返回任何令牌。仍有效的会话会写入 `enterprise-auth` 的凭据记录，Host 重启或桌面客户端更新后恢复，因此已登录浏览器在会话过期前保持登录。
 
 `POST /auth/logout` 清除 Host 会话。issuer 发布 `end_session_endpoint` 时，浏览器随后携带保留的 ID Token 作为 `id_token_hint`、`postLogoutRedirectUri` 作为 `post_logout_redirect_uri` 打开该端点，issuer 自己的浏览器会话一并结束，再次访问会回到它的登录页；没有该端点时直接跳转到 `postLogoutRedirectUri`。issuer 必须把该 URL 的绝对形式注册为登出后跳回地址。发送 `Accept: application/json` 的调用方会收到 `{ "location": … }` 而不是重定向，因为手动处理重定向的 fetch 读不到目标地址。
 
@@ -95,7 +95,7 @@ Host 插件可通过注入 `enterpriseSessions` 服务读取最近一次签发�
 <a id="understand-the-implementation"></a>
 ## 理解实现
 
-`src/oidc.ts` 负责 discovery、JWKS 导入、compact-JWS 校验、授权码交换、刷新、UserInfo 回退和撤销。`src/session.ts` 负责不透明会话、Cookie、待处理登录、过期和 Peer 销毁。`src/routes.ts` 负责浏览器路由和请求监听器。`src/provider.ts` 是同步的 `AuthenticationProvider`；它只读 Host 内存，因此请求认证路径上不会发起网络请求。`src/config.ts` 在加载时校验 URL、Cookie 名称和每用户绑定。
+`src/oidc.ts` 负责 discovery、JWKS 导入、compact-JWS 校验、授权码交换、刷新、UserInfo 回退和撤销。`src/session.ts` 负责不透明会话、Cookie、待处理登录、过期和 Peer 销毁。`src/persistence.ts` 负责把仍有效的会话写入凭据记录、恢复时校验，以及按顺序落盘。`src/routes.ts` 负责浏览器路由和请求监听器。`src/provider.ts` 是同步的 `AuthenticationProvider`；它只读 Host 内存，因此请求认证路径上不会发起网络请求。`src/config.ts` 在加载时校验 URL、Cookie 名称和每用户绑定。
 
 本包支持 `RS256`、`RS384`、`RS512`、`ES256`、`ES384` 和 `ES512` 的 ID Token 签名。只声明其他算法的 issuer 会在 discovery 阶段失败。令牌、授权码、verifier 和 client secret 不会进入日志或浏览器可读状态。
 
@@ -128,7 +128,7 @@ No model request content changes, so no request prefix is invalidated.
 <a id="known-limitations-and-deferred-work"></a>
 ## 已知限制与后续工作
 
-- **会话只存在内存中。** Host 重启会让所有浏览器退出登录；issuer 的会话可能仍然存在。持久化 Host 会话需要加密的持久存储和轮换策略。
+- **会话持久化使用 Host 凭据存储。** 该插件注入 `credentials`，profile 必须挂载凭据服务；持久化记录包含访问令牌和刷新令牌，信任级别与 Host 保存的其他 OAuth 授权相同。
 - **没有 CLI 或个人访问令牌提供方。** 只校验浏览器 Cookie；需要 `dsh` CLI 访问的私有化部署必须增加令牌提供方或网关签发的 API Key。
 - **登出是本地行为。** 插件会清除自己的会话，并在 issuer 支持撤销时撤销刷新令牌，但不会跳转到 issuer 的 end-session 端点，也不会让 issuer 自己的浏览器会话失效。
 - **不包含身份提供方或管理端。** 本地账号、组、配额、审计和管理界面属于实现文档所述 OIDC 契约的独立身份服务。

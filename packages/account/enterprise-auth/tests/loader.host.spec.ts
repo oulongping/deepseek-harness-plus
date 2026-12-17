@@ -13,6 +13,7 @@ import WebServer from '@deepseek-ai/dsh-host-webserver'
 import { expect, it, onTestFinished } from 'vitest'
 import * as EnterpriseAuth from '../src/index.ts'
 import { MockIssuer } from './support/oidc-issuer.ts'
+import { TestCredentials } from './support/credentials.ts'
 
 /** Reserve one loopback port, then release it for the Host listener. */
 async function freePort(): Promise<number> {
@@ -43,6 +44,7 @@ it('boots through the Loader and authenticates a required page from an OIDC sess
   const origin = `http://127.0.0.1:${String(port)}`
   const root = await mkdtemp(join(tmpdir(), 'dsh-enterprise-auth-'))
   const ctx = new Context()
+  new TestCredentials(ctx)
   onTestFinished(async () => {
     await ctx.fiber.dispose()
     if (!isAbsolute(root) || dirname(root) !== resolve(tmpdir()) || !basename(root).startsWith('dsh-enterprise-auth-')) {

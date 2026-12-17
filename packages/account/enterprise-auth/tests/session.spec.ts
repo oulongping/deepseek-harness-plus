@@ -134,6 +134,45 @@ describe('SessionStore', () => {
     expect(stateMatches('state', 'state')).toBe(true)
   })
 
+  it('restores only live sessions for its own authority', () => {
+    const target = store()
+    const base = {
+      id: 'session-1',
+      subject: 'user-1',
+      authority: 'http://dsh.local',
+      issuedAt: 999_000,
+      expiresAt: 1_050_000,
+      accessToken: 'access-1',
+      accessTokenExpiresAt: 1_050_000,
+      refreshToken: 'refresh-1',
+      refreshAt: 1_049_000,
+    }
+    expect(target.sessions.restore([
+      base,
+      { ...base, id: 'foreign', authority: 'http://other.local' },
+      { ...base, id: 'expired', expiresAt: 999_999 },
+      { ...base, id: 'overlong', expiresAt: 1_061_000 },
+    ])).toBe(1)
+    expect(target.sessions.snapshot().map(session => session.id)).toEqual(['session-1'])
+  })
+
+  it('notifies session changes for persistence', () => {
+    let changes = 0
+    const sessions = new SessionStore({
+      cookieName: 'dsh_session',
+      secure: false,
+      authority: 'http://dsh.local',
+      maxAgeMs: 60_000,
+      stateMaxAgeMs: 10_000,
+      now: () => 1_000_000,
+      onChange: () => { changes += 1 },
+    })
+    const session = sessions.createSession(claims, tokens())
+    sessions.applyTokens(session, tokens('access-2'))
+    sessions.remove(session.id)
+    expect(changes).toBe(3)
+  })
+
   it('evicts the oldest pending sign-in at the concurrency bound', () => {
     const { sessions } = store()
     const first = sessions.createPending({ returnTo: '/' })

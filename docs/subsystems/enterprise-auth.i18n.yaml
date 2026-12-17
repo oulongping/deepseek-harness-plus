@@ -36,11 +36,11 @@
   en: 407df0fe28997749
   zh: f7f28f5c344c9ff2
 /enterprise-authentication/dsh-integration/package:
-  en: c18181e1724dacb9
-  zh: 5455a5bbded710cd
+  en: 74dcb3d3d3b34d70
+  zh: 072009cd729bc86a
 /enterprise-authentication/dsh-integration/login-flow:
-  en: 6133d0e1842571d8
-  zh: ef995d244462627b
+  en: d81d3d88147627be
+  zh: d502b4ca894b1feb
 /enterprise-authentication/dsh-integration/sign-out:
   en: 3d0f1bd577bfebdf
   zh: 9a82e6d43e5ba41d
@@ -66,5 +66,5 @@
   en: 039f1920426fd163
   zh: 2943e2910b870add
 /enterprise-authentication/known-limitations:
-  en: cb9727059ae8a36a
-  zh: 4169977ab133e51d
+  en: 5415e318b14c82dc
+  zh: ad935cc0f1ac284c

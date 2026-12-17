@@ -77,7 +77,7 @@ function cookieFrom(state: ResponseState, name: string): string | undefined {
 }
 
 /** Mount the plugin against a fake connection and web server. */
-async function mounted(overrides: Partial<ConfigOptions> = {}): Promise<{
+async function mounted(overrides: Partial<ConfigOptions> = {}, seed?: TestCredentials): Promise<{
   ctx: Context
   issuer: MockIssuer
   providers: import('@deepseek-ai/dsh-client-connection').AuthenticationProvider[]
@@ -93,6 +93,10 @@ async function mounted(overrides: Partial<ConfigOptions> = {}): Promise<{
   const routes: WebRoute[] = []
   const authentication = new ConnectionAuthentication(ctx)
   const credentials = new TestCredentials(ctx)
+  if (seed !== undefined) {
+    for (const [ref, value] of seed.values) credentials.values.set(ref, value)
+    for (const [key, record] of seed.records) credentials.records.set(key, record)
+  }
   const peerFailures = { enabled: false }
   let sequence = 0
   const createPeer: HostConnectionHandle['createPeer'] = (options) => {
@@ -156,7 +160,7 @@ async function mounted(overrides: Partial<ConfigOptions> = {}): Promise<{
         providers.push(provider)
         return () => { providers.splice(providers.indexOf(provider), 1) }
       })
-      EnterpriseAuth.apply(scope, config)
+      return EnterpriseAuth.apply(scope, config)
     },
   })
   await fiber.await()
@@ -698,5 +702,54 @@ describe('enterprise-auth plugin', () => {
     const shared = await mounted({ sharedHost: true })
     expect(shared.providers).toHaveLength(1)
     vi.advanceTimersByTime(60_000)
+  })
+
+  it('restores a signed-in session after a Host restart and clears it on sign-out', async () => {
+    const first = await mounted({ inferenceCredential: 'DSH_LLM_TOKEN' })
+    const cookie = await signIn(first)
+    expect(first.credentials.records.size).toBe(1)
+
+    const second = await mounted({ inferenceCredential: 'DSH_LLM_TOKEN' }, first.credentials)
+    expect(second.credentials.values.get('DSH_LLM_TOKEN')).toBe('access-1')
+    const me = response()
+    await route(second.routes, '/auth/me', request('/auth/me', { cookie }), me.res)
+    expect(me.state.status).toBe(200)
+    expect(me.state.body).toContain('"sub":"user-1"')
+    expect(second.providers[0]?.authenticate({ headers: { host: '127.0.0.1:3080', cookie } })).toBeDefined()
+
+    const logout = response()
+    await route(second.routes, '/auth/logout', request('/auth/logout', {
+      method: 'POST',
+      cookie,
+      origin: 'http://127.0.0.1:3080',
+    }), logout.res)
+    expect(logout.state.status).toBe(302)
+    expect(second.credentials.records.size).toBe(0)
+    expect(second.credentials.values.has('DSH_LLM_TOKEN')).toBe(false)
+  })
+
+  it('persists refreshed tokens across a Host restart', async () => {
+    const first = await mounted()
+    const cookie = await signIn(first)
+    vi.useFakeTimers({ now: Date.now() })
+    vi.advanceTimersByTime(3_541_000)
+    await first.ctx.waterfall('webserver/request', request('/page.html', { cookie }), response().res, vi.fn(async () => {}))
+    const record = [...first.credentials.records.values()][0]
+    expect(JSON.stringify(record)).toContain('access-2')
+    expect(JSON.stringify(record)).toContain('refresh-2')
+    vi.useRealTimers()
+
+    const second = await mounted({}, first.credentials)
+    expect(second.providers[0]?.authenticate({ headers: { host: '127.0.0.1:3080', cookie } })).toBeDefined()
+  })
+
+  it('ignores a corrupt stored session record and still accepts a new sign-in', async () => {
+    const seed = await mounted()
+    seed.credentials.records.set('enterprise-auth/sessions', { kind: 'grant', payload: { version: 1, sessions: [{ id: 1 }] } })
+    const restarted = await mounted({}, seed.credentials)
+    expect(restarted.providers[0]?.authenticate({ headers: { host: '127.0.0.1:3080', cookie: 'dsh_session=unknown' } })).toBeUndefined()
+    const cookie = await signIn(restarted)
+    expect(restarted.providers[0]?.authenticate({ headers: { host: '127.0.0.1:3080', cookie } })).toBeDefined()
+    expect(restarted.credentials.records.size).toBe(1)
   })
 })

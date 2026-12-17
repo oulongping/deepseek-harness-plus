@@ -111,6 +111,34 @@ export interface EnterpriseSession {
   refreshing: Promise<SessionRefreshOutcome> | undefined
 }
 
+/** Durable fields of one browser session, persisted across Host restarts. */
+export interface PersistedEnterpriseSession {
+  /** Random opaque session id carried by the browser cookie. */
+  readonly id: string
+  /** Verified subject of the signed-in user. */
+  readonly subject: string
+  /** Optional email claim shown by the account page. */
+  readonly email?: string | undefined
+  /** Optional display name shown by the account page. */
+  readonly name?: string | undefined
+  /** Authority the session was created for. */
+  readonly authority: string
+  /** Creation time in milliseconds. */
+  readonly issuedAt: number
+  /** Absolute session expiry in milliseconds. */
+  readonly expiresAt: number
+  /** Current bearer access token. */
+  readonly accessToken: string
+  /** Absolute access-token expiry in milliseconds. */
+  readonly accessTokenExpiresAt: number
+  /** Current rotating refresh token, when the issuer returned one. */
+  readonly refreshToken?: string | undefined
+  /** Current ID token, when the issuer returned one. */
+  readonly idToken?: string | undefined
+  /** Earliest time the Host should refresh the access token. */
+  readonly refreshAt: number
+}
+
 /** Result of one access-token refresh attempt. */
 export type SessionRefreshOutcome = 'refreshed' | 'expired' | 'failed'
 

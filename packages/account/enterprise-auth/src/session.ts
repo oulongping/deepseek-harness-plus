@@ -6,7 +6,9 @@
  */
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import type { ConnectionTrustRequest } from '@deepseek-ai/dsh-client-connection'
-import type { EnterpriseSession, OidcClaims, OidcTokenSet, PendingSignIn } from './types.ts'
+import type {
+  EnterpriseSession, OidcClaims, OidcTokenSet, PendingSignIn, PersistedEnterpriseSession,
+} from './types.ts'
 
 /** Upper bound on remembered browser sessions for one Host. */
 const MAX_SESSIONS = 32
@@ -31,6 +33,8 @@ export interface SessionStoreOptions {
   readonly now?: () => number
   /** Receives a Peer disposal failure that no session can report anymore. */
   readonly onPeerDisposeError?: (error: unknown) => void
+  /** Called after a session is created, refreshed, or removed so the owner can persist the live set. */
+  readonly onChange?: () => void
 }
 
 /**
@@ -214,7 +218,51 @@ export class SessionStore {
       if (oldest !== undefined) this.remove(oldest.id)
     }
     this.sessions.set(session.id, session)
+    this.options.onChange?.()
     return session
+  }
+
+  /**
+   * Restore persisted sessions owned by this authority that are still live.
+   * @param stored - sessions read from the durable credential record.
+   * @returns how many sessions were restored.
+   */
+  restore(stored: readonly PersistedEnterpriseSession[]): number {
+    const now = this.now()
+    let restored = 0
+    for (const item of stored) {
+      if (item.authority !== this.options.authority) continue
+      if (item.issuedAt > now || item.expiresAt <= now) continue
+      if (item.expiresAt - item.issuedAt > this.options.maxAgeMs) continue
+      if (item.refreshToken === undefined && item.accessTokenExpiresAt <= now) continue
+      this.sessions.set(item.id, {
+        id: item.id,
+        subject: item.subject,
+        email: item.email,
+        name: item.name,
+        authority: item.authority,
+        issuedAt: item.issuedAt,
+        expiresAt: item.expiresAt,
+        accessToken: item.accessToken,
+        accessTokenExpiresAt: item.accessTokenExpiresAt,
+        refreshToken: item.refreshToken,
+        idToken: item.idToken,
+        refreshAt: item.refreshAt,
+        peer: undefined,
+        refreshing: undefined,
+      })
+      restored += 1
+    }
+    return restored
+  }
+
+  /**
+   * Live sessions currently held by this Host.
+   * @returns sessions whose absolute expiry is still in the future.
+   */
+  snapshot(): readonly EnterpriseSession[] {
+    const now = this.now()
+    return [...this.sessions.values()].filter(session => session.expiresAt > now)
   }
 
   /**
@@ -262,6 +310,7 @@ export class SessionStore {
     session.refreshAt = session.refreshToken === undefined
       ? session.accessTokenExpiresAt
       : Math.max(now + 30_000, session.accessTokenExpiresAt - 60_000)
+    this.options.onChange?.()
   }
 
   /**
@@ -273,6 +322,7 @@ export class SessionStore {
     const session = this.sessions.get(id)
     if (session === undefined) return undefined
     this.sessions.delete(id)
+    this.options.onChange?.()
     const peer = session.peer
     if (peer !== undefined) {
       void peer.dispose().catch((error: unknown) => { this.options.onPeerDisposeError?.(error) })

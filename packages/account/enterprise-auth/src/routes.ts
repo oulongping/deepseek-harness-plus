@@ -28,6 +28,8 @@ export interface RouteOptions {
   readonly storeInference: (session: EnterpriseSession) => Promise<void>
   /** Remove the stored inference token when its writer signs out. */
   readonly clearInference: (session: EnterpriseSession) => Promise<void>
+  /** Wait for queued session writes to settle before answering a state-changing request. */
+  readonly persist: () => Promise<void>
 }
 
 /** Login route; also the destination of the unauthenticated page redirect. */
@@ -188,6 +190,7 @@ async function handleCallback(options: RouteOptions, req: IncomingMessage, res: 
     // A missing gateway token fails model requests later; the signed-in page still opens.
     options.ctx.logger.warn('enterprise-auth: storing the inference credential failed', error)
   }
+  await options.persist()
   redirect(res, pending.returnTo, [
     options.sessions.sessionCookie(session),
     options.sessions.clearPendingCookie(),
@@ -224,6 +227,7 @@ async function handleLogout(options: RouteOptions, req: IncomingMessage, res: Se
     } catch (error) {
       options.ctx.logger.warn('enterprise-auth: clearing the inference credential failed', error)
     }
+    await options.persist()
     if (session.idToken !== undefined) {
       try {
         const endSession = await options.oidc.endSessionUrl({
@@ -320,7 +324,10 @@ async function refreshSession(options: RouteOptions, session: EnterpriseSession)
       session.refreshAt = options.sessions.nowMs() + 30_000
       return 'failed'
     }
-  })().finally(() => { session.refreshing = undefined })
+  })().then(async (outcome) => {
+    await options.persist()
+    return outcome
+  }).finally(() => { session.refreshing = undefined })
   session.refreshing = pending
   return pending
 }

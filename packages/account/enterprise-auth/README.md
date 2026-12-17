@@ -86,7 +86,7 @@ Point the model route at the private gateway and use the credential this plugin 
 
 `GET /auth/login` creates a random state, nonce, and PKCE verifier, stores the pending request in Host memory, sets the state cookie, and redirects to the issuer's authorization endpoint. The callback compares the state cookie, exchanges the code with the verifier and client secret, validates the ID token by signature, issuer, audience, lifetime, and nonce, applies the subject and instance binding, and sets the session cookie before redirecting to the same-origin return path.
 
-The connection provider reads the session cookie on every required request and returns that session's owner Peer. The first authenticated request creates the Peer; sign-out, expiry, or the Host unloading disposes it. A request listener refreshes the access token shortly before expiry and retries later after a transient issuer failure. `/auth/me` returns `sub`, `email`, `name`, and the session expiry without any token.
+The connection provider reads the session cookie on every required request and returns that session's owner Peer. The first authenticated request creates the Peer; sign-out, expiry, or the Host unloading disposes it. A request listener refreshes the access token shortly before expiry and retries later after a transient issuer failure. `/auth/me` returns `sub`, `email`, `name`, and the session expiry without any token. Live sessions are written to the `enterprise-auth` credential record and restored after a Host restart or desktop client update, so signed-in browsers stay signed in until the session expires.
 
 `POST /auth/logout` clears the Host session. When the issuer publishes an `end_session_endpoint`, the browser then opens it with the retained ID token as `id_token_hint` and `postLogoutRedirectUri` as `post_logout_redirect_uri`, so the issuer's own browser session ends as well and the next visit shows its sign-in page again; without that endpoint the browser goes to `postLogoutRedirectUri` directly. The issuer must register the absolute form of that URL for post-logout redirects. A caller that sends `Accept: application/json` receives `{ "location": … }` instead of a redirect, because a fetch that handles redirects manually cannot read the target.
 
@@ -94,7 +94,7 @@ Host plugins may inject the `enterpriseSessions` service to read the most recent
 
 ## Understand the implementation
 
-`src/oidc.ts` owns discovery, JWKS import, compact-JWS verification, code exchange, refresh, UserInfo fallback, and revocation. `src/session.ts` owns opaque sessions, cookies, pending sign-ins, expiry, and Peer disposal. `src/routes.ts` owns the browser routes and request listeners. `src/provider.ts` is the synchronous `AuthenticationProvider`; it reads only Host memory, so no network request runs on the request-authentication path. `src/config.ts` validates URLs, cookie names, and the per-user binding at load.
+`src/oidc.ts` owns discovery, JWKS import, compact-JWS verification, code exchange, refresh, UserInfo fallback, and revocation. `src/session.ts` owns opaque sessions, cookies, pending sign-ins, expiry, and Peer disposal. `src/persistence.ts` writes live sessions to the credential record, validates them on restore, and serializes writes in order. `src/routes.ts` owns the browser routes and request listeners. `src/provider.ts` is the synchronous `AuthenticationProvider`; it reads only Host memory, so no network request runs on the request-authentication path. `src/config.ts` validates URLs, cookie names, and the per-user binding at load.
 
 The package supports `RS256`, `RS384`, `RS512`, `ES256`, `ES384`, and `ES512` ID-token signatures. An issuer that advertises only other algorithms fails discovery. Tokens, codes, verifiers, and client secrets never enter logs or browser-readable state.
 
@@ -124,7 +124,7 @@ No model request content changes, so no request prefix is invalidated.
 
 ## Known Limitations and Deferred Work
 
-- **Sessions are memory-only.** A Host restart signs every browser out; the issuer session may still exist. Persistent Host-side sessions need an encrypted durable store and a rotation policy.
+- **Session persistence uses the Host credential store.** The plugin injects `credentials`, so profiles must mount the credential service; the persisted record holds access and refresh tokens with the same trust level as other OAuth grants stored by the Host.
 - **No CLI or personal-access-token provider.** Only the browser cookie is verified; a private deployment that needs `dsh` CLI access must add a token provider or a gateway-issued API key.
 - **Logout is local.** The plugin clears its session and revokes the refresh token when the issuer supports revocation, but it does not redirect to the issuer's end-session endpoint or invalidate the issuer's own browser session.
 - **No identity provider or admin console.** Local accounts, groups, quotas, audit, and the admin UI belong to the separate identity service that implements the documented OIDC contract.

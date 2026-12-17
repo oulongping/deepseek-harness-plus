@@ -91,7 +91,7 @@ Issuer 发布 `/.well-known/openid-configuration`，包含 `issuer`、`authoriza
 
 ### 包
 
-[`packages/account/enterprise-auth`](../../packages/account/enterprise-auth/README.zh.md) 是 Host 函数插件。它向 `ctx.connection.authentication` 注册 `AuthenticationProvider`，因此所有 `auth: required` 路由、`/api` 通道和 Remote 流式 WebSocket 都通过同一个会话存储认证。它注册 `/auth/login`、`redirectUri` 的回调路径、`/auth/logout` 和 `/auth/me`，并注册两个 `webserver/request` 监听器：一个刷新即将过期的访问令牌，另一个把未认证的页面根路径重定向到 issuer。
+[`packages/account/enterprise-auth`](../../packages/account/enterprise-auth/README.zh.md) 是 Host 函数插件。它向 `ctx.connection.authentication` 注册 `AuthenticationProvider`，因此所有 `auth: required` 路由、`/api` 通道和 Remote 流式 WebSocket 都通过同一个会话存储认证。它注册 `/auth/login`、`redirectUri` 的回调路径、`/auth/logout` 和 `/auth/me`，并注册两个 `webserver/request` 监听器：一个刷新即将过期的访问令牌，另一个把未认证的页面根路径重定向到 issuer。仍有效的会话会写入 Host 凭据存储的 `enterprise-auth` 会话记录，Host 重启或桌面客户端更新后恢复。
 
 ### 登录流程
 
@@ -100,7 +100,7 @@ Issuer 发布 `/.well-known/openid-configuration`，包含 `issuer`、`authoriza
 3. 登录路由生成 state、nonce 和 PKCE verifier，存入 Host 内存，设置 state Cookie，并重定向到 issuer。
 4. 用户使用本地账号、MFA 或联合身份登录。
 5. Issuer 重定向到 `https://dsh-alice.example.com/auth/callback?code=…&state=…`。
-6. Host 比对 state Cookie，交换授权码，校验 ID Token，应用 subject 和 instance 绑定，并设置 `__Host-dsh_session`。
+6. Host 比对 state Cookie，交换授权码，校验 ID Token，应用 subject 和 instance 绑定，把会话写入凭据记录，并设置 `__Host-dsh_session`。
 7. Host 重定向到同源返回路径。之后的每个请求、API 调用和 WebSocket upgrade 都读取不透明会话 Cookie。
 
 ### 登出
@@ -215,7 +215,7 @@ dsh --profile enterprise --no-open \
 <a id="known-limitations"></a>
 ## 已知限制
 
-- 会话保存在 Host 内存中，Host 重启后需要重新登录。
+- 会话持久化使用 Host 凭据存储；加载该插件的 profile 必须挂载凭据服务。
 - 本包只校验浏览器会话；CLI 或个人访问令牌提供方是独立工作。
 - 登出会清除本地会话，但不会结束 issuer 的浏览器会话。
 - 身份服务、管理端、provisioner 和网关是独立服务，不属于本包。
