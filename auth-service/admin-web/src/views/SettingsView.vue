@@ -108,6 +108,7 @@ function licenseLabel(value: string): string {
   if (value === 'WARNING') return '临近到期/席位'
   if (value === 'EXPIRED') return '已过期'
   if (value === 'OVER_SEATS') return '席位超限'
+  if (value === 'INVALID') return '签名无效'
   return '未配置'
 }
 
@@ -210,7 +211,13 @@ onMounted(load)
             <header class="card-head">
               <div>
                 <div class="card-title">许可证</div>
-                <div class="card-sub">授权主体、到期日期与席位上限</div>
+                <div class="card-sub">
+                  授权主体、到期日期与席位上限
+                  <template v-if="license">
+                    · {{ license.source === 'signed-file' ? '签名许可证文件' : '控制台配置（仅展示）' }}
+                    · {{ license.enforced ? '授权校验已启用' : '授权校验未启用' }}
+                  </template>
+                </div>
               </div>
               <span class="badge" :class="licenseTone(license?.status ?? 'UNLICENSED')">
                 {{ licenseLabel(license?.status ?? 'UNLICENSED') }}
@@ -223,16 +230,16 @@ onMounted(load)
                   <div class="setting-desc">许可证中登记的企业主体名称。</div>
                 </div>
                 <div class="setting-control">
-                  <input id="license-subject" v-model="system.licenseSubject" class="input" placeholder="星云科技有限公司">
+                  <input id="license-subject" v-model="system.licenseSubject" class="input" placeholder="星云科技有限公司" :disabled="license?.source === 'signed-file'">
                 </div>
               </div>
               <div class="setting-row">
                 <div>
                   <label class="setting-label" for="license-expires">到期日期</label>
-                  <div class="setting-desc">到期后管理端会提示续期。</div>
+                  <div class="setting-desc">到期后客户端在启用授权校验时会被阻断，请及时续期。</div>
                 </div>
                 <div class="setting-control">
-                  <input id="license-expires" v-model="system.licenseExpiresAt" class="input" type="date">
+                  <input id="license-expires" v-model="system.licenseExpiresAt" class="input" type="date" :disabled="license?.source === 'signed-file'">
                 </div>
               </div>
               <div class="setting-row">
@@ -241,7 +248,7 @@ onMounted(load)
                   <div class="setting-desc">按启用成员数计算已用席位。</div>
                 </div>
                 <div class="setting-control">
-                  <input id="license-seats" v-model.number="system.licenseSeats" class="input num" type="number" min="0">
+                  <input id="license-seats" v-model.number="system.licenseSeats" class="input num" type="number" min="0" :disabled="license?.source === 'signed-file'">
                 </div>
               </div>
               <div v-if="license" class="license-usage">

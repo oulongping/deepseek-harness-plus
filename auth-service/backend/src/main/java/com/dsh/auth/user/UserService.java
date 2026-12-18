@@ -5,6 +5,7 @@ import com.dsh.auth.audit.AuditOutcome;
 import com.dsh.auth.audit.AuditService;
 import com.dsh.auth.config.AuthProperties;
 import com.dsh.auth.enterprise.EnterpriseRoleRepository;
+import com.dsh.auth.enterprise.LicenseService;
 import com.dsh.auth.security.Actor;
 import com.dsh.auth.security.AuthorizationRevocationService;
 import com.dsh.auth.user.dto.CreateUserRequest;
@@ -39,6 +40,7 @@ public class UserService {
   private final AuthorizationRevocationService revocations;
   private final AuditService audit;
   private final EnterpriseRoleRepository roleDefinitions;
+  private final LicenseService licenseService;
 
   /**
    * Creates the service.
@@ -49,6 +51,7 @@ public class UserService {
    * @param revocations authorization revocation
    * @param audit audit writer
    * @param roleDefinitions administrator-defined role names
+   * @param licenseService signed license and seat enforcement
    */
   public UserService(
       UserRepository users,
@@ -56,13 +59,15 @@ public class UserService {
       AuthProperties properties,
       AuthorizationRevocationService revocations,
       AuditService audit,
-      EnterpriseRoleRepository roleDefinitions) {
+      EnterpriseRoleRepository roleDefinitions,
+      LicenseService licenseService) {
     this.users = users;
     this.passwordEncoder = passwordEncoder;
     this.properties = properties;
     this.revocations = revocations;
     this.audit = audit;
     this.roleDefinitions = roleDefinitions;
+    this.licenseService = licenseService;
   }
 
   /**
@@ -74,6 +79,7 @@ public class UserService {
    */
   @Transactional
   public UserResponse create(Actor actor, CreateUserRequest request) {
+    licenseService.assertSeatAvailable();
     String username = normalizeUsername(request.username());
     if (users.existsByUsername(username)) {
       throw new ApiException(HttpStatus.CONFLICT, "USERNAME_TAKEN", "用户名已存在");

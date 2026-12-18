@@ -294,7 +294,8 @@ public final class EnterpriseDtos {
       Long artifactSize) {}
 
   /** One uploaded plugin package's bytes and download metadata. */
-  public record PluginArtifactContent(String filename, String contentType, byte[] content) {}
+  public record PluginArtifactContent(
+      String filename, String contentType, byte[] content, String sha256, String signature) {}
 
   /** Catalog create or replace request. */
   public record PluginRequest(
@@ -343,6 +344,20 @@ public final class EnterpriseDtos {
       @NotNull @DecimalMin("0") BigDecimal cost,
       String source) {}
 
+  /** One model total in the signed-in user's server-side usage summary. */
+  public record ClientUsageModel(String model, long tokens, long requests) {}
+
+  /** One day in the signed-in user's server-side usage summary. */
+  public record ClientUsageDay(String date, long tokens, long requests) {}
+
+  /** Server-side authoritative usage summary for the signed-in user. */
+  public record ClientUsageSummary(
+      long todayTokens,
+      long monthTokens,
+      long monthRequests,
+      List<ClientUsageModel> models,
+      List<ClientUsageDay> days) {}
+
   /** One approved enterprise plugin distributed to a signed-in client. */
   public record ClientPlugin(
       String name,
@@ -350,7 +365,9 @@ public final class EnterpriseDtos {
       String description,
       String version,
       String spec,
-      String distribution) {}
+      String distribution,
+      String sha256,
+      String signature) {}
 
   /** One published release as the signed-in client's update history shows it. */
   public record ClientRelease(
@@ -363,7 +380,7 @@ public final class EnterpriseDtos {
   /** Signed-in client's effective configuration. */
   public record ClientConfigResponse(
       String orgName,
-      List<EnterpriseConfig.ModelEntry> models,
+      List<ClientModel> models,
       String defaultModel,
       String reasoningEffort,
       EnterpriseConfig.ClientPolicy clientPolicy,
@@ -385,7 +402,22 @@ public final class EnterpriseDtos {
       String dshInstance,
       Instant lastSeenAt,
       boolean diagnosticsUpload,
-      List<ClientRelease> updateHistory) {}
+      List<ClientRelease> updateHistory,
+      ClientUsageSummary accountUsage,
+      String distributionPublicKey) {}
+
+  /** One model the signed-in client may select, including its provider wire protocol. */
+  public record ClientModel(
+      String id,
+      String name,
+      String providerId,
+      String provider,
+      List<String> capabilities,
+      boolean enabled,
+      int contextWindow,
+      BigDecimal inputPrice,
+      BigDecimal outputPrice,
+      String protocol) {}
 
   /** One locally recorded usage row the client reports for reconciliation. */
   public record LocalUsageRowRequest(
@@ -418,7 +450,9 @@ public final class EnterpriseDtos {
       int seats,
       long usedSeats,
       String status,
-      long daysRemaining) {}
+      long daysRemaining,
+      String source,
+      boolean enforced) {}
 
   /** One uploaded desktop installer listed in the admin console. */
   public record DesktopUpdatePackageRow(

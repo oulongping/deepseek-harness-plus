@@ -1,4 +1,5 @@
 /** Generic-provider extension attaching source-identification headers only to feed metadata requests. */
+import { createPublicKey, verify } from 'node:crypto'
 import type { OutgoingHttpHeaders } from 'node:http'
 import type { URL } from 'node:url'
 import type { AppUpdater, UpdateCheckResult } from 'electron-updater'
@@ -82,6 +83,53 @@ export function buildDesktopFeedHeaders(
   }
 }
 
+/**
+ * Verify the Ed25519 signature attached to an update feed YAML document.
+ * @param yaml - feed document carrying a trailing `dshSignature` line.
+ * @param publicKeyBase64 - pinned Base64 X.509 SPKI Ed25519 public key.
+ * @throws {Error} when the signature is missing, malformed, or invalid.
+ */
+export function verifyDesktopUpdateFeed(yaml: string, publicKeyBase64: string): void {
+  const lines = yaml.split('\n')
+  let signatureLine = ''
+  let signatureIndex = -1
+  for (let index = lines.length - 1; index >= 0; index--) {
+    const candidate = lines[index] ?? ''
+    if (candidate.startsWith('dshSignature:')) {
+      signatureLine = candidate
+      signatureIndex = index
+      break
+    }
+  }
+  if (signatureIndex < 0) {
+    throw new Error('desktop update: feed is missing dshSignature')
+  }
+  const match = /^dshSignature:\s*"([^"]+)"\s*$/u.exec(signatureLine)
+  if (match === null) {
+    throw new Error('desktop update: feed signature line is malformed')
+  }
+  const canonical = lines.slice(0, signatureIndex).join('\n') + '\n'
+  let key
+  try {
+    key = createPublicKey({
+      key: Buffer.from(publicKeyBase64, 'base64'),
+      format: 'der',
+      type: 'spki',
+    })
+  } catch {
+    throw new Error('desktop update: distribution public key is invalid')
+  }
+  let valid = false
+  try {
+    valid = verify(null, Buffer.from(canonical, 'utf8'), key, Buffer.from(match[1] ?? '', 'base64'))
+  } catch {
+    valid = false
+  }
+  if (!valid) {
+    throw new Error('desktop update: feed signature is invalid')
+  }
+}
+
 /** Sends source-identification headers on `.yml` requests while leaving binary downloads header-clean. */
 export class DesktopUpdateProvider extends GenericProvider {
   /**
@@ -108,7 +156,12 @@ export class DesktopUpdateProvider extends GenericProvider {
   ): Promise<string | null> {
     const deviceId = await this.readDeviceId()
     const feedHeaders = buildDesktopFeedHeaders(this.readMetadata(), deviceId)
-    return super.httpRequest(url, { ...headers, ...feedHeaders }, cancellationToken)
+    const body = await super.httpRequest(url, { ...headers, ...feedHeaders }, cancellationToken)
+    const pinnedKey = process.env.DSH_DISTRIBUTION_PUBLIC_KEY?.trim()
+    if (body !== null && pinnedKey !== undefined && pinnedKey !== '') {
+      verifyDesktopUpdateFeed(body, pinnedKey)
+    }
+    return body
   }
 }
 

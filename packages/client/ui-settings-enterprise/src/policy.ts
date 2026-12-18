@@ -5,7 +5,8 @@
  */
 import type { EnterpriseSessionView } from '@deepseek-ai/dsh-enterprise-auth'
 import type {
-  EnterpriseClientPolicy, EnterpriseIdentity, EnterprisePlugin, EnterprisePluginDistribution, EnterprisePolicyModel,
+  EnterpriseAccountUsage, EnterpriseAccountUsageDay, EnterpriseAccountUsageModel, EnterpriseClientPolicy,
+  EnterpriseIdentity, EnterpriseModelProtocol, EnterprisePlugin, EnterprisePluginDistribution, EnterprisePolicyModel,
   EnterprisePolicySnapshot, EnterpriseQuota, EnterpriseRelease, EnterpriseUpdate,
 } from './types.ts'
 
@@ -84,6 +85,8 @@ function plugins(value: unknown): EnterprisePlugin[] {
     const name = text(entry.name)
     const spec = text(entry.spec)
     if (name === undefined || name.length === 0 || spec === undefined || spec.length === 0) return []
+    const sha256 = text(entry.sha256) ?? ''
+    const signature = text(entry.signature) ?? ''
     return [{
       name,
       title: text(entry.title) ?? name,
@@ -91,8 +94,15 @@ function plugins(value: unknown): EnterprisePlugin[] {
       version: text(entry.version) ?? '',
       spec,
       distribution: distribution(entry.distribution),
+      ...(sha256 === '' ? {} : { sha256 }),
+      ...(signature === '' ? {} : { signature }),
     }]
   })
+}
+
+/** @param value - candidate wire value. @returns a known model protocol, defaulting to Anthropic. */
+function modelProtocol(value: unknown): EnterpriseModelProtocol {
+  return value === 'openai-chat' || value === 'openai-responses' ? value : 'anthropic'
 }
 
 /** Validate the model catalog, dropping entries no client can render. */
@@ -108,6 +118,7 @@ function models(value: unknown): EnterprisePolicyModel[] {
       provider: text(entry.provider) ?? '',
       contextWindow: count(entry.contextWindow) ?? 0,
       capabilities: strings(entry.capabilities).filter(capability => capability.trim() !== ''),
+      protocol: modelProtocol(entry.protocol),
     }]
   })
 }
@@ -190,6 +201,35 @@ function pluginIndexUrl(value: unknown): string | null {
   return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : null
 }
 
+/** Validate the server-side account usage summary, absent when the deployment omits it. */
+function accountUsage(value: unknown): EnterpriseAccountUsage | undefined {
+  if (!isRecord(value)) return undefined
+  const todayTokens = count(value.todayTokens)
+  const monthTokens = count(value.monthTokens)
+  const monthRequests = count(value.monthRequests)
+  if (todayTokens === undefined || monthTokens === undefined || monthRequests === undefined) return undefined
+  if (!Array.isArray(value.models) || !Array.isArray(value.days)) return undefined
+  const models: EnterpriseAccountUsageModel[] = []
+  for (const entry of value.models) {
+    if (!isRecord(entry)) return undefined
+    const model = text(entry.model)
+    const tokens = count(entry.tokens)
+    const requests = count(entry.requests)
+    if (model === undefined || tokens === undefined || requests === undefined) return undefined
+    models.push({ model, tokens, requests })
+  }
+  const days: EnterpriseAccountUsageDay[] = []
+  for (const entry of value.days) {
+    if (!isRecord(entry)) return undefined
+    const dateValue = date(entry.date)
+    const tokens = count(entry.tokens)
+    const requests = count(entry.requests)
+    if (dateValue === null || tokens === undefined || requests === undefined) return undefined
+    days.push({ date: dateValue, tokens, requests })
+  }
+  return { todayTokens, monthTokens, monthRequests, models, days }
+}
+
 /**
  * Normalize the deployment's client configuration response.
  * @param value - parsed JSON response body.
@@ -206,6 +246,8 @@ export function parseClientConfig(
   if (!isRecord(value) || typeof value.orgName !== 'string' || !Array.isArray(value.models)) {
     throw new EnterprisePolicyError('INVALID_RESPONSE', 'The deployment policy response is missing its organization or model catalog')
   }
+  const account = accountUsage(value.accountUsage)
+  const distributionKey = text(value.distributionPublicKey) ?? ''
   return {
     fetchedAt,
     policyVersion: text(value.policyVersion) ?? '',
@@ -228,6 +270,8 @@ export function parseClientConfig(
     plugins: plugins(value.plugins),
     lastSeenAt: timestamp(value.lastSeenAt),
     updateHistory: updateHistory(value.updateHistory),
+    ...(account === undefined ? {} : { accountUsage: account }),
+    ...(distributionKey === '' ? {} : { distributionPublicKey: distributionKey }),
   }
 }
 

@@ -17,6 +17,9 @@ import com.dsh.auth.enterprise.EnterpriseDtos.ClientConfigResponse;
 import com.dsh.auth.enterprise.EnterpriseDtos.ClientRelease;
 import com.dsh.auth.enterprise.EnterpriseDtos.ClientRow;
 import com.dsh.auth.enterprise.EnterpriseDtos.ClientUpdate;
+import com.dsh.auth.enterprise.EnterpriseDtos.ClientUsageDay;
+import com.dsh.auth.enterprise.EnterpriseDtos.ClientUsageModel;
+import com.dsh.auth.enterprise.EnterpriseDtos.ClientUsageSummary;
 import com.dsh.auth.enterprise.EnterpriseDtos.ClientsResponse;
 import com.dsh.auth.enterprise.EnterpriseDtos.DeviceCleanupResponse;
 import com.dsh.auth.enterprise.EnterpriseDtos.DailyUsage;
@@ -151,6 +154,8 @@ public class EnterpriseService {
   private final EnterpriseSettingRepository settings;
   private final PluginCatalogRepository plugins;
   private final PluginArtifactRepository artifacts;
+  private final DistributionSigner distributionSigner;
+  private final LicenseService licenseService;
   private final PluginArtifactStorage storage;
   private final UserQuotaRepository quotas;
   private final OrgQuotaRepository orgQuotas;
@@ -198,6 +203,8 @@ public class EnterpriseService {
       EnterpriseSettingRepository settings,
       PluginCatalogRepository plugins,
       PluginArtifactRepository artifacts,
+      DistributionSigner distributionSigner,
+      LicenseService licenseService,
       UserQuotaRepository quotas,
       OrgQuotaRepository orgQuotas,
       OrgDepartmentRepository orgDepartments,
@@ -218,6 +225,8 @@ public class EnterpriseService {
     this.settings = settings;
     this.plugins = plugins;
     this.artifacts = artifacts;
+    this.distributionSigner = distributionSigner;
+    this.licenseService = licenseService;
     this.quotas = quotas;
     this.orgQuotas = orgQuotas;
     this.orgDepartments = orgDepartments;
@@ -582,36 +591,18 @@ public class EnterpriseService {
   }
 
   /**
-   * Computes the license state from the configured subject, expiry, and seats.
+   * Returns the effective license state from the signed file or console fallback.
    *
    * @return effective license status
    */
   @Transactional(readOnly = true)
   public LicenseStatus licenseStatus() {
-    EnterpriseConfig.SystemSettings system = config().system();
-    long used = users.findAllByOrderByUsernameAsc().stream().filter(user -> user.getStatus() == UserStatus.ACTIVE).count();
-    String expiresAt = system.licenseExpiresAt();
-    if (system.licenseSubject().isBlank() || expiresAt.isBlank()) {
-      return new LicenseStatus(system.licenseSubject(), expiresAt, system.licenseSeats(), used, "UNLICENSED", 0);
-    }
-    long daysRemaining;
-    try {
-      daysRemaining = java.time.temporal.ChronoUnit.DAYS.between(LocalDate.now(ZoneOffset.UTC), LocalDate.parse(expiresAt));
-    } catch (java.time.format.DateTimeParseException malformed) {
-      return new LicenseStatus(system.licenseSubject(), expiresAt, system.licenseSeats(), used, "UNLICENSED", 0);
-    }
-    String status;
-    if (daysRemaining < 0) {
-      status = "EXPIRED";
-    } else if (system.licenseSeats() > 0 && used > system.licenseSeats()) {
-      status = "OVER_SEATS";
-    } else if (daysRemaining <= 30
-        || (system.licenseSeats() > 0 && used * 100 >= system.licenseSeats() * 90L)) {
-      status = "WARNING";
-    } else {
-      status = "VALID";
-    }
-    return new LicenseStatus(system.licenseSubject(), expiresAt, system.licenseSeats(), used, status, daysRemaining);
+    return licenseService.status();
+  }
+
+  /** Refuses client configuration and gateway calls when license enforcement blocks the deployment. */
+  public void assertLicenseOperational() {
+    licenseService.assertOperational();
   }
 
   private WebhookTestResult deliverWebhook(String url, String event, String detail) {
@@ -661,7 +652,7 @@ public class EnterpriseService {
   }
 
   /** Upstream endpoint and credential for one authorized model request. */
-  public record GatewayTarget(String endpoint, String apiKey) {}
+  public record GatewayTarget(String endpoint, String apiKey, String protocol) {}
 
   /** Effective monthly allowance and usage of one account. */
   private record EffectiveQuota(
@@ -735,7 +726,7 @@ public class EnterpriseService {
                         HttpStatus.SERVICE_UNAVAILABLE,
                         "PROVIDER_CREDENTIAL_MISSING",
                         "供应商未配置密钥"));
-    return new GatewayTarget(provider.endpoint(), credential.getApiKey());
+    return new GatewayTarget(provider.endpoint(), credential.getApiKey(), provider.protocol());
   }
 
   /**
@@ -1135,7 +1126,9 @@ public class EnterpriseService {
     if (!notes.isBlank()) {
       yaml.append("releaseNotes: ").append(yamlString(notes)).append('\n');
     }
-    return yaml.toString();
+    String body = yaml.toString();
+    String signature = distributionSigner.signBase64(body.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    return body + "dshSignature: " + yamlString(signature) + '\n';
   }
 
   private java.util.Optional<DesktopUpdatePackage> configuredDesktopPackage(
@@ -2929,6 +2922,26 @@ public class EnterpriseService {
    * @param approvedOnly whether only an approved entry may be downloaded
    * @return the package bytes and download metadata
    */
+  private byte[] artifactContent(PluginArtifact artifact) {
+    if (artifact.getObjectKey() != null) {
+      if (storage == null) {
+        throw new ApiException(
+            HttpStatus.SERVICE_UNAVAILABLE, "PLUGIN_STORAGE_UNAVAILABLE", "插件包存储不可用");
+      }
+      try {
+        return storage.get(artifact.getObjectKey());
+      } catch (PluginArtifactStorageException failure) {
+        LOG.warn("plugin artifact: reading {} from MinIO failed", artifact.getObjectKey(), failure);
+        throw new ApiException(
+            HttpStatus.BAD_GATEWAY, "PLUGIN_STORAGE_UNAVAILABLE", "插件包存储不可用");
+      }
+    }
+    if (artifact.getContent() != null) {
+      return Base64.getDecoder().decode(artifact.getContent());
+    }
+    throw new ApiException(HttpStatus.NOT_FOUND, "PLUGIN_ARTIFACT_NOT_FOUND", "插件包不存在");
+  }
+
   @Transactional(readOnly = true)
   public PluginArtifactContent pluginArtifact(UUID pluginId, boolean approvedOnly) {
     PluginCatalogEntry entry = requirePlugin(pluginId);
@@ -2943,26 +2956,22 @@ public class EnterpriseService {
                 () ->
                     new ApiException(
                         HttpStatus.NOT_FOUND, "PLUGIN_ARTIFACT_NOT_FOUND", "插件包不存在"));
-    byte[] content;
-    if (artifact.getObjectKey() != null) {
-      if (storage == null) {
-        throw new ApiException(
-            HttpStatus.SERVICE_UNAVAILABLE, "PLUGIN_STORAGE_UNAVAILABLE", "插件包存储不可用");
-      }
-      try {
-        content = storage.get(artifact.getObjectKey());
-      } catch (PluginArtifactStorageException failure) {
-        LOG.warn("plugin artifact: reading {} from MinIO failed", artifact.getObjectKey(), failure);
-        throw new ApiException(
-            HttpStatus.BAD_GATEWAY, "PLUGIN_STORAGE_UNAVAILABLE", "插件包存储不可用");
-      }
-    } else if (artifact.getContent() != null) {
-      content = Base64.getDecoder().decode(artifact.getContent());
-    } else {
-      throw new ApiException(
-          HttpStatus.NOT_FOUND, "PLUGIN_ARTIFACT_NOT_FOUND", "插件包不存在");
-    }
-    return new PluginArtifactContent(artifact.getFilename(), artifact.getContentType(), content);
+    byte[] content = artifactContent(artifact);
+    return new PluginArtifactContent(
+        artifact.getFilename(),
+        artifact.getContentType(),
+        content,
+        artifact.getSha256(),
+        distributionSigner.signBase64(content));
+  }
+
+  /**
+   * Public key clients pin for update-feed and plugin-artifact verification.
+   *
+   * @return signing algorithm and Base64 Ed25519 public key
+   */
+  public Map<String, String> distributionPublicKey() {
+    return Map.of("algorithm", "Ed25519", "publicKey", distributionSigner.publicKeyBase64());
   }
 
   /**
@@ -3112,6 +3121,77 @@ public class EnterpriseService {
   }
 
   /**
+   * Aggregates the signed-in user's server-side usage into today, this month, and daily/model
+   * buckets for the requested window.
+   *
+   * @param userId account UUID from the token subject
+   * @param days number of daily buckets to include (clamped to 1-31)
+   * @return authoritative usage summary
+   */
+  @Transactional(readOnly = true)
+  public ClientUsageSummary clientUsageSummary(UUID userId, int days) {
+    requireUser(userId);
+    int windowDays = Math.max(1, Math.min(31, days));
+    LocalDate today = LocalDate.now(ZoneOffset.UTC);
+    LocalDate windowStart = today.minusDays(windowDays - 1L);
+    LocalDate monthStart = today.withDayOfMonth(1);
+    LocalDate queryStart = windowStart.isBefore(monthStart) ? windowStart : monthStart;
+    List<UsageDaily> rows =
+        usage.findByUserIdAndUsageDateGreaterThanEqualOrderByUsageDateDesc(userId, queryStart);
+    long todayTokens = 0;
+    long monthTokens = 0;
+    long monthRequests = 0;
+    Map<String, long[]> modelTotals = new LinkedHashMap<>();
+    Map<LocalDate, long[]> dayTotals = new LinkedHashMap<>();
+    for (UsageDaily row : rows) {
+      LocalDate date = row.getUsageDate();
+      if (date == null || date.isAfter(today)) {
+        continue;
+      }
+      long tokens = row.getInputTokens() + row.getOutputTokens();
+      long requests = row.getRequests();
+      if (date.equals(today)) {
+        todayTokens += tokens;
+      }
+      if (!date.isBefore(monthStart)) {
+        monthTokens += tokens;
+        monthRequests += requests;
+        long[] model = modelTotals.computeIfAbsent(row.getModel(), ignored -> new long[2]);
+        model[0] += tokens;
+        model[1] += requests;
+      }
+      if (!date.isBefore(windowStart)) {
+        long[] day = dayTotals.computeIfAbsent(date, ignored -> new long[2]);
+        day[0] += tokens;
+        day[1] += requests;
+      }
+    }
+    List<ClientUsageModel> models = modelTotals.entrySet().stream()
+        .map(entry -> new ClientUsageModel(entry.getKey(), entry.getValue()[0], entry.getValue()[1]))
+        .sorted((left, right) -> Long.compare(right.tokens(), left.tokens()))
+        .toList();
+    List<ClientUsageDay> dayRows = new java.util.ArrayList<>();
+    for (int offset = 0; offset < windowDays; offset++) {
+      LocalDate date = windowStart.plusDays(offset);
+      long[] totals = dayTotals.getOrDefault(date, new long[2]);
+      dayRows.add(new ClientUsageDay(date.toString(), totals[0], totals[1]));
+    }
+    return new ClientUsageSummary(todayTokens, monthTokens, monthRequests, models, dayRows);
+  }
+
+  private static String providerProtocol(EnterpriseConfig policy, String providerId) {
+    if (providerId == null) {
+      return "anthropic";
+    }
+    return policy.providers().stream()
+        .filter(provider -> provider.id().equals(providerId))
+        .map(EnterpriseConfig.ModelProvider::protocol)
+        .filter(protocol -> protocol != null && !protocol.isBlank())
+        .findFirst()
+        .orElse("anthropic");
+  }
+
+  /**
    * Builds the signed-in client's effective configuration.
    *
    * @param userId account UUID from the token subject
@@ -3140,9 +3220,25 @@ public class EnterpriseService {
             .limit(5)
             .map(EnterpriseService::clientRelease)
             .toList();
+    List<EnterpriseDtos.ClientModel> clientModels =
+        selection.models().stream()
+            .map(
+                model ->
+                    new EnterpriseDtos.ClientModel(
+                        model.id(),
+                        model.name(),
+                        model.providerId(),
+                        model.provider(),
+                        model.capabilities() == null ? List.of() : model.capabilities(),
+                        model.enabled(),
+                        model.contextWindow(),
+                        model.inputPrice(),
+                        model.outputPrice(),
+                        providerProtocol(policy, model.providerId())))
+            .toList();
     return new ClientConfigResponse(
         policy.system().orgName(),
-        selection.models(),
+        clientModels,
         selection.defaultModel(),
         policy.reasoningEffort(),
         effectivePolicy,
@@ -3174,7 +3270,9 @@ public class EnterpriseService {
         user.getDshInstance() == null ? "" : user.getDshInstance(),
         lastSeenAt,
         policy.system().diagnosticsUpload(),
-        updateHistory);
+        updateHistory,
+        clientUsageSummary(userId, 7),
+        distributionSigner.publicKeyBase64());
   }
 
   /** @param release - recorded release @return its client-facing history row */
@@ -3247,14 +3345,18 @@ public class EnterpriseService {
                 LinkedHashMap::new))
         .values().stream()
         .map(
-            plugin ->
-                new EnterpriseDtos.ClientPlugin(
-                    plugin.getName(),
-                    blankTo(plugin.getTitle(), plugin.getName()),
-                    plugin.getDescription() == null ? "" : plugin.getDescription(),
-                    plugin.getVersion(),
-                    pluginSpec(plugin),
-                    plugin.getDistribution()))
+            plugin -> {
+              PluginArtifact artifact = artifacts.findByPluginId(plugin.getId()).orElse(null);
+              return new EnterpriseDtos.ClientPlugin(
+                  plugin.getName(),
+                  blankTo(plugin.getTitle(), plugin.getName()),
+                  plugin.getDescription() == null ? "" : plugin.getDescription(),
+                  plugin.getVersion(),
+                  pluginSpec(plugin),
+                  plugin.getDistribution(),
+                  artifact == null ? "" : artifact.getSha256(),
+                  artifact == null ? "" : distributionSigner.signBase64(artifactContent(artifact)));
+            })
         .toList();
   }
 
@@ -3343,6 +3445,12 @@ public class EnterpriseService {
   public void reportUsage(UUID userId, UsageReportRequest request) {
     User user = requireUser(userId);
     String modelId = request.model().trim();
+    EnterpriseConfig policy = config();
+    // Catalog models are metered by the server-side gateway; a DSH Host report would double count
+    // the same calls. Non-catalog local/custom models still rely on client reports.
+    if ("dsh-host".equalsIgnoreCase(blankTo(request.source(), "")) && isCatalogModel(policy, modelId)) {
+      return;
+    }
     UsageDaily row = new UsageDaily();
     row.setUserId(userId);
     row.setModel(modelId);
@@ -3350,20 +3458,62 @@ public class EnterpriseService {
     row.setInputTokens(request.inputTokens());
     row.setOutputTokens(request.outputTokens());
     row.setRequests(request.requests());
-    row.setCost(pricedCost(config(), modelId, request));
+    row.setCost(pricedCost(policy, modelId, request));
     row.setSource(blankTo(request.source(), "client"));
     usage.save(row);
-    EnterpriseConfig policy = config();
-    if (policy.system().webhookQuotaAlerts()) {
-      UsageTotals used = currentMonthUsageByUser().getOrDefault(userId, UsageTotals.EMPTY);
-      EffectiveQuota quota = effectiveQuota(user, policy, used);
-      String alertKey = userId + ":" + LocalDate.now(ZoneOffset.UTC).withDayOfMonth(1);
-      if (quota.overLimit() && quotaAlerts.add(alertKey)) {
-        notifyWebhook(
-            "quota.exceeded",
-            user.getUsername() + " " + used.tokens() + " / " + quota.monthlyTokens() + " tokens");
-      }
+    maybeNotifyQuotaExceeded(user, policy);
+  }
+
+  /**
+   * Records token usage measured by the server-side model gateway. This is the authoritative
+   * meter for catalog models: it does not depend on a client reporting the same call.
+   *
+   * @param userId signed-in account UUID
+   * @param modelId effective catalog model that served the request
+   * @param inputTokens input tokens reported by the provider
+   * @param outputTokens output tokens reported by the provider
+   * @param requests completed upstream requests
+   */
+  @Transactional
+  public void recordGatewayUsage(
+      UUID userId, String modelId, long inputTokens, long outputTokens, long requests) {
+    if (inputTokens < 0 || outputTokens < 0 || requests < 0) {
+      return;
     }
+    if (inputTokens == 0 && outputTokens == 0 && requests == 0) {
+      return;
+    }
+    User user = requireUser(userId);
+    EnterpriseConfig policy = config();
+    UsageDaily row = new UsageDaily();
+    row.setUserId(userId);
+    row.setModel(modelId);
+    row.setUsageDate(LocalDate.now(ZoneOffset.UTC));
+    row.setInputTokens(inputTokens);
+    row.setOutputTokens(outputTokens);
+    row.setRequests((int) Math.min(Integer.MAX_VALUE, requests));
+    row.setCost(catalogCost(policy, modelId, inputTokens, outputTokens));
+    row.setSource("gateway");
+    usage.save(row);
+    maybeNotifyQuotaExceeded(user, policy);
+  }
+
+  private void maybeNotifyQuotaExceeded(User user, EnterpriseConfig policy) {
+    if (!policy.system().webhookQuotaAlerts()) {
+      return;
+    }
+    UsageTotals used = currentMonthUsageByUser().getOrDefault(user.getId(), UsageTotals.EMPTY);
+    EffectiveQuota quota = effectiveQuota(user, policy, used);
+    String alertKey = user.getId() + ":" + LocalDate.now(ZoneOffset.UTC).withDayOfMonth(1);
+    if (quota.overLimit() && quotaAlerts.add(alertKey)) {
+      notifyWebhook(
+          "quota.exceeded",
+          user.getUsername() + " " + used.tokens() + " / " + quota.monthlyTokens() + " tokens");
+    }
+  }
+
+  private static boolean isCatalogModel(EnterpriseConfig policy, String modelId) {
+    return policy.models().stream().anyMatch(model -> model.id().equalsIgnoreCase(modelId));
   }
 
   /**
@@ -3552,6 +3702,21 @@ public class EnterpriseService {
                     .add(model.outputPrice().multiply(BigDecimal.valueOf(request.outputTokens())))
                     .divide(MILLION_TOKENS, 4, RoundingMode.HALF_UP))
         .orElse(request.cost());
+  }
+
+  private static BigDecimal catalogCost(
+      EnterpriseConfig policy, String modelId, long inputTokens, long outputTokens) {
+    return policy.models().stream()
+        .filter(model -> model.id().equalsIgnoreCase(modelId))
+        .findFirst()
+        .map(
+            model ->
+                model
+                    .inputPrice()
+                    .multiply(BigDecimal.valueOf(inputTokens))
+                    .add(model.outputPrice().multiply(BigDecimal.valueOf(outputTokens)))
+                    .divide(MILLION_TOKENS, 4, RoundingMode.HALF_UP))
+        .orElse(BigDecimal.ZERO);
   }
 
   private void applyPluginRequest(PluginCatalogEntry entry, PluginRequest request) {

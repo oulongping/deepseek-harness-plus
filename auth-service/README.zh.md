@@ -43,6 +43,8 @@ ID Token 与 Access Token 都会写入：
 
 `roles` 通过控制台中的角色定义管理 API 鉴权：`ADMIN` 拥有全部权限，自定义角色拥有其配置的权限 ID 与数据范围。管理过滤器在每次请求时从数据库读取角色，因此权限变更无需重新签发令牌；请求 `admin` scope 本身不代表有管理权限。
 
+可选的外部 OIDC 联邦登录（授权码 + PKCE + JWKS 校验 ID Token）与 LDAP/AD 登录通过 `AUTH_OIDC_FEDERATION_*` 和 `AUTH_LDAP_*` 开启；目录用户按归一化用户名或邮箱映射到本地账号，并在允许时首次登录自动开通。
+
 ## 快速开始（Docker Compose）
 
 ```sh
@@ -184,12 +186,16 @@ npm run dev
 | POST | `/api/enterprise/heartbeat` | 注册客户端安装并确认已应用的策略版本 |
 | POST | `/api/enterprise/usage` | 上报模型用量；`usageDate` 缺省为今天 |
 | POST | `/api/enterprise/local-usage` | 上报本机按设备、按模型的本地用量，用于对账 |
+| GET | `/api/enterprise/usage/summary?days=7` | 当前登录账号跨设备的服务端权威用量明细 |
 | GET | `/api/enterprise/plugin-market/index.json` | 私有市场索引；无需令牌，供 DSH 插件市场读取 |
 | POST | `/api/enterprise/plugin-submissions` | 上传一个客户端构建或导入的插件包，进入审核 |
-| GET | `/api/enterprise/plugin-artifacts/{id}/package.tgz` | 已批准插件的托管包；无需令牌，供客户端安装 |
+| GET | `/api/enterprise/plugin-artifacts/{id}/package.tgz` | 已批准插件的托管包；无需令牌，供客户端安装，附带 `X-DSH-Sha256` 与 `X-DSH-Signature` 响应头 |
+| GET | `/api/enterprise/distribution/public-key` | 客户端固定用于校验更新 feed 与插件包的 Ed25519 公钥 |
 | POST | `/api/enterprise/llm/**` | 服务端模型网关；使用企业访问令牌认证 |
 
-`/api/enterprise/config`、`/api/enterprise/heartbeat`、`/api/enterprise/usage`、`/api/enterprise/local-usage` 与 `/api/enterprise/plugin-submissions` 要求 `Authorization: Bearer <access_token>`；令牌主体决定归属账号。模型网关接受同一访问令牌的 `x-api-key` 形式，按账号范围校验请求模型，并用控制台保存的供应商密钥转发请求。供应商密钥只写不读：策略响应不会返回其值，管理端凭据状态只返回掩码前后缀。网关还会执行额度策略：`BLOCK` 返回 429 `QUOTA_EXHAUSTED`，`DEGRADE` 把请求模型改写为配置的降级模型，`WARN` 放行并在 `x-dsh-quota-action` 中标注。`/api/enterprise/config` 还接受 `x-dsh-device-id`；部署方将其与通道、版本一起哈希，判定每台安装是否进入已发布灰度。发布信息包含版本、灰度比例、暂停状态、发布时间、强制截止、更新说明以及本安装的灰度资格；控制台据此把设备标记为已是最新、待更新或灰度暂停。客户端可见模型与默认模型依次取匹配部门的范围、`ALL` 范围、全部启用模型。供应商只保存接口地址与凭据引用，不保存密钥。同一响应还返回本月额度是否已用尽、配置的超额动作与降级模型，以及账号的部门、团队、角色与绑定的 DSH 实例、`x-dsh-device-id` 的最后心跳时间、系统诊断上传开关和当前渠道最近五条已发布记录。私有市场索引只包含已批准插件，并携带每个版本的可见范围与分发级别；客户端配置携带 `REQUIRED`、`RECOMMENDED` 或 `OPTIONAL` 的已批准插件。心跳携带 `deviceId`、可选的设备名、平台、架构、应用版本，以及客户端已应用的策略版本；最后心跳在五分钟以内的设备在控制台显示为在线，确认版本与当前策略不同时显示待同步，并显示版本与平台是否符合当前客户端策略。
+`/api/enterprise/config`、`/api/enterprise/heartbeat`、`/api/enterprise/usage`、`/api/enterprise/local-usage` 与 `/api/enterprise/plugin-submissions` 要求 `Authorization: Bearer <access_token>`；令牌主体决定归属账号。模型网关接受同一访问令牌的 `x-api-key` 形式，按账号范围校验请求模型，并用控制台保存的供应商密钥转发请求。供应商密钥只写不读：策略响应不会返回其值，管理端凭据状态只返回掩码前后缀。网关还会执行额度策略：`BLOCK` 返回 429 `QUOTA_EXHAUSTED`，`DEGRADE` 把请求模型改写为配置的降级模型，`WARN` 放行并在 `x-dsh-quota-action` 中标注。`/api/enterprise/config` 还接受 `x-dsh-device-id`；部署方将其与通道、版本一起哈希，判定每台安装是否进入已发布灰度。发布信息包含版本、灰度比例、暂停状态、发布时间、强制截止、更新说明以及本安装的灰度资格；控制台据此把设备标记为已是最新、待更新或灰度暂停。客户端可见模型与默认模型依次取匹配部门的范围、`ALL` 范围、全部启用模型。供应商保存接口地址、凭据引用与协议（`anthropic`、`openai-chat` 或 `openai-responses`），不保存密钥。网关按协议注入 `x-api-key` 或 `Authorization: Bearer`，仅向 Anthropic 供应商透传 Anthropic 请求头、向 OpenAI 供应商透传 `openai-beta`/`openai-organization`，并在接口地址已以 `/v1` 结尾时把 OpenAI 请求映射到 `/chat/completions` 或 `/responses` 而不重复 `/v1`。同一响应还返回本月额度是否已用尽、配置的超额动作与降级模型，以及账号的部门、团队、角色与绑定的 DSH 实例、`x-dsh-device-id` 的最后心跳时间、系统诊断上传开关和当前渠道最近五条已发布记录。私有市场索引只包含已批准插件，并携带每个版本的可见范围与分发级别；客户端配置携带 `REQUIRED`、`RECOMMENDED` 或 `OPTIONAL` 的已批准插件。心跳携带 `deviceId`、可选的设备名、平台、架构、应用版本，以及客户端已应用的策略版本；最后心跳在五分钟以内的设备在控制台显示为在线，确认版本与当前策略不同时显示待同步，并显示版本与平台是否符合当前客户端策略。
+
+目录模型的用量由模型网关解析三种协议的上游 JSON/SSE 用量字段后权威计量——Anthropic 的 `input_tokens`/`output_tokens`、OpenAI Chat 的 `prompt_tokens`/`completion_tokens`、OpenAI Responses 的 `input_tokens`/`output_tokens`（含 `response.usage` 与 `response.completed` SSE 事件）；OpenAI Chat 流式请求会自动补充 `stream_options.include_usage=true`，客户端请求路径必须与供应商协议匹配（`/v1/messages`、`/v1/chat/completions` 或 `/v1/responses`）。用量以 `gateway` 来源入库；Host 上报同目录模型会被忽略以避免重复计数，非目录模型/自定义模型仍通过 `/api/enterprise/usage` 上报。客户端配置还会返回 `accountUsage`（今日、本月、按模型、按日汇总）和部署的 Ed25519 `distributionPublicKey`。更新 feed 追加 `dshSignature` 行供客户端用该公钥校验，插件包响应携带 `X-DSH-Sha256` / `X-DSH-Signature` 响应头（并在客户端策略中提供 `sha256` / `signature`），固定公钥的客户端在安装必需插件前会校验。
 
 ## 环境变量
 
@@ -213,6 +219,9 @@ npm run dev
 | `AUTH_SESSION_TIMEOUT` | `30d` | 登录会话有效期与 `AUTH_SESSION` 持久 Cookie 的 max-age；让桌面客户端更新重启后保持登录 |
 | `AUTH_ACCESS_TOKEN_TTL` / `AUTH_REFRESH_TOKEN_TTL` | `PT15M` / `P30D` | 令牌有效期 |
 | `MINIO_ENDPOINT` / `MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY` / `MINIO_BUCKET` | 空 / 空 / 空 / `dsh-plugins` | 客户端提交插件包的对象存储；endpoint 为空时仍保存在 PostgreSQL。Compose 会把 MinIO root 凭据映射给后端。 |
+| `AUTH_LICENSE_FILE` / `AUTH_LICENSE_PUBLIC_KEY` / `AUTH_LICENSE_ENFORCE` | 空 / 空 / `false` | 签名 Ed25519 许可证 JSON 文件、其 Base64 SPKI 公钥，以及无效/过期/未配置许可证时是否阻断客户端访问与新席位 |
+| `AUTH_OIDC_FEDERATION_*` | 关闭 | 外部 OIDC issuer、client id/secret、scopes、登录按钮文案与首次登录自动开通开关 |
+| `AUTH_LDAP_*` | 关闭 | LDAP/AD 地址、Base DN、用户过滤条件或 DN 模板、绑定凭据、属性映射与首次登录自动开通开关 |
 
 只有显式设置的 `ADMIN_OIDC_REDIRECT_URIS`、`DSH_OIDC_REDIRECT_URIS` 会被注册；修改后需要重启服务。客户端只在首次启动时写入数据库，已有行不会被环境变量覆盖。
 
@@ -231,6 +240,9 @@ npm run dev
 - SCIM Bearer 令牌只保存 SHA-256 哈希，轮换时仅显示一次。自定义角色保存在 `enterprise_roles`；管理过滤器按请求读取角色与权限，因此角色和权限变更无需重新签发令牌。
 - 私有市场索引端点不要求令牌，只发布已审核插件；如果网络不可信，应在反向代理层限制访问来源。
 - 配置 `MINIO_ENDPOINT` 时，客户端提交的插件包保存在 MinIO；未配置时其 base64 内容仍保存在 `plugin_artifacts`。公开插件包地址只提供已批准条目；待审核上传只能通过需要认证的管理端地址下载。插件包地址使用配置的 issuer，客户端必须能访问该主机。
+- 配置签名许可证文件后，它取代控制台许可证字段成为权威来源，并在状态中返回 `source` 与 `enforced`；设置 `AUTH_LICENSE_ENFORCE=true` 后，许可证缺失、无效或过期会阻断客户端配置、模型网关调用和新建账号，并限制新账号不超过席位上限。
+- 更新 feed 与上传插件包使用持久化在 `enterprise_settings` 的 Ed25519 分发密钥签名；客户端通过 `DSH_DISTRIBUTION_PUBLIC_KEY`（未设置时回退到认证后的客户端配置）固定公钥，并拒绝未签名或被篡改的 feed/插件内容。
+- `/actuator/prometheus` 向管理员暴露网关、令牌、额度和登录指标；使用 `scripts/backup.sh` 与 `RESTORE_CONFIRM=YES scripts/restore.sh` 完成带校验的 PostgreSQL 备份恢复，详见 `DEPLOYMENT.md`。
 
 ## 验证
 

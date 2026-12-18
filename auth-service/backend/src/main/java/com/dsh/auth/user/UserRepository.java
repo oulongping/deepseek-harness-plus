@@ -19,6 +19,14 @@ public interface UserRepository extends JpaRepository<User, UUID> {
   Optional<User> findByUsername(String username);
 
   /**
+   * Finds an account by email address, case-insensitively.
+   *
+   * @param email email address
+   * @return the first matching account
+   */
+  Optional<User> findFirstByEmailIgnoreCase(String email);
+
+  /**
    * Reports whether a normalized sign-in name is taken.
    *
    * @param username lower-case username

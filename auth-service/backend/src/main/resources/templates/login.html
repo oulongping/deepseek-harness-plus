@@ -276,6 +276,10 @@
       .story { padding: 20px; }
       .panel { padding: 22px 20px; }
     }
+    .oidc-divider { display: flex; align-items: center; gap: 10px; margin: 18px 0 12px; color: #8a94a6; font-size: 12px; }
+    .oidc-divider::before, .oidc-divider::after { content: ''; flex: 1; height: 1px; background: #e6eaf0; }
+    .oidc-button { display: flex; align-items: center; justify-content: center; width: 100%; padding: 11px 16px; border: 1px solid #d7dee8; border-radius: 10px; background: #fff; color: #1f2937; font-size: 14px; font-weight: 600; text-decoration: none; }
+    .oidc-button:hover { background: #f5f8fc; }
     @media (prefers-reduced-motion: reduce) {
       * { transition: none !important; }
     }
@@ -333,6 +337,9 @@
         </div>
         <button type="submit">登录</button>
       </form>
+
+      <div th:if="${oidcEnabled}" class="oidc-divider">或</div>
+      <a th:if="${oidcEnabled}" class="oidc-button" th:href="@{/login/oidc}" th:text="${oidcDisplayName}">企业统一身份登录</a>
 
       <p class="footer">账号由组织管理员统一分配</p>
     </div>

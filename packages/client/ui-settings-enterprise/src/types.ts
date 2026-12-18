@@ -23,6 +23,9 @@ export interface EnterpriseIdentity {
   readonly instance: string
 }
 
+/** Wire protocol a deployment model's provider expects. */
+export type EnterpriseModelProtocol = 'anthropic' | 'openai-chat' | 'openai-responses'
+
 /** One model the deployment allows clients to select. */
 export interface EnterprisePolicyModel {
   /** Provider-owned model id. */
@@ -35,6 +38,8 @@ export interface EnterprisePolicyModel {
   readonly contextWindow: number
   /** Advertised capabilities in display order. */
   readonly capabilities: readonly string[]
+  /** Wire protocol the provider expects; defaults to Anthropic Messages. */
+  readonly protocol: EnterpriseModelProtocol
 }
 
 /** Distribution level the administrator assigns to one approved enterprise plugin. */
@@ -54,6 +59,10 @@ export interface EnterprisePlugin {
   readonly spec: string
   /** Whether the plugin is required, recommended, or optional. */
   readonly distribution: EnterprisePluginDistribution
+  /** SHA-256 hex digest of the uploaded package, when the deployment publishes one. */
+  readonly sha256?: string
+  /** Base64 Ed25519 signature of the uploaded package, when the deployment publishes one. */
+  readonly signature?: string
 }
 
 /** Installation state of one distributed plugin in this profile. */
@@ -189,6 +198,44 @@ export interface EnterprisePolicySnapshot {
   readonly lastSeenAt: number | null
   /** Recent releases published for the selected update channel, newest first. */
   readonly updateHistory: readonly EnterpriseRelease[]
+  /** Authoritative server-side usage summary for the signed-in account, when the deployment provides one. */
+  readonly accountUsage?: EnterpriseAccountUsage
+  /** Base64 Ed25519 key pinning update feeds and plugin packages, when the deployment publishes one. */
+  readonly distributionPublicKey?: string
+}
+
+/** One model total in the signed-in account's server-side usage summary. */
+export interface EnterpriseAccountUsageModel {
+  /** Provider-owned model id. */
+  readonly model: string
+  /** Input and output tokens recorded this month. */
+  readonly tokens: number
+  /** Settled model calls this month. */
+  readonly requests: number
+}
+
+/** One day in the signed-in account's server-side usage summary. */
+export interface EnterpriseAccountUsageDay {
+  /** Calendar date as `YYYY-MM-DD`. */
+  readonly date: string
+  /** Input and output tokens recorded that day. */
+  readonly tokens: number
+  /** Settled model calls recorded that day. */
+  readonly requests: number
+}
+
+/** Server-side authoritative usage summary for the signed-in account across all installations. */
+export interface EnterpriseAccountUsage {
+  /** Tokens recorded today across the account. */
+  readonly todayTokens: number
+  /** Tokens recorded this month across the account. */
+  readonly monthTokens: number
+  /** Model calls recorded this month across the account. */
+  readonly monthRequests: number
+  /** Per-model monthly totals ordered by tokens descending. */
+  readonly models: readonly EnterpriseAccountUsageModel[]
+  /** Daily totals for the requested window, oldest first. */
+  readonly days: readonly EnterpriseAccountUsageDay[]
 }
 
 /** One day of this installation's local model usage. */

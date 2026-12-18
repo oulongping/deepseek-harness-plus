@@ -25,7 +25,7 @@ const policy: EnterprisePolicySnapshot = {
   organization: 'Nebula',
   models: [{
     id: 'deepseek-v4.1', name: 'DeepSeek-V4.1', provider: 'DeepSeek', contextWindow: 128000,
-    capabilities: ['推理', '工具'],
+    capabilities: ['推理', '工具'], protocol: 'anthropic',
   }],
   defaultModel: 'deepseek-v4.1',
   reasoningEffort: 'high',
@@ -241,6 +241,27 @@ it('renders usage KPIs, allowance progress, daily bars, and per-model rows', () 
   expect(screen.getByText('deepseek-v4.1')).toBeTruthy()
   expect(screen.getByText(/250 · 3×/)).toBeTruthy()
   expect(screen.getByRole('img', { name: en.localUsage })).toBeTruthy()
+})
+
+it('renders authoritative account usage alongside this device', () => {
+  const accountPolicy: EnterprisePolicySnapshot = {
+    ...policy,
+    accountUsage: {
+      todayTokens: 120, monthTokens: 450, monthRequests: 3,
+      models: [{ model: 'deepseek-v4.1', tokens: 450, requests: 3 }],
+      days: [{ date: '2026-12-18', tokens: 120, requests: 1 }],
+    },
+  }
+  const { props } = fixture({
+    status: 'ready', policy: accountPolicy, compliance, failed: false, refreshing: false,
+    device: { id: 'device-1', name: 'studio', platform: 'macOS', arch: 'arm64' },
+    localUsage: { todayTokens: 10, monthTokens: 20, models: [], days: [], lastReportedAt: null },
+  }, 'usage')
+  render(<EnterpriseSection {...props} />)
+  expect(screen.getByText(en.accountUsage)).toBeTruthy()
+  expect(screen.getByText(en.accountUsageHint)).toBeTruthy()
+  expect(screen.getByText(en.accountUsageMonth)).toBeTruthy()
+  expect(screen.getAllByText(/450/).length).toBeGreaterThan(0)
 })
 
 it('shows an unlimited allowance and no usage panel before this installation reports', () => {

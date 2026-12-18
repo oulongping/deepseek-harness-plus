@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -23,6 +24,7 @@ import com.dsh.auth.enterprise.OrgQuotaRepository;
 import com.dsh.auth.enterprise.OrgTeamRepository;
 import com.dsh.auth.enterprise.PluginCatalogRepository;
 import com.dsh.auth.enterprise.ProviderCredentialRepository;
+import com.dsh.auth.enterprise.UsageDaily;
 import com.dsh.auth.enterprise.UsageDailyRepository;
 import com.dsh.auth.enterprise.UpdateReleaseRepository;
 import com.dsh.auth.enterprise.UserQuotaRepository;
@@ -50,6 +52,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.autoconfigure.actuate.observability.AutoConfigureObservability;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
@@ -61,6 +64,7 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 /** Exercises the enterprise console API and the public plugin-market index. */
 @SpringBootTest
 @AutoConfigureMockMvc
+@AutoConfigureObservability
 @ActiveProfiles("test")
 class EnterpriseIntegrationTest {
 
@@ -266,6 +270,8 @@ class EnterpriseIntegrationTest {
     mockMvc
         .perform(get("/api/enterprise/plugin-artifacts/{id}", id))
         .andExpect(status().isOk())
+        .andExpect(header().exists("X-DSH-Signature"))
+        .andExpect(header().exists("X-DSH-Sha256"))
         .andExpect(content().bytes(tgz));
     mockMvc
         .perform(get("/api/enterprise/config").with(userToken(alice)))
@@ -866,6 +872,7 @@ class EnterpriseIntegrationTest {
           .andExpect(status().isOk())
           .andExpect(jsonPath("$.models.length()").value(1))
           .andExpect(jsonPath("$.models[0].id").value("deepseek-v4.1"))
+          .andExpect(jsonPath("$.models[0].protocol").value("anthropic"))
           .andExpect(jsonPath("$.defaultModel").value("deepseek-v4.1"))
           .andExpect(jsonPath("$.clientPolicy.allowExternalEndpoints").value(false));
     } finally {
@@ -1903,6 +1910,427 @@ class EnterpriseIntegrationTest {
                 token
                     .subject(user.getId().toString())
                     .claim("preferred_username", user.getUsername()));
+  }
+
+  /** Exposes Prometheus metrics to administrators. */
+  @Test
+  void exposesPrometheusMetricsToAdministrators() throws Exception {
+    mockMvc
+        .perform(get("/actuator/prometheus").with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(content().string(org.hamcrest.Matchers.containsString("jvm_")));
+  }
+
+  /** Publishes the Ed25519 distribution public key for client pinning. */
+  @Test
+  void publishesDistributionPublicKey() throws Exception {
+    mockMvc
+        .perform(get("/api/enterprise/distribution/public-key"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.algorithm").value("Ed25519"))
+        .andExpect(jsonPath("$.publicKey").isNotEmpty());
+  }
+
+  /** Gateway responses meter catalog usage once and ignore duplicate Host reports for catalog models. */
+  @Test
+  void gatewayMetersSseUsageAndIgnoresCatalogClientReports() throws Exception {
+    String sse =
+        "event: message_start\n"
+            + "data: {\"type\":\"message_start\",\"message\":{\"model\":\"deepseek-v4.1\","
+            + "\"usage\":{\"input_tokens\":12,\"output_tokens\":1}}}\n\n"
+            + "event: message_delta\n"
+            + "data: {\"type\":\"message_delta\",\"usage\":{\"output_tokens\":5}}\n\n";
+    HttpServer upstream = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    upstream.createContext(
+        "/v1/messages",
+        exchange -> {
+          byte[] body = sse.getBytes(StandardCharsets.UTF_8);
+          exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
+          exchange.sendResponseHeaders(200, body.length);
+          exchange.getResponseBody().write(body);
+          exchange.close();
+        });
+    upstream.start();
+    try {
+      String endpoint = "http://127.0.0.1:" + upstream.getAddress().getPort();
+      mockMvc
+          .perform(
+              put("/api/admin/enterprise/config")
+                  .with(admin())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(
+                      objectMapper.writeValueAsString(
+                          Map.of(
+                              "providers",
+                              List.of(
+                                  Map.of(
+                                      "id", "deepseek",
+                                      "name", "DeepSeek",
+                                      "endpoint", endpoint,
+                                      "credentialRef", "DEEPSEEK_API_KEY",
+                                      "enabled", true)),
+                              "models",
+                              List.of(
+                                  Map.of(
+                                      "id", "deepseek-v4.1",
+                                      "name", "DeepSeek-V4.1",
+                                      "providerId", "deepseek",
+                                      "provider", "DeepSeek",
+                                      "enabled", true,
+                                      "contextWindow", 128000,
+                                      "inputPrice", 2,
+                                      "outputPrice", 8))))))
+          .andExpect(status().isOk());
+      mockMvc
+          .perform(
+              put("/api/admin/enterprise/providers/deepseek/credential")
+                  .with(admin())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(objectMapper.writeValueAsString(Map.of("apiKey", "sk-upstream-test"))))
+          .andExpect(status().isOk());
+      mockMvc
+          .perform(
+              post("/api/enterprise/llm/v1/messages")
+                  .with(admin())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(
+                      objectMapper.writeValueAsString(
+                          Map.of(
+                              "model", "deepseek-v4.1",
+                              "messages", List.of(Map.of("role", "user", "content", "hi"))))))
+          .andExpect(status().isOk())
+          .andExpect(content().string(sse));
+      List<UsageDaily> rows = usage.findAll();
+      assertThat(rows).hasSize(1);
+      assertThat(rows.get(0).getSource()).isEqualTo("gateway");
+      assertThat(rows.get(0).getModel()).isEqualTo("deepseek-v4.1");
+      assertThat(rows.get(0).getInputTokens()).isEqualTo(12L);
+      assertThat(rows.get(0).getOutputTokens()).isEqualTo(5L);
+      assertThat(rows.get(0).getRequests()).isEqualTo(1);
+
+      String today = LocalDate.now(ZoneOffset.UTC).toString();
+      mockMvc
+          .perform(
+              post("/api/enterprise/usage")
+                  .with(admin())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(
+                      objectMapper.writeValueAsString(
+                          Map.of(
+                              "model", "deepseek-v4.1",
+                              "usageDate", today,
+                              "inputTokens", 100,
+                              "outputTokens", 100,
+                              "requests", 1,
+                              "cost", 0,
+                              "source", "dsh-host"))))
+          .andExpect(status().isNoContent());
+      assertThat(usage.findAll()).hasSize(1);
+
+      mockMvc
+          .perform(
+              post("/api/enterprise/usage")
+                  .with(admin())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(
+                      objectMapper.writeValueAsString(
+                          Map.of(
+                              "model", "local-custom",
+                              "usageDate", today,
+                              "inputTokens", 10,
+                              "outputTokens", 5,
+                              "requests", 1,
+                              "cost", 0,
+                              "source", "dsh-host"))))
+          .andExpect(status().isNoContent());
+      assertThat(usage.findAll()).hasSize(2);
+    } finally {
+      upstream.stop(0);
+    }
+  }
+
+  /** Exposes the signed-in user's server-side usage summary directly and through client config. */
+  @Test
+  void exposesPersonalUsageSummary() throws Exception {
+    User alice =
+        users
+            .findByUsername("alice")
+            .orElseGet(
+                () -> {
+                  User created = new User();
+                  created.setUsername("alice");
+                  created.setDisplayName("Alice");
+                  created.setEmail("alice@example.com");
+                  created.setPasswordHash("unused");
+                  created.setStatus(UserStatus.ACTIVE);
+                  return users.save(created);
+                });
+    LocalDate today = LocalDate.now(ZoneOffset.UTC);
+    LocalDate monthStart = today.withDayOfMonth(1);
+    UsageDaily first = new UsageDaily();
+    first.setUserId(alice.getId());
+    first.setModel("model-a");
+    first.setUsageDate(today);
+    first.setInputTokens(100L);
+    first.setOutputTokens(50L);
+    first.setRequests(2);
+    first.setCost(java.math.BigDecimal.ZERO);
+    first.setSource("gateway");
+    usage.save(first);
+    UsageDaily second = new UsageDaily();
+    second.setUserId(alice.getId());
+    second.setModel("model-b");
+    second.setUsageDate(today.minusDays(1));
+    second.setInputTokens(10L);
+    second.setOutputTokens(5L);
+    second.setRequests(1);
+    second.setCost(java.math.BigDecimal.ZERO);
+    second.setSource("gateway");
+    usage.save(second);
+    long expectedMonth = today.minusDays(1).isBefore(monthStart) ? 150L : 165L;
+
+    mockMvc
+        .perform(get("/api/enterprise/usage/summary").param("days", "7").with(userToken(alice)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.todayTokens").value(150))
+        .andExpect(jsonPath("$.monthTokens").value(expectedMonth))
+        .andExpect(jsonPath("$.days.length()").value(7))
+        .andExpect(jsonPath("$.models").isArray());
+    mockMvc
+        .perform(get("/api/enterprise/config").with(userToken(alice)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.accountUsage.todayTokens").value(150))
+        .andExpect(jsonPath("$.accountUsage.days.length()").value(7))
+        .andExpect(jsonPath("$.distributionPublicKey").isNotEmpty());
+  }
+
+  /** Persists supported protocols and rejects unsupported provider protocols loudly. */
+  @Test
+  void normalizesProviderProtocolsAndRejectsUnknownOnes() throws Exception {
+    mockMvc
+        .perform(
+            put("/api/admin/enterprise/config")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    objectMapper.writeValueAsString(
+                        Map.of(
+                            "providers",
+                            List.of(
+                                Map.of(
+                                    "id", "openai",
+                                    "name", "OpenAI",
+                                    "endpoint", "https://api.openai.com/v1",
+                                    "credentialRef", "OPENAI_API_KEY",
+                                    "enabled", true,
+                                    "protocol", "openai-chat"),
+                                Map.of(
+                                    "id", "responses",
+                                    "name", "Responses",
+                                    "endpoint", "https://api.openai.com/v1",
+                                    "credentialRef", "OPENAI_API_KEY",
+                                    "enabled", true,
+                                    "protocol", "openai-responses"),
+                                Map.of(
+                                    "id", "legacy",
+                                    "name", "Legacy",
+                                    "endpoint", "https://api.deepseek.com/anthropic",
+                                    "credentialRef", "DEEPSEEK_API_KEY",
+                                    "enabled", true)),
+                            "models", List.of()))))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.providers[0].protocol").value("openai-chat"))
+        .andExpect(jsonPath("$.providers[1].protocol").value("openai-responses"))
+        .andExpect(jsonPath("$.providers[2].protocol").value("anthropic"));
+
+    mockMvc
+        .perform(
+            put("/api/admin/enterprise/config")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    objectMapper.writeValueAsString(
+                        Map.of(
+                            "providers",
+                            List.of(
+                                Map.of(
+                                    "id", "broken",
+                                    "name", "Broken",
+                                    "endpoint", "https://example.com",
+                                    "credentialRef", "KEY",
+                                    "enabled", true,
+                                    "protocol", "grpc")),
+                            "models", List.of()))))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("PROVIDER_PROTOCOL_UNSUPPORTED"));
+  }
+
+  /** Forwards OpenAI Chat requests with Bearer auth, injects include_usage, and meters final SSE usage. */
+  @Test
+  void gatewayForwardsAndMetersOpenAiChat() throws Exception {
+    String sse =
+        "data: {\"id\":\"chatcmpl-1\",\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\n"
+            + "data: {\"id\":\"chatcmpl-1\",\"choices\":[],\"usage\":{\"prompt_tokens\":20,"
+            + "\"completion_tokens\":7,\"total_tokens\":27}}\n\n"
+            + "data: [DONE]\n\n";
+    java.util.concurrent.atomic.AtomicReference<String> authHeader = new java.util.concurrent.atomic.AtomicReference<>();
+    java.util.concurrent.atomic.AtomicReference<String> requestBody = new java.util.concurrent.atomic.AtomicReference<>();
+    java.util.concurrent.atomic.AtomicReference<String> requestPath = new java.util.concurrent.atomic.AtomicReference<>();
+    HttpServer upstream = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    upstream.createContext(
+        "/v1/chat/completions",
+        exchange -> {
+          authHeader.set(exchange.getRequestHeaders().getFirst("Authorization"));
+          requestPath.set(exchange.getRequestURI().getPath());
+          requestBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+          byte[] body = sse.getBytes(StandardCharsets.UTF_8);
+          exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
+          exchange.sendResponseHeaders(200, body.length);
+          exchange.getResponseBody().write(body);
+          exchange.close();
+        });
+    upstream.start();
+    try {
+      String endpoint = "http://127.0.0.1:" + upstream.getAddress().getPort() + "/v1";
+      saveProviderConfig(endpoint, "openai-chat", "gpt-4.1");
+      mockMvc
+          .perform(
+              post("/api/enterprise/llm/v1/chat/completions")
+                  .with(admin())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(
+                      objectMapper.writeValueAsString(
+                          Map.of(
+                              "model", "gpt-4.1",
+                              "stream", true,
+                              "messages", List.of(Map.of("role", "user", "content", "hi"))))))
+          .andExpect(status().isOk())
+          .andExpect(content().string(sse));
+      mockMvc
+          .perform(get("/api/enterprise/config").with(admin()))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.models[0].protocol").value("openai-chat"));
+      assertThat(authHeader.get()).isEqualTo("Bearer sk-openai-test");
+      assertThat(requestPath.get()).isEqualTo("/v1/chat/completions");
+      JsonNode forwarded = objectMapper.readTree(requestBody.get());
+      assertThat(forwarded.path("stream_options").path("include_usage").asBoolean()).isTrue();
+      List<UsageDaily> rows = usage.findAll();
+      assertThat(rows).hasSize(1);
+      assertThat(rows.get(0).getSource()).isEqualTo("gateway");
+      assertThat(rows.get(0).getModel()).isEqualTo("gpt-4.1");
+      assertThat(rows.get(0).getInputTokens()).isEqualTo(20L);
+      assertThat(rows.get(0).getOutputTokens()).isEqualTo(7L);
+      assertThat(rows.get(0).getRequests()).isEqualTo(1);
+
+      mockMvc
+          .perform(
+              post("/api/enterprise/llm/v1/messages")
+                  .with(admin())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(
+                      objectMapper.writeValueAsString(
+                          Map.of(
+                              "model", "gpt-4.1",
+                              "messages", List.of(Map.of("role", "user", "content", "hi"))))))
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.code").value("GATEWAY_PROTOCOL_PATH_MISMATCH"));
+    } finally {
+      upstream.stop(0);
+    }
+  }
+
+  /** Forwards OpenAI Responses requests and meters response.completed SSE usage. */
+  @Test
+  void gatewayForwardsAndMetersOpenAiResponses() throws Exception {
+    String sse =
+        "event: response.output_text.delta\n"
+            + "data: {\"type\":\"response.output_text.delta\",\"delta\":\"hi\"}\n\n"
+            + "event: response.completed\n"
+            + "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp-1\","
+            + "\"usage\":{\"input_tokens\":11,\"output_tokens\":4}}}\n\n";
+    java.util.concurrent.atomic.AtomicReference<String> authHeader = new java.util.concurrent.atomic.AtomicReference<>();
+    java.util.concurrent.atomic.AtomicReference<String> requestPath = new java.util.concurrent.atomic.AtomicReference<>();
+    HttpServer upstream = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    upstream.createContext(
+        "/v1/responses",
+        exchange -> {
+          authHeader.set(exchange.getRequestHeaders().getFirst("Authorization"));
+          requestPath.set(exchange.getRequestURI().getPath());
+          exchange.getRequestBody().readAllBytes();
+          byte[] body = sse.getBytes(StandardCharsets.UTF_8);
+          exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
+          exchange.sendResponseHeaders(200, body.length);
+          exchange.getResponseBody().write(body);
+          exchange.close();
+        });
+    upstream.start();
+    try {
+      String endpoint = "http://127.0.0.1:" + upstream.getAddress().getPort() + "/v1";
+      saveProviderConfig(endpoint, "openai-responses", "gpt-5");
+      mockMvc
+          .perform(
+              post("/api/enterprise/llm/v1/responses")
+                  .with(admin())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(
+                      objectMapper.writeValueAsString(
+                          Map.of(
+                              "model", "gpt-5",
+                              "stream", true,
+                              "input", "hi"))))
+          .andExpect(status().isOk())
+          .andExpect(content().string(sse));
+      assertThat(authHeader.get()).isEqualTo("Bearer sk-openai-test");
+      assertThat(requestPath.get()).isEqualTo("/v1/responses");
+      List<UsageDaily> rows = usage.findAll();
+      assertThat(rows).hasSize(1);
+      assertThat(rows.get(0).getSource()).isEqualTo("gateway");
+      assertThat(rows.get(0).getModel()).isEqualTo("gpt-5");
+      assertThat(rows.get(0).getInputTokens()).isEqualTo(11L);
+      assertThat(rows.get(0).getOutputTokens()).isEqualTo(4L);
+      assertThat(rows.get(0).getRequests()).isEqualTo(1);
+    } finally {
+      upstream.stop(0);
+    }
+  }
+
+  private void saveProviderConfig(String endpoint, String protocol, String modelId) throws Exception {
+    mockMvc
+        .perform(
+            put("/api/admin/enterprise/config")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    objectMapper.writeValueAsString(
+                        Map.of(
+                            "providers",
+                            List.of(
+                                Map.of(
+                                    "id", "openai",
+                                    "name", "OpenAI",
+                                    "endpoint", endpoint,
+                                    "credentialRef", "OPENAI_API_KEY",
+                                    "enabled", true,
+                                    "protocol", protocol)),
+                            "models",
+                            List.of(
+                                Map.of(
+                                    "id", modelId,
+                                    "name", modelId,
+                                    "providerId", "openai",
+                                    "provider", "OpenAI",
+                                    "enabled", true,
+                                    "contextWindow", 128000,
+                                    "inputPrice", 2,
+                                    "outputPrice", 8))))))
+        .andExpect(status().isOk());
+    mockMvc
+        .perform(
+            put("/api/admin/enterprise/providers/openai/credential")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("apiKey", "sk-openai-test"))))
+        .andExpect(status().isOk());
   }
 
   /** Delivers a test webhook and reports the configured license state. */

@@ -11,6 +11,7 @@ import {
   type EnterpriseConfig,
   type ModelEntry,
   type ModelProvider,
+  type ModelProviderProtocol,
   type ModelScope,
   type ProviderCredentialStatus,
   type ProviderHealth,
@@ -71,6 +72,12 @@ function providerInitial(provider: ModelProvider): string {
 
 function providerTone(index: number): string {
   return ['', 'tone-2', 'tone-3', 'tone-4'][index % 4] ?? ''
+}
+
+function providerProtocolLabel(value: ModelProviderProtocol | string): string {
+  if (value === 'openai-chat') return 'OpenAI Chat Completions'
+  if (value === 'openai-responses') return 'OpenAI Responses'
+  return 'Anthropic Messages'
 }
 
 function editable(model: ModelEntry): EditableModel {
@@ -225,7 +232,7 @@ function finishProviderEdit(): void {
 }
 
 function addProvider(): void {
-  providers.value.push({ id: '', name: '', endpoint: '', credentialRef: '', enabled: true })
+  providers.value.push({ id: '', name: '', endpoint: '', credentialRef: '', enabled: true, protocol: 'anthropic' })
   startProviderEdit(providers.value.length - 1)
 }
 
@@ -468,6 +475,7 @@ onMounted(load)
             <div class="cell-sub mono break-text" :title="provider.endpoint">
               {{ provider.endpoint || '未配置接口地址' }}
             </div>
+            <div class="cell-sub">协议：{{ providerProtocolLabel(provider.protocol) }}</div>
             <div class="policy-strip">
               <div class="policy-item">
                 <span class="policy-label">模型</span>
@@ -506,7 +514,7 @@ onMounted(load)
             <svg class="i"><use href="#i-plus" /></svg>
             <span class="strong">添加供应商</span>
           </span>
-          <span class="tiny muted">支持 OpenAI 兼容协议、Azure OpenAI 与内网网关</span>
+          <span class="tiny muted">支持 Anthropic Messages、OpenAI Chat / Responses 与内网网关</span>
         </button>
 
         <article class="health-block">
@@ -911,6 +919,21 @@ onMounted(load)
                   class="input mono"
                   placeholder="https://llm.example.com/v1"
                 >
+              </div>
+              <div class="field span-2">
+                <label class="field-label" :for="`provider-protocol-${editingProvider}`">协议</label>
+                <select
+                  :id="`provider-protocol-${editingProvider}`"
+                  v-model="providerDraft.protocol"
+                  class="input"
+                >
+                  <option value="anthropic">Anthropic Messages</option>
+                  <option value="openai-chat">OpenAI Chat Completions</option>
+                  <option value="openai-responses">OpenAI Responses</option>
+                </select>
+                <p class="field-hint">
+                  网关按协议注入 x-api-key 或 Bearer 鉴权头并解析对应用量；OpenAI Chat 流式会自动补充 stream_options.include_usage。
+                </p>
               </div>
               <div class="field">
                 <label class="field-label" :for="`provider-credential-ref-${editingProvider}`">凭据引用</label>

@@ -10,8 +10,8 @@ import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { EnterprisePolicyState } from './policy-controller.ts'
 import type {
-  EnterpriseLocalUsage, EnterprisePlugin, EnterprisePluginDistribution, EnterprisePluginState, EnterprisePolicySnapshot,
-  EnterpriseUsageDay,
+  EnterpriseAccountUsage, EnterpriseLocalUsage, EnterprisePlugin, EnterprisePluginDistribution,
+  EnterprisePluginState, EnterprisePolicySnapshot, EnterpriseUsageDay,
 } from '../types.ts'
 import {
   formatCompliance, formatCount, formatCost, formatPlatforms, formatQuotaAlert, formatTimestamp, updateAvailable,
@@ -291,6 +291,10 @@ function UsageView({ t, state, policy }: ViewProps) {
           <p className={css.warning} role="alert">{formatQuotaAlert(policy.quota, t)}</p>
         )}
       </Group>
+      {policy.accountUsage !== undefined && <Group title={t('accountUsage')}>
+        <p className={css.marketHint}>{t('accountUsageHint')}</p>
+        <AccountUsagePanel usage={policy.accountUsage} t={t} />
+      </Group>}
       {usage !== undefined && <Group title={t('localUsage')}>
         <LocalUsagePanel usage={usage} t={t} lastReportedLabel={t('usageLastReported')} />
       </Group>}
@@ -450,6 +454,41 @@ function PluginRow({ plugin, state, t }: {
       </div>
       <span className={css.pluginState}>{stateLabel}</span>
     </div>
+  )
+}
+
+/** Server-side account usage across installations: daily bars and per-model rows. */
+function AccountUsagePanel({ usage, t }: { usage: EnterpriseAccountUsage; t: Translate }) {
+  const max = Math.max(1, ...usage.days.map(day => day.tokens))
+  return (
+    <>
+      <div className={css.row}>
+        <span className={css.label}>{t('accountUsageMonth')}</span>
+        <span className={css.value}>
+          {formatCount(usage.monthTokens)} · {String(usage.monthRequests)}×
+        </span>
+      </div>
+      {usage.days.length > 0 && <div className={css.dayChart} role="img" aria-label={t('accountUsage')}>
+        {usage.days.map(day => (
+          <div key={day.date} className={css.dayColumn}>
+            <div className={css.dayBar}
+              style={{ height: `${String(Math.max(2, Math.round((day.tokens / max) * 100)))}%` }}
+              title={`${day.date} · ${formatCount(day.tokens)}`} />
+            <span className={css.dayLabel}>{day.date.slice(5)}</span>
+          </div>
+        ))}
+      </div>}
+      {usage.models.length === 0
+        ? <p className={css.notice}>{t('accountUsageNoModels')}</p>
+        : <div>
+          {usage.models.map(model => (
+            <div key={model.model} className={css.usageModel}>
+              <span className={css.usageModelName}>{model.model}</span>
+              <span className={css.modelProvider}>{formatCount(model.tokens)} · {String(model.requests)}×</span>
+            </div>
+          ))}
+        </div>}
+    </>
   )
 }
 

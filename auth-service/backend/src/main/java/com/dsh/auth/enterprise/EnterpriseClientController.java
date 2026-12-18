@@ -5,6 +5,7 @@ import com.dsh.auth.enterprise.EnterpriseDtos.DesktopUpdatePackageContent;
 import com.dsh.auth.enterprise.EnterpriseDtos.HeartbeatRequest;
 import com.dsh.auth.enterprise.EnterpriseDtos.HeartbeatResponse;
 import com.dsh.auth.enterprise.EnterpriseDtos.LocalUsageRowRequest;
+import com.dsh.auth.enterprise.EnterpriseDtos.ClientUsageSummary;
 import com.dsh.auth.enterprise.EnterpriseDtos.PluginArtifactContent;
 import com.dsh.auth.enterprise.EnterpriseDtos.PluginResponse;
 import com.dsh.auth.enterprise.EnterpriseDtos.UsageReportRequest;
@@ -59,6 +60,7 @@ public class EnterpriseClientController {
   public ClientConfigResponse config(
       JwtAuthenticationToken authentication,
       @RequestHeader(value = "x-dsh-device-id", required = false) String deviceId) {
+    enterprise.assertLicenseOperational();
     return enterprise.clientConfig(Actor.from(authentication).id(), deviceId);
   }
 
@@ -110,6 +112,29 @@ public class EnterpriseClientController {
   @GetMapping("/plugin-market/index.json")
   public Map<String, Object> pluginIndex() {
     return enterprise.pluginIndex();
+  }
+
+  /**
+   * Returns the signed-in user's server-side usage summary for the last few days and this month.
+   *
+   * @param authentication validated bearer token
+   * @param days number of daily buckets to include (1-31)
+   * @return authoritative per-day, per-model, and monthly totals
+   */
+  @GetMapping("/usage/summary")
+  public ClientUsageSummary usageSummary(
+      JwtAuthenticationToken authentication, @RequestParam(defaultValue = "7") int days) {
+    return enterprise.clientUsageSummary(Actor.from(authentication).id(), days);
+  }
+
+  /**
+   * Publishes the Ed25519 public key clients pin to verify update feeds and plugin artifacts.
+   *
+   * @return signing algorithm and Base64 public key
+   */
+  @GetMapping("/distribution/public-key")
+  public Map<String, String> distributionPublicKey() {
+    return enterprise.distributionPublicKey();
   }
 
   /**
@@ -165,6 +190,8 @@ public class EnterpriseClientController {
         .header(
             HttpHeaders.CONTENT_DISPOSITION,
             ContentDisposition.attachment().filename(artifact.filename()).build().toString())
+        .header("X-DSH-Sha256", artifact.sha256())
+        .header("X-DSH-Signature", artifact.signature())
         .body(artifact.content());
   }
 

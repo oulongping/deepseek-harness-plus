@@ -1,9 +1,11 @@
 package com.dsh.auth.enterprise;
 
+import com.dsh.auth.web.ApiException;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Locale;
+import org.springframework.http.HttpStatus;
 
 /**
  * Administrator-managed enterprise policy.
@@ -43,12 +45,13 @@ public record EnterpriseConfig(
    *
    * @param id stable identifier referenced by models
    * @param name display name
-   * @param endpoint OpenAI-compatible base URL
+   * @param endpoint Provider base URL
    * @param credentialRef reference to deployment-owned credentials
    * @param enabled whether clients may use its models
+   * @param protocol wire protocol: `anthropic`, `openai-chat`, or `openai-responses`
    */
   public record ModelProvider(
-      String id, String name, String endpoint, String credentialRef, boolean enabled) {}
+      String id, String name, String endpoint, String credentialRef, boolean enabled, String protocol) {}
 
   /**
    * One model available to clients.
@@ -193,8 +196,10 @@ public record EnterpriseConfig(
     return new EnterpriseConfig(
         List.of(
             new ModelProvider(
-                "deepseek", "DeepSeek 私有网关", "https://api.deepseek.com/anthropic", "DEEPSEEK_API_KEY", true),
-            new ModelProvider("local", "本地推理", "http://127.0.0.1:8000/v1", "", true)),
+                "deepseek", "DeepSeek 私有网关", "https://api.deepseek.com/anthropic", "DEEPSEEK_API_KEY", true,
+                "anthropic"),
+            new ModelProvider(
+                "local", "本地推理", "http://127.0.0.1:8000/v1", "", true, "openai-chat")),
         List.of(
             new ModelEntry(
                 "deepseek-flash", "DeepSeek-V4.1-Flash", "deepseek", "DeepSeek 私有网关",
@@ -379,9 +384,31 @@ public record EnterpriseConfig(
                         blankTo(provider.name(), provider.id().trim()),
                         provider.endpoint() == null ? "" : provider.endpoint().trim(),
                         provider.credentialRef() == null ? "" : provider.credentialRef().trim(),
-                        provider.enabled()))
+                        provider.enabled(),
+                        normalizedProtocol(provider.protocol())))
             .toList();
     return normalized.isEmpty() ? base.providers() : normalized;
+  }
+
+  private static String normalizedProtocol(String value) {
+    String protocol = value == null ? "" : value.trim().toLowerCase(Locale.ROOT);
+    if (protocol.isEmpty()
+        || protocol.equals("anthropic")
+        || protocol.equals("messages")
+        || protocol.equals("anthropic-messages")) {
+      return "anthropic";
+    }
+    if (protocol.equals("openai-chat")
+        || protocol.equals("openai-completions")
+        || protocol.equals("chat-completions")
+        || protocol.equals("openai")) {
+      return "openai-chat";
+    }
+    if (protocol.equals("openai-responses") || protocol.equals("responses")) {
+      return "openai-responses";
+    }
+    throw new ApiException(
+        HttpStatus.BAD_REQUEST, "PROVIDER_PROTOCOL_UNSUPPORTED", "不支持的供应商协议: " + value);
   }
 
   private static ModelEntry normalizedModel(ModelEntry model) {

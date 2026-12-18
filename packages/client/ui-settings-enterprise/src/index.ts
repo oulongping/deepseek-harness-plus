@@ -15,6 +15,7 @@ import type {} from '@deepseek-ai/dsh-plugin-market'
 import type {} from '@deepseek-ai/dsh-session'
 import { evaluateClientCompliance } from './compliance.ts'
 import { EnterprisePolicySync, type EnterprisePolicyMarket } from './enterprise-policy.ts'
+import { EnterpriseModelRoutes } from './model-routes.ts'
 import { GatewayTokenSync } from './gateway-token.ts'
 import { DeviceIdentity, HeartbeatReporter, hostDeviceEnvironment, type DeviceEnvironment } from './heartbeat.ts'
 import { EnterprisePluginSync } from './plugin-sync.ts'
@@ -166,6 +167,11 @@ export function apply(ctx: Context, config: Config): void {
     distributed: () => policies.current()?.plugins ?? [],
     manager: ctx.get('pluginManager'),
     logger: ctx.logger,
+    fetch: (input, init) => fetch(input, init),
+    publicKey: () => {
+      const pinned = process.env.DSH_DISTRIBUTION_PUBLIC_KEY?.trim()
+      return pinned !== undefined && pinned !== '' ? pinned : policies.current()?.distributionPublicKey
+    },
   })
   const heartbeat = new HeartbeatReporter({
     sessions: ctx.enterpriseSessions,
@@ -182,11 +188,21 @@ export function apply(ctx: Context, config: Config): void {
     credentials: () => ctx.get('credentials'),
     logger: ctx.logger,
   })
+  const modelRoutes = new EnterpriseModelRoutes({
+    settings: () => ctx.get('settings'),
+    agentDefaultModel: () => ctx.get('agentDefaultModel'),
+    issuer: () => ctx.enterpriseSessions.issuer,
+    logger: ctx.logger,
+  })
+  const syncModelRoutes = async (): Promise<void> => {
+    await modelRoutes.sync(ctx.enterpriseSessions.latest() === undefined ? undefined : policies.current())
+  }
   // Presence follows the policy read so each heartbeat acknowledges the version it just applied.
   const syncPresence = async (): Promise<void> => {
     await policies.refresh()
     await pluginSync.ensureRequired()
     await gatewayToken.sync()
+    await syncModelRoutes()
     await heartbeat.flush()
     await usage.flushLocal(telemetryEnabled())
   }
@@ -209,6 +225,7 @@ export function apply(ctx: Context, config: Config): void {
   ctx.on('session/disposed', (session) => { models.delete(String(session.id)) })
   ctx.effect(() => () => { policies.dispose() }, 'enterprise-policy: in-flight reads')
   ctx.effect(() => () => { gatewayToken.dispose() }, 'enterprise-policy: gateway token')
+  ctx.effect(() => () => { modelRoutes.dispose() }, 'enterprise-policy: model routes')
   ctx.effect(() => () => { void usage.flushWrites() }, 'enterprise-policy: local usage history')
   ctx.effect(() => {
     const timer = setInterval(() => {
@@ -236,6 +253,8 @@ export function apply(ctx: Context, config: Config): void {
       await usage.ready()
       const refresh = new URL(request.url).searchParams.get('refresh') === '1'
       if (policies.current() === undefined || refresh) await policies.refresh()
+      await gatewayToken.sync()
+      await syncModelRoutes()
       const deviceId = await identity.id().catch(() => '')
       const pluginStates = await pluginSync.states().catch((error: unknown) => {
         ctx.logger.warn('enterprise-policy: reading plugin installation state failed', error)

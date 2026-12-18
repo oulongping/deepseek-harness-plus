@@ -488,6 +488,14 @@ macOS 注意事项：
 - 管理端必须上传 zip，dmg 只能用于首次安装。
 - 本地未签名构建在签名阶段会把外层 `.app` 重签为稳定的 `identifier "<appId>"` 指定要求（嵌套 ad-hoc 代码保留各自签名），这样使用同一打包命令生成的两版客户端才能通过 Squirrel.Mac 的代码签名校验；已安装的旧版本也需要用带该重签步骤的包重新安装一次。
 
+### 7.3.1 固定分发改发公钥与更新验签
+
+桌面客户端登录后，`enterprise-policy` 会把策略中启用且协议为 `openai-chat` / `openai-responses` 的模型同步到本地 `llm-pi-ai` 设置的两个网关路由（`enterprise-openai-chat`、`enterprise-openai-responses`），`baseURL` 指向 `<issuer>/api/enterprise/llm`，凭据引用复用 `DSH_ENTERPRISE_GATEWAY_TOKEN`；策略默认模型为 OpenAI 协议时会同步为默认模型，Anthropic 模型继续使用原有 `llm-deepseek` 路由。
+
+模型供应商配置的 `protocol` 支持 `anthropic`（默认，`/v1/messages`）、`openai-chat`（`/v1/chat/completions`）和 `openai-responses`（`/v1/responses`）。网关按协议注入 `x-api-key` 或 `Authorization: Bearer` 并解析对应的 JSON/SSE usage；OpenAI Chat 流式请求会自动补充 `stream_options.include_usage=true`。客户端请求路径与供应商协议不匹配时返回 400 `GATEWAY_PROTOCOL_PATH_MISMATCH`。
+
+管理端 `GET /api/enterprise/distribution/public-key` 返回 Ed25519 公钥（`{"algorithm":"Ed25519","publicKey":"..."}`），该公钥也会出现在登录后的 `/api/enterprise/config` 的 `distributionPublicKey` 字段中。正式打包或运行客户端时设置 `DSH_DISTRIBUTION_PUBLIC_KEY` 固定该公钥；固定后桌面端会校验 feed 末尾的 `dshSignature`，DSH Host 在自动安装必需插件前会校验插件包的 SHA-256 与签名。未固定公钥时保留原有不验签行为，生产内网建议始终固定。
+
 ### 7.4 升级客户端版本
 
 产品版本只有一处来源：仓库根 `package.json`。`apps/desktop/package.json` 必须与它完全相同，`prepare:dsh` 与 `package-target` 都会在打包前校验，不一致会直接中止：
@@ -688,7 +696,10 @@ pnpm dsh web --dump-config | grep -E "enterprise-auth|plugin-market|llm-deepseek
 - 每个用户一个 DSH Host；确需共享时改用 `DSH_SHARED_HOST=true`，不要手改生成块。
 - 管理端启用独立浏览器 profile 或多因素认证；不要与普通用户共用 issuer 会话。
 - 反向代理保留 `Host`、`X-Forwarded-*`，并确保 issuer 与 DSH Web 在同一站点下提供。
-- 备份 PostgreSQL；审计记录按合规要求保留。
+- 备份 PostgreSQL；审计记录按合规要求保留。使用 `./scripts/backup.sh` 生成带 SHA-256 与 `PGDMP` 校验的备份，恢复前确认 `RESTORE_CONFIRM=YES ./scripts/restore.sh <dump>`，并定期演练恢复。
+- 监控与日志：`/actuator/prometheus` 仅管理员可访问，包含 `dsh_gateway_requests`、`dsh_gateway_tokens`、`dsh_gateway_quota_blocked`、`dsh_auth_logins` 等指标；请求响应头 `X-Request-Id` 与日志 MDC 中的 `requestId` 可用于串联请求。
+- 传递 `AUTH_LICENSE_FILE` 与 `AUTH_LICENSE_PUBLIC_KEY` 并设置 `AUTH_LICENSE_ENFORCE=true` 启用许可证强制；用 `node scripts/issue-license.mjs --subject <主体> --expires YYYY-MM-DD --seats <席位数> --key <密钥文件> --out <许可证文件>` 签发许可证，密钥文件需离线保管。
+- 需要 AD/LDAP 或外部 OIDC 登录时，按 `.env.example` 配置 `AUTH_LDAP_*` 或 `AUTH_OIDC_FEDERATION_*`；登录页会自动显示企业统一身份入口，首次登录可按 `PROVISION_USERS` 自动开通本地账号。
 - 客户端打包前，把 `@deepseek-ai/dsh-enterprise-auth` 和私有 profile 纳入生产依赖闭包，并在目标机器上验证回调地址与实例绑定。
 
 <a id="14-内网迁移清单"></a>
@@ -721,3 +732,31 @@ pnpm dsh web --dump-config | grep -E "enterprise-auth|plugin-market|llm-deepseek
 - **证书与代理。** 反向代理保留 `Host`、`X-Forwarded-*`，否则 issuer 与回调地址对不上。
 
 迁移后按第 10 节验证：`pnpm enterprise:deploy:check`、`docker compose up -d --build`、`/auth/login` 302 到新 issuer。
+
+
+<a id="15-可观测性与备份恢复"></a>
+
+## 15. 可观测性与备份恢复
+
+### 15.1 监控指标
+
+账号服务在 `management.endpoints.web.exposure.include` 中暴露 `health`、`info`、`prometheus`。`/actuator/prometheus` 需要管理员 Bearer 令牌（`ROLE_ADMIN`），核心指标包括：
+
+- `dsh_gateway_requests_total{model,status}`：模型网关请求数
+- `dsh_gateway_tokens_total{model,direction}`：网关权威计量捕获的输入/输出 token
+- `dsh_gateway_quota_blocked_total{model}`：额度拦截次数
+- `dsh_auth_logins_total{outcome}`：登录成功/失败次数
+
+每个响应都会返回 `X-Request-Id`，同时写入日志 MDC 的 `requestId`，便于接入反向代理日志与集中检索。
+
+### 15.2 数据库备份与恢复
+
+```sh
+cd auth-service
+./scripts/backup.sh
+# 备份写入 backups/dsh-auth-<UTC 时间>.dump 及同名 .sha256；默认保留 14 天，可用 BACKUP_RETAIN_DAYS 调整
+
+RESTORE_CONFIRM=YES ./scripts/restore.sh backups/dsh-auth-<UTC 时间>.dump
+```
+
+`backup.sh` 在备份后校验 `PGDMP` 文件头并生成 SHA-256，恢复脚本校验摘要后停止 `auth-backend`/`admin-web`，用 `pg_restore --clean --if-exists` 还原并重新启动服务。插件包使用 MinIO 时，可预先配置 `mc alias set`，设置 `MINIO_ALIAS`（可选 `MINIO_BUCKET`）后脚本会额外镜像对象存储；同时需要单独备份 `.env`、许可证公钥与分发公钥（`/api/enterprise/distribution/public-key`）。跨主机恢复时按第 14 节更新地址和回调。

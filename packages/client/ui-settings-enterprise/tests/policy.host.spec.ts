@@ -22,7 +22,7 @@ function deployment(pluginIndexUrl: string | null = INDEX): Record<string, unkno
     lastSeenAt: '2023-11-14T22:13:20.000Z',
     models: [
       { id: 'deepseek-v4.1', name: 'DeepSeek-V4.1', provider: 'DeepSeek', enabled: true, contextWindow: 128000, capabilities: ['推理', '工具'] },
-      { id: 'qwen2.5-72b', name: 'Qwen2.5-72B', provider: 'Local', enabled: true, contextWindow: 32768 },
+      { id: 'qwen2.5-72b', name: 'Qwen2.5-72B', provider: 'Local', enabled: true, contextWindow: 32768, protocol: 'openai-chat' },
     ],
     defaultModel: 'deepseek-v4.1',
     reasoningEffort: 'high',
@@ -142,6 +142,33 @@ describe('parseClientConfig', () => {
     })
     expect(snapshot.models).toHaveLength(2)
     expect(snapshot.models[0]?.capabilities).toEqual(['推理', '工具'])
+    expect(snapshot.models[0]?.protocol).toBe('anthropic')
+    expect(snapshot.models[1]?.protocol).toBe('openai-chat')
+  })
+
+  it('parses account usage, distribution key, and signed plugin metadata', () => {
+    const body = deployment()
+    body.accountUsage = {
+      todayTokens: 120,
+      monthTokens: 450,
+      monthRequests: 3,
+      models: [{ model: 'deepseek-v4.1', tokens: 450, requests: 3 }],
+      days: [{ date: '2026-12-18', tokens: 120, requests: 1 }],
+    }
+    body.distributionPublicKey = 'cHVibGlj'
+    body.plugins = [{
+      name: '@acme/demo', title: 'Demo', description: '', version: '1.0.0',
+      spec: 'https://auth.example.com/api/enterprise/plugin-artifacts/1/package.tgz',
+      distribution: 'REQUIRED', sha256: 'abc123', signature: 'c2ln',
+    }]
+    const snapshot = parseClientConfig(body, SESSION, 1)
+    expect(snapshot.accountUsage).toEqual({
+      todayTokens: 120, monthTokens: 450, monthRequests: 3,
+      models: [{ model: 'deepseek-v4.1', tokens: 450, requests: 3 }],
+      days: [{ date: '2026-12-18', tokens: 120, requests: 1 }],
+    })
+    expect(snapshot.distributionPublicKey).toBe('cHVibGlj')
+    expect(snapshot.plugins[0]).toMatchObject({ sha256: 'abc123', signature: 'c2ln' })
   })
 
   it('accepts a numeric heartbeat timestamp and ignores an unparsable one', () => {

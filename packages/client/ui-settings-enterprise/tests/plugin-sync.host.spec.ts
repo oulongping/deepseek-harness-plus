@@ -1,4 +1,6 @@
 /** Distributed plugin state reading and required-bundle enforcement. */
+import { createHash, generateKeyPairSync, sign, type KeyObject } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 import { describe, expect, it } from 'vitest'
 import type { EnterprisePlugin } from '../src/types.ts'
 import { EnterprisePluginSync, type EnterprisePluginBundle, type EnterprisePluginManager } from '../src/plugin-sync.ts'
@@ -8,6 +10,11 @@ const REQUIRED: EnterprisePlugin = {
 }
 const OPTIONAL: EnterprisePlugin = {
   name: '@acme/kb', title: 'KB', description: '', version: '1.0.0', spec: '@acme/kb@1.0.0', distribution: 'OPTIONAL',
+}
+
+/** @param key - generated Ed25519 public key. @returns Base64 SPKI encoding pinned by the deployment. */
+function publicKeyBase64(key: KeyObject): string {
+  return key.export({ format: 'der', type: 'spki' }).toString('base64')
 }
 
 /** Manager stub with fixed bundles and recorded enablement calls. */
@@ -92,6 +99,69 @@ describe('EnterprisePluginSync', () => {
     pending.resolve([])
     await first
     expect(calls).toBe(1)
+  })
+
+  it('downloads, verifies, and installs a signed required plugin artifact', async () => {
+    const { publicKey, privateKey } = generateKeyPairSync('ed25519')
+    const content = new TextEncoder().encode('signed plugin package')
+    const sha256 = createHash('sha256').update(content).digest('hex')
+    const signature = sign(null, content, privateKey).toString('base64')
+    const plugin: EnterprisePlugin = {
+      ...REQUIRED,
+      spec: 'https://auth.example.com/api/enterprise/plugin-artifacts/1/package.tgz',
+      sha256,
+      signature,
+    }
+    const installed: string[] = []
+    let installedBytes = ''
+    const target = {
+      ...manager([]),
+      installBundle: async (spec: string) => {
+        installed.push(spec)
+        installedBytes = await readFile(spec, 'utf8')
+        return { installed: true }
+      },
+    }
+    const sync = new EnterprisePluginSync({
+      distributed: () => [plugin],
+      manager: target,
+      logger: { warn: () => {} },
+      publicKey: () => publicKeyBase64(publicKey),
+      fetch: async () => new Response(content, { status: 200 }),
+    })
+    await sync.ensureRequired()
+    expect(installed).toHaveLength(1)
+    expect(installedBytes).toBe('signed plugin package')
+    expect(target.enabled).toEqual(['@acme/guard'])
+  })
+
+  it('refuses to install a required artifact with a bad signature', async () => {
+    const { publicKey, privateKey } = generateKeyPairSync('ed25519')
+    const content = new TextEncoder().encode('tampered package')
+    const original = new TextEncoder().encode('original package')
+    const plugin: EnterprisePlugin = {
+      ...REQUIRED,
+      spec: 'https://auth.example.com/api/enterprise/plugin-artifacts/1/package.tgz',
+      sha256: createHash('sha256').update(original).digest('hex'),
+      signature: sign(null, original, privateKey).toString('base64'),
+    }
+    const warnings: string[] = []
+    const target = {
+      ...manager([]),
+      installBundle: async () => {
+        throw new Error('must not install')
+      },
+    }
+    const sync = new EnterprisePluginSync({
+      distributed: () => [plugin],
+      manager: target,
+      logger: { warn: (message) => { warnings.push(message) } },
+      publicKey: () => publicKeyBase64(publicKey),
+      fetch: async () => new Response(content, { status: 200 }),
+    })
+    await sync.ensureRequired()
+    expect(warnings).toHaveLength(1)
+    expect(target.enabled).toEqual([])
   })
 
   it('reports one warning per failure class', async () => {

@@ -1,6 +1,7 @@
 package com.dsh.auth.audit;
 
 import com.dsh.auth.user.User;
+import io.micrometer.core.instrument.MeterRegistry;
 import com.dsh.auth.user.UserRepository;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -20,16 +21,20 @@ public class AuthenticationAuditListener {
 
   private final AuditService audit;
   private final UserRepository users;
+  private final MeterRegistry meterRegistry;
 
   /**
    * Creates the listener.
    *
    * @param audit audit writer
    * @param users account lookup used to resolve the login name
+   * @param meterRegistry metrics registry for login outcome counters
    */
-  public AuthenticationAuditListener(AuditService audit, UserRepository users) {
+  public AuthenticationAuditListener(
+      AuditService audit, UserRepository users, MeterRegistry meterRegistry) {
     this.audit = audit;
     this.users = users;
+    this.meterRegistry = meterRegistry;
   }
 
   /**
@@ -46,6 +51,7 @@ public class AuthenticationAuditListener {
       return;
     }
     String subject = principal.getUsername();
+    meterRegistry.counter("dsh.auth.logins", "outcome", "success").increment();
     safeRecord(resolveName(subject), AuditAction.LOGIN_SUCCESS, subject, AuditOutcome.SUCCESS, null);
   }
 
@@ -62,6 +68,7 @@ public class AuthenticationAuditListener {
     if (!(token.getPrincipal() instanceof String username)) {
       return;
     }
+    meterRegistry.counter("dsh.auth.logins", "outcome", "failure").increment();
     safeRecord(
         username,
         AuditAction.LOGIN_FAILURE,

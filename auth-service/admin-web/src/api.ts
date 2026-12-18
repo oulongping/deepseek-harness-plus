@@ -248,12 +248,15 @@ export async function exportAudit(
   return response.blob()
 }
 
+export type ModelProviderProtocol = 'anthropic' | 'openai-chat' | 'openai-responses'
+
 export interface ModelProvider {
   id: string
   name: string
   endpoint: string
   credentialRef: string
   enabled: boolean
+  protocol: ModelProviderProtocol
 }
 
 export interface ModelEntry {
@@ -371,8 +374,10 @@ export interface LicenseStatus {
   expiresAt: string
   seats: number
   usedSeats: number
-  status: 'VALID' | 'WARNING' | 'EXPIRED' | 'OVER_SEATS' | 'UNLICENSED'
+  status: 'VALID' | 'WARNING' | 'EXPIRED' | 'OVER_SEATS' | 'UNLICENSED' | 'INVALID'
   daysRemaining: number
+  source?: string
+  enforced?: boolean
 }
 
 export interface ClientPolicy {

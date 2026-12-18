@@ -15,6 +15,7 @@ import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.security.config.Customizer;
+import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.core.GrantedAuthority;
@@ -150,6 +151,7 @@ public class SecurityConfig {
       AuditLogoutHandler auditLogoutHandler,
       JwtAuthenticationConverter jwtAuthenticationConverter,
       BearerTokenResolver bearerTokenResolver,
+      AuthenticationProvider federationAuthenticationProvider,
       UserRepository users,
       EnterpriseRoleService roles)
       throws Exception {
@@ -162,21 +164,26 @@ public class SecurityConfig {
                     .permitAll()
                     .requestMatchers(
                         "/login",
+                        "/login/**",
                         "/error",
                         "/favicon.ico",
                         "/actuator/health",
                         "/actuator/health/**",
                         "/actuator/info",
                         "/api/enterprise/plugin-market/index.json",
+                        "/api/enterprise/distribution/public-key",
                         "/api/enterprise/plugin-artifacts/**",
                         "/api/enterprise/updates/feed/**",
                         "/api/enterprise/updates/packages/**",
                         "/scim/**")
                     .permitAll()
+                    .requestMatchers("/actuator/prometheus")
+                    .hasRole("ADMIN")
                     .requestMatchers("/api/admin/**")
                     .authenticated()
                     .anyRequest()
                     .authenticated())
+        .authenticationProvider(federationAuthenticationProvider)
         .formLogin(
             form ->
                 form.loginPage("/login")

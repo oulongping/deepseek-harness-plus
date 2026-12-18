@@ -36,10 +36,14 @@ spring:
     cache: true
 
 management:
+  defaults:
+    metrics:
+      export:
+        enabled: true
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,prometheus
   endpoint:
     health:
       probes:
@@ -60,6 +64,30 @@ auth:
   admin-access-token-ttl: ${AUTH_ADMIN_ACCESS_TOKEN_TTL:PT15M}
   password-min-length: ${AUTH_PASSWORD_MIN_LENGTH:8}
   signing-key-file: ${AUTH_SIGNING_KEY_FILE:}
+  license-file: ${AUTH_LICENSE_FILE:}
+  license-public-key: ${AUTH_LICENSE_PUBLIC_KEY:}
+  license-enforce: ${AUTH_LICENSE_ENFORCE:false}
+  federation:
+    oidc:
+      enabled: ${AUTH_OIDC_FEDERATION_ENABLED:false}
+      issuer: ${AUTH_OIDC_FEDERATION_ISSUER:}
+      client-id: ${AUTH_OIDC_FEDERATION_CLIENT_ID:}
+      client-secret: ${AUTH_OIDC_FEDERATION_CLIENT_SECRET:}
+      scopes: ${AUTH_OIDC_FEDERATION_SCOPES:openid,profile,email}
+      display-name: ${AUTH_OIDC_FEDERATION_DISPLAY_NAME:企业统一身份登录}
+      provision-users: ${AUTH_OIDC_FEDERATION_PROVISION_USERS:true}
+    ldap:
+      enabled: ${AUTH_LDAP_ENABLED:false}
+      url: ${AUTH_LDAP_URL:}
+      base-dn: ${AUTH_LDAP_BASE_DN:}
+      user-filter: ${AUTH_LDAP_USER_FILTER:(uid={0})}
+      user-dn-pattern: ${AUTH_LDAP_USER_DN_PATTERN:}
+      bind-dn: ${AUTH_LDAP_BIND_DN:}
+      bind-password: ${AUTH_LDAP_BIND_PASSWORD:}
+      email-attribute: ${AUTH_LDAP_EMAIL_ATTRIBUTE:mail}
+      display-name-attribute: ${AUTH_LDAP_DISPLAY_NAME_ATTRIBUTE:cn}
+      department-attribute: ${AUTH_LDAP_DEPARTMENT_ATTRIBUTE:}
+      provision-users: ${AUTH_LDAP_PROVISION_USERS:true}
   plugin-artifacts:
     endpoint: ${MINIO_ENDPOINT:}
     access-key: ${MINIO_ACCESS_KEY:}

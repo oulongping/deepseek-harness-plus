@@ -7,13 +7,14 @@ spring:
   jpa:
     open-in-view: false
     hibernate:
-      ddl-auto: validate
+      ddl-auto: create-drop
     properties:
       hibernate:
         jdbc:
           time_zone: UTC
   flyway:
     enabled: true
+    target: 12
 
 auth:
   issuer: http://localhost:8080
