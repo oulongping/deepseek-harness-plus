@@ -1,7 +1,30 @@
 /** Usage accumulation and the deployment report it flushes. */
 import { describe, expect, it } from 'vitest'
+import { credentialKey, type CredentialKey, type CredentialRecord } from '@deepseek-ai/dsh-credentials'
 import type { EnterpriseSessionView, EnterpriseSessions } from '@deepseek-ai/dsh-enterprise-auth'
-import { UsageReporter } from '../src/usage.ts'
+import { UsageReporter, type UsageHistoryStore } from '../src/usage.ts'
+
+/** In-memory credential store for one usage record. */
+class MemoryUsageStore implements UsageHistoryStore {
+  private readonly records = new Map<CredentialKey, CredentialRecord>()
+
+  seed(key: CredentialKey, record: CredentialRecord): void {
+    this.records.set(key, record)
+  }
+
+  async readRecord(key: CredentialKey): Promise<CredentialRecord | undefined> {
+    return this.records.get(key)
+  }
+
+  async modifyRecord(
+    key: CredentialKey,
+    mutate: (current: CredentialRecord | undefined) => Promise<CredentialRecord | undefined>,
+  ): Promise<CredentialRecord | undefined> {
+    const next = await mutate(this.records.get(key))
+    if (next !== undefined) this.records.set(key, next)
+    return next
+  }
+}
 
 const ISSUER = 'https://auth.example.com'
 const SESSION: EnterpriseSessionView = {
@@ -202,5 +225,95 @@ describe('UsageReporter', () => {
     await reporter.flushLocal(true)
     expect(stub.reports).toHaveLength(2)
     expect(warnings).toHaveLength(1)
+  })
+
+  it('persists local history, pending reports, and the last report time across restarts', async () => {
+    const clock = { value: Date.UTC(2026, 11, 4, 9) }
+    const store = new MemoryUsageStore()
+    const first = new UsageReporter({
+      sessions: sessions(SESSION), issuer: ISSUER, timeoutMs: 1000, fetch: stubFetch(500).fetch,
+      logger: { warn: () => {} }, now: () => clock.value, store,
+    })
+    await first.ready()
+    first.record('model-b', { inputTokens: 10, outputTokens: 0 })
+    clock.value = Date.UTC(2026, 11, 5, 9)
+    first.record('model-a', { inputTokens: 20, outputTokens: 5 })
+    first.record('model-b', { inputTokens: 3, outputTokens: 1 })
+    clock.value = Date.UTC(2026, 11, 6, 9)
+    first.record('model-a', { inputTokens: 6, outputTokens: 2 })
+    await first.flush(true)
+    await first.flushWrites()
+    const before = first.snapshot()
+    expect(before.lastReportedAt).toBeNull()
+
+    const secondStub = stubFetch(204)
+    const second = new UsageReporter({
+      sessions: sessions(SESSION), issuer: ISSUER, timeoutMs: 1000, fetch: secondStub.fetch,
+      logger: { warn: () => {} }, now: () => clock.value, store,
+    })
+    await second.ready()
+    expect(second.snapshot()).toEqual(before)
+    await second.flush(true)
+    await second.flushWrites()
+    expect(secondStub.reports).toHaveLength(2)
+    expect(secondStub.reports[0]?.body).toMatchObject({
+      model: 'model-b', inputTokens: 13, outputTokens: 1, requests: 2,
+    })
+    expect(secondStub.reports[1]?.body).toMatchObject({
+      model: 'model-a', inputTokens: 26, outputTokens: 7, requests: 2,
+    })
+    const after = second.snapshot()
+    expect(after.lastReportedAt).toBe(clock.value)
+
+    const third = new UsageReporter({
+      sessions: sessions(SESSION), issuer: ISSUER, timeoutMs: 1000, fetch: stubFetch().fetch,
+      logger: { warn: () => {} }, now: () => clock.value, store,
+    })
+    await third.ready()
+    expect(third.snapshot()).toEqual(after)
+  })
+
+  it('merges calls recorded before stored history finishes loading', async () => {
+    const clock = { value: Date.UTC(2026, 11, 6, 9) }
+    const store = new MemoryUsageStore()
+    const seed = new UsageReporter({
+      sessions: sessions(SESSION), issuer: ISSUER, timeoutMs: 1000, fetch: stubFetch().fetch,
+      logger: { warn: () => {} }, now: () => clock.value, store,
+    })
+    await seed.ready()
+    seed.record('model-a', { inputTokens: 5, outputTokens: 5 })
+    await seed.flushWrites()
+
+    const restarted = new UsageReporter({
+      sessions: sessions(SESSION), issuer: ISSUER, timeoutMs: 1000, fetch: stubFetch().fetch,
+      logger: { warn: () => {} }, now: () => clock.value, store,
+    })
+    restarted.record('model-a', { inputTokens: 2, outputTokens: 2 })
+    await restarted.ready()
+    expect(restarted.snapshot().todayTokens).toBe(14)
+    await restarted.flushWrites()
+
+    const third = new UsageReporter({
+      sessions: sessions(SESSION), issuer: ISSUER, timeoutMs: 1000, fetch: stubFetch().fetch,
+      logger: { warn: () => {} }, now: () => clock.value, store,
+    })
+    await third.ready()
+    expect(third.snapshot().todayTokens).toBe(14)
+  })
+
+  it('warns and ignores an invalid stored usage record', async () => {
+    const store = new MemoryUsageStore()
+    store.seed(credentialKey('enterprise-policy', 'usage'), {
+      kind: 'grant',
+      payload: { version: 1, lastReportedAt: null, days: 'invalid', pending: [] },
+    })
+    const warnings: string[] = []
+    const reporter = new UsageReporter({
+      sessions: sessions(SESSION), issuer: ISSUER, timeoutMs: 1000, fetch: stubFetch().fetch,
+      logger: { warn: (message) => { warnings.push(message) } }, store,
+    })
+    await reporter.ready()
+    expect(reporter.snapshot().monthTokens).toBe(0)
+    expect(warnings).toEqual(['enterprise-policy: reading local usage history failed'])
   })
 })

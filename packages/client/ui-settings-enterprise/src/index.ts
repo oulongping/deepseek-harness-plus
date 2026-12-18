@@ -151,6 +151,7 @@ export function apply(ctx: Context, config: Config): void {
     publishPluginIndex: config.publishPluginIndex,
     logger: ctx.logger,
   })
+  const credentials = ctx.get('credentials')
   const usage = new UsageReporter({
     sessions: ctx.enterpriseSessions,
     issuer: ctx.enterpriseSessions.issuer,
@@ -158,7 +159,9 @@ export function apply(ctx: Context, config: Config): void {
     fetch: (input, init) => fetch(input, init),
     logger: ctx.logger,
     readDeviceId: () => identity.id(),
+    ...(credentials === undefined ? {} : { store: credentials }),
   })
+  void usage.ready()
   const pluginSync = new EnterprisePluginSync({
     distributed: () => policies.current()?.plugins ?? [],
     manager: ctx.get('pluginManager'),
@@ -206,6 +209,7 @@ export function apply(ctx: Context, config: Config): void {
   ctx.on('session/disposed', (session) => { models.delete(String(session.id)) })
   ctx.effect(() => () => { policies.dispose() }, 'enterprise-policy: in-flight reads')
   ctx.effect(() => () => { gatewayToken.dispose() }, 'enterprise-policy: gateway token')
+  ctx.effect(() => () => { void usage.flushWrites() }, 'enterprise-policy: local usage history')
   ctx.effect(() => {
     const timer = setInterval(() => {
       void syncPresence()
@@ -229,6 +233,7 @@ export function apply(ctx: Context, config: Config): void {
       // Every authenticated policy read copies the current session token before answering,
       // so a message sent right after sign-in finds the gateway credential already stored.
       await gatewayToken.sync()
+      await usage.ready()
       const refresh = new URL(request.url).searchParams.get('refresh') === '1'
       if (policies.current() === undefined || refresh) await policies.refresh()
       const deviceId = await identity.id().catch(() => '')
