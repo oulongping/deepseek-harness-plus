@@ -1,12 +1,12 @@
 /**
  * Render the deployment rows of both private bundles from `auth-service/.env`.
  *
- * The issuer, client credentials, callback URLs, and the instance binding reach
- * three processes: the account service, the Web Host, and the packaged Desktop
- * client. The account service reads `.env` through Compose, but both DSH bundles
- * need literal YAML, so `.env` is the single source and this script owns the
- * marked block in each patch file. `--check` reports a stale block without
- * writing, for a gate.
+ * The issuer, client credentials, callback URLs, session lifetime, and the
+ * instance binding reach three processes: the account service, the Web Host,
+ * and the packaged Desktop client. The account service reads `.env` through
+ * Compose, but both DSH bundles need literal YAML, so `.env` is the single
+ * source and this script owns the marked block in each patch file. `--check`
+ * reports a stale block without writing, for a gate.
  *
  * Usage: pnpm enterprise:deploy [--check]
  */
@@ -55,6 +55,8 @@ interface Deployment {
   readonly desktopRedirectUri: string
   /** Admin console origin, from `ADMIN_CONSOLE_URL`. */
   readonly adminConsole: string
+  /** Absolute enterprise-session lifetime in days, from `DSH_SESSION_MAX_AGE_DAYS`. */
+  readonly sessionMaxAgeDays: number
   /** Whether any generated URL is plain HTTP on the local machine. */
   readonly allowLoopbackHttp: boolean
 }
@@ -126,6 +128,19 @@ function bindingOf(values: Record<string, string>): Binding {
 }
 
 /**
+ * @param raw - configured `DSH_SESSION_MAX_AGE_DAYS` value.
+ * @returns the validated absolute session lifetime in days, defaulting to 30.
+ * @throws when the value is not an integer in the enterprise-auth range.
+ */
+function sessionMaxAgeDays(raw: string | undefined): number {
+  const value = raw === undefined || raw.trim() === '' ? 30 : Number(raw)
+  if (!Number.isInteger(value) || value < 1 || value > 365) {
+    throw new Error(`render-deployment: DSH_SESSION_MAX_AGE_DAYS must be an integer from 1 through 365, got ${raw ?? ''}`)
+  }
+  return value
+}
+
+/**
  * @param values - parsed `.env` entries.
  * @returns the deployment values every row is derived from.
  * @throws when a required name is absent, a URL is not an absolute origin, or the subject is not a UUID.
@@ -148,6 +163,7 @@ function readDeployment(values: Record<string, string>): Deployment {
     webRedirectUri: `${webUrl}/auth/callback`,
     desktopRedirectUri: `${desktopUrl}/auth/callback`,
     adminConsole: origin('ADMIN_CONSOLE_URL', values.ADMIN_CONSOLE_URL),
+    sessionMaxAgeDays: sessionMaxAgeDays(values.DSH_SESSION_MAX_AGE_DAYS),
     // The Desktop callback stays on loopback HTTP even when the issuer is HTTPS, so any loopback URL needs the flag.
     allowLoopbackHttp: [issuer, webUrl, desktopUrl].some(isLoopbackHttp),
   }
@@ -224,6 +240,7 @@ function authRows(deployment: Deployment, kind: TargetKind): string[] {
     `        clientId: ${quote(deployment.clientId)}`,
     `        clientSecret: ${quote(deployment.clientSecret)}`,
     `        redirectUri: ${quote(kind === 'web' ? deployment.webRedirectUri : deployment.desktopRedirectUri)}`,
+    `        cookieMaxAgeDays: ${String(deployment.sessionMaxAgeDays)}`,
   ]
   if (kind === 'desktop') rows.push('        cookieName: dsh_desktop_session')
   if (deployment.binding.sharedHost) {

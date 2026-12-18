@@ -203,6 +203,7 @@ npm run dev
 | `DSH_WEB_URL` / `DSH_DESKTOP_URL` | `http://localhost:3080` / `http://localhost:3090` | 两个 Host 的访问地址，回调由它们派生 |
 | `DSH_INSTANCE` / `DSH_EXPECTED_SUBJECT` | `dsh:instance-local` / 用户 UUID | 私有 bundle 的实例绑定与主体绑定 |
 | `DSH_SHARED_HOST` | `false` | 设为 `true` 时私有 bundle 生成 `sharedHost: true`，接受该 issuer 验证通过的任何账号 |
+| `DSH_SESSION_MAX_AGE_DAYS` | `30` | 写入两个私有 bundle 的企业会话绝对有效期，对应 `cookieMaxAgeDays` |
 | `DSH_OIDC_REDIRECT_URIS` | `http://localhost:8787/auth/callback` | DSH Host 回调白名单，逗号分隔 |
 | `DSH_OIDC_POST_LOGOUT_REDIRECT_URIS` | 每个 `DSH_OIDC_REDIRECT_URIS` 的源根地址 | DSH Host 登出后跳回的白名单，逗号分隔 |
 | `ADMIN_CLIENT_ID` / `ADMIN_CONSOLE_URL` | `dsh-admin` / `http://localhost:5173` | 管理端客户端与地址，构建变量由地址派生 |
@@ -210,7 +211,7 @@ npm run dev
 | `ADMIN_CONSOLE_ORIGINS` | `http://localhost:5173` | 管理端 CORS 来源 |
 | `AUTH_COOKIE_SECURE` | `false` | HTTPS 部署时设为 `true` |
 | `AUTH_SESSION_TIMEOUT` | `30d` | 登录会话有效期与 `AUTH_SESSION` 持久 Cookie 的 max-age；让桌面客户端更新重启后保持登录 |
-| `AUTH_ACCESS_TOKEN_TTL` / `AUTH_REFRESH_TOKEN_TTL` | `PT15M` / `PT8H` | 令牌有效期 |
+| `AUTH_ACCESS_TOKEN_TTL` / `AUTH_REFRESH_TOKEN_TTL` | `PT15M` / `P30D` | 令牌有效期 |
 | `MINIO_ENDPOINT` / `MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY` / `MINIO_BUCKET` | 空 / 空 / 空 / `dsh-plugins` | 客户端提交插件包的对象存储；endpoint 为空时仍保存在 PostgreSQL。Compose 会把 MinIO root 凭据映射给后端。 |
 
 只有显式设置的 `ADMIN_OIDC_REDIRECT_URIS`、`DSH_OIDC_REDIRECT_URIS` 会被注册；修改后需要重启服务。客户端只在首次启动时写入数据库，已有行不会被环境变量覆盖。

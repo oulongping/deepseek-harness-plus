@@ -48,7 +48,7 @@ public record AuthProperties(
   /** Applies defaults for optional durations, the password policy, and post-logout URLs. */
   public AuthProperties {
     accessTokenTtl = accessTokenTtl == null ? Duration.ofMinutes(15) : accessTokenTtl;
-    refreshTokenTtl = refreshTokenTtl == null ? Duration.ofHours(8) : refreshTokenTtl;
+    refreshTokenTtl = refreshTokenTtl == null ? Duration.ofDays(30) : refreshTokenTtl;
     adminAccessTokenTtl = adminAccessTokenTtl == null ? Duration.ofMinutes(15) : adminAccessTokenTtl;
     passwordMinLength = passwordMinLength <= 0 ? 8 : passwordMinLength;
     dshPostLogoutRedirectUris = postLogoutRedirectUris(dshRedirectUris, dshPostLogoutRedirectUris);

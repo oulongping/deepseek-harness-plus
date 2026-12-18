@@ -30,6 +30,7 @@
         clientId: "dsh-web"
         clientSecret: "change-me-dsh-secret"
         redirectUri: "http://localhost:3080/auth/callback"
+        cookieMaxAgeDays: 30
         audience: "dsh:instance-local"
         expectedSubject: "51efe1b0-5ccb-4444-b354-04edbc1253cc"
         allowLoopbackHttp: true

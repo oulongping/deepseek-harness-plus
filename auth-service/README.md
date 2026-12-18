@@ -203,6 +203,7 @@ The console issues a bearer token under Organization; only its SHA-256 hash is s
 | `DSH_WEB_URL` / `DSH_DESKTOP_URL` | `http://localhost:3080` / `http://localhost:3090` | Host addresses; their callbacks are derived from them |
 | `DSH_INSTANCE` / `DSH_EXPECTED_SUBJECT` | `dsh:instance-local` / account UUID | Instance and subject binding of the private bundles |
 | `DSH_SHARED_HOST` | `false` | When `true`, the private bundles carry `sharedHost: true` and accept any account this issuer verified |
+| `DSH_SESSION_MAX_AGE_DAYS` | `30` | Absolute enterprise-session lifetime written into both private bundles as `cookieMaxAgeDays` |
 | `DSH_OIDC_REDIRECT_URIS` | `http://localhost:8787/auth/callback` | DSH Host callback allowlist, comma-separated |
 | `DSH_OIDC_POST_LOGOUT_REDIRECT_URIS` | origin root of each `DSH_OIDC_REDIRECT_URIS` entry | DSH Host post-logout allowlist, comma-separated |
 | `ADMIN_CLIENT_ID` / `ADMIN_CONSOLE_URL` | `dsh-admin` / `http://localhost:5173` | Admin client and address; build variables derive from the address |
@@ -210,7 +211,7 @@ The console issues a bearer token under Organization; only its SHA-256 hash is s
 | `ADMIN_CONSOLE_ORIGINS` | `http://localhost:5173` | Admin console CORS origins |
 | `AUTH_COOKIE_SECURE` | `false` | Set to `true` for HTTPS deployments |
 | `AUTH_SESSION_TIMEOUT` | `30d` | Login session lifetime and persistent `AUTH_SESSION` cookie max-age; keeps Desktop clients signed in across update restarts |
-| `AUTH_ACCESS_TOKEN_TTL` / `AUTH_REFRESH_TOKEN_TTL` | `PT15M` / `PT8H` | Token lifetimes |
+| `AUTH_ACCESS_TOKEN_TTL` / `AUTH_REFRESH_TOKEN_TTL` | `PT15M` / `P30D` | Token lifetimes |
 | `MINIO_ENDPOINT` / `MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY` / `MINIO_BUCKET` | empty / empty / empty / `dsh-plugins` | Object storage for client-submitted plugin packages; a blank endpoint keeps them in PostgreSQL. Compose maps its MinIO root credentials into the backend. |
 
 Only explicitly configured `ADMIN_OIDC_REDIRECT_URIS` and `DSH_OIDC_REDIRECT_URIS` are registered; changes need a restart. Clients are written to the database only on first startup, and existing rows are not overwritten by environment changes.

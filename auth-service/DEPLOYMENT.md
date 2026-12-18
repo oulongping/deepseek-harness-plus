@@ -139,6 +139,7 @@ cp .env.example .env
 | `DSH_WEB_URL` / `DSH_DESKTOP_URL` | `http://localhost:3080` / `http://localhost:3090` | 两个 Host 的访问地址，回调由它们派生 |
 | `DSH_INSTANCE` / `DSH_EXPECTED_SUBJECT` | `dsh:instance-local` / 用户主体 UUID | Host 的实例绑定与主体绑定 |
 | `DSH_SHARED_HOST` | `false` | 设为 `true` 时生成 `sharedHost: true`，忽略上面两项绑定，接受该 issuer 验证通过的任何账号 |
+| `DSH_SESSION_MAX_AGE_DAYS` | `30` | Host 企业会话的绝对有效期（天），生成到两个 bundle 的 `cookieMaxAgeDays` |
 | `DSH_OIDC_REDIRECT_URIS` | `http://localhost:3080/auth/callback,http://localhost:3090/auth/callback` | 回调白名单，必须覆盖上面派生的两个回调，逗号分隔 |
 | `DSH_OIDC_POST_LOGOUT_REDIRECT_URIS` | 留空 | DSH 客户端登出后跳回的白名单；留空时按每个回调地址的源根地址注册，例如 `http://localhost:3080/` |
 | `ADMIN_CLIENT_ID` / `ADMIN_CONSOLE_URL` | `dsh-admin` / `http://localhost:5173` | 管理端公共客户端 id 与地址，回调与构建变量由地址派生 |
@@ -149,9 +150,10 @@ cp .env.example .env
 | `MINIO_BUCKET` | `dsh-plugins` | 客户端提交插件包的桶；endpoint 为空时回退到 PostgreSQL |
 | `AUTH_COOKIE_SECURE` | `false` | HTTPS 部署时必须改为 `true` |
 | `AUTH_SESSION_TIMEOUT` | `30d` | 登录会话有效期与 `AUTH_SESSION` 持久 Cookie 的 max-age；桌面客户端更新重启后保持登录，可按安全要求调整 |
+| `AUTH_REFRESH_TOKEN_TTL` | `P30D` | 刷新令牌有效期；决定客户端离线或休眠多久后仍可自动续期，可按安全要求调整 |
 | `AUTH_SIGNING_KEY_FILE` | 可选 | 仅在 `auth_signing_keys` 为空时导入的旧 JWK 文件；导入后数据库为准，可移除该文件与卷 |
 
-`.env` 只供 Compose 做 `${...}` 插值；容器实际收到的变量由 `docker-compose.yml` 的 `auth-backend.environment` 逐项列出。不在 `.env.example` 里的后端变量——`SERVER_PORT`、`DB_URL`、`DB_USERNAME`、`AUTH_ACCESS_TOKEN_TTL`、`AUTH_REFRESH_TOKEN_TTL`、`AUTH_ADMIN_ACCESS_TOKEN_TTL`、`AUTH_PASSWORD_MIN_LENGTH`——要改时先在 `environment` 里加一行引用。
+`.env` 只供 Compose 做 `${...}` 插值；容器实际收到的变量由 `docker-compose.yml` 的 `auth-backend.environment` 逐项列出。不在 `.env.example` 里的后端变量——`SERVER_PORT`、`DB_URL`、`DB_USERNAME`、`AUTH_ACCESS_TOKEN_TTL`、`AUTH_ADMIN_ACCESS_TOKEN_TTL`、`AUTH_PASSWORD_MIN_LENGTH`——要改时先在 `environment` 里加一行引用。
 
 从文件存储升级时，把 `AUTH_SIGNING_KEY_FILE` 指向原 JWK 并启动一次；密钥写入 `auth_signing_keys` 后即可移除该设置。
 
@@ -191,6 +193,22 @@ WHERE client_id = 'dsh-web';
 `post_logout_redirect_uris` 缺失时，客户端登出只会清除 DSH Host 自己的会话，账号服务仍保留浏览器登录态，下一次进入会直接静默重新登录。升级已有部署时必须同时补齐这一列；升级前生成的客户端行不会因重启而被重新写入。
 
 管理端客户端同理，需要时更新 `dsh-admin` 的 `redirect_uris` 与 `post_logout_redirect_uris`；管理端退出后跳回首页，因此两者都必须包含 `${ADMIN_CONSOLE_URL}/`。
+
+已有部署从旧令牌有效期升级时，数据库中的 `oauth2_registered_client.token_settings` 不会随重启更新；需要把 `dsh-web` 与 `dsh-admin` 的刷新令牌有效期改为配置值（例如 30 天）并重新登录一次获取新令牌：
+
+```sh
+docker compose exec -T postgres psql -U dsh -d dsh_auth -c "
+UPDATE oauth2_registered_client
+SET token_settings = replace(
+  token_settings,
+  '\"settings.token.refresh-token-time-to-live\":[\"java.time.Duration\",28800.000000000]',
+  '\"settings.token.refresh-token-time-to-live\":[\"java.time.Duration\",2592000.000000000]'
+)
+WHERE client_id IN ('dsh-web', 'dsh-admin');
+"
+```
+
+新安装会直接写入 `.env` 的 `AUTH_REFRESH_TOKEN_TTL`；`DSH_SESSION_MAX_AGE_DAYS` 修改后需要重新执行 `pnpm enterprise:deploy`，并重新打包 Desktop 客户端或重启 DSH Web。
 
 ### 4.4 创建用户并绑定实例
 

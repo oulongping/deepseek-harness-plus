@@ -141,6 +141,37 @@ export function privateAuthCookieHeader(cookies: readonly PrivateAuthCookie[]): 
   return parts.length === 0 ? undefined : parts.join('; ')
 }
 
+/** Result of checking one private-auth cookie against the Host current-user route. */
+export type PrivateAuthSessionProbe = 'live' | 'unauthenticated' | 'unavailable'
+
+/**
+ * Ask the Host whether one Cookie header carries a live private-auth session,
+ * distinguishing an explicit rejection from a Host that cannot answer.
+ * @param origin - Host origin whose `/auth/me` route answers the question.
+ * @param cookie - Cookie header built from the Electron cookie jar or forwarded credentials.
+ * @param send - HTTP client for the Host request.
+ * @returns `live` when accepted, `unauthenticated` on an explicit 401, or `unavailable` when the Host cannot answer.
+ */
+export async function probePrivateAuthSession(
+  origin: string,
+  cookie: string,
+  send: (input: string, init: RequestInit) => Promise<Response> = fetch,
+): Promise<PrivateAuthSessionProbe> {
+  try {
+    const response = await send(new URL('/auth/me', origin).href, {
+      headers: { cookie },
+      redirect: 'error',
+      signal: AbortSignal.timeout(5_000),
+    })
+    await response.body?.cancel()
+    if (response.ok) return 'live'
+    return response.status === 401 ? 'unauthenticated' : 'unavailable'
+  } catch (_unreachableOrRejected) {
+    // A Host that has not bound its fixed port yet cannot answer; neither sign-in nor fallback is proven.
+    return 'unavailable'
+  }
+}
+
 /**
  * Ask the Host whether one Cookie header carries a live private-auth session.
  * @param origin - Host origin whose `/auth/me` route answers the question.
@@ -153,18 +184,27 @@ export async function validatePrivateAuthSession(
   cookie: string,
   send: (input: string, init: RequestInit) => Promise<Response> = fetch,
 ): Promise<boolean> {
-  try {
-    const response = await send(new URL('/auth/me', origin).href, {
-      headers: { cookie },
-      redirect: 'error',
-      signal: AbortSignal.timeout(5_000),
-    })
-    await response.body?.cancel()
-    return response.ok
-  } catch (_unreachableOrRejected) {
-    // A Host that has not bound its fixed port yet cannot answer; sign-in stays unverified.
-    return false
-  }
+  return await probePrivateAuthSession(origin, cookie, send) === 'live'
+}
+
+/**
+ * Decide whether the active Host cookie should fall back to the Desktop credential.
+ * Only an explicit unauthenticated answer replaces an enterprise cookie, so a Host
+ * that is merely unreachable keeps its current credentials.
+ * @param origin - Host origin whose `/auth/me` route answers the question.
+ * @param currentCookie - Cookie header currently forwarded to the Host.
+ * @param desktopCookie - Desktop-private credential that admits the local workspace.
+ * @param send - HTTP client for the Host request.
+ * @returns true when the Host explicitly rejects a non-desktop cookie.
+ */
+export async function shouldFallbackPrivateAuthSession(
+  origin: string,
+  currentCookie: string,
+  desktopCookie: string,
+  send: (input: string, init: RequestInit) => Promise<Response> = fetch,
+): Promise<boolean> {
+  if (currentCookie === desktopCookie) return false
+  return await probePrivateAuthSession(origin, currentCookie, send) === 'unauthenticated'
 }
 
 /**

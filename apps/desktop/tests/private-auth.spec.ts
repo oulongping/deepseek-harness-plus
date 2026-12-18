@@ -6,7 +6,9 @@ import {
   desktopPrivateAuthBundlePatch,
   inspectDesktopPrivateAuthPatch,
   privateAuthCookieHeader,
+  probePrivateAuthSession,
   readDesktopPrivateAuth,
+  shouldFallbackPrivateAuthSession,
   validatePrivateAuthSession,
   waitForPrivateAuthSession,
 } from '../src/private-auth.ts'
@@ -149,6 +151,42 @@ describe('privateAuthCookieHeader', () => {
 
   it('returns undefined for an empty jar', () => {
     expect(privateAuthCookieHeader([])).toBeUndefined()
+  })
+})
+
+describe('probePrivateAuthSession', () => {
+  it('distinguishes a live session, an explicit rejection, and an unreachable Host', async () => {
+    await expect(probePrivateAuthSession('http://localhost:3090', 'session=cookie',
+      async () => new Response('{"sub":"alice"}', { status: 200 }))).resolves.toBe('live')
+    await expect(probePrivateAuthSession('http://localhost:3090', 'session=cookie',
+      async () => new Response('{"error":"unauthenticated"}', { status: 401 }))).resolves.toBe('unauthenticated')
+    await expect(probePrivateAuthSession('http://localhost:3090', 'session=cookie',
+      async () => new Response(null, { status: 503 }))).resolves.toBe('unavailable')
+    await expect(probePrivateAuthSession('http://localhost:3090', 'session=cookie',
+      async () => { throw new Error('connect ECONNREFUSED') })).resolves.toBe('unavailable')
+  })
+})
+
+describe('shouldFallbackPrivateAuthSession', () => {
+  const desktopCookie = 'dsh-desktop-session=desktop'
+
+  it('falls back only when the Host explicitly rejects the active enterprise cookie', async () => {
+    await expect(shouldFallbackPrivateAuthSession('http://localhost:3090', 'dsh_desktop_session=stale',
+      desktopCookie, async () => new Response('{"error":"unauthenticated"}', { status: 401 }))).resolves.toBe(true)
+  })
+
+  it('keeps the active cookie when the Host cannot answer or the session is still live', async () => {
+    await expect(shouldFallbackPrivateAuthSession('http://localhost:3090', 'dsh_desktop_session=live',
+      desktopCookie, async () => new Response('{"sub":"alice"}', { status: 200 }))).resolves.toBe(false)
+    await expect(shouldFallbackPrivateAuthSession('http://localhost:3090', 'dsh_desktop_session=live',
+      desktopCookie, async () => { throw new Error('connect ECONNREFUSED') })).resolves.toBe(false)
+  })
+
+  it('does not probe when the Desktop credential is already active', async () => {
+    const send = vi.fn(async () => new Response(null, { status: 401 }))
+    await expect(shouldFallbackPrivateAuthSession('http://localhost:3090', desktopCookie, desktopCookie, send))
+      .resolves.toBe(false)
+    expect(send).not.toHaveBeenCalled()
   })
 })
 
