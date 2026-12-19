@@ -4,12 +4,13 @@
     "ref": "dsh-v0.3.0-rc.4"
   },
   "entries": [
+    ".agents/notes/proposed/process/2026-08-20-audience-first-documentation-quality.zh.md",
     ".gitattributes",
+    ".github/workflows/enterprise-",
     ".gitignore",
     ".jscpd.json",
     ".oxlintrc.json",
     ".oxlintrc.staged.json",
-    "README.md",
     "README.zh.md",
     "apps/desktop-host/package.json",
     "apps/desktop-host/src/index.ts",
@@ -253,7 +254,6 @@
     "scripts/project-doc-site.ts",
     "scripts/translation-pairing.manifest.json",
     "scripts/verify-package-readme-model-experience.ts",
-    "tsconfig.base.json",
     "tsconfig.client.json",
     "tsconfig.host.json",
     "vitest.config.ts",

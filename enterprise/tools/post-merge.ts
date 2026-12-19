@@ -214,14 +214,23 @@ for (const error of driverErrors) process.stdout.write(`FAIL ${error}\n`)
 const protectedPaths: string[] = []
 let reviewRequired = false
 for (const group of PROTECTED_GROUPS) {
-  const held = upstreamChanged.filter(path => group.patterns.some(pattern => matchesProtectedPattern(pattern, path))
-    && differsFromUpstream.has(path))
-  if (held.length === 0) continue
+  const matches = (path: string): boolean => group.patterns.some(pattern => matchesProtectedPattern(pattern, path))
+  const held = upstreamChanged.filter(path => matches(path) && differsFromUpstream.has(path))
+  const heldSet = new Set(held)
+  const added = upstreamAdded.filter(path => matches(path) && !heldSet.has(path) && !differsFromUpstream.has(path))
+  if (held.length === 0 && added.length === 0) continue
   reviewRequired = true
-  protectedPaths.push(...held)
-  process.stdout.write(`\nprotected paths differing from upstream (${String(held.length)}):\n`)
-  for (const path of held) process.stdout.write(`  ${path}\n`)
-  process.stdout.write(`  -> ${group.regenerate}\n`)
+  protectedPaths.push(...held, ...added)
+  if (held.length > 0) {
+    process.stdout.write(`\nprotected paths differing from upstream (${String(held.length)}):\n`)
+    for (const path of held) process.stdout.write(`  ${path}\n`)
+    process.stdout.write(`  -> ${group.regenerate}\n`)
+  }
+  if (added.length > 0) {
+    process.stdout.write(`\nprotected paths added upstream (${String(added.length)}):\n`)
+    for (const path of added) process.stdout.write(`  ${path}\n`)
+    process.stdout.write(`  -> confirm the new path needs no branding or regeneration; ${group.regenerate}\n`)
+  }
 }
 protectedPaths.sort()
 
@@ -234,22 +243,25 @@ if (resolvedLocally.length > 0) {
 }
 
 const newBrandCandidates: string[] = []
-for (const path of upstreamAdded) {
-  if (BRAND_KNOWN_PATHS.has(path) || isProtectedPath(path)) continue
-  let content: string
+for (const path of upstreamChanged) {
+  if (BRAND_KNOWN_PATHS.has(path)) continue
+  let diff: string
   try {
-    content = execFileSync('git', ['show', `${mergeRef}:${path}`], {
+    diff = execFileSync('git', [
+      'diff', '--no-color', '--unified=0', '--diff-filter=ACMR', `${mergeBase}..${upstream}`, '--', path,
+    ], {
       cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024,
     })
   } catch (error) {
-    // A binary or removed added path has no text to scan for product names.
+    // A binary or removed path has no text lines to scan for product names.
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw error
     continue
   }
-  if (/DeepSeek Harness(?! Plus)/u.test(content)) newBrandCandidates.push(path)
+  const addedLines = diff.split('\n').filter(line => line.startsWith('+') && !line.startsWith('+++'))
+  if (addedLines.some(line => /DeepSeek Harness(?! Plus)/u.test(line))) newBrandCandidates.push(path)
 }
 if (newBrandCandidates.length > 0) {
-  process.stdout.write(`\nnew upstream file(s) carrying the upstream product name (${String(newBrandCandidates.length)}):\n`)
+  process.stdout.write(`\nupstream path(s) introducing the upstream product name (${String(newBrandCandidates.length)}):\n`)
   for (const path of newBrandCandidates) process.stdout.write(`  ${path}\n`)
   process.stdout.write('  Add each to brand-files.json or confirm this distribution keeps the upstream name there.\n')
 }
@@ -297,6 +309,7 @@ const gates = [
   ['merge policy matches .gitattributes and the brand manifest', 'enterprise/tools/verify-merge-policy.ts', []],
   ['package family versions match the root release', 'enterprise/tools/sync-private-versions.ts', ['--check']],
   ['the fork touches no unrecorded upstream path', 'enterprise/tools/verify-upstream-surface.ts', []],
+  ['tsconfig package aliases are fresh', 'scripts/gen-tsconfig-paths.ts', ['--check']],
   ['generated client catalog is fresh', 'scripts/gen-client-catalog.ts', ['--check']],
   ['Cordis catalog and API pages are fresh', 'scripts/gen-cordis-catalog.ts', ['--check']],
   ['config catalog pair is fresh', 'scripts/gen-config-catalog.ts', ['--check']],

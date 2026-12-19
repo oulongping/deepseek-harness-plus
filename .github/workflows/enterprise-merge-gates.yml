@@ -57,6 +57,9 @@ jobs:
           fi
       - name: Check generated artifacts and bilingual pairing
         run: |
+          pnpm run verify-tsconfig-paths
+          pnpm run verify-plugin-packages
+          pnpm run verify-package-paths
           pnpm run verify-client-catalog
           pnpm run verify-cordis-catalog
           pnpm run verify-config-catalog
@@ -67,6 +70,8 @@ jobs:
         run: |
           pnpm run constraints
           pnpm run verify-package-readme-model-experience
+      - name: Run quick documentation gates
+        run: pnpm run test:docs
       - name: Check enterprise merge tools
         run: pnpm exec vitest run enterprise/tools/tests
       - name: Run all guarded patch contract specs

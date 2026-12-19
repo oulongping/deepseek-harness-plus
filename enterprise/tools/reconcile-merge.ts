@@ -100,6 +100,7 @@ const STEPS: readonly (readonly [string, readonly string[]])[] = [
   ['reapply distribution branding to merged upstream files', ['exec', 'tsx', 'enterprise/tools/apply-brand.ts']],
   ['align package family versions with the root release', ['exec', 'tsx', 'enterprise/tools/sync-private-versions.ts']],
   ['absorb upstream dependency links into pnpm-lock.yaml', ['install', '--no-frozen-lockfile']],
+  ['regenerate tsconfig package aliases', ['run', 'gen-tsconfig-paths']],
   ['regenerate the client catalog', ['run', 'gen-client-catalog']],
   ['regenerate the Cordis catalog and API pages', ['run', 'gen-cordis-catalog']],
   ['regenerate the config catalog pair', ['run', 'gen-config-catalog']],

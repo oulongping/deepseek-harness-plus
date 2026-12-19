@@ -17,6 +17,7 @@ import {
   serializeMergeReview,
   surfaceDrift,
   surfaceEntriesFor,
+  unregisteredPrivateRoots,
   validateBrandManifest,
   validateProtectedPolicy,
   type BrandManifest,
@@ -146,6 +147,18 @@ describe('merge policy validation', () => {
       `merge entry is also listed in mixed: ${manifest.merge[0]}`,
     )
   })
+
+  it('rejects rebrand and review entries inside a protected merge=ours tree', () => {
+    const protectedPath = 'snapshots/web/document-preview/document.expected.md'
+    const rebrand = manifestWith({ rebrand: [...manifest.rebrand, protectedPath] })
+    expect(validateBrandManifest(rebrand, gitattributes)).toContain(
+      `rebrand entry is inside a protected merge=ours tree: ${protectedPath}`,
+    )
+    const review = manifestWith({ review: [...manifest.review, protectedPath] })
+    expect(validateBrandManifest(review, gitattributes)).toContain(
+      `review entry is inside a protected merge=ours tree: ${protectedPath}`,
+    )
+  })
 })
 
 describe('brand rules', () => {
@@ -215,6 +228,30 @@ describe('upstream surface helpers', () => {
     )
     expect(drift).toEqual({ unrecorded: [], stale: [] })
   })
+
+  it('collapses private workflow files under the recorded prefix', () => {
+    expect(surfaceEntriesFor([
+      '.github/workflows/enterprise-auth.yml',
+      '.github/workflows/enterprise-merge-gates.yml',
+      '.github/workflows/ci.yml',
+    ])).toEqual([
+      '.github/workflows/ci.yml',
+      '.github/workflows/enterprise-',
+    ])
+    expect(surfaceDrift(
+      ['.github/workflows/enterprise-auth.yml'],
+      ['.github/workflows/enterprise-'],
+    )).toEqual({ unrecorded: [], stale: [] })
+  })
+
+  it('reports fork-added package directories missing from PRIVATE_ROOTS', () => {
+    const privateRoots = ['packages/client/ui-skills-library/']
+    expect(unregisteredPrivateRoots(
+      ['packages/client/ui-skills-library', 'packages/client/existing', 'packages/client/new-private'],
+      new Set(['packages/client/existing']),
+      privateRoots,
+    )).toEqual(['packages/client/new-private/'])
+  })
 })
 
 describe('guarded patches', () => {
@@ -223,8 +260,22 @@ describe('guarded patches', () => {
       'packages/client/ui-settings-models/src/',
     )
     expect(productionPackageKey('apps/web/scripts/render-app-icons.ts')).toBe('apps/web/scripts/')
+    expect(productionPackageKey('apps/web/vite.config.ts')).toBe('apps/web/vite.config.ts')
+    expect(productionPackageKey('packages/computer-use/cua-windows/native/windows/Directory.Build.props')).toBe(
+      'packages/computer-use/cua-windows/native/',
+    )
+    expect(productionPackageKey('packages/preset/agent-preset/skills/dsh-doc/references/packages.md')).toBe(
+      'packages/preset/agent-preset/skills/',
+    )
+    expect(productionPackageKey('package.json')).toBe('package.json')
+    expect(productionPackageKey('website/.vitepress/config.ts')).toBe('website/.vitepress/config.ts')
+    expect(packageIsGuarded('package.json')).toBe(true)
+    expect(packageIsGuarded('website/.vitepress/config.ts')).toBe(true)
     expect(productionPackageKey('docs/guide.md')).toBeUndefined()
     expect(packageIsGuarded('apps/web/scripts/')).toBe(true)
+    expect(packageIsGuarded('apps/web/vite.config.ts')).toBe(true)
+    expect(packageIsGuarded('packages/computer-use/cua-windows/native/')).toBe(true)
+    expect(packageIsGuarded('packages/preset/agent-preset/skills/')).toBe(true)
     expect(packageIsGuarded('packages/client/ui-settings-models/')).toBe(true)
     expect(packageIsGuarded('packages/client/unknown/')).toBe(false)
   })
@@ -304,6 +355,24 @@ describe('branch start validation', () => {
       targetBranch: 'enterprise-v0.3.rc5',
       upstreamAlreadyMerged: true,
     })).toEqual(['dsh-v0.3.0-rc.5 is already merged into enterprise-v0.3.rc5'])
+  })
+
+  it('still checks the recorded upstream base and branch name when the target branch already exists locally', () => {
+    const errors = branchStartErrors({
+      ...base,
+      currentBranch: 'enterprise-v0.3.rc5',
+      targetBranch: 'enterprise-v0.3.rc5',
+      headContainsRecordedUpstream: false,
+    })
+    expect(errors).toContain(
+      'branch enterprise-v0.3.rc5 does not contain the recorded upstream base abc123; start from the newest enterprise branch',
+    )
+    const custom = branchStartErrors({
+      ...base,
+      currentBranch: 'feature/private',
+      targetBranch: 'feature/private',
+    })
+    expect(custom).toContain('start from an enterprise branch, not feature/private')
   })
 
   it('rejects a surface record without a recorded upstream baseline', () => {

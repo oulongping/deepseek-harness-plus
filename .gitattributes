@@ -55,6 +55,10 @@ apps/desktop/resources/*.svg merge=ours
 apps/web/public/*.png binary merge=ours
 apps/web/public/*.svg merge=ours
 pnpm-lock.yaml merge=ours
+# The landing README carries this distribution's product content; keep the fork
+# copy and review upstream README changes through the post-merge protected-path
+# report instead of merging prose every release.
+README.md merge=ours
 snapshots/** merge=ours
 apps/desktop/tests/expected/** merge=ours
 apps/web/tests/expected/** merge=ours
@@ -68,6 +72,10 @@ apps/web/tests/expected/** merge=ours
 packages/extensions/cordis-client-runner/src/client/slot-catalog.ts merge=ours
 packages/extensions/cordis-client-runner/src/client/api-catalog.ts merge=ours
 packages/extensions/cordis-host-runner/src/api-catalog.ts merge=ours
+# Package aliases: keep this distribution's copy and regenerate the generated
+# region from the merged workspace with `pnpm run gen-tsconfig-paths`; hand-written
+# aliases outside the region are preserved.
+tsconfig.base.json merge=ours
 # Whole-file generated documentation pairs: keep this distribution's copy,
 # regenerate them from the merged sources, and let the pairing gate name the
 # translated side that still has to follow. Hand-written subsystem pages stay

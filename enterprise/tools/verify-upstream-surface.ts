@@ -34,10 +34,12 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import {
-  UPSTREAM_TREES,
+  PRIVATE_ROOTS,
+  PRIVATE_TREES,
   isManagedSurfacePath,
   surfaceDrift,
   surfaceEntriesFor,
+  unregisteredPrivateRoots,
   type BrandManifest,
 } from './merge-policy.ts'
 
@@ -120,6 +122,16 @@ function baseForUpstreamRef(ref: string): string {
 
 /**
  * @param ref - upstream revision.
+ * @returns top-level directories present in that revision, excluding private trees.
+ */
+function upstreamTreesAt(ref: string): string[] {
+  return git('ls-tree', '-d', '--name-only', ref)
+    .map(tree => `${tree}/`)
+    .filter(tree => !(PRIVATE_TREES as readonly string[]).includes(tree))
+}
+
+/**
+ * @param ref - upstream revision.
  * @returns root-level files present in that revision, including symlinks.
  */
 function rootFilesAt(ref: string): string[] {
@@ -130,6 +142,25 @@ function rootFilesAt(ref: string): string[] {
     const name = line.slice(tab + 1)
     return meta[1] === 'blob' || meta[1] === 'commit' ? [name] : []
   })
+}
+
+/**
+ * @returns workspace package directories tracked in the index.
+ */
+function packageDirsAtIndex(): string[] {
+  return git('ls-files', 'packages/*/*/package.json', 'apps/*/package.json')
+    .filter(path => /^(?:packages\/[^/]+\/[^/]+\/package\.json|apps\/[^/]+\/package\.json)$/u.test(path))
+    .map(path => path.replace(/\/package\.json$/u, ''))
+}
+
+/**
+ * @param ref - upstream revision.
+ * @returns workspace package directories present at that revision.
+ */
+function packageDirsAt(ref: string): string[] {
+  return git('ls-tree', '-r', '--name-only', ref, '--', 'packages', 'apps')
+    .filter(path => /^(?:packages\/[^/]+\/[^/]+\/package\.json|apps\/[^/]+\/package\.json)$/u.test(path))
+    .map(path => path.replace(/\/package\.json$/u, ''))
 }
 
 /**
@@ -172,7 +203,15 @@ if (cached) {
   }
 }
 
-const pathspecs = [...UPSTREAM_TREES.map(tree => `${tree}/`), ...rootFilesAt(base)]
+const unregistered = unregisteredPrivateRoots(packageDirsAtIndex(), new Set(packageDirsAt(base)), PRIVATE_ROOTS)
+if (unregistered.length > 0) {
+  for (const dir of unregistered) {
+    process.stderr.write(`unregistered private package root: ${dir} — add it to PRIVATE_ROOTS in enterprise/tools/merge-policy.ts\n`)
+  }
+  process.exit(1)
+}
+
+const pathspecs = [...upstreamTreesAt(base), ...rootFilesAt(base)]
 const changed = (cached
   ? git('diff', '--name-only', '--diff-filter=ACDMR', '--cached', base, '--', ...pathspecs)
   : [...new Set([

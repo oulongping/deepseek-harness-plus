@@ -80,6 +80,10 @@ export const PROTECTED_GROUPS: readonly ProtectedGroup[] = [
     regenerate: 'pnpm install — absorb the dependency changes upstream shipped',
   },
   {
+    patterns: ['README.md'],
+    regenerate: 'review the upstream README changes and carry them into the Plus landing page',
+  },
+  {
     patterns: [
       'apps/desktop/resources/*.png',
       'apps/desktop/resources/*.ico',
@@ -112,6 +116,10 @@ export const PROTECTED_GROUPS: readonly ProtectedGroup[] = [
       'packages/extensions/cordis-host-runner/src/api-catalog.ts',
     ],
     regenerate: 'pnpm run gen-client-catalog — the --check in CI proves the result is fresh',
+  },
+  {
+    patterns: ['tsconfig.base.json'],
+    regenerate: 'pnpm run gen-tsconfig-paths — the --check in CI proves the result is fresh',
   },
   {
     patterns: ['docs/config-catalog.md', 'docs/config-catalog.zh.md'],
@@ -276,6 +284,12 @@ export function validateBrandManifest(manifest: BrandManifest, gitattributes: st
     if ((manifest.rules.files[path] ?? []).length === 0) errors.push(`skipCommon entry has no file rules: ${path}`)
   }
   if (new Set(skipCommon).size !== skipCommon.length) errors.push('duplicate skipCommon entry')
+  for (const path of manifest.rebrand) {
+    if (isProtectedPath(path)) errors.push(`rebrand entry is inside a protected merge=ours tree: ${path}`)
+  }
+  for (const path of manifest.review) {
+    if (isProtectedPath(path)) errors.push(`review entry is inside a protected merge=ours tree: ${path}`)
+  }
   for (const path of manifest.merge) {
     if (!rebrand.has(path)) errors.push(`merge entry is not listed in rebrand: ${path}`)
     if (!brandPatternSet.has(path)) errors.push(`.gitattributes is missing "merge=brand" for ${path}`)
@@ -390,6 +404,9 @@ export function branchStartErrors(facts: BranchStartFacts): string[] {
     errors.push(`merge an upstream release tag or release branch, not ${facts.upstreamRef}`)
   }
   const isEnterpriseBranch = facts.currentBranch === 'enterprise' || facts.currentBranch.startsWith('enterprise-')
+  if (!isEnterpriseBranch) {
+    errors.push(`start from an enterprise branch, not ${facts.currentBranch}`)
+  }
   if (facts.newerEnterpriseBranches.length > 0) {
     errors.push(
       `branch ${facts.currentBranch} is behind newer enterprise branch(es): ${facts.newerEnterpriseBranches.join(', ')}; `
@@ -402,26 +419,23 @@ export function branchStartErrors(facts: BranchStartFacts): string[] {
       + 'in enterprise/tools/upstream-surface.json before merging',
     )
   }
+  if (facts.recordedUpstreamCommit !== undefined && !facts.headContainsRecordedUpstream) {
+    errors.push(
+      `branch ${facts.currentBranch} does not contain the recorded upstream base ${facts.recordedUpstreamCommit}; `
+      + 'start from the newest enterprise branch',
+    )
+  }
   if (facts.currentBranch === facts.targetBranch) {
     if (facts.upstreamAlreadyMerged) {
       errors.push(`${facts.upstreamRef} is already merged into ${facts.targetBranch}`)
     }
     return errors
   }
-  if (!isEnterpriseBranch) {
-    errors.push(`start from an enterprise branch, not ${facts.currentBranch}`)
-  }
   if (facts.targetBranchExists) {
     errors.push(`branch ${facts.targetBranch} already exists`)
   }
   if (facts.targetBranchRemoteExists) {
     errors.push(`branch ${facts.targetBranch} already exists on origin`)
-  }
-  if (facts.recordedUpstreamCommit !== undefined && !facts.headContainsRecordedUpstream) {
-    errors.push(
-      `branch ${facts.currentBranch} does not contain the recorded upstream base ${facts.recordedUpstreamCommit}; `
-      + 'start from the newest enterprise branch',
-    )
   }
   return errors
 }
@@ -435,6 +449,24 @@ export interface GuardedPatch {
   /** Specs that fail when it does. */
   readonly specs: readonly string[]
 }
+
+/**
+ * Fork-modified root and site configuration files guarded by the private root
+ * configuration contract spec.
+ */
+const GUARDED_ROOT_CONFIGS = new Set([
+  '.gitattributes',
+  '.gitignore',
+  '.jscpd.json',
+  '.oxlintrc.json',
+  '.oxlintrc.staged.json',
+  'lefthook.yml',
+  'package.json',
+  'tsconfig.client.json',
+  'tsconfig.host.json',
+  'vitest.config.ts',
+  'website/.vitepress/config.ts',
+])
 
 /** Production packages with fork patches and the contract specs that keep them alive. */
 export const GUARDED_PATCHES: readonly GuardedPatch[] = [
@@ -571,6 +603,66 @@ export const GUARDED_PATCHES: readonly GuardedPatch[] = [
       'scripts/translation-pairing.spec.ts',
     ],
   },
+  {
+    package: 'apps/web/vite.config.ts',
+    guards: 'the web document title defaults to the Plus product name and replaces any upstream title element',
+    specs: ['apps/web/tests/private-web-config.spec.ts'],
+  },
+  {
+    package: 'package.json',
+    guards: 'the enterprise CLI, git driver setup, and web docs build stay wired into root scripts',
+    specs: ['enterprise/tools/tests/private-root-config.spec.ts'],
+  },
+  {
+    package: 'tsconfig.client.json',
+    guards: 'private client packages stay referenced by the client TypeScript program',
+    specs: ['enterprise/tools/tests/private-root-config.spec.ts'],
+  },
+  {
+    package: 'tsconfig.host.json',
+    guards: 'private host packages and the enterprise registry hook stay in the host TypeScript program',
+    specs: ['enterprise/tools/tests/private-root-config.spec.ts'],
+  },
+  {
+    package: 'vitest.config.ts',
+    guards: 'enterprise merge tool tests stay in the repository vitest include set',
+    specs: ['enterprise/tools/tests/private-root-config.spec.ts'],
+  },
+  {
+    package: 'lefthook.yml',
+    guards: 'pre-commit surface checks and the post-merge drift report stay installed',
+    specs: ['enterprise/tools/tests/private-root-config.spec.ts'],
+  },
+  {
+    package: 'website/.vitepress/config.ts',
+    guards: 'the Chinese-only documentation projection switch stays available',
+    specs: ['enterprise/tools/tests/private-root-config.spec.ts'],
+  },
+  {
+    package: '.gitattributes',
+    guards: 'merge=ours and merge=brand driver patterns stay configured',
+    specs: ['enterprise/tools/tests/private-root-config.spec.ts'],
+  },
+  {
+    package: '.gitignore',
+    guards: 'private build outputs and editor state stay ignored',
+    specs: ['enterprise/tools/tests/private-root-config.spec.ts'],
+  },
+  {
+    package: '.jscpd.json',
+    guards: 'the private auth service stays outside the duplication gate',
+    specs: ['enterprise/tools/tests/private-root-config.spec.ts'],
+  },
+  {
+    package: '.oxlintrc.json',
+    guards: 'the private auth service stays outside the lint program',
+    specs: ['enterprise/tools/tests/private-root-config.spec.ts'],
+  },
+  {
+    package: '.oxlintrc.staged.json',
+    guards: 'the private auth service stays outside the staged lint program',
+    specs: ['enterprise/tools/tests/private-root-config.spec.ts'],
+  },
 ]
 
 /**
@@ -590,6 +682,18 @@ export const GUARD_EXEMPT_PACKAGES: readonly { readonly package: string, readonl
     package: 'packages/extensions/cordis-host-runner/src/',
     reason: 'the generated API catalog is kept by merge=ours and verified by gen-cordis-catalog --check',
   },
+  {
+    package: 'packages/preset/agent-preset/skills/',
+    reason: 'the generated package reference is verified by verify-plugin-packages --check in post-merge and CI',
+  },
+  {
+    package: 'packages/computer-use/cua-animations/native/',
+    reason: 'the MSBuild property only enables non-Windows editor analysis; runtime builds stay Windows-only',
+  },
+  {
+    package: 'packages/computer-use/cua-windows/native/',
+    reason: 'the MSBuild property only enables non-Windows editor analysis; runtime builds stay Windows-only',
+  },
 ]
 
 /**
@@ -597,13 +701,15 @@ export const GUARD_EXEMPT_PACKAGES: readonly { readonly package: string, readonl
  * @returns the production package key that owns the path, or undefined when the path is not fork-runnable source.
  */
 export function productionPackageKey(path: string): string | undefined {
+  if (GUARDED_ROOT_CONFIGS.has(path)) return path
   const parts = path.split('/')
-  if (parts[0] === 'packages' && parts.length >= 4 && parts[3] === 'src') {
+  if (parts[0] === 'packages' && parts.length >= 4 && ['src', 'native', 'skills'].includes(parts[3] ?? '')) {
     return `${parts.slice(0, 4).join('/')}/`
   }
   if (parts[0] === 'apps' && parts.length >= 3 && ['src', 'scripts', 'installer'].includes(parts[2] ?? '')) {
     return `${parts.slice(0, 3).join('/')}/`
   }
+  if (parts[0] === 'apps' && parts.length === 3 && parts[2] === 'vite.config.ts') return path
   if (parts[0] === 'scripts' && parts.length >= 2) return 'scripts/'
   return undefined
 }
@@ -617,8 +723,8 @@ export function packageIsGuarded(key: string): boolean {
     || GUARD_EXEMPT_PACKAGES.some(entry => key.startsWith(entry.package))
 }
 
-/** Upstream-owned trees whose changes are the fork's merge surface. */
-export const UPSTREAM_TREES = ['packages', 'apps', 'scripts', 'snapshots', 'vendor', 'docs', 'website', 'native', 'python', 'benchmarks'] as const
+/** Private top-level trees that never belong to the upstream surface. */
+export const PRIVATE_TREES = ['auth-service/', 'enterprise/', 'enterprise-demo/'] as const
 
 /**
  * Private packages that live inside an upstream tree. Every file under one is
@@ -632,6 +738,23 @@ export const PRIVATE_ROOTS = [
   'packages/client/ui-settings-enterprise/',
   'packages/client/ui-skills-library/',
 ] as const
+
+/**
+ * @param packageDirs - workspace package directories present in the working tree.
+ * @param basePackageDirs - workspace package directories present at the recorded upstream base.
+ * @param privateRoots - registered private package roots ending in `/`.
+ * @returns package directories added by the fork without a {@link PRIVATE_ROOTS} entry.
+ */
+export function unregisteredPrivateRoots(
+  packageDirs: readonly string[],
+  basePackageDirs: ReadonlySet<string>,
+  privateRoots: readonly string[],
+): string[] {
+  return packageDirs
+    .filter(dir => !basePackageDirs.has(dir) && !privateRoots.includes(`${dir}/`))
+    .map(dir => `${dir}/`)
+    .sort()
+}
 
 /**
  * Trees the fork owns wholesale through `.gitattributes` (`merge=ours`): a merge
@@ -653,6 +776,7 @@ export const GENERATED_ZONES = [
  * the surface record keeps the prefix instead of each file.
  */
 export const PRIVATE_ZONES = [
+  '.github/workflows/enterprise-',
   'apps/desktop/src/private-',
   'apps/desktop/tests/private-',
   'apps/desktop-host/tests/private-',
