@@ -893,7 +893,7 @@ export type OnboardingProcess = 'compact' | 'standard' | 'detailed'
 
 ## `@deepseek-ai/dsh-client-ui-settings-enterprise`
 
-- `inject`: `enterpriseSessions` · `webServer`
+- `inject`: `enterpriseSessions` · `webServer` · `credentials`
 - `source`: [`packages/client/ui-settings-enterprise/src/index.ts`](../packages/client/ui-settings-enterprise/src/index.ts)
 
 ```ts config-catalog
@@ -1417,7 +1417,7 @@ export interface Config {
 
 ## `@deepseek-ai/dsh-enterprise-auth`
 
-- `inject`: `connection` · `connection.authentication` · `webServer`
+- `inject`: `connection` · `connection.authentication` · `webServer` · `credentials`
 - `source`: [`packages/account/enterprise-auth/src/config.ts`](../packages/account/enterprise-auth/src/config.ts)
 
 ```ts config-catalog

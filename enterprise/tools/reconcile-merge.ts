@@ -7,17 +7,21 @@
  * tag. This tool runs the deterministic steps in order and leaves the result
  * uncommitted for review:
  *
- * 1. align the fork's private package manifests with the merged release version
- * 2. absorb upstream workspace links into `pnpm-lock.yaml`
- * 3. regenerate the generated catalogs and whole-file documentation
- * 4. re-record bilingual pairing hashes from the merged documents
- * 5. advance `upstream-surface.json` to the merged tag
- * 6. run the post-merge review report and drift gates
+ * 1. reapply distribution branding to files the merge restored from upstream
+ * 2. align the fork's private package manifests with the merged release version
+ * 3. absorb upstream workspace links into `pnpm-lock.yaml`
+ * 4. regenerate the generated catalogs and whole-file documentation
+ * 5. re-record bilingual pairing hashes from the merged documents
+ * 6. advance `upstream-surface.json` to the merged upstream commit
+ * 7. run the post-merge review report and drift gates
  *
  * Usage:
- *   pnpm run enterprise:reconcile [--merge <ref>]
+ *   pnpm run enterprise:reconcile [--merge <ref>] [--upstream <ref>]
  *
  * `--merge` names the merge commit the final report checks (default `HEAD`).
+ * `--upstream` names the merged upstream ref for the surface record; without it
+ * the second parent of the merge commit supplies the ref, using its exact
+ * `dsh-v*` tag when one points at it and the commit id otherwise.
  */
 import { execFileSync } from 'node:child_process'
 import { resolve } from 'node:path'
@@ -32,6 +36,40 @@ if (mergeIndex !== -1 && mergeRef === undefined) {
   process.stderr.write('enterprise:reconcile: --merge requires a ref\n')
   process.exit(2)
 }
+const upstreamIndex = args.indexOf('--upstream')
+const upstreamOption = upstreamIndex === -1 ? undefined : args[upstreamIndex + 1]
+if (upstreamIndex !== -1 && upstreamOption === undefined) {
+  process.stderr.write('enterprise:reconcile: --upstream requires a ref\n')
+  process.exit(2)
+}
+
+/**
+ * @param gitArgs - git arguments run from the repository root.
+ * @returns trimmed standard output lines.
+ */
+function git(gitArgs: readonly string[]): string[] {
+  return execFileSync('git', gitArgs, { cwd: root, encoding: 'utf8' }).trim().split('\n').filter(Boolean)
+}
+
+/**
+ * @param ref - merged ref name or commit.
+ * @returns the upstream ref recorded on the merged surface.
+ */
+function upstreamRefFor(ref: string | undefined): string | undefined {
+  if (ref !== undefined) return ref
+  const [line = ''] = git(['rev-list', '--parents', '-n', '1', mergeRef ?? 'HEAD'])
+  const upstreamCommit = line.split(' ')[2]
+  if (upstreamCommit === undefined) return undefined
+  try {
+    return git(['describe', '--tags', '--exact-match', '--match', 'dsh-v*', upstreamCommit])[0] ?? upstreamCommit
+  } catch (error) {
+    // An upstream branch tip without a release tag records its commit id instead.
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw error
+    return upstreamCommit
+  }
+}
+
+const upstreamRef = upstreamRefFor(upstreamOption)
 
 /**
  * @param label - step description.
@@ -54,7 +92,12 @@ function pnpm(label: string, pnpmArgs: readonly string[]): boolean {
   }
 }
 
+const surfaceArgs = upstreamRef === undefined
+  ? ['--write']
+  : ['--write', '--upstream', upstreamRef]
+
 const STEPS: readonly (readonly [string, readonly string[]])[] = [
+  ['reapply distribution branding to merged upstream files', ['exec', 'tsx', 'enterprise/tools/apply-brand.ts']],
   ['align package family versions with the root release', ['exec', 'tsx', 'enterprise/tools/sync-private-versions.ts']],
   ['absorb upstream dependency links into pnpm-lock.yaml', ['install', '--no-frozen-lockfile']],
   ['regenerate the client catalog', ['run', 'gen-client-catalog']],
@@ -63,7 +106,7 @@ const STEPS: readonly (readonly [string, readonly string[]])[] = [
   ['regenerate the graph documentation', ['run', 'gen-doc-graphs']],
   ['regenerate the tool catalog', ['run', 'gen-tool-catalog']],
   ['re-record the bilingual pairing hashes', ['exec', 'tsx', 'scripts/verify-translation-pairing.ts', '--write', '--all']],
-  ['advance the recorded upstream surface', ['exec', 'tsx', 'enterprise/tools/verify-upstream-surface.ts', '--write']],
+  ['advance the recorded upstream surface', ['exec', 'tsx', 'enterprise/tools/verify-upstream-surface.ts', ...surfaceArgs]],
   ['run the post-merge report and drift gates', ['exec', 'tsx', 'enterprise/tools/post-merge.ts', ...(mergeRef === undefined ? [] : ['--merge', mergeRef])]],
 ]
 

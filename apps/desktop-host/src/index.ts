@@ -20,8 +20,13 @@ import { installOperationDiagnostics } from './operation-diagnostics.ts'
 import { DesktopAuthenticationEnd, receiveDesktopSecret } from './authentication.ts'
 import * as DesktopAuthentication from '@deepseek-ai/dsh-host-authentication-desktop'
 
-/** Fixed loopback origin whose enterprise-auth callback admits the Desktop renderer. */
-function privateAuthOrigin(value: string | undefined): string | undefined {
+/**
+ * Validate the fixed loopback origin whose enterprise-auth callback admits the Desktop renderer.
+ * @param value - `DSH_DESKTOP_PRIVATE_AUTH_ORIGIN` value; absent or empty disables the private origin.
+ * @returns the normalized origin, or undefined when disabled.
+ * @throws when the value is not an HTTP loopback origin with a fixed port.
+ */
+export function privateAuthOrigin(value: string | undefined): string | undefined {
   if (value === undefined || value === '') return undefined
   const url = new URL(value)
   if (url.protocol !== 'http:') throw new Error('desktop private auth: origin must use http on the loopback Host')

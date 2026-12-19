@@ -1604,15 +1604,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'latest(): EnterpriseSessionView | undefined',
-        description: 'Live session with the freshest access token.',
+        description: 'Most recently issued session that is still live.',
         parameters: [],
         returns: 'the session, or undefined when no browser is signed in.',
-      },
-      {
-        signature: 'fromRequest(request: ConnectionTrustRequest): EnterpriseSessionView | undefined',
-        description: 'Live session carried by one request\'s cookie.',
-        parameters: [{ name: 'request', description: 'request headers carrying Host and Cookie.' }],
-        returns: 'the session, or undefined when absent, expired, or bound to another authority.',
       },
     ],
   },

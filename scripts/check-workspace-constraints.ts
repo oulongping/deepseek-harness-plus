@@ -29,6 +29,7 @@ import {
   PACKAGE_ASSET_FILES_ENTRY,
 } from '../packages/client/modules/src/assets.ts'
 import { collectProjectReferenceFaceViolations } from './project-reference-faces.ts'
+import { PRIVATE_BUNDLE_DIRECTORIES } from '../enterprise/tools/private-registry.ts'
 
 const root = resolve(import.meta.dirname, '..')
 // Publication rules cover these package trees; dependency rules read all pnpm members.
@@ -75,12 +76,6 @@ const experimentalPackageDirectory = /^packages\/experimental\/[^/]+$/
 const pluginMarketGeneratorDirectory = 'apps/plugin-market-generator'
 /** Source-only private release tool, sharing the Desktop version. */
 const desktopPublisherDirectory = 'apps/desktop-publisher'
-/**
- * Private deployment bundles: installation-owned compositions layered onto a shipped application for one
- * organization. They publish no files and answer to no release sequence, so they keep `"private": true` and their
- * own `files` list.
- */
-const privateBundleDirectories = new Set(['apps/desktop-private-auth', 'apps/web-private-bundle'])
 /**
  * Ordinary directories whose packages this repository publishes: one release member each. The reference plugin
  * market generator is a private repository tool, not a published application.
@@ -511,7 +506,7 @@ function isReleaseMemberDirectory(dir: string): boolean {
   // The SSH carrier is distributed as executable archives, never as an npm application.
   if (dir === 'packages/ssh/ssh-helper-runtime') return false
   // A private deployment bundle ships inside the application it composes.
-  if (privateBundleDirectories.has(dir)) return false
+  if (PRIVATE_BUNDLE_DIRECTORIES.has(dir)) return false
   return standardReleaseMemberDirectory.test(dir) || isPublicExperimentalPackageDirectory(dir)
 }
 
@@ -594,7 +589,7 @@ export function checkWorkspaceManifest({ dir, manifest }: WorkspaceManifest): st
     return errors
   }
 
-  if (dir.startsWith('apps/') && dir !== desktopApplicationDirectory && dir !== pluginMarketGeneratorDirectory && dir !== desktopPublisherDirectory && !privateBundleDirectories.has(dir) && manifest.name?.startsWith('@deepseek-ai/')) {
+  if (dir.startsWith('apps/') && dir !== desktopApplicationDirectory && dir !== pluginMarketGeneratorDirectory && dir !== desktopPublisherDirectory && !PRIVATE_BUNDLE_DIRECTORIES.has(dir) && manifest.name?.startsWith('@deepseek-ai/')) {
     const expectedFiles = appPackageFiles[manifest.name]
     if (expectedFiles === undefined) {
       errors.push(`${label}: app package has no publication files policy`)

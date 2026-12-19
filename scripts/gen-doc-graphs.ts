@@ -20,6 +20,7 @@ import {
   type PackageGraphNode,
 } from './package-graph.ts'
 import { TypeScriptProject } from './ts-project.ts'
+import { ENTERPRISE_SERVICE_ROLES } from '../enterprise/tools/private-registry.ts'
 
 const root = resolve(import.meta.dirname, '..')
 type Pkg = PackageGraphNode
@@ -689,15 +690,7 @@ const SERVICE_ROLES: ServiceRole[] = [
     consumers: ['llm-deepseek-account', 'llm-deepseek-api-key', 'web-deepseek-api', 'web-search-deepseek'],
     note: 'Every DeepSeek API consumer names the credential kinds its API accepts; the service orders the API key and the account sign-in by billing, binds each to its deployment, and releases request headers.',
   },
-  {
-    key: 'enterpriseSessions',
-    pkg: 'enterprise-auth',
-    title: 'Private-deployment browser sessions',
-    mode: 'service',
-    implementations: [],
-    consumers: ['client-ui-settings-enterprise'],
-    note: 'Exposes the most recently issued live OIDC browser session to trusted Host plugins that call the private deployment API for the signed-in user; access tokens never reach the browser through this service.',
-  },
+  ...ENTERPRISE_SERVICE_ROLES,
   {
     key: 'authorization',
     pkg: 'authorization',

@@ -9,6 +9,7 @@ import {
   probePrivateAuthSession,
   readDesktopPrivateAuth,
   shouldFallbackPrivateAuthSession,
+  signOutDesktopPrivateAuth,
   validatePrivateAuthSession,
   waitForPrivateAuthSession,
 } from '../src/private-auth.ts'
@@ -227,5 +228,71 @@ describe('waitForPrivateAuthSession', () => {
     await expect(waitForPrivateAuthSession('http://localhost:3090', 'stale=value', send, 3, 1))
       .resolves.toBe(false)
     expect(send).toHaveBeenCalledTimes(3)
+  })
+})
+
+describe('signOutDesktopPrivateAuth', () => {
+  const auth = { origin: 'http://localhost:3090', issuer: 'https://auth.example.com' }
+
+  it('ends the Host and issuer sessions before clearing deployment cookies', async () => {
+    const send = vi.fn(async () => new Response(null, {
+      status: 302,
+      headers: { location: 'https://auth.example.com/logout?state=1' },
+    }))
+    const sendInSession = vi.fn(async () => new Response(null, { status: 200 }))
+    const removeCookie = vi.fn(async () => {})
+    const warn = vi.fn()
+    await signOutDesktopPrivateAuth({
+      auth,
+      hostUrl: 'http://localhost:3090',
+      hostCookie: 'session=enterprise',
+      send,
+      sendInSession,
+      cookiesFor: async () => [{ name: 'session', value: 'enterprise' }],
+      removeCookie,
+      warn,
+    })
+    expect(send).toHaveBeenCalledWith('http://localhost:3090/auth/logout', expect.objectContaining({
+      method: 'POST',
+      redirect: 'manual',
+      headers: { cookie: 'session=enterprise' },
+    }))
+    expect(sendInSession).toHaveBeenCalledWith('https://auth.example.com/logout?state=1', { redirect: 'follow' })
+    expect(removeCookie).toHaveBeenCalledWith(auth.origin, 'session')
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  it('still clears deployment cookies when the Host cannot answer', async () => {
+    const removeCookie = vi.fn(async () => {})
+    const warn = vi.fn()
+    await signOutDesktopPrivateAuth({
+      auth,
+      hostUrl: 'http://localhost:3090',
+      hostCookie: 'session=enterprise',
+      send: async () => { throw new Error('connect ECONNREFUSED') },
+      sendInSession: vi.fn(),
+      cookiesFor: async () => [{ name: 'session', value: 'enterprise' }],
+      removeCookie,
+      warn,
+    })
+    expect(removeCookie).toHaveBeenCalledWith(auth.origin, 'session')
+    expect(warn).toHaveBeenCalledWith('desktop private auth: sign-out request failed', expect.any(Error))
+  })
+
+  it('clears cookies without a Host request when the Host is stopped', async () => {
+    const send = vi.fn()
+    const removeCookie = vi.fn(async () => {})
+    await signOutDesktopPrivateAuth({
+      auth,
+      hostUrl: undefined,
+      hostCookie: undefined,
+      send,
+      sendInSession: vi.fn(),
+      cookiesFor: async () => [],
+      removeCookie,
+      warn: vi.fn(),
+    })
+    expect(send).not.toHaveBeenCalled()
+    expect(removeCookie).not.toHaveBeenCalled()
   })
 })

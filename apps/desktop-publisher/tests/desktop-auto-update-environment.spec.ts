@@ -25,35 +25,6 @@ describe('desktop auto-update environment', () => {
     expect(() => resolveDesktopAutoUpdateConfig(environment, 'darwin', 'arm64')).toThrow(/DOWNLOAD_TEST_RELEASE_ID/u)
   })
 
-  it('uses an explicit account-service feed without cloud deployment settings', () => {
-    expect(resolveDesktopAutoUpdateConfig({
-      DSH_DESKTOP_UPDATE_FEED_URL: 'http://localhost:8080/api/enterprise/updates/feed/win-x64',
-    }, 'win32', 'x64')).toEqual({
-      environment: 'test',
-      channel: 'stable',
-      target: 'win-x64',
-      origin: 'http://localhost:8080',
-      publicUrl: 'http://localhost:8080/api/enterprise/updates/feed/win-x64/',
-      keyPrefix: 'api/enterprise/updates/feed/win-x64',
-      binaryKeyPrefix: 'api/enterprise/updates/feed/win-x64',
-    })
-    expect(() => resolveDesktopUploadConfig({
-      DSH_DESKTOP_UPDATE_FEED_URL: 'http://localhost:8080/api/enterprise/updates/feed/win-x64/',
-    }, 'win32', 'x64')).toThrow(/admin console/u)
-  })
-
-  it.each([
-    'not-a-url',
-    'ftp://updates.example.com/feed/',
-    'https://user:secret@updates.example.com/feed/',
-    'https://updates.example.com/feed/?channel=stable',
-    'https://updates.example.com/feed/#fragment',
-  ])('rejects invalid account-service feed URL %j', (feed) => {
-    expect(() => resolveDesktopAutoUpdateConfig({
-      DSH_DESKTOP_UPDATE_FEED_URL: feed,
-    }, 'win32', 'x64')).toThrow(/DSH_DESKTOP_UPDATE_FEED_URL/u)
-  })
-
   it.each([['darwin', 'arm64', 'mac-arm64'], ['darwin', 'x64', 'mac-x64'], ['win32', 'x64', 'win-x64']] as const)
   ('uses one test release directory for %s %s feeds and binaries', (platform, arch, target) => {
     expect(resolveDesktopAutoUpdateConfig({ DOWNLOAD_TEST_ORIGIN: 'https://updates.example.com',

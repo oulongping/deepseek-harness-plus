@@ -237,17 +237,10 @@ Deployment access for Host plugins that act for the signed-in browser.
 
 ```ts cordis-catalog
 /**
- * Live session with the freshest access token.
+ * Most recently issued session that is still live.
  * @returns the session, or undefined when no browser is signed in.
  */
 latest(): EnterpriseSessionView | undefined
-
-/**
- * Live session carried by one request's cookie.
- * @param request - request headers carrying Host and Cookie.
- * @returns the session, or undefined when absent, expired, or bound to another authority.
- */
-fromRequest(request: ConnectionTrustRequest): EnterpriseSessionView | undefined
 ```
 
 Source: [`packages/account/enterprise-auth/src/types.ts`](../../packages/account/enterprise-auth/src/types.ts)

@@ -1,32 +1,5 @@
 /** Typed shell copy for every shipped language owned by the Electron shell. */
 
-/** Product name of this Plus distribution; the shared client bundle still titles itself for the official build. */
-export const PRODUCT_NAME = 'DeepSeek Harness Plus'
-
-/**
- * Product titles the shared client bundle can assign to `document.title`: the official
- * profile value and each localized `brand.localBuild` fallback used by local profiles.
- */
-export const CLIENT_PRODUCT_TITLES = [
-  'DeepSeek Harness',
-  'DSH Local Build',
-  'DSH 本地构建',
-  'DSHローカルビルド',
-  'Lokaler DSH-Build',
-  'Compilación local de DSH',
-  'Version locale de DSH',
-  'Versão local do DSH',
-  'Локальная сборка DSH',
-  'DeepSeek Harness Plus Local Build',
-  'DeepSeek Harness Plus 本地构建',
-  'DeepSeek Harness Plus ローカルビルド',
-  'Lokaler Build von DeepSeek Harness Plus',
-  'Compilación local de DeepSeek Harness Plus',
-  'Version locale de DeepSeek Harness Plus',
-  'Versão local de DeepSeek Harness Plus',
-  'Локальная сборка DeepSeek Harness Plus',
-] as const
-
 export const en = {
   cliCommandMenu: 'Manage dsh-plus Command…',
   cliCommandTitle: 'Manage dsh-plus Command',
@@ -1000,13 +973,13 @@ export const fr = {
 
 /** German dictionary, checked against the English keys. */
 export const de = {
-  cliCommandMenu: 'dsh-Befehl verwalten…',
-  cliCommandTitle: 'dsh-Befehl verwalten',
+  cliCommandMenu: 'dsh-plus-Befehl verwalten…',
+  cliCommandTitle: 'dsh-plus-Befehl verwalten',
   cliCommandLocation: 'Desktop-Befehl: {path}',
-  cliCommandSelected: 'Aktueller dsh-Befehl: {path}',
+  cliCommandSelected: 'Aktueller dsh-plus-Befehl: {path}',
   cliCommandTarget: 'Aktuelles Launcher-Ziel: {path}',
   cliCommandShadowed: 'Ein anderer dsh-plus hat Vorrang. Entfernen Sie diese Installation oder ordnen Sie sie neu an, um standardmäßig den Desktop-Befehl zu verwenden. Sie können den Desktop-Befehl auch über seinen vollständigen Pfad ausführen.',
-  cliCommandSelectionUnknown: 'Ihr Shell-Befehl konnte nicht überprüft werden. Ein Alias oder eine andere dsh-Installation kann Vorrang haben.',
+  cliCommandSelectionUnknown: 'Ihr Shell-Befehl konnte nicht überprüft werden. Ein Alias oder eine andere dsh-plus-Installation kann Vorrang haben.',
   cliCommandInstalled: 'Der Desktop-Befehl ist installiert.',
   cliCommandNotInstalled: 'Fügen Sie den Desktop-Befehl zu Ihrem Terminal hinzu.',
   cliCommandBroken: 'Der Desktop-Befehl muss repariert werden.',

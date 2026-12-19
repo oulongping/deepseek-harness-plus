@@ -229,3 +229,75 @@ export async function waitForPrivateAuthSession(
   }
   return false
 }
+
+/** Shell clients used while ending a deployment sign-in session. */
+export interface DesktopPrivateAuthSignOutOptions {
+  /** Configured Host origin and optional issuer origin. */
+  readonly auth: DesktopPrivateAuth
+  /** Host origin currently serving the workspace; absent when the Host is stopped. */
+  readonly hostUrl: string | undefined
+  /** Cookie header forwarded to the Host for the logout request. */
+  readonly hostCookie: string | undefined
+  /** HTTP client for the Host logout request. */
+  readonly send: (input: string, init: RequestInit) => Promise<Response>
+  /** Session-bound client carrying the issuer's browser cookie jar. */
+  readonly sendInSession: (input: string, init: RequestInit) => Promise<Response>
+  /** Read deployment cookies applicable to one origin. */
+  readonly cookiesFor: (origin: string) => Promise<readonly PrivateAuthCookie[]>
+  /** Remove one deployment cookie from the shell's cookie jar. */
+  readonly removeCookie: (origin: string, name: string) => Promise<void>
+  /** Report a non-fatal sign-out failure. */
+  readonly warn: (message: string, error: unknown) => void
+}
+
+/**
+ * End the Host and issuer deployment sessions and clear the deployment cookies.
+ * The Desktop credential stays in place so the workspace remains admitted until sign-in restarts.
+ * @param options - Origin, Host credentials, and shell cookie clients.
+ * @returns completion after the logout request, issuer end-session, and cookie cleanup attempts finish.
+ */
+export async function signOutDesktopPrivateAuth(options: DesktopPrivateAuthSignOutOptions): Promise<void> {
+  const { auth, hostUrl, hostCookie, warn } = options
+  if (hostUrl !== undefined) {
+    try {
+      const response = await options.send(new URL('/auth/logout', hostUrl).href, {
+        method: 'POST',
+        headers: hostCookie === undefined ? {} : { cookie: hostCookie },
+        redirect: 'manual',
+      })
+      await response.body?.cancel()
+      const location = response.headers.get('location')
+      // The Host answers with the issuer's end-session URL when the deployment can end its own
+      // session too; load it through this session's cookie jar before clearing the cookies. That URL
+      // lives on the issuer's origin, not the Host's, and leaving the issuer's browser session alive
+      // would let the next /auth/login sign the same person straight back in.
+      if (location !== null) {
+        const endSession = new URL(location, hostUrl)
+        const endsDeploymentSession = endSession.origin === auth.origin
+          || (auth.issuer !== undefined && endSession.origin === auth.issuer)
+        if (endsDeploymentSession && (endSession.protocol === 'http:' || endSession.protocol === 'https:')) {
+          try {
+            // Electron's session fetch rejects a Redirect was cancelled error under `manual`, and the
+            // issuer answers this URL with a redirect to the registered post-logout URL, so follow it:
+            // the end-session response itself carries the cookie that ends the issuer's browser session.
+            const ended = await options.sendInSession(endSession.href, { redirect: 'follow' })
+            await ended.body?.cancel()
+          } catch (error) {
+            // The local cookie clear below still signs this Desktop shell out.
+            warn('desktop private auth: ending the issuer session failed', error)
+          }
+        }
+      }
+    } catch (error) {
+      // The local cookie clear below still ends the deployment session when the Host is unreachable.
+      warn('desktop private auth: sign-out request failed', error)
+    }
+  }
+  // End only the deployment session. The Desktop credential keeps the workspace admitted,
+  // so the sidebar shows its signed-out state instead of opening sign-in.
+  const cookies = await options.cookiesFor(auth.origin)
+  await Promise.all(cookies.map(cookie =>
+    options.removeCookie(auth.origin, cookie.name).catch((error: unknown) => {
+      warn('desktop private auth: clearing a session cookie failed', error)
+    })))
+}

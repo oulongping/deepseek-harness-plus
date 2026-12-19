@@ -1,4 +1,5 @@
 /** Explicit exceptions and Host packages for the published dependency policy. */
+import { ENTERPRISE_PEER_REQUIRED_HOST_EXPORTS } from '../enterprise/tools/private-registry.ts'
 
 /** Packages treated as Client/Host packages without declaring `dsh.client`. */
 const CLIENT_FACE_INCLUDE: readonly string[] = []
@@ -108,7 +109,7 @@ const SAFE_HOST_DEPENDENCY_EXPORTS = {
 } as const satisfies HostDependencyExports
 
 /** Runtime exports that require every consumer to resolve the provider's shared peer instance. */
-const PEER_REQUIRED_HOST_EXPORTS = {
+const BASE_PEER_REQUIRED_HOST_EXPORTS = {
   // A native group registers its children in the running Loader’s entry tree.
   '@deepseek-ai/cordis-plugin-loader': ['Group'],
   // Agent notifications must use the installed Agent and scope dispatch implementation; a side conversation's
@@ -130,9 +131,8 @@ const PEER_REQUIRED_HOST_EXPORTS = {
   '@deepseek-ai/dsh-user-questions': ['UserQuestionError'],
   // The tool registry and every subclass rely on `instanceof` against one HarnessError class.
   '@deepseek-ai/dsh-error': ['HarnessError'],
-  // The Remote plugin and the enterprise gateway token use the injected credential
-  // service; their key and ref helpers follow that peer.
-  '@deepseek-ai/dsh-credentials': ['credentialKey', 'credentialRef'],
+  // The Remote plugin uses the injected credential service; its key helper follows that peer.
+  '@deepseek-ai/dsh-credentials': ['credentialKey'],
   // The two login issuers share the directory's display fields and requested browser hints.
   '@deepseek-ai/dsh-device-hub/identity': ['newDeviceId', 'readBrowserDeviceDetails', 'BROWSER_DEVICE_HINTS'],
   // `instanceof` checks need the translator's own class instance.
@@ -175,6 +175,16 @@ const PEER_REQUIRED_HOST_EXPORTS = {
   // Imported web tool results must render exactly like the installed web tools' results and cards.
   '@deepseek-ai/dsh-tool-web': ['fetchMetaFromValue', 'formatFetchOutput', 'formatSearchOutput', 'searchMetaFromValue'],
 } as const satisfies HostDependencyExports
+
+const PEER_REQUIRED_HOST_EXPORTS = mergeEnterprisePeerExports(BASE_PEER_REQUIRED_HOST_EXPORTS)
+
+function mergeEnterprisePeerExports(base: HostDependencyExports): HostDependencyExports {
+  const merged: Record<string, readonly string[]> = { ...base }
+  for (const [name, exports] of Object.entries(ENTERPRISE_PEER_REQUIRED_HOST_EXPORTS)) {
+    merged[name] = [...new Set([...(merged[name] ?? []), ...exports])]
+  }
+  return merged
+}
 
 /** Exact import specifier to reviewed runtime exports. */
 type HostDependencyExports = Readonly<Record<string, readonly string[]>>

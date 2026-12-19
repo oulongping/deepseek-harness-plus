@@ -15,6 +15,7 @@ DeepSeek Harness Plus is an enterprise private-deployment distribution of [DeepS
 Documentation:
 
 - Full deployment guide: [auth-service/DEPLOYMENT.md](auth-service/DEPLOYMENT.md)
+- Upstream merge procedure: [enterprise/MERGE.md](enterprise/MERGE.md)
 - Authentication service: [auth-service/README.md](auth-service/README.md)
 - Desktop client and packaging: [apps/desktop/README.md](apps/desktop/README.md)
 - Enterprise settings and plugin market: [packages/client/ui-settings-enterprise/README.md](packages/client/ui-settings-enterprise/README.md)

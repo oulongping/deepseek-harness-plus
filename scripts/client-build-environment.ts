@@ -16,13 +16,10 @@ const CLIENT_BUILD_ENV_PREFIX = 'DSH_CLIENT_'
 /** Non-public selector used by build orchestration to request a named client profile. */
 export const CLIENT_BUILD_PROFILE_SELECTOR = 'DSH_BUILD_CLIENT_PROFILE'
 
-/** Product title embedded in every client artifact, including local development builds. */
-const CLIENT_PRODUCT_TITLE = 'DeepSeek Harness Plus'
-
 /** Public client environment required by official DSH artifacts. */
 const OFFICIAL_CLIENT_BUILD_ENVIRONMENT = {
   DSH_CLIENT_BUILD_PROFILE: 'official',
-  DSH_CLIENT_TITLE: CLIENT_PRODUCT_TITLE,
+  DSH_CLIENT_TITLE: 'DeepSeek Harness Plus',
 } as const
 
 /** Public variable carrying the source commit embedded in client artifacts. */

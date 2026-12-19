@@ -47,7 +47,8 @@ packages/*/*/src/types.ts dsh-review-layer=interface
 # Private-fork merge policy. Branded binaries and generated expectations never
 # text-merge: the distribution's copy wins and its generator re-runs, so an
 # upstream merge reports drift once instead of leaving half-merged fixtures.
-# `merge=ours` requires `git config merge.ours.driver true` in each clone.
+# `merge=ours` and `merge=brand` require their driver entries in each clone;
+# postinstall configures both through `enterprise/tools/setup-git.mjs`.
 apps/desktop/resources/*.png binary
 apps/desktop/resources/*.ico binary
 apps/web/public/*.png binary
@@ -65,23 +66,95 @@ apps/web/tests/expected/** merge=ours
 packages/extensions/cordis-client-runner/src/client/slot-catalog.ts merge=ours
 packages/extensions/cordis-client-runner/src/client/api-catalog.ts merge=ours
 packages/extensions/cordis-host-runner/src/api-catalog.ts merge=ours
-# Whole-file generated documentation: keep this distribution's copy, regenerate
-# it from the merged sources, and let the pairing gate name the translated side
-# that still has to follow. Hand-written subsystem pages stay out of this list
-# because only their generated regions are derived.
+# Whole-file generated documentation pairs: keep this distribution's copy,
+# regenerate them from the merged sources, and let the pairing gate name the
+# translated side that still has to follow. Hand-written subsystem pages stay
+# out of this list because only their generated regions are derived.
 docs/config-catalog.md merge=ours
 docs/config-catalog.zh.md merge=ours
 docs/capability-seams.md merge=ours
+docs/capability-seams.zh.md merge=ours
 docs/agent-lifecycle.md merge=ours
+docs/agent-lifecycle.zh.md merge=ours
 docs/tool-execution-pipeline.md merge=ours
+docs/tool-execution-pipeline.zh.md merge=ours
 docs/cordis-api/context.md merge=ours
+docs/cordis-api/context.zh.md merge=ours
 docs/cordis-api/events.md merge=ours
+docs/cordis-api/events.zh.md merge=ours
 docs/cordis-api/fiber.md merge=ours
+docs/cordis-api/fiber.zh.md merge=ours
 docs/cordis-api/registry.md merge=ours
+docs/cordis-api/registry.zh.md merge=ours
 docs/cordis-api/service.md merge=ours
+docs/cordis-api/service.zh.md merge=ours
 docs/cordis-api/inherited.md merge=ours
 docs/tool-catalog.md merge=ours
-# The brand description sits next to the version upstream bumps on every
-# release. The driver takes upstream's file and reapplies the distribution name.
-# `merge=brand-package` requires `merge.brand-package.driver` from postinstall.
-packages/client/ui-brand-official/package.json merge=brand-package
+docs/tool-catalog.zh.md merge=ours
+# Upstream files whose fork change is only distribution branding: the driver
+# takes upstream's copy and reapplies the rules in brand-files.json, refusing
+# the merge when this clone also changed that file beyond branding.
+apps/cli/tests/web-agent-presets.e2e.ts merge=brand
+apps/desktop/installer/extract-report.h merge=brand
+apps/desktop/installer/locales/de_DE.json merge=brand
+apps/desktop/installer/locales/en_US.json merge=brand
+apps/desktop/installer/locales/es_ES.json merge=brand
+apps/desktop/installer/locales/fr_FR.json merge=brand
+apps/desktop/installer/locales/ja_JP.json merge=brand
+apps/desktop/installer/locales/pt_BR.json merge=brand
+apps/desktop/installer/locales/ru_RU.json merge=brand
+apps/desktop/installer/locales/zh_CN.json merge=brand
+apps/desktop/installer/restart-banner.h merge=brand
+apps/desktop/installer/restart-status.h merge=brand
+apps/desktop/installer/uninstall-report.h merge=brand
+apps/desktop/scripts/desktop-build-paths.mjs merge=brand
+apps/desktop/scripts/development-app.ts merge=brand
+apps/desktop/scripts/prepare-cli.ts merge=brand
+apps/desktop/scripts/verify-retained-desktop.ts merge=brand
+apps/desktop/src/locale.ts merge=brand
+apps/desktop/tests/background-notice.spec.ts merge=brand
+apps/desktop/tests/quit-confirmation.spec.ts merge=brand
+apps/desktop/tests/tray.spec.ts merge=brand
+apps/web/index.html merge=brand
+apps/web/tests/bonus-notice.e2e.ts merge=brand
+apps/web/tests/built-boot.expected.client.e2e.ts merge=brand
+apps/web/tests/desktop-onboarding.e2e.ts merge=brand
+apps/web/tests/document-preview.e2e.ts merge=brand
+apps/web/tests/remote-connection.e2e.ts merge=brand
+packages/bundle/sdk-preset/presets/cordis.patch.yml merge=brand
+packages/bundle/web-app/README.md merge=brand
+packages/bundle/web-app/README.zh.md merge=brand
+packages/bundle/web-app/presets/cordis.patch.yml merge=brand
+packages/client/locale/src/locales/de.ts merge=brand
+packages/client/locale/src/locales/en.ts merge=brand
+packages/client/locale/src/locales/es.ts merge=brand
+packages/client/locale/src/locales/fr.ts merge=brand
+packages/client/locale/src/locales/ja.ts merge=brand
+packages/client/locale/src/locales/pt.ts merge=brand
+packages/client/locale/src/locales/ru.ts merge=brand
+packages/client/locale/src/locales/zh.ts merge=brand
+packages/client/remote-connection/src/client/locales.ts merge=brand
+packages/client/ui-brand-official/package.json merge=brand
+packages/client/ui-brand-official/src/client/index.ts merge=brand
+packages/client/ui-settings-account/src/client/locales.ts merge=brand
+packages/client/ui-settings-account/src/client/locales/onboarding.ts merge=brand
+packages/client/ui-settings-account/tests/expected/account-signed-out-en.txt merge=brand
+packages/client/ui-settings-account/tests/expected/account-signed-out-zh.txt merge=brand
+packages/client/ui-settings-account/tests/expected/onboarding-credit-en.txt merge=brand
+packages/client/ui-settings-account/tests/expected/onboarding-credit.txt merge=brand
+packages/client/ui-settings-account/tests/expected/onboarding-process-en.txt merge=brand
+packages/client/ui-settings-account/tests/expected/onboarding-process.txt merge=brand
+packages/client/ui-settings-account/tests/expected/onboarding-purpose-en.txt merge=brand
+packages/client/ui-settings-account/tests/expected/onboarding-purpose.txt merge=brand
+packages/client/ui-settings-account/tests/expected/onboarding-welcome-en.txt merge=brand
+packages/client/ui-settings-account/tests/expected/onboarding-welcome.txt merge=brand
+packages/client/ui-settings-account/tests/expected/platform-error-en.txt merge=brand
+packages/client/ui-settings-account/tests/expected/platform-error-zh.txt merge=brand
+packages/client/ui-settings-account/tests/expected/platform-header-en.txt merge=brand
+packages/client/ui-settings-account/tests/expected/platform-header-zh.txt merge=brand
+packages/client/ui-settings-models/tests/welcome-notice.client.spec.tsx merge=brand
+packages/client/ui-sidebar-documentpreview/src/client/office/locales.ts merge=brand
+packages/client/ui-sidebar/tests/sidebar-root.client.spec.tsx merge=brand
+scripts/client-build-environment.client.spec.ts merge=brand
+scripts/client-build-environment.ts merge=brand
+scripts/dev-web.spec.ts merge=brand

@@ -38,15 +38,17 @@ import { installDesktopDirectoryPicker } from './directory-picker.ts'
 import { installMicrophonePermissions } from './microphone-permissions.ts'
 import {
   readDesktopPrivateAuth, privateAuthCookieHeader, validatePrivateAuthSession, waitForPrivateAuthSession,
-  shouldFallbackPrivateAuthSession, desktopPrivateAuthBundlePatch,
+  shouldFallbackPrivateAuthSession, signOutDesktopPrivateAuth, desktopPrivateAuthBundlePatch,
 } from './private-auth.ts'
+import { openDesktopPrivateAuthWindow } from './private-auth-window.ts'
 import { DesktopBackendController } from './backend-controller.ts'
 import { DESKTOP_IPC, SCHEME, assertDesktopSender, type DesktopUpdateState } from './ipc.ts'
 import { readDeviceInfo } from './device-info.ts'
 import {
-  CLIENT_PRODUCT_TITLES, PRODUCT_NAME, desktopUpdateReadyConfirmation, formatDesktopMessage, resolveDesktopLocale,
+  desktopUpdateReadyConfirmation, formatDesktopMessage, resolveDesktopLocale,
   resolveDesktopStartupLocale,
 } from './locale.ts'
+import { CLIENT_PRODUCT_TITLES, PRODUCT_NAME } from './product.ts'
 import type { DesktopMessages } from './locale.ts'
 import { claimDesktopSingleInstance } from './single-instance.ts'
 import { DesktopUpdateCoordinator } from './update-coordinator.ts'
@@ -1570,79 +1572,6 @@ async function main(): Promise<void> {
     if (mainWindow === undefined || mainWindow.isDestroyed()) return
     mainWindow.webContents.send(DESKTOP_IPC.privateAuthSignedOut)
   }
-  const openPrivateAuthWindow = (origin: string): BrowserWindow => {
-    const window = new BrowserWindow({
-      width: 520,
-      height: 720,
-      useContentSize: true,
-      center: true,
-      resizable: true,
-      maximizable: false,
-      fullscreenable: false,
-      show: false,
-      title: locale.messages.welcomeTitle,
-      webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true },
-    })
-    let settled = false
-    const isSettled = (): boolean => settled
-    const settle = async (attempt = 0): Promise<void> => {
-      if (settled || quitting || window.isDestroyed()) return
-      const cookie = privateAuthCookieHeader(await session.defaultSession.cookies.get({ url: origin }))
-      if (cookie !== undefined && await validatePrivateAuthSession(origin, cookie)) {
-        if (isSettled() || isQuitting() || window.isDestroyed()) return
-        settled = true
-        hostCookie = cookie
-        if (enteredWorkspace) {
-          // The open workspace keeps its document: the replacement credential admits new
-          // requests, and the composer resumes the message its sign-in gate held.
-          notifyPrivateAuthSettled(true)
-          if (!window.isDestroyed()) window.close()
-          if (!isQuitting()) {
-            mainWindow?.show()
-            mainWindow?.focus()
-          }
-          return
-        }
-        // The document loaded before sign-in cannot reconnect; navigate again with the session Cookie.
-        navigation = undefined
-        await enterWorkspace()
-        return
-      }
-      if (attempt < 5) {
-        setTimeout(() => { void settle(attempt + 1) }, 200)
-      }
-    }
-    window.once('closed', () => {
-      if (!settled && enteredWorkspace && !quitting) notifyPrivateAuthSettled(false)
-    })
-    window.webContents.on('did-navigate', (_event, url) => {
-      const destination = new URL(url)
-      if (destination.origin === origin && (destination.pathname === '/' || destination.pathname === '/index.html')) {
-        void settle()
-      }
-    })
-    window.webContents.on('did-finish-load', () => {
-      if (window.isDestroyed() || settled || quitting) return
-      const current = new URL(window.webContents.getURL())
-      // The post-callback application document is a transient step; never show it.
-      if (current.origin === origin && (current.pathname === '/' || current.pathname === '/index.html')) return
-      window.show()
-      window.focus()
-    })
-    window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-    window.webContents.on('will-navigate', (event, url) => {
-      const destination = new URL(url)
-      if (destination.protocol !== 'http:' && destination.protocol !== 'https:') event.preventDefault()
-    })
-    // An explicit sign-in must always reach the issuer; a restored cookie may still answer
-    // /auth/me even when its upstream access token is no longer accepted.
-    const loginUrl = new URL('/auth/login', origin)
-    loginUrl.searchParams.set('force', '1')
-    window.loadURL(loginUrl.href).catch((error: unknown) => {
-      console.error('desktop private auth: sign-in page failed to load', error)
-    })
-    return window
-  }
   const privateWorkspaceActive = (): boolean => enteredWorkspace && !quitting && !recovery.active
   let privateAuthRecovery: Promise<void> | undefined
   const recoverPrivateAuth = (): Promise<void> => {
@@ -1684,7 +1613,30 @@ async function main(): Promise<void> {
       return Promise.resolve()
     }
     openingWelcome ??= Promise.resolve().then(() => {
-      const window = openPrivateAuthWindow(privateAuth.origin)
+      const window = openDesktopPrivateAuthWindow({
+        auth: privateAuth,
+        title: locale.messages.welcomeTitle,
+        isQuitting,
+        isWorkspaceOpen: () => enteredWorkspace,
+        onSessionAccepted: async (cookie, settledWindow) => {
+          hostCookie = cookie
+          if (enteredWorkspace) {
+            // The open workspace keeps its document: the replacement credential admits new
+            // requests, and the composer resumes the message its sign-in gate held.
+            notifyPrivateAuthSettled(true)
+            if (!settledWindow.isDestroyed()) settledWindow.close()
+            if (!isQuitting()) {
+              mainWindow?.show()
+              mainWindow?.focus()
+            }
+            return
+          }
+          // The document loaded before sign-in cannot reconnect; navigate again with the session Cookie.
+          navigation = undefined
+          await enterWorkspace()
+        },
+        onClosedWithoutSession: () => { notifyPrivateAuthSettled(false) },
+      })
       welcomeWindow = window
       window.once('closed', () => {
         if (welcomeWindow === window) welcomeWindow = undefined
@@ -1711,48 +1663,16 @@ async function main(): Promise<void> {
   ipcMain.handle(DESKTOP_IPC.privateAuthSignOut, async (event) => {
     assertMainApplication(event)
     if (privateAuth === undefined) return false
-    if (hostUrl !== undefined) {
-      try {
-        const response = await fetch(new URL('/auth/logout', hostUrl).href, {
-          method: 'POST',
-          headers: hostCookie === undefined ? {} : { cookie: hostCookie },
-          redirect: 'manual',
-        })
-        await response.body?.cancel()
-        const location = response.headers.get('location')
-        // The Host answers with the issuer's end-session URL when the deployment can end its own
-        // session too; load it through this session's cookie jar before clearing the cookies. That URL
-        // lives on the issuer's origin, not the Host's, and leaving the issuer's browser session alive
-        // would let the next /auth/login sign the same person straight back in.
-        if (location !== null) {
-          const endSession = new URL(location, hostUrl)
-          const endsDeploymentSession = endSession.origin === privateAuth.origin
-            || (privateAuth.issuer !== undefined && endSession.origin === privateAuth.issuer)
-          if (endsDeploymentSession && (endSession.protocol === 'http:' || endSession.protocol === 'https:')) {
-            try {
-              // Electron's session fetch rejects a Redirect was cancelled error under `manual`, and the
-              // issuer answers this URL with a redirect to the registered post-logout URL, so follow it:
-              // the end-session response itself carries the cookie that ends the issuer's browser session.
-              const ended = await session.defaultSession.fetch(endSession.href, { redirect: 'follow' })
-              await ended.body?.cancel()
-            } catch (error) {
-              // The local cookie clear below still signs this Desktop shell out.
-              console.warn('desktop private auth: ending the issuer session failed', error)
-            }
-          }
-        }
-      } catch (error) {
-        // The local cookie clear below still ends the deployment session when the Host is unreachable.
-        console.warn('desktop private auth: sign-out request failed', error)
-      }
-    }
-    // End only the deployment session. The Desktop credential keeps the workspace admitted,
-    // so the sidebar shows its signed-out state instead of opening sign-in.
-    const cookies = await session.defaultSession.cookies.get({ url: privateAuth.origin })
-    await Promise.all(cookies.map(cookie =>
-      session.defaultSession.cookies.remove(privateAuth.origin, cookie.name).catch((error: unknown) => {
-        console.warn('desktop private auth: clearing a session cookie failed', error)
-      })))
+    await signOutDesktopPrivateAuth({
+      auth: privateAuth,
+      hostUrl,
+      hostCookie,
+      send: (input, init) => fetch(input, init),
+      sendInSession: (input, init) => session.defaultSession.fetch(input, init),
+      cookiesFor: origin => session.defaultSession.cookies.get({ url: origin }),
+      removeCookie: (origin, name) => session.defaultSession.cookies.remove(origin, name),
+      warn: (message, error) => { console.warn(message, error) },
+    })
     hostCookie = desktopCookie
     notifyPrivateAuthSignedOut()
     return true

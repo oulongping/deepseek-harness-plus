@@ -7,14 +7,23 @@
  * operator updates the record deliberately instead of discovering the drift at
  * the next merge conflict.
  *
- * Usage:
- *   pnpm exec tsx enterprise/tools/verify-upstream-surface.ts [--base <ref>] [--cached] [--write]
+ * Recording an upstream merge keeps both the baseline revision (`base`) and the
+ * merged upstream ref and commit (`upstream`). A release tag stays the readable
+ * baseline; an upstream branch tip without a tag records its commit id so the
+ * next comparison still measures the fork against the revision it merged.
  *
- * Without `--base` the baseline is the newest reachable `dsh-v*` tag, which is
- * the upstream release the branch last merged. `--cached` compares the index
- * against that baseline instead of `HEAD`, so a pre-commit hook can demand the
- * record in the same commit as the fork change that moves it; a merge in
- * progress skips that check because the index still carries upstream's own
+ * Usage:
+ *   pnpm exec tsx enterprise/tools/verify-upstream-surface.ts [--base <ref>] [--cached] [--write] [--upstream <ref>]
+ *
+ * Without `--base` the baseline is the recorded `base` when it is not a release
+ * tag, otherwise the newest reachable `dsh-v*` tag, which is the upstream release
+ * the branch last merged. `--upstream <ref>` records the merged upstream ref and
+ * commit and derives `base` from it unless `--base` overrides it. Without
+ * `--cached` the comparison covers the working tree and untracked files, so a
+ * reconcile run records the files it just regenerated before they are committed.
+ * `--cached` compares the index against that baseline, so a pre-commit hook can
+ * demand the record in the same commit as the fork change that moves it; a merge
+ * in progress skips that check because the index still carries upstream's own
  * changes until the merge commit exists.
  */
 import { execFileSync } from 'node:child_process'
@@ -56,8 +65,10 @@ const GENERATED_ZONES = [
 
 /** Recorded merge surface: a file path, or a directory prefix ending in `/`. */
 interface Surface {
-  /** Upstream release the record was taken against. */
+  /** Upstream revision the record was taken against: a release tag, or a commit id for an untagged upstream branch tip. */
   readonly base: string
+  /** Merged upstream ref and commit, present once a merge recorded them. */
+  readonly upstream?: { readonly ref: string, readonly commit: string }
   /** Recorded paths, sorted. */
   readonly entries: readonly string[]
   /** Why the fork changes an entry, where the path does not say it. */
@@ -76,10 +87,43 @@ function option(args: readonly string[], name: string): string | undefined {
 
 /**
  * @param args - git arguments.
- * @returns non-empty standard output lines.
+ * @returns trimmed standard output lines.
  */
 function git(...args: readonly string[]): string[] {
   return execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim().split('\n').filter(Boolean)
+}
+
+/**
+ * @param args - git arguments.
+ * @returns trimmed standard output, or undefined when git exits non-zero.
+ */
+function tryGit(...args: readonly string[]): string | undefined {
+  try {
+    return execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim()
+  } catch (error) {
+    // A missing ref or tag is a normal answer for resolution probes.
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw error
+    return undefined
+  }
+}
+
+/**
+ * @param ref - revision to resolve.
+ * @returns the commit id the revision names.
+ * @throws when the revision does not resolve to a commit.
+ */
+function resolveCommit(ref: string): string {
+  const commit = tryGit('rev-parse', '--verify', `${ref}^{commit}`)
+  if (commit === undefined) throw new Error(`verify-upstream-surface: cannot resolve ${ref} to a commit`)
+  return commit
+}
+
+/**
+ * @param commit - upstream commit id.
+ * @returns its exact `dsh-v*` release tag when one points at it, otherwise the commit id.
+ */
+function canonicalBase(commit: string): string {
+  return tryGit('describe', '--tags', '--exact-match', '--match', 'dsh-v*', commit) ?? commit
 }
 
 /**
@@ -105,9 +149,36 @@ function covered(path: string, entries: readonly string[]): boolean {
   return entries.some(entry => entry.endsWith('/') ? path.startsWith(entry) : path === entry)
 }
 
+/**
+ * @returns the recorded surface, or undefined before the first `--write`.
+ */
+function readSurface(): Surface | undefined {
+  try {
+    return JSON.parse(readFileSync(RECORD, 'utf8')) as Surface
+  } catch (error) {
+    // The first run records the surface; a missing file is not a policy failure.
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    return undefined
+  }
+}
+
 const args = process.argv.slice(2)
-const base = option(args, '--base') ?? git('describe', '--tags', '--abbrev=0', '--match', 'dsh-v*', 'HEAD')[0]
-if (base === undefined) throw new Error('verify-upstream-surface: no reachable dsh-v* tag names the upstream baseline; pass --base')
+const surface = readSurface()
+const explicitBase = option(args, '--base')
+const upstreamArg = option(args, '--upstream')
+
+let base: string
+if (explicitBase !== undefined) {
+  base = canonicalBase(resolveCommit(explicitBase))
+} else if (upstreamArg !== undefined) {
+  base = canonicalBase(resolveCommit(upstreamArg))
+} else if (surface !== undefined && !surface.base.startsWith('dsh-v')) {
+  base = surface.base
+} else {
+  const [newestTag] = git('describe', '--tags', '--abbrev=0', '--match', 'dsh-v*', 'HEAD')
+  if (newestTag === undefined) throw new Error('verify-upstream-surface: no reachable dsh-v* tag names the upstream baseline; pass --base')
+  base = newestTag
+}
 
 const cached = args.includes('--cached')
 if (cached) {
@@ -118,27 +189,13 @@ if (cached) {
   }
 }
 
-const changed = git(
-  'diff', '--name-only', '--diff-filter=ACDMR',
-  ...(cached ? ['--cached', base] : [`${base}..HEAD`]),
-  '--',
-  ...UPSTREAM_TREES.map(tree => `${tree}/`), ...rootFilesAt(base),
-)
-
-/**
- * @returns the recorded surface, or an empty one before the first `--write`.
- */
-function readSurface(): Surface {
-  try {
-    return JSON.parse(readFileSync(RECORD, 'utf8')) as Surface
-  } catch (error) {
-    // The first run records the surface; a missing file is not a policy failure.
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-    return { base, entries: [], reasons: {} }
-  }
-}
-
-const surface = readSurface()
+const pathspecs = [...UPSTREAM_TREES.map(tree => `${tree}/`), ...rootFilesAt(base)]
+const changed = cached
+  ? git('diff', '--name-only', '--diff-filter=ACDMR', '--cached', base, '--', ...pathspecs)
+  : [...new Set([
+      ...git('diff', '--name-only', '--diff-filter=ACDMR', base, '--', ...pathspecs),
+      ...git('ls-files', '--others', '--exclude-standard', '--', ...pathspecs),
+    ])]
 
 if (args.includes('--write')) {
   const zones = [...PRIVATE_ROOTS, ...GENERATED_ZONES]
@@ -146,14 +203,29 @@ if (args.includes('--write')) {
     ...zones.filter(prefix => changed.some(path => path.startsWith(prefix))),
     ...changed.filter(path => !zones.some(prefix => path.startsWith(prefix))),
   ].sort()
-  const next: Surface = { base, entries, reasons: surface.reasons }
+  let upstream: Surface['upstream']
+  if (upstreamArg !== undefined) {
+    upstream = { ref: upstreamArg, commit: resolveCommit(upstreamArg) }
+  } else if (surface !== undefined && surface.base === base) {
+    upstream = surface.upstream
+  }
+  const next: Surface = {
+    base,
+    ...(upstream === undefined ? {} : { upstream }),
+    entries,
+    reasons: surface?.reasons ?? {},
+  }
   writeFileSync(RECORD, `${JSON.stringify(next, null, 2)}\n`)
-  process.stdout.write(`verify-upstream-surface: recorded ${String(entries.length)} entr${entries.length === 1 ? 'y' : 'ies'} against ${base}\n`)
+  process.stdout.write(
+    `verify-upstream-surface: recorded ${String(entries.length)} entr${entries.length === 1 ? 'y' : 'ies'} `
+    + `against ${base}${upstream === undefined ? '' : ` (upstream ${upstream.ref})`}\n`,
+  )
   process.exit(0)
 }
 
-const unrecorded = changed.filter(path => !covered(path, surface.entries))
-const stale = surface.entries.filter((entry) => {
+const recorded = surface?.entries ?? []
+const unrecorded = changed.filter(path => !covered(path, recorded))
+const stale = recorded.filter((entry) => {
   const prefix = entry.replace(/\/$/u, '')
   return !changed.some(path => path === prefix || path.startsWith(`${prefix}/`))
 })
@@ -162,9 +234,10 @@ for (const path of unrecorded) process.stdout.write(`new upstream change: ${path
 for (const entry of stale) process.stdout.write(`no longer changed: ${entry}\n`)
 process.stdout.write(
   `verify-upstream-surface: ${String(changed.length)} changed upstream path(s) against ${base}, `
-  + `${String(unrecorded.length)} unrecorded, ${String(stale.length)} stale (recorded against ${surface.base})\n`,
+  + `${String(unrecorded.length)} unrecorded, ${String(stale.length)} stale`
+  + `${surface === undefined ? ' (no record yet)' : ` (recorded against ${surface.base})`}\n`,
 )
-if (unrecorded.length > 0 || stale.length > 0 || base !== surface.base) {
+if (unrecorded.length > 0 || stale.length > 0 || surface === undefined || base !== surface.base) {
   process.stdout.write('verify-upstream-surface: review the list, then re-run with --write\n')
   process.exitCode = 1
 }

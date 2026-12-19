@@ -225,6 +225,7 @@
     "gen-module-graph": "tsx scripts/gen-module-graph.ts",
     "constraints": "tsx scripts/check-workspace-constraints.ts",
     "enterprise:brand": "tsx enterprise/tools/apply-brand.ts",
+    "enterprise:merge": "tsx enterprise/tools/merge-upstream.ts",
     "enterprise:deploy": "tsx enterprise/tools/render-deployment.ts",
     "enterprise:deploy:check": "tsx enterprise/tools/render-deployment.ts --check",
     "enterprise:post-merge": "tsx enterprise/tools/post-merge.ts",

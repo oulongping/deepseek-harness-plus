@@ -114,22 +114,6 @@ describe('Desktop local packaging configuration', () => {
     }
   })
 
-  it('loads an account-service update feed from the Windows file for unsigned builds', async () => {
-    await withDirectory(async (directory) => {
-      await writeFile(join(directory, '.env.windows'), [
-        'DSH_DESKTOP_APP_ID=com.example.desktop',
-        `DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN=${POLICY.DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN}`,
-        `DSH_DESKTOP_MANDATORY_UPDATE_CONFIG=${POLICY.DSH_DESKTOP_MANDATORY_UPDATE_CONFIG}`,
-        'DSH_DESKTOP_UPDATE_FEED_URL=http://localhost:8080/api/enterprise/updates/feed/win-x64/',
-        'DSH_DESKTOP_UPDATE_CHANNEL=stable',
-      ].join('\n'))
-      const selected = loadDesktopPackageEnvironment('win32', {}, directory, { unsigned: true })
-      expect(selected.DSH_DESKTOP_UPDATE_FEED_URL).toBe('http://localhost:8080/api/enterprise/updates/feed/win-x64/')
-      expect(selected.DSH_DESKTOP_UPDATE_CHANNEL).toBe('stable')
-      expect(() => { validateDesktopPackageEnvironment(selected, WINDOWS, { unsigned: true }) }).not.toThrow()
-    })
-  })
-
   it('preserves the machine package cache when loading a release file', async () => {
     await withDirectory(async (directory) => {
       await writeFile(join(directory, '.env.windows'), '')

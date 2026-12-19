@@ -1,0 +1,64 @@
+name: Enterprise Merge Gates
+
+on:
+  push:
+    branches:
+      - 'enterprise-v*'
+  pull_request:
+    branches:
+      - 'enterprise-v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PRIMARY_NODE_VERSION: '^24.22.3'
+  DSH_TELEMETRY_DISABLED: '1'
+  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  merge-gates:
+    name: upstream merge gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v5.0.0
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: ${{ env.PRIMARY_NODE_VERSION }}
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Check distribution branding
+        run: pnpm run enterprise:brand -- --check
+      - name: Check package family versions
+        run: pnpm run enterprise:versions -- --check
+      - name: Check upstream surface record
+        run: pnpm run enterprise:surface
+      - name: Check deployment rows when an environment file is present
+        run: |
+          if [ -f auth-service/.env ]; then
+            pnpm run enterprise:deploy:check
+          else
+            echo "auth-service/.env is absent; enterprise:deploy:check requires deployment secrets"
+          fi
+      - name: Check generated artifacts and bilingual pairing
+        run: |
+          pnpm run verify-client-catalog
+          pnpm run verify-cordis-catalog
+          pnpm run verify-config-catalog
+          pnpm run verify-doc-graphs
+          pnpm run verify-tool-catalog
+          pnpm run verify-translation-pairing
+      - name: Check workspace constraints and package READMEs
+        run: |
+          pnpm run constraints
+          pnpm run verify-package-readme-model-experience

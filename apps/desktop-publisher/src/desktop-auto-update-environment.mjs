@@ -5,35 +5,6 @@ import { valid } from 'semver'
 /** Environment variable that selects the Desktop update deployment. */
 export const DESKTOP_AUTO_UPDATE_ENV = 'DSH_DESKTOP_AUTO_UPDATE_ENV'
 
-/** Environment variable that points packaged updates at an account-service generic feed. */
-export const DESKTOP_UPDATE_FEED_URL = 'DSH_DESKTOP_UPDATE_FEED_URL'
-
-/**
- * Normalize an explicit generic feed base URL used by the account-service update source.
- * @param {NodeJS.ProcessEnv} env - Packaging or upload settings.
- * @returns {string | undefined} Normalized feed base URL ending with a slash, or undefined when unset.
- */
-export function resolveDesktopUpdateFeedOverride(env) {
-  const value = env[DESKTOP_UPDATE_FEED_URL]?.trim()
-  if (value === undefined || value === '') return undefined
-  let parsed
-  try {
-    parsed = new URL(value)
-  }
-  catch {
-    throw new Error(`desktop auto-update: ${DESKTOP_UPDATE_FEED_URL} must be an absolute URL`)
-  }
-  if ((parsed.protocol !== 'https:' && parsed.protocol !== 'http:')
-    || parsed.username !== ''
-    || parsed.password !== ''
-    || parsed.search !== ''
-    || parsed.hash !== '') {
-    throw new Error(`desktop auto-update: ${DESKTOP_UPDATE_FEED_URL} must be an HTTP(S) URL without credentials, query, or fragment`)
-  }
-  const pathname = parsed.pathname.endsWith('/') ? parsed.pathname : `${parsed.pathname}/`
-  return `${parsed.origin}${pathname}`
-}
-
 /**
  * Resolve the channel embedded in the installer; omitted local settings default to stable.
  * @param {NodeJS.ProcessEnv} env Packaging or upload settings.
@@ -193,20 +164,6 @@ export function resolveDesktopAutoUpdateConfig(env, platform, arch) {
   const channel = resolveDesktopUpdateChannel(env)
   const environment = resolveDesktopAutoUpdateEnvironment(env)
   const target = resolveDesktopAutoUpdateTarget(platform, arch)
-  const feedOverride = resolveDesktopUpdateFeedOverride(env)
-  if (feedOverride !== undefined) {
-    const parsed = new URL(feedOverride)
-    const pathPrefix = parsed.pathname.replace(/^\/+|\/+$/gu, '')
-    return {
-      environment,
-      channel,
-      target,
-      origin: parsed.origin,
-      keyPrefix: pathPrefix,
-      binaryKeyPrefix: pathPrefix,
-      publicUrl: feedOverride,
-    }
-  }
   const deployment = UPDATE_ENVIRONMENTS[environment]
   let origin = deployment.fixedOrigin
   if (origin === undefined) {
@@ -243,9 +200,6 @@ export function resolveDesktopAutoUpdateConfig(env, platform, arch) {
  * @throws {Error} When the selected deployment lacks a bucket or valid updater configuration.
  */
 export function resolveDesktopUploadConfig(env, platform, arch) {
-  if (resolveDesktopUpdateFeedOverride(env) !== undefined) {
-    throw new Error(`desktop upload: ${DESKTOP_UPDATE_FEED_URL} uses the account-service feed; upload installers from the admin console`)
-  }
   const update = resolveDesktopAutoUpdateConfig(env, platform, arch)
   if (update.target === 'linux-x64' && (update.channel !== 'nightly' || update.environment !== 'test')) throw /* plain-error: The packaging CLI reports invalid publication settings and exits. */ new Error(`desktop upload: unsupported target ${update.target} outside the test nightly feed`)
   const deployment = UPDATE_ENVIRONMENTS[update.environment]

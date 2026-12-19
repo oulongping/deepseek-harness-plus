@@ -28,6 +28,7 @@ import {
   translationPairSourcePredicate,
 } from './translation-pairing.ts'
 import { rewriteTranslationLinkLocales } from './translation-links.ts'
+import { ENTERPRISE_CORDIS_CATALOG } from '../enterprise/tools/private-registry.ts'
 
 const root = resolve(import.meta.dirname, '..')
 const SUBSYSTEMS_DIR = 'docs/subsystems'
@@ -43,6 +44,7 @@ export { REGION_BEGIN, REGION_END }
  * errors, so the partition can never silently drift from the service API.
  */
 export const SERVICE_PAGE: Record<string, string> = {
+  ...ENTERPRISE_CORDIS_CATALOG.servicePages,
   headlessStartup: 'boot.md',
   translator: 'translation.md',
   cotTranslation: 'translation.md',
@@ -97,7 +99,6 @@ export const SERVICE_PAGE: Record<string, string> = {
   authorization: 'credentials.md',
   deepseekAccount: 'account.md',
   deepseekAuth: 'account.md',
-  enterpriseSessions: 'enterprise-auth.md',
   credentials: 'credentials.md',
   credentialsController: 'credentials.md',
   settingsController: 'settings.md',
@@ -208,6 +209,7 @@ export const SERVICE_PAGE: Record<string, string> = {
  * subsystems page nor the model-visible runtime catalog publishes it.
  */
 export const SERVICE_WALK_EXEMPTIONS: Record<string, string> = {
+  ...ENTERPRISE_CORDIS_CATALOG.serviceWalkExemptions,
   cuaEnabled: 'profile activation for native providers and preview services — packages/computer-use/cua/README.md',
   cuaInputPreference: 'profile setting for native Computer Use — packages/computer-use/cua/README.md owns its storage and precedence',
   cuaPreviewPreference: 'profile setting for native Computer Use — packages/computer-use/cua/README.md owns its storage and the plugins it stops',
@@ -231,12 +233,9 @@ export const SERVICE_WALK_EXEMPTIONS: Record<string, string> = {
   deviceInfo: 'client-side browser information service — packages/client/ui-device-info/README.md owns the API',
   uiRenderer: 'client-side interface-typed browser service — packages/client/ui-renderer/README.md owns the API',
   uiSession: 'client-side Session source adapter — packages/client/ui-session/README.md owns the API',
-  deploymentModels: 'client-side deployment model catalog — packages/client/ui-settings-models/README.md owns the API',
   uiConversation: 'client-side Conversation registries and assembler — packages/client/ui-conversation/README.md owns the API',
-  modelSignIn: 'client-side deployment sign-in gate for model work — packages/client/ui-conversation/README.md owns the API',
   uiWorkspace: 'client-side Workspace navigation adapter — packages/client/ui-workspace/README.md owns the API',
   settingsSchema: 'client-side schema introspection service — packages/client/ui-settings/README.md owns the API',
-  settingsNavigation: 'client-side settings-section navigation — packages/client/ui-settings/README.md owns the API',
   configForms: 'client-side shared entry forms — packages/client/ui-settings/README.md owns the API',
   chatFileMentions: 'client-side slot-contract accessor (ChatFileMentions) — packages/client/ui-chat/README.md owns the API',
   shortcuts: 'client-side interface-typed keyboard service — packages/client/shortcuts/README.md owns the API',
@@ -1302,12 +1301,12 @@ export const FOUNDATION_TYPE_NAMES: ReadonlySet<string> = new Set([
 
 /** Project types deliberately documented outside the subsystems catalog. */
 export const TYPE_LINK_EXEMPTIONS: Readonly<Record<string, string>> = {
+  ...ENTERPRISE_CORDIS_CATALOG.typeLinkExemptions,
   RemoteConfigSnapshot: 'packages/boot/remote-config/README.md',
   AnyConnectorAccountView: 'generic connector account view is owned by packages/client/ui-connector-account/README.md',
   ConnectorAccountRegistration: 'Plugins page account registration is owned by packages/client/ui-connector-account/README.md',
   ConnectorAccountsView: 'registered account stream item is owned by packages/client/ui-connector-account/README.md',
   ConnectorOperationId: 'account operation id is owned by packages/client/ui-connector-account/README.md',
-  EnterpriseSessionView: 'Host session snapshot is owned by packages/account/enterprise-auth/README.md',
   SyncedConfig: 'packages/client/config/README.md',
   CliAccountRegistration: 'vendor CLI and account registration is owned by packages/connector/cli-account/README.md',
   CliAccountHandle: 'registered account handle is owned by packages/connector/cli-account/README.md',

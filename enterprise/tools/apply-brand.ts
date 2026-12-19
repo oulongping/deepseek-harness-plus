@@ -16,33 +16,29 @@ import { join, resolve } from 'node:path'
 
 const root = resolve(import.meta.dirname, '../..')
 
-/** One replacement applied to a listed file, in order. */
-type Replacement = readonly [pattern: RegExp, text: string]
-
-/** Files whose product name appears in a form the common replacements cannot derive. */
-const FILE_REPLACEMENTS: Readonly<Record<string, readonly Replacement[]>> = {
-  'apps/web/index.html': [
-    [/"DSH"/gu, '"DSH Plus"'],
-    [/<title>DSH Local Build<\/title>/gu, '<title>DeepSeek Harness Plus</title>'],
-  ],
-  'apps/web/vite.config.ts': [
-    [/'DSH Local Build'/gu, "'DeepSeek Harness Plus'"],
-    [/<title>DSH Local Build<\/title>/gu, '<title>DeepSeek Harness Plus</title>'],
-  ],
+/** One replacement rule serialized in the brand manifest. */
+interface BrandRule {
+  /** Regular-expression source. */
+  readonly source: string
+  /** Regular-expression flags. */
+  readonly flags: string
+  /** Replacement text. */
+  readonly replacement: string
 }
-
-/** Replacements every listed file receives after its own entries. */
-const COMMON_REPLACEMENTS: readonly Replacement[] = [
-  // The local development title keeps "Local Build" so a checkout stays recognizable.
-  [/DSH Local Build/gu, 'DeepSeek Harness Plus Local Build'],
-  // The lookahead keeps the rewrite idempotent on already-branded files.
-  [/DeepSeek Harness(?! Plus)/gu, 'DeepSeek Harness Plus'],
-]
 
 /** Recorded upstream files this distribution renames, and the ones a person must review. */
 interface BrandManifest {
-  /** Files the common replacements reproduce exactly. */
+  /** Branding rules shared by `apply-brand.ts` and `merge-brand.mjs`. */
+  readonly rules: {
+    /** Replacements every listed file receives after its own rules. */
+    readonly common: readonly BrandRule[]
+    /** File-specific rules applied before the common rules. */
+    readonly files: Readonly<Record<string, readonly BrandRule[]>>
+  }
+  /** Files the rules reproduce exactly. */
   readonly rebrand: readonly string[]
+  /** Files whose fork change is only branding, so `merge=brand` may take upstream's copy. */
+  readonly merge: readonly string[]
   /** Files that also carry the upstream name where this distribution keeps it. */
   readonly review: readonly string[]
 }
@@ -52,17 +48,49 @@ const manifest = JSON.parse(
 ) as BrandManifest
 
 /**
+ * @param rules - serialized replacement rules.
+ * @param text - file content.
+ * @returns the content with each rule applied in order.
+ */
+function applyRules(rules: readonly BrandRule[], text: string): string {
+  let result = text
+  for (const rule of rules) result = result.replace(new RegExp(rule.source, rule.flags), rule.replacement)
+  return result
+}
+
+/**
  * @param path - repository-relative file path.
  * @param text - file content.
  * @returns the content with every product name this path carries replaced.
  */
 function brand(path: string, text: string): string {
-  let result = text
-  for (const [pattern, replacement] of [...FILE_REPLACEMENTS[path] ?? [], ...COMMON_REPLACEMENTS]) {
-    result = result.replace(pattern, replacement)
-  }
-  return result
+  return applyRules([...manifest.rules.files[path] ?? [], ...manifest.rules.common], text)
 }
+
+/**
+ * @param path - repository-relative file path.
+ * @returns whether a protected-tree rule keeps this distribution's copy instead of `merge=brand`.
+ */
+function isProtectedPath(path: string): boolean {
+  return path === 'pnpm-lock.yaml'
+    || path.startsWith('snapshots/')
+    || path.startsWith('apps/desktop/tests/expected/')
+    || path.startsWith('apps/web/tests/expected/')
+    || path.endsWith('.i18n.yaml')
+}
+
+const rebrandEntries = new Set(manifest.rebrand)
+const gitattributes = readFileSync(join(root, '.gitattributes'), 'utf8').split(/\r?\n/u)
+const manifestErrors: string[] = []
+for (const path of manifest.merge) {
+  if (!rebrandEntries.has(path)) manifestErrors.push(`merge entry is not listed in rebrand: ${path}`)
+  if (!gitattributes.includes(`${path} merge=brand`)) {
+    manifestErrors.push(`.gitattributes is missing "merge=brand" for ${path}`)
+  }
+  if (isProtectedPath(path)) manifestErrors.push(`merge entry is inside a protected merge=ours tree: ${path}`)
+}
+for (const error of manifestErrors) process.stderr.write(`apply-brand: ${error}\n`)
+if (manifestErrors.length > 0) process.exitCode = 1
 
 const check = process.argv.includes('--check')
 const pending: string[] = []
@@ -79,6 +107,10 @@ for (const path of manifest.rebrand) {
     continue
   }
   const branded = brand(path, original)
+  if (brand(path, branded) !== branded) {
+    manifestErrors.push(`brand rules are not idempotent for ${path}`)
+    continue
+  }
   if (branded === original) continue
   if (!check) writeFileSync(join(root, path), branded)
   pending.push(path)

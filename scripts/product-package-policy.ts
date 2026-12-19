@@ -1,4 +1,5 @@
 /** Non-default package roles retained outside the experimental group. */
+import { ENTERPRISE_PRODUCT_PACKAGES } from '../enterprise/tools/private-registry.ts'
 
 /** Product role that does not require a default runtime mount. */
 export type ProductPackageCategory = 'optional' | 'sdk' | 'build' | 'test' | 'web-distribution' | 'declarations'
@@ -16,6 +17,7 @@ export interface ProductPackagePolicy {
  * Optional integrations may be reached by an optional bundle without becoming default capabilities.
  */
 export const PRODUCT_PACKAGE_POLICY: Readonly<Record<string, ProductPackagePolicy>> = {
+  ...ENTERPRISE_PRODUCT_PACKAGES,
   'packages/boot/remote-config': { category: 'optional', reason: 'Configuration retrieval shipped through the private Desktop Host, outside default CLI and Web profiles.' },
   'packages/session-query/tool-session-list': { category: 'optional', reason: 'Explicitly grants model callers read access to runtime Workspace and Session metadata.' },
   'packages/host/authentication-desktop': { category: 'optional', reason: 'Mounted by the private Desktop Host with its parent-process credential, outside default Web profiles.' },
@@ -57,9 +59,6 @@ export const PRODUCT_PACKAGE_POLICY: Readonly<Record<string, ProductPackagePolic
   'packages/test-support/remote-mock': { category: 'test', reason: 'Published typed Remote test proxies.' },
   'packages/test-support/session-snapshot': { category: 'test', reason: 'Published Session snapshot replay harness.' },
   'packages/client/web': { category: 'web-distribution', reason: 'Browser boot kernel bundled into the Web distribution.' },
-  'packages/client/ui-settings-enterprise': { category: 'optional', reason: 'Mounted only by private-deployment bundles that also run enterprise-auth.' },
-  'packages/client/ui-settings-docs': { category: 'optional', reason: 'Mounted only by private-deployment bundles that ship the product documentation.' },
-  'packages/account/enterprise-auth': { category: 'optional', reason: 'Mounted only by private-deployment bundles that replace the shipped authentication providers.' },
   'packages/client/ui-dockkit': { category: 'web-distribution', reason: 'Dock layout package composed into the Web distribution.' },
   'packages/util/package-manifest': { category: 'declarations', reason: 'Shared package metadata declarations have no runtime mount.' },
   'packages/client/config': { category: 'declarations', reason: 'Types of browser-synced plugin configuration; Client Modules implements them and plugins import them type-only.' },

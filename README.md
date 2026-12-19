@@ -15,6 +15,7 @@ DeepSeek Harness Plus 是基于 [DeepSeek Harness](https://github.com/deepseek-a
 相关文档：
 
 - 完整部署手册：[auth-service/DEPLOYMENT.md](auth-service/DEPLOYMENT.md)
+- 上游合并流程：[enterprise/MERGE.md](enterprise/MERGE.md)
 - 认证服务说明：[auth-service/README.zh.md](auth-service/README.zh.md)
 - 桌面客户端与打包：[apps/desktop/README.zh.md](apps/desktop/README.zh.md)
 - 企业设置与插件市场：[packages/client/ui-settings-enterprise/README.zh.md](packages/client/ui-settings-enterprise/README.zh.md)
