@@ -1873,15 +1873,32 @@ public class EnterpriseService {
   }
 
   /**
+   * Returns the console device group key for one installation row.
+   * Mirrors {@code clientDeviceKey} in {@code admin-web/src/clients.ts}; update both and keep
+   * the paired tests aligned when the grouping rule changes.
+   *
+   * @param row installation row
+   * @return account identifier used as the device group key
+   */
+  static String clientDeviceKey(ClientRow row) {
+    return row.userId().toString();
+  }
+
+  /**
    * Keeps one current installation per account group for rollout statistics.
    * One deployment account maps to one managed client instance; historical installation rows
    * from reinstalls or upgrades keep different device ids, hostnames, and platforms, but must
    * not be counted as additional devices.
+   * Mirrors {@code latestClientRows} in {@code admin-web/src/clients.ts}; update both and keep
+   * the paired tests aligned when the grouping rule changes.
+   *
+   * @param rows installation rows in display order
+   * @return latest row per account, in first-seen account order
    */
-  private static List<ClientRow> latestClientRows(List<ClientRow> rows) {
+  static List<ClientRow> latestClientRows(List<ClientRow> rows) {
     Map<String, ClientRow> latest = new LinkedHashMap<>();
     for (ClientRow row : rows) {
-      String key = row.userId().toString();
+      String key = clientDeviceKey(row);
       ClientRow current = latest.get(key);
       if (current == null
           || (row.lastSeenAt() != null
