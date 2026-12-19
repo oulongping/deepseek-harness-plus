@@ -60,8 +60,10 @@ public class EnterpriseClientController {
   public ClientConfigResponse config(
       JwtAuthenticationToken authentication,
       @RequestHeader(value = "x-dsh-device-id", required = false) String deviceId) {
+    UUID userId = Actor.from(authentication).id();
     enterprise.assertLicenseOperational();
-    return enterprise.clientConfig(Actor.from(authentication).id(), deviceId);
+    enterprise.assertClientAuthorized(userId);
+    return enterprise.clientConfig(userId, deviceId);
   }
 
   /**

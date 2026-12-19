@@ -86,6 +86,7 @@ function fixture(options: {
     refreshing: false,
     pluginStates: [],
     localUsage: undefined,
+    authorizationDenied: false,
   })
   const updateStore = createSnapshotStore(options.shellUpdateActive ?? false)
   const openSettings = vi.fn()

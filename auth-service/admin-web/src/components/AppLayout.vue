@@ -40,6 +40,7 @@ const groups = [
     items: [
       { to: '/org', label: '组织与成员', icon: 'i-users' },
       { to: '/users', label: '用户管理', icon: 'i-user' },
+      { to: '/authorization', label: '授权管理', icon: 'i-award' },
       { to: '/roles', label: '角色与权限', icon: 'i-shield' },
       { to: '/audit', label: '审计日志', icon: 'i-file' },
     ],
@@ -71,6 +72,7 @@ const labels: Record<string, string> = {
   '/usage': '使用分析',
   '/org': '组织与成员',
   '/users': '用户管理',
+  '/authorization': '授权管理',
   '/roles': '角色与权限',
   '/audit': '审计日志',
   '/clients': '客户端管理',

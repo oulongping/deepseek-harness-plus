@@ -57,12 +57,14 @@ const compliance = {
 
 /** Rendered page props over one observable state. */
 function fixture(
-  state: Omit<EnterprisePolicyState, 'pluginStates' | 'localUsage'>
-  & Partial<Pick<EnterprisePolicyState, 'pluginStates' | 'localUsage'>>,
+  state: Omit<EnterprisePolicyState, 'pluginStates' | 'localUsage' | 'authorizationDenied'>
+  & Partial<Pick<EnterprisePolicyState, 'pluginStates' | 'localUsage' | 'authorizationDenied'>>,
   view: EnterpriseSettingsView = 'policy',
   signOut: () => Promise<void> = async () => {},
 ) {
-  const store = createSnapshotStore<EnterprisePolicyState>({ pluginStates: [], localUsage: undefined, ...state })
+  const store = createSnapshotStore<EnterprisePolicyState>({
+    pluginStates: [], localUsage: undefined, authorizationDenied: false, ...state,
+  })
   const reload = vi.fn(async () => {})
   const signOutMock = vi.fn(signOut)
   const signIn = vi.fn(async () => {})

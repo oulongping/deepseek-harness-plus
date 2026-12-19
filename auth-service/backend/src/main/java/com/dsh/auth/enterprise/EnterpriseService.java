@@ -605,6 +605,21 @@ public class EnterpriseService {
     licenseService.assertOperational();
   }
 
+  /**
+   * Refuses client configuration and gateway calls when an administrator has not authorized
+   * this account for client use.
+   *
+   * @param userId signed-in account UUID
+   */
+  public void assertClientAuthorized(UUID userId) {
+    if (!requireUser(userId).isClientAuthorized()) {
+      throw new ApiException(
+          HttpStatus.FORBIDDEN,
+          "CLIENT_UNAUTHORIZED",
+          "当前账号未获客户端使用授权，请联系管理员");
+    }
+  }
+
   private WebhookTestResult deliverWebhook(String url, String event, String detail) {
     if (!url.startsWith("http://") && !url.startsWith("https://")) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "WEBHOOK_URL_INVALID", "Webhook 地址无效");
@@ -1438,7 +1453,8 @@ public class EnterpriseService {
                         .findFirstByActorAndActionOrderByCreatedAtDesc(
                             user.getUsername(), AuditAction.LOGIN_SUCCESS.name())
                         .map(AuditLog::getCreatedAt)
-                        .orElse(null)))
+                        .orElse(null),
+                    user.isClientAuthorized()))
         .toList();
   }
 
@@ -1857,18 +1873,15 @@ public class EnterpriseService {
   }
 
   /**
-   * Keeps one current installation per physical device group for rollout statistics.
-   * Historical installation rows with different device ids can share the same account,
-   * device name, and platform; counting them separately would overstate the fleet and
-   * hide the devices that still run an older version.
+   * Keeps one current installation per account group for rollout statistics.
+   * One deployment account maps to one managed client instance; historical installation rows
+   * from reinstalls or upgrades keep different device ids, hostnames, and platforms, but must
+   * not be counted as additional devices.
    */
   private static List<ClientRow> latestClientRows(List<ClientRow> rows) {
     Map<String, ClientRow> latest = new LinkedHashMap<>();
     for (ClientRow row : rows) {
-      String device = row.deviceName() != null
-          ? row.deviceName()
-          : row.deviceId() != null ? row.deviceId() : "未上报";
-      String key = row.userId() + ":" + device + ":" + blankTo(row.platform(), "");
+      String key = row.userId().toString();
       ClientRow current = latest.get(key);
       if (current == null
           || (row.lastSeenAt() != null

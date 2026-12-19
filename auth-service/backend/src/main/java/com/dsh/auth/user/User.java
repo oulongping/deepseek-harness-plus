@@ -58,6 +58,9 @@ public class User {
   @Column(name = "dsh_instance", unique = true, length = 200)
   private String dshInstance;
 
+  @Column(name = "client_authorized", nullable = false)
+  private boolean clientAuthorized;
+
   @Column(name = "host_url", length = 500)
   private String hostUrl;
 
@@ -110,6 +113,24 @@ public class User {
    */
   public void setUsername(String username) {
     this.username = username;
+  }
+
+  /**
+   * Returns whether this account may use the deployment client and models.
+   *
+   * @return {@code true} when an administrator granted client use
+   */
+  public boolean isClientAuthorized() {
+    return clientAuthorized;
+  }
+
+  /**
+   * Grants or revokes client use for this account.
+   *
+   * @param clientAuthorized whether the account may use the client
+   */
+  public void setClientAuthorized(boolean clientAuthorized) {
+    this.clientAuthorized = clientAuthorized;
   }
 
   /**

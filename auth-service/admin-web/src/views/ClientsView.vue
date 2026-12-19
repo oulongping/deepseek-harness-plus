@@ -12,6 +12,7 @@ import {
   type PolicyGroup,
 } from '../api'
 import { confirmAction } from '../confirm'
+import { clientDeviceKey, latestClientRows } from '../clients'
 import { formatDate, formatRelative } from '../format'
 
 interface EditablePolicyGroup {
@@ -133,7 +134,7 @@ const groups = computed<ClientGroup[]>(() => {
   }
   const byDevice = new Map<string, ClientRow[]>()
   for (const row of filtered.value) {
-    const key = `${row.userId}:${row.deviceName ?? '未上报'}:${row.platform ?? ''}`
+    const key = clientDeviceKey(row)
     const rows = byDevice.get(key) ?? []
     rows.push(row)
     byDevice.set(key, rows)
@@ -145,23 +146,13 @@ const groups = computed<ClientGroup[]>(() => {
   })
 })
 
-const overviewGroups = computed(() => {
-  const byDevice = new Map<string, ClientRow[]>()
-  for (const row of clients.value) {
-    const key = `${row.userId}:${row.deviceName ?? '未上报'}:${row.platform ?? ''}`
-    const rows = byDevice.get(key) ?? []
-    rows.push(row)
-    byDevice.set(key, rows)
-  }
-  return [...byDevice.values()].map((rows) =>
-    [...rows].sort((left, right) => Date.parse(right.lastSeenAt ?? '') - Date.parse(left.lastSeenAt ?? ''))[0]!)
-})
+const overviewGroups = computed(() => latestClientRows(clients.value))
 const selectedHistory = computed(() => {
   const current = selectedClient.value
   if (!current) return []
-  const key = `${current.userId}:${current.deviceName ?? '未上报'}:${current.platform ?? ''}`
+  const key = clientDeviceKey(current)
   return clients.value
-    .filter((row) => `${row.userId}:${row.deviceName ?? '未上报'}:${row.platform ?? ''}` === key)
+    .filter((row) => clientDeviceKey(row) === key)
     .sort((left, right) => Date.parse(right.lastSeenAt ?? '') - Date.parse(left.lastSeenAt ?? ''))
 })
 

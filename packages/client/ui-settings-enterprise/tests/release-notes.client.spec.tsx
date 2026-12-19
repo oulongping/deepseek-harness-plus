@@ -63,6 +63,7 @@ function fixture(
     localUsage: undefined,
     failed: false,
     refreshing: false,
+    authorizationDenied: false,
   })
   const t = (key: keyof typeof en, params?: Record<string, string>): string => {
     let value = en[key]

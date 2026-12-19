@@ -302,7 +302,7 @@ class OidcFlowIntegrationTest {
     userService.update(
         new Actor(admin.getId(), "admin"),
         carol.id(),
-        new UpdateUserRequest(null, null, null, null, null, UserStatus.DISABLED));
+        new UpdateUserRequest(null, null, null, null, null, UserStatus.DISABLED, null));
 
     MockHttpSession rejected = new MockHttpSession();
     mockMvc

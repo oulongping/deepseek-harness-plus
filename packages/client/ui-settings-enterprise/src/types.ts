@@ -297,4 +297,4 @@ export type EnterprisePolicyResponse =
     readonly localUsage: EnterpriseLocalUsage
   }
   /** No policy is available; `reason` names the classified failure for operators. */
-  | { readonly status: 'unavailable'; readonly reason?: string }
+  | { readonly status: 'unavailable'; readonly reason?: string; readonly code?: 'CLIENT_UNAUTHORIZED' }

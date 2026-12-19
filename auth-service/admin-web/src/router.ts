@@ -2,6 +2,7 @@ import { createRouter, createWebHistory } from 'vue-router'
 import AppLayout from './components/AppLayout.vue'
 import { getAccessToken } from './oidc'
 import AuditView from './views/AuditView.vue'
+import AuthorizationView from './views/AuthorizationView.vue'
 import CallbackView from './views/CallbackView.vue'
 import ClientsView from './views/ClientsView.vue'
 import HomeView from './views/HomeView.vue'
@@ -34,6 +35,7 @@ const router = createRouter({
         { path: 'usage', component: UsageView },
         { path: 'org', component: OrgView },
         { path: 'users', component: UsersView },
+        { path: 'authorization', component: AuthorizationView },
         { path: 'roles', component: RolesView },
         { path: 'audit', component: AuditView },
         { path: 'clients', component: ClientsView },

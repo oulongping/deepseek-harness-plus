@@ -14,6 +14,7 @@ export interface User {
   roles: string[]
   dshInstance: string | null
   hostUrl: string | null
+  clientAuthorized: boolean
   createdAt: string
   updatedAt: string
 }
@@ -72,6 +73,7 @@ export interface UpdateUserInput {
   dshInstance?: string
   hostUrl?: string
   status?: 'ACTIVE' | 'DISABLED'
+  clientAuthorized?: boolean
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -563,6 +565,7 @@ export interface OrgMember {
   dshInstance: string | null
   hostUrl: string | null
   lastLoginAt: string | null
+  clientAuthorized: boolean
 }
 
 export interface SearchHit {

@@ -101,7 +101,8 @@ public final class EnterpriseDtos {
       List<String> roles,
       String dshInstance,
       String hostUrl,
-      Instant lastLoginAt) {}
+      Instant lastLoginAt,
+      boolean clientAuthorized) {}
 
   /** One administration search hit. */
   public record SearchHit(String id, String title, String subtitle, String route) {}

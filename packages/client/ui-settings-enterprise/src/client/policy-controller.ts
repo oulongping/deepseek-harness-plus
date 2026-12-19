@@ -27,6 +27,8 @@ export interface EnterprisePolicyState {
   failed: boolean
   /** Whether a read is in flight. */
   refreshing: boolean
+  /** Whether the deployment refused this account's client authorization. */
+  authorizationDenied: boolean
 }
 
 /** Construction options of {@link EnterprisePolicyController}. */
@@ -170,7 +172,12 @@ function isDevice(value: unknown): value is EnterpriseDevice {
 /** @param value - candidate response body. @returns the accepted answer, or undefined when it is not one. */
 function readAnswer(value: unknown): EnterprisePolicyResponse | undefined {
   if (!isRecord(value)) return undefined
-  if (value.status === 'unavailable') return { status: 'unavailable' }
+  if (value.status === 'unavailable') {
+    return {
+      status: 'unavailable',
+      ...value.code === 'CLIENT_UNAUTHORIZED' ? { code: 'CLIENT_UNAUTHORIZED' as const } : {},
+    }
+  }
   if (value.status !== 'ready' || !isSnapshot(value.policy) || !isCompliance(value.compliance)
     || !isDevice(value.device) || !Array.isArray(value.pluginStates) || !value.pluginStates.every(isPluginState)
     || !isLocalUsage(value.localUsage)) return undefined
@@ -185,7 +192,7 @@ export class EnterprisePolicyController {
   /** Observable visible state for the settings page. */
   readonly state: SnapshotStore<EnterprisePolicyState> = createSnapshotStore<EnterprisePolicyState>({
     status: 'idle', policy: undefined, compliance: undefined, pluginStates: [], localUsage: undefined,
-    failed: false, refreshing: false,
+    failed: false, refreshing: false, authorizationDenied: false,
   })
   private abort: AbortController | undefined
   private revision = 0
@@ -225,8 +232,9 @@ export class EnterprisePolicyController {
         headers: { accept: 'application/json' },
         signal: controller.signal,
       })
-      if (response.ok) answer = readAnswer(await response.json())
-      else await response.body?.cancel()
+      const body: unknown = await response.json().catch(() => undefined)
+      answer = readAnswer(body)
+      if (!response.ok && answer?.status === 'ready') answer = undefined
     } catch {
       // An aborted read is superseded by the next one; its state belongs to that revision.
       if (controller.signal.aborted) return
@@ -236,13 +244,20 @@ export class EnterprisePolicyController {
     this.state.update((state) => {
       state.refreshing = false
       state.failed = answer === undefined
-      if (answer?.status === 'ready') {
+      const unauthorized = answer?.status === 'unavailable' && answer.code === 'CLIENT_UNAUTHORIZED'
+      if (unauthorized) {
+        state.status = 'unavailable'
+        state.policy = undefined
+        state.compliance = undefined
+        state.authorizationDenied = true
+      } else if (answer?.status === 'ready') {
         state.status = 'ready'
         state.policy = answer.policy
         state.compliance = answer.compliance
         state.device = answer.device
         state.pluginStates = answer.pluginStates
         state.localUsage = answer.localUsage
+        state.authorizationDenied = false
       } else if (state.policy === undefined) {
         state.status = 'unavailable'
       }
@@ -263,6 +278,7 @@ export class EnterprisePolicyController {
       state.localUsage = undefined
       state.failed = false
       state.refreshing = false
+      state.authorizationDenied = false
     })
   }
 

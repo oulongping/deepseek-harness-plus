@@ -22,7 +22,18 @@ export type ComplianceBannerProps =
 
 /** @param props - localized copy and the latest policy state. @returns the notice, or nothing while compliant. */
 export function ComplianceBanner({ t, usePolicy }: ComplianceBannerProps) {
+  const authorizationDenied = usePolicy(snapshot => snapshot.authorizationDenied)
   const compliance = usePolicy(snapshot => snapshot.compliance)
+  if (authorizationDenied) {
+    return (
+      <div className={css.blockedBackdrop} role="alertdialog" aria-modal="true">
+        <div className={css.blockedCard}>
+          <span className={css.enforcementTitle}>{t('clientUnauthorizedTitle')}</span>
+          <span className={css.enforcementHint}>{t('clientUnauthorizedHint')}</span>
+        </div>
+      </div>
+    )
+  }
   if (compliance === undefined || compliance.compliant) return null
   return (
     <div className={css.enforcement} role="alert">

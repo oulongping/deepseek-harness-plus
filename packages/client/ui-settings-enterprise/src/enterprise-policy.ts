@@ -5,7 +5,7 @@
  * @module @deepseek-ai/dsh-client-ui-settings-enterprise/src/enterprise-policy
  */
 import type { EnterpriseSessions } from '@deepseek-ai/dsh-enterprise-auth'
-import type { PolicyReader } from './policy.ts'
+import { EnterprisePolicyError, type PolicyReader } from './policy.ts'
 import type { EnterprisePolicySnapshot } from './types.ts'
 
 /** The slice of the Host plugin market this package reads and edits. */
@@ -51,6 +51,8 @@ export class EnterprisePolicySync {
   private publishedIndexUrl: string | undefined
   /** Last reported read failure class; repeating it must not flood the Host log. */
   private lastReadFailure: string | undefined
+  /** Classified failure code of the latest read, when the reader supplied one. */
+  private lastReadFailureCode: 'CLIENT_UNAUTHORIZED' | undefined
   /** Last reported publication failure class. */
   private lastPublishFailure: string | undefined
   private disposed = false
@@ -72,6 +74,14 @@ export class EnterprisePolicySync {
    */
   failure(): string | undefined {
     return this.lastReadFailure
+  }
+
+  /**
+   * Classified failure code of the latest read.
+   * @returns `CLIENT_UNAUTHORIZED` when the deployment revoked this account's client authorization.
+   */
+  failureCode(): 'CLIENT_UNAUTHORIZED' | undefined {
+    return this.lastReadFailureCode
   }
 
   /**
@@ -104,9 +114,15 @@ export class EnterprisePolicySync {
       if (this.disposed) return
       this.snapshot = snapshot
       this.lastReadFailure = undefined
+      this.lastReadFailureCode = undefined
       await this.publish(snapshot.pluginIndexUrl)
     } catch (error) {
       if (this.disposed) return
+      const unauthorized = error instanceof EnterprisePolicyError && error.code === 'CLIENT_UNAUTHORIZED'
+      if (unauthorized) {
+        this.snapshot = undefined
+        this.lastReadFailureCode = 'CLIENT_UNAUTHORIZED'
+      }
       const failure = messageOf(error)
       if (failure === this.lastReadFailure) return
       this.lastReadFailure = failure

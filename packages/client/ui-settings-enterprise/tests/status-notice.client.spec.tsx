@@ -48,14 +48,14 @@ function translate(key: keyof typeof en, params?: Record<string, string>): strin
   return value
 }
 
-function fixture(state: Omit<EnterprisePolicyState, 'pluginStates' | 'localUsage'>
-  & Partial<Pick<EnterprisePolicyState, 'pluginStates' | 'localUsage'>>) {
+function fixture(state: Omit<EnterprisePolicyState, 'pluginStates' | 'localUsage' | 'authorizationDenied'>
+  & Partial<Pick<EnterprisePolicyState, 'pluginStates' | 'localUsage' | 'authorizationDenied'>>) {
   const openSettings = vi.fn()
   const ensure = vi.fn(async () => {})
   const props = {
     openSettings,
     usePolicy: bindSnapshotSelector(createSnapshotStore<EnterprisePolicyState>({
-      pluginStates: [], localUsage: undefined, ...state,
+      pluginStates: [], localUsage: undefined, authorizationDenied: false, ...state,
     })),
     ensure,
     t: translate,

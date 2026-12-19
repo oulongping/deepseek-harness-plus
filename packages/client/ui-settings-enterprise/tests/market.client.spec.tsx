@@ -54,7 +54,7 @@ const policy: EnterprisePolicySnapshot = {
 
 const readyPolicy: EnterprisePolicyState = {
   status: 'ready', policy, compliance: undefined, pluginStates: [], localUsage: undefined,
-  failed: false, refreshing: false,
+  failed: false, refreshing: false, authorizationDenied: false,
 }
 
 /** Rendered tab props over one policy and bundle state, with every owner action stubbed. */
@@ -135,7 +135,7 @@ it('shows the empty state when the deployment publishes no plugins', () => {
 it('offers a retry when the enterprise policy is unavailable', () => {
   const { props } = fixture({
     status: 'unavailable', policy: undefined, compliance: undefined, pluginStates: [], localUsage: undefined,
-    failed: true, refreshing: false,
+    failed: true, refreshing: false, authorizationDenied: false,
   })
   render(<EnterpriseMarketTab {...props} />)
   expect(screen.getByText(en.marketUnavailable)).toBeTruthy()
@@ -146,7 +146,7 @@ it('offers a retry when the enterprise policy is unavailable', () => {
 it('shows a loading status before the first policy read settles', () => {
   const { props } = fixture({
     status: 'loading', policy: undefined, compliance: undefined, pluginStates: [], localUsage: undefined,
-    failed: false, refreshing: true,
+    failed: false, refreshing: true, authorizationDenied: false,
   })
   render(<EnterpriseMarketTab {...props} />)
   expect(screen.getByRole('status').textContent).toContain(en.marketLoading)

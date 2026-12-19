@@ -89,6 +89,7 @@ public class EnterpriseLlmGatewayController {
           HttpStatus.METHOD_NOT_ALLOWED, "GATEWAY_METHOD_UNSUPPORTED", "不支持的网关请求方法");
     }
     enterprise.assertLicenseOperational();
+    enterprise.assertClientAuthorized(userId);
     byte[] body = readBounded(request.getInputStream());
     String model = modelOf(body);
     EnterpriseService.QuotaDecision quota = enterprise.resolveQuota(userId, model);

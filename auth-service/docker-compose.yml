@@ -73,6 +73,8 @@ services:
       MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-minioadmin}
       MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
       MINIO_BUCKET: ${MINIO_BUCKET:-dsh-plugins}
+    volumes:
+      - ./license.json:/app/license.json:ro
     ports:
       - "8080:8080"
     depends_on:

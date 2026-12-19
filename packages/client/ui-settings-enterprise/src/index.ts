@@ -91,6 +91,7 @@ function json(body: unknown, status: number): Response {
 /**
  * @param snapshot - latest snapshot, absent before the first successful read.
  * @param failure - classified read failure, when any.
+ * @param failureCode - stable failure code the browser uses to block unauthorized accounts.
  * @param environment - machine facts this policy is evaluated against.
  * @param deviceId - durable installation identifier, empty when the credential store refused it.
  * @param pluginStates - installation state of each distributed plugin.
@@ -100,13 +101,18 @@ function json(body: unknown, status: number): Response {
 function policyResponse(
   snapshot: EnterprisePolicySnapshot | undefined,
   failure: string | undefined,
+  failureCode: 'CLIENT_UNAUTHORIZED' | undefined,
   environment: DeviceEnvironment,
   deviceId: string,
   pluginStates: readonly EnterprisePluginState[],
   localUsage: EnterpriseLocalUsage,
 ): Response {
   const body: EnterprisePolicyResponse = snapshot === undefined
-    ? { status: 'unavailable', ...failure === undefined ? {} : { reason: failure } }
+    ? {
+      status: 'unavailable',
+      ...failure === undefined ? {} : { reason: failure },
+      ...failureCode === undefined ? {} : { code: failureCode },
+    }
     : {
       status: 'ready',
       policy: snapshot,
@@ -261,7 +267,7 @@ export function apply(ctx: Context, config: Config): void {
         return []
       })
       return policyResponse(
-        policies.current(), policies.failure(), environment, deviceId, pluginStates, usage.snapshot())
+        policies.current(), policies.failure(), policies.failureCode(), environment, deviceId, pluginStates, usage.snapshot())
     },
   }), `enterprise-policy: ${POLICY_PATH}`)
   ctx.effect(() => ctx.webServer.register({

@@ -1,4 +1,6 @@
 .env
+license-key.json
+license.json
 target/
 node_modules/
 dist/

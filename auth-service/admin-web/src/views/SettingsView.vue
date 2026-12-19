@@ -3,12 +3,10 @@ import { computed, onMounted, ref } from 'vue'
 import {
   fetchEnterpriseConfig,
   fetchIdentitySettings,
-  fetchLicenseStatus,
   saveEnterpriseConfig,
   testWebhook,
   type EnterpriseConfig,
   type IdentitySettings,
-  type LicenseStatus,
   type QuotaDefaults,
   type SystemSettings,
   type WebhookTestResult,
@@ -17,7 +15,6 @@ import {
 const config = ref<EnterpriseConfig | null>(null)
 const system = ref<SystemSettings | null>(null)
 const quota = ref<QuotaDefaults | null>(null)
-const license = ref<LicenseStatus | null>(null)
 const identity = ref<IdentitySettings | null>(null)
 const webhookResult = ref<WebhookTestResult | null>(null)
 const testingWebhook = ref(false)
@@ -36,7 +33,6 @@ const dirty = computed(() => savedSnapshot.value !== '' && snapshot() !== savedS
 
 const sections = [
   { id: 'general', label: '组织信息', icon: 'i-building' },
-  { id: 'license', label: '许可证', icon: 'i-award' },
   { id: 'session', label: '会话与审计', icon: 'i-clock' },
   { id: 'webhook', label: '通知与 Webhook', icon: 'i-bell' },
   { id: 'models', label: '模型与默认额度', icon: 'i-sparkles' },
@@ -47,15 +43,13 @@ async function load(): Promise<void> {
   loading.value = true
   error.value = ''
   try {
-    const [response, licenseStatus, identitySettings] = await Promise.all([
+    const [response, identitySettings] = await Promise.all([
       fetchEnterpriseConfig(),
-      fetchLicenseStatus(),
       fetchIdentitySettings(),
     ])
     config.value = response
     system.value = { ...response.system }
     quota.value = { ...response.quotaDefaults }
-    license.value = licenseStatus
     identity.value = identitySettings
     savedSnapshot.value = snapshot()
   } catch (failure) {
@@ -94,34 +88,12 @@ async function save(): Promise<void> {
     system.value = { ...config.value.system }
     quota.value = { ...config.value.quotaDefaults }
     savedSnapshot.value = snapshot()
-    license.value = await fetchLicenseStatus()
     notice.value = '系统设置已保存'
   } catch (failure) {
     error.value = failure instanceof Error ? failure.message : String(failure)
   } finally {
     saving.value = false
   }
-}
-
-function licenseLabel(value: string): string {
-  if (value === 'VALID') return '有效'
-  if (value === 'WARNING') return '临近到期/席位'
-  if (value === 'EXPIRED') return '已过期'
-  if (value === 'OVER_SEATS') return '席位超限'
-  if (value === 'INVALID') return '签名无效'
-  return '未配置'
-}
-
-function licenseTone(value: string): string {
-  if (value === 'VALID') return 'badge-ok'
-  if (value === 'WARNING') return 'badge-warn'
-  if (value === 'UNLICENSED') return 'badge-outline'
-  return 'badge-bad'
-}
-
-function licensePercent(): number {
-  if (!license.value || license.value.seats <= 0) return 0
-  return Math.min(100, Math.round((license.value.usedSeats / license.value.seats) * 100))
 }
 
 function selectSection(id: string): void {
@@ -202,62 +174,6 @@ onMounted(load)
                 </div>
                 <div class="setting-control">
                   <input id="sso-issuer" v-model="system.ssoIssuer" class="input" placeholder="https://auth.example.com">
-                </div>
-              </div>
-            </div>
-          </section>
-
-          <section id="settings-license" class="card settings-section">
-            <header class="card-head">
-              <div>
-                <div class="card-title">许可证</div>
-                <div class="card-sub">
-                  授权主体、到期日期与席位上限
-                  <template v-if="license">
-                    · {{ license.source === 'signed-file' ? '签名许可证文件' : '控制台配置（仅展示）' }}
-                    · {{ license.enforced ? '授权校验已启用' : '授权校验未启用' }}
-                  </template>
-                </div>
-              </div>
-              <span class="badge" :class="licenseTone(license?.status ?? 'UNLICENSED')">
-                {{ licenseLabel(license?.status ?? 'UNLICENSED') }}
-              </span>
-            </header>
-            <div class="card-body">
-              <div class="setting-row">
-                <div>
-                  <label class="setting-label" for="license-subject">授权主体</label>
-                  <div class="setting-desc">许可证中登记的企业主体名称。</div>
-                </div>
-                <div class="setting-control">
-                  <input id="license-subject" v-model="system.licenseSubject" class="input" placeholder="星云科技有限公司" :disabled="license?.source === 'signed-file'">
-                </div>
-              </div>
-              <div class="setting-row">
-                <div>
-                  <label class="setting-label" for="license-expires">到期日期</label>
-                  <div class="setting-desc">到期后客户端在启用授权校验时会被阻断，请及时续期。</div>
-                </div>
-                <div class="setting-control">
-                  <input id="license-expires" v-model="system.licenseExpiresAt" class="input" type="date" :disabled="license?.source === 'signed-file'">
-                </div>
-              </div>
-              <div class="setting-row">
-                <div>
-                  <label class="setting-label" for="license-seats">席位数（0 为不限）</label>
-                  <div class="setting-desc">按启用成员数计算已用席位。</div>
-                </div>
-                <div class="setting-control">
-                  <input id="license-seats" v-model.number="system.licenseSeats" class="input num" type="number" min="0" :disabled="license?.source === 'signed-file'">
-                </div>
-              </div>
-              <div v-if="license" class="license-usage">
-                <div class="progress" :class="licensePercent() >= 90 ? 'warn' : 'ok'">
-                  <span :style="{ width: `${licensePercent()}%` }" />
-                </div>
-                <div class="small muted license-foot">
-                  已用 {{ license.usedSeats }} / {{ license.seats > 0 ? license.seats : '不限' }} 席位
-                  <span v-if="license.expiresAt"> · {{ license.daysRemaining }} 天后到期</span>
                 </div>
               </div>
             </div>

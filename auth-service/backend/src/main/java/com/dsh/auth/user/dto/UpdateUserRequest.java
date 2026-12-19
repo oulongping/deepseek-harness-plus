@@ -18,6 +18,7 @@ import java.util.Set;
  * @param dshInstance new instance binding
  * @param hostUrl new DSH Host URL
  * @param status new account status
+ * @param clientAuthorized new client-use authorization; {@code null} leaves it unchanged
  */
 public record UpdateUserRequest(
     @Size(max = 200) String displayName,
@@ -25,4 +26,5 @@ public record UpdateUserRequest(
     Set<String> roles,
     @Size(max = 200) String dshInstance,
     @Size(max = 500) String hostUrl,
-    UserStatus status) {}
+    UserStatus status,
+    Boolean clientAuthorized) {}

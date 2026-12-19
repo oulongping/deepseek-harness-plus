@@ -1,6 +1,6 @@
 # 私有化认证 + DSH Web 完整流程
 
-本手册覆盖从编译、配置、启动到访问的完整流程，以及管理控制台、账号服务、DSH Web 和客户端打包四部分。当前示例按本机开发部署编写（macOS + Docker），生产环境按最后一节替换地址、证书与密钥。
+本手册覆盖从编译、配置、启动到访问的完整流程，以及管理控制台、账号服务、DSH Web 和客户端打包四部分。当前示例按本机开发部署编写（macOS + Docker），生产环境按第 14 节替换地址、证书与密钥。
 
 文档按「准备 → 配置 → 编译 → 配置 profile → 客户端打包 → 启动验证 → 运维」组织。首次部署时有一处顺序依赖：账号服务与管理端先按 8.1 启动后，才能在管理端创建用户并拿到主体 UUID（4.4），随后生成部署行（4.5）。
 
@@ -20,6 +20,7 @@
 - [12. 故障排查](#12-故障排查)
 - [13. 生产化清单](#13-生产化清单)
 - [14. 内网迁移清单](#14-内网迁移清单)
+- [15. 可观测性与备份恢复](#15-可观测性与备份恢复)
 
 <a id="1-目标拓扑与约束"></a>
 
@@ -151,6 +152,9 @@ cp .env.example .env
 | `AUTH_COOKIE_SECURE` | `false` | HTTPS 部署时必须改为 `true` |
 | `AUTH_SESSION_TIMEOUT` | `30d` | 登录会话有效期与 `AUTH_SESSION` 持久 Cookie 的 max-age；桌面客户端更新重启后保持登录，可按安全要求调整 |
 | `AUTH_REFRESH_TOKEN_TTL` | `P30D` | 刷新令牌有效期；决定客户端离线或休眠多久后仍可自动续期，可按安全要求调整 |
+| `AUTH_LICENSE_FILE` / `AUTH_LICENSE_PUBLIC_KEY` / `AUTH_LICENSE_ENFORCE` | 留空 / 留空 / `false` | Ed25519 签名许可证文件、Base64 SPKI 公钥，以及是否在许可证缺失/无效/过期时拦截客户端与网关并限制席位 |
+| `AUTH_OIDC_FEDERATION_ENABLED` 等 `AUTH_OIDC_FEDERATION_*` | `false` | 可选的外部 OIDC 联邦登录：issuer、client id/secret、scopes、入口名称与首次登录自动开通开关 |
+| `AUTH_LDAP_ENABLED` 等 `AUTH_LDAP_*` | `false` | 可选的 LDAP/AD 登录：URL、base DN、过滤条件或 DN 模板、绑定凭据、属性映射与自动开通开关 |
 | `AUTH_SIGNING_KEY_FILE` | 可选 | 仅在 `auth_signing_keys` 为空时导入的旧 JWK 文件；导入后数据库为准，可移除该文件与卷 |
 
 `.env` 只供 Compose 做 `${...}` 插值；容器实际收到的变量由 `docker-compose.yml` 的 `auth-backend.environment` 逐项列出。不在 `.env.example` 里的后端变量——`SERVER_PORT`、`DB_URL`、`DB_USERNAME`、`AUTH_ACCESS_TOKEN_TTL`、`AUTH_ADMIN_ACCESS_TOKEN_TTL`、`AUTH_PASSWORD_MIN_LENGTH`——要改时先在 `environment` 里加一行引用。
@@ -238,6 +242,41 @@ pnpm enterprise:deploy:check   # 只检查是否过期，用于提交前或 CI
 `DSH_SHARED_HOST=true` 时两个 bundle 改为生成 `sharedHost: true`，不再要求 `DSH_INSTANCE` 与 `DSH_EXPECTED_SUBJECT`。
 
 标记块包含 `client secret` 与主体标识：改完 `.env` 后不要把手改的生成结果提交到公开仓库。
+
+### 4.6 许可证配置
+
+许可证有两种来源，优先级如下：
+
+1. **签名许可证文件（权威来源）**：`AUTH_LICENSE_FILE` 非空时，后端从该文件读取授权主体、到期日期与席位，并校验 Ed25519 签名；管理端「设置 → 许可证」字段置灰，仅展示文件中的值。
+2. **控制台配置（仅展示兜底）**：`AUTH_LICENSE_FILE` 为空时，读取管理端「设置 → 许可证」保存的主体、到期日期与席位数（`enterprise_settings`）。未启用签名文件时也可在控制台填写，但仅用于展示和预警。
+
+启用签名许可证：
+
+```sh
+cd auth-service
+# 生成许可证和密钥对；已有 license-key.json 会复用，不会覆盖
+node scripts/issue-license.mjs \
+  --subject "公司名称" --expires 2027-12-31 --seats 500 \
+  --key license-key.json --out license.json
+```
+
+`--subject` 是许可证中登记的授权主体（公司/组织名称，用于管理端展示，不参与用户匹配）；`--seats 0` 表示不限席位。脚本会打印 `AUTH_LICENSE_PUBLIC_KEY=...`，把它写入 `.env`，同时配置：
+
+```sh
+AUTH_LICENSE_FILE=/app/license.json
+AUTH_LICENSE_PUBLIC_KEY=<脚本输出的 Base64 SPKI 公钥>
+AUTH_LICENSE_ENFORCE=true
+```
+
+`docker-compose.yml` 已把 `./license.json` 只读挂载到 `auth-backend` 容器的 `/app/license.json`，因此 `AUTH_LICENSE_FILE` 要写容器内路径 `/app/license.json`。修改 `.env` 后重建 backend 容器生效：
+
+```sh
+docker compose up -d auth-backend
+```
+
+`AUTH_LICENSE_ENFORCE=true` 时，许可证缺失（`UNLICENSED`）、签名无效（`INVALID`）、已过期（`EXPIRED`）会拒绝客户端配置、模型网关调用和新建账号；`OVER_SEATS` / `WARNING` 继续服务并在管理端预警；新账号创建会受 `seats` 上限限制。设为 `false` 时只展示许可证状态，不拦截请求。
+
+`license-key.json` 是签发私钥，必须离线保管，不要提交到仓库；`license.json` 与 `license-key.json` 已在 `.gitignore` 中忽略。修改许可证内容（主体、到期日、席位）时用同一个 `license-key.json` 重新签发覆盖 `license.json` 即可，后端每次读取文件，无需重启容器；更换密钥对后还要同步更新 `.env` 的 `AUTH_LICENSE_PUBLIC_KEY` 并重建 backend。
 
 <a id="5-编译与构建产物"></a>
 
@@ -335,7 +374,7 @@ ln -sfn "$REPO/apps/web-private-bundle" \
     preference: system
 ```
 
-`enterprise-settings` 在设置面板新增只读的「企业」页：组织与账号、本月额度、模型与客户端策略、更新通道和私有插件市场。它通过 `enterprise-auth` 的 `enterpriseSessions` 服务读取 `/api/enterprise/config`，并把部署下发的 `pluginIndexUrl` 加入插件市场索引。要让私有索引出现在「插件 → 发现」，profile 还需挂载 `dsh-experimental-plugin-market-bundle`；未挂载时企业页仍可正常使用。管理端「插件市场」发布插件后，客户端刷新企业页即可看到新索引。`clientVersion` 可省略：省略时 Host 用自身发布版本参与客户端策略校验；桌面端打包客户端会传入实际构建版本（`app.getVersion()`）。
+`enterprise-settings` 在设置面板新增只读的「企业」页：组织与账号、本月额度、账号级服务端用量（全部设备）、本机用量、模型与客户端策略、更新通道和私有插件市场。它通过 `enterprise-auth` 的 `enterpriseSessions` 服务读取 `/api/enterprise/config`，并把部署下发的 `pluginIndexUrl` 加入插件市场索引。本机用量保存在安装凭据存储中，重启 Host 后不会丢失，并通过 `/api/enterprise/local-usage` 上报用于对账。要让私有索引出现在「插件 → 发现」，profile 还需挂载 `dsh-experimental-plugin-market-bundle`；未挂载时企业页仍可正常使用。管理端「插件市场」发布插件后，客户端刷新企业页即可看到新索引。`clientVersion` 可省略：省略时 Host 用自身发布版本参与客户端策略校验；桌面端打包客户端会传入实际构建版本（`app.getVersion()`）。
 
 字段对照（生成器写入的值与 `.env` 名称的对应关系）：
 
@@ -598,7 +637,7 @@ pnpm run dev:web
 平台把上游 DeepSeek Key 保存在账号服务端，由企业网关转发模型请求；用户端不需要配置模型密钥。
 
 1. 管理端 `http://localhost:5173` → **模型配置 → 供应商**。
-2. 确认 DeepSeek 供应商的接口地址为 `https://api.deepseek.com/anthropic`，凭据引用为 `DEEPSEEK_API_KEY`。
+2. 确认 DeepSeek 供应商的接口地址为 `https://api.deepseek.com/anthropic`，凭据引用为 `DEEPSEEK_API_KEY`，协议为 `anthropic`。供应商协议还支持 `openai-chat`（`/v1/chat/completions`）与 `openai-responses`（`/v1/responses`），网关按协议注入鉴权头并解析对应 usage（见 7.3.1）。
 3. 在“上游 API Key”输入框粘贴 DeepSeek Key 并保存，状态变为“已配置”。密钥只写入服务端 `provider_credentials` 表，不会进入策略或下发给客户端；再次打开编辑时输入框以掩码显示已保存的密钥，聚焦后可输入新值替换。
 4. 在 **模型目录** 启用需要的模型并保存；客户端下次策略刷新后，会在“设置 → 模型”中把命中的模型标记为“内置模型”。客户端模型目录来自 provider profile，新增的模型 ID 需同时存在于客户端提供商目录中才会显示。
 5. Web/Desktop 的 profile 已把 `llm-deepseek` 指向 `http://localhost:8080/api/enterprise/llm`，`apiKeyEnv` 为 `DSH_ENTERPRISE_GATEWAY_TOKEN`；企业设置插件在每次策略刷新时写入当前登录令牌。
@@ -649,6 +688,7 @@ pnpm dsh web --dump-config | grep -E "enterprise-auth|plugin-market|llm-deepseek
 | 改了什么 | 需要做什么 |
 |---|---|
 | `auth-service/.env` | 先 `pnpm enterprise:deploy` 重新生成两个 bundle 的部署行，再 `docker compose up -d --build`（容器重建）；`AUTH_ISSUER` 变化时 admin-web 也必须重建；回调若已入库，需 SQL 更新或重建卷 |
+| 许可证 `license.json` | 用同一个 `license-key.json` 重新签发并覆盖文件即可，后端每次读取文件；更换密钥对或改 `.env` 的 `AUTH_LICENSE_*` 需 `docker compose up -d auth-backend`（见 4.6） |
 | `admin-web/src` 或 `VITE_*` | 构建变量由 Compose 从 `.env` 派生；`docker compose build admin-web && docker compose up -d admin-web` |
 | 账号服务 Java 代码 | `mvn package` 或 `docker compose build auth-backend`，然后重启容器 |
 | 两个 bundle 的生成块 | 不要手改；改 `.env` 后重跑 `pnpm enterprise:deploy`，`pnpm enterprise:deploy:check` 会报告过期 |
@@ -670,6 +710,8 @@ pnpm dsh web --dump-config | grep -E "enterprise-auth|plugin-market|llm-deepseek
 | 管理端登录后 403 / “当前账号没有管理权限” | 浏览器 issuer 会话是普通用户；在管理端退出，或使用独立浏览器 profile/无痕窗口 |
 | 授权请求报 `invalid redirect_uri` | 客户端回调未注册或已入库的旧值未更新；执行第 4.3 节 SQL |
 | 管理端退出后 400 | 旧版本管理端使用过期 ID Token 登出；重新构建 `admin-web`（已修复为刷新后再登出），或清理站点 Cookie |
+| 管理端许可证显示「签名无效」 | `AUTH_LICENSE_PUBLIC_KEY` 与签发私钥不匹配，或 `AUTH_LICENSE_FILE` 指向的文件不存在；按 4.6 确认 `license.json` 已挂载到容器内 `/app/license.json` 并重建 backend |
+| 启用授权校验后登录成功但接口返回 `LICENSE_REQUIRED` / `LICENSE_EXPIRED` | `AUTH_LICENSE_ENFORCE=true` 且许可证缺失或过期；按 4.6 重新签发有效许可证，或先关闭强制校验并重启 backend |
 | 账号服务重启后旧令牌失效 | 签名密钥已持久化到 `auth_signing_keys`，正常重启不会轮换；只有删除密钥行或迁移前签发的令牌需要重新登录 |
 | DSH Web 端口被 `127.0.0.1` 访问 | 改用 `http://localhost:3080/`；旧书签要更新 |
 | PostgreSQL 5432 冲突 | Compose 使用宿主端口 `55432`；如被占用修改 `DB_PORT` |
@@ -697,8 +739,8 @@ pnpm dsh web --dump-config | grep -E "enterprise-auth|plugin-market|llm-deepseek
 - 管理端启用独立浏览器 profile 或多因素认证；不要与普通用户共用 issuer 会话。
 - 反向代理保留 `Host`、`X-Forwarded-*`，并确保 issuer 与 DSH Web 在同一站点下提供。
 - 备份 PostgreSQL；审计记录按合规要求保留。使用 `./scripts/backup.sh` 生成带 SHA-256 与 `PGDMP` 校验的备份，恢复前确认 `RESTORE_CONFIRM=YES ./scripts/restore.sh <dump>`，并定期演练恢复。
-- 监控与日志：`/actuator/prometheus` 仅管理员可访问，包含 `dsh_gateway_requests`、`dsh_gateway_tokens`、`dsh_gateway_quota_blocked`、`dsh_auth_logins` 等指标；请求响应头 `X-Request-Id` 与日志 MDC 中的 `requestId` 可用于串联请求。
-- 传递 `AUTH_LICENSE_FILE` 与 `AUTH_LICENSE_PUBLIC_KEY` 并设置 `AUTH_LICENSE_ENFORCE=true` 启用许可证强制；用 `node scripts/issue-license.mjs --subject <主体> --expires YYYY-MM-DD --seats <席位数> --key <密钥文件> --out <许可证文件>` 签发许可证，密钥文件需离线保管。
+- 监控与日志：`/actuator/prometheus` 仅管理员可访问，指标与日志串联方式见 15.1。
+- 许可证签发、挂载与强制校验按 4.6 配置；签发私钥离线保管，不要提交到仓库。
 - 需要 AD/LDAP 或外部 OIDC 登录时，按 `.env.example` 配置 `AUTH_LDAP_*` 或 `AUTH_OIDC_FEDERATION_*`；登录页会自动显示企业统一身份入口，首次登录可按 `PROVISION_USERS` 自动开通本地账号。
 - 客户端打包前，把 `@deepseek-ai/dsh-enterprise-auth` 和私有 profile 纳入生产依赖闭包，并在目标机器上验证回调地址与实例绑定。
 

@@ -195,6 +195,7 @@ class EnterpriseIntegrationTest {
                   created.setEmail("alice@example.com");
                   created.setPasswordHash("unused");
                   created.setStatus(UserStatus.ACTIVE);
+                  created.setClientAuthorized(true);
                   return users.save(created);
                 });
     byte[] tgz = gzip("{\"name\":\"@acme/demo\"}".getBytes(StandardCharsets.UTF_8));
@@ -2063,6 +2064,7 @@ class EnterpriseIntegrationTest {
                   created.setEmail("alice@example.com");
                   created.setPasswordHash("unused");
                   created.setStatus(UserStatus.ACTIVE);
+                  created.setClientAuthorized(true);
                   return users.save(created);
                 });
     LocalDate today = LocalDate.now(ZoneOffset.UTC);

@@ -100,6 +100,7 @@ public class UserService {
     user.setDshInstance(instance);
     user.setHostUrl(blankToNull(request.hostUrl()));
     user.setStatus(UserStatus.ACTIVE);
+    user.setClientAuthorized(false);
     users.save(user);
 
     audit.record(
@@ -155,6 +156,9 @@ public class UserService {
         revokeAuthorizations = true;
       }
       user.setRoles(roles);
+    }
+    if (request.clientAuthorized() != null) {
+      user.setClientAuthorized(request.clientAuthorized());
     }
     if (request.status() != null) {
       if (request.status() == UserStatus.DISABLED) {
@@ -333,6 +337,7 @@ public class UserService {
         new TreeSet<>(user.getRoles()),
         user.getDshInstance(),
         user.getHostUrl(),
+        user.isClientAuthorized(),
         user.getCreatedAt(),
         user.getUpdatedAt());
   }

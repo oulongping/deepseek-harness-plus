@@ -88,6 +88,7 @@ public class DataInitializer implements ApplicationRunner {
     admin.setDisplayName("Administrator");
     admin.setEmail(properties.adminEmail());
     admin.setStatus(UserStatus.ACTIVE);
+    admin.setClientAuthorized(true);
     admin.setRoles(new LinkedHashSet<>(Set.of("ADMIN", "USER")));
     users.save(admin);
     log.info("Created bootstrap administrator '{}'", username);

@@ -12,6 +12,7 @@ import {
   type UsageResponse,
 } from '../api'
 import { formatCurrency, formatNumber } from '../format'
+import { latestClientRows } from '../clients'
 
 const router = useRouter()
 const data = ref<Overview | null>(null)
@@ -27,6 +28,8 @@ const rangeOptions = [
   { value: 30, label: '30 天' },
 ]
 
+const latestClients = computed(() => latestClientRows(clients.value))
+
 const modelShares = computed(() => {
   const models = usage.value?.models ?? []
   const total = models.reduce((sum, model) => sum + model.tokens, 0)
@@ -40,7 +43,7 @@ const modelShares = computed(() => {
 
 const versionRows = computed(() => {
   const groups = new Map<string, { version: string; total: number; online: number }>()
-  for (const client of clients.value) {
+  for (const client of latestClients.value) {
     const version = client.version ?? '未上报'
     const row = groups.get(version) ?? { version, total: 0, online: 0 }
     row.total += 1
@@ -75,7 +78,7 @@ interface Attention {
 
 const attention = computed<Attention[]>(() => {
   const rows: Attention[] = []
-  const nonCompliant = clients.value.filter((client) => !client.compliant).length
+  const nonCompliant = latestClients.value.filter((client) => !client.compliant).length
   if (nonCompliant > 0) {
     rows.push({
       tone: 'bad',
@@ -85,7 +88,7 @@ const attention = computed<Attention[]>(() => {
       to: '/clients',
     })
   }
-  const offline = clients.value.filter((client) => !client.online).length
+  const offline = latestClients.value.filter((client) => !client.online).length
   if (offline > 0) {
     rows.push({
       tone: 'warn',
@@ -95,7 +98,7 @@ const attention = computed<Attention[]>(() => {
       to: '/clients',
     })
   }
-  const pending = clients.value.filter((client) => client.updateStatus === 'PENDING').length
+  const pending = latestClients.value.filter((client) => client.updateStatus === 'PENDING').length
   if (pending > 0) {
     rows.push({
       tone: 'info',
@@ -132,9 +135,9 @@ const attention = computed<Attention[]>(() => {
   return rows.slice(0, 5)
 })
 
-const nonCompliantClients = computed(() => clients.value.filter((client) => !client.compliant).length)
-const offlineClients = computed(() => clients.value.filter((client) => !client.online).length)
-const onlineClients = computed(() => clients.value.filter((client) => client.online).length)
+const nonCompliantClients = computed(() => latestClients.value.filter((client) => !client.compliant).length)
+const offlineClients = computed(() => latestClients.value.filter((client) => !client.online).length)
+const onlineClients = computed(() => latestClients.value.filter((client) => client.online).length)
 
 const trendDays = computed(() => usage.value?.days ?? [])
 const maxTrendTokens = computed(() =>
@@ -267,7 +270,7 @@ function exportReport(): void {
     ['企业成员', String(data.value.members)],
     ['启用账号', String(data.value.activeMembers)],
     ['禁用账号', String(data.value.disabledMembers)],
-    ['活跃客户端', String(data.value.clients)],
+    ['活跃客户端', String(latestClients.value.length)],
     ['今日审计', String(data.value.auditToday)],
     ['待审核插件', String(data.value.pendingReviews)],
     ['本月 Token', String(data.value.usage.tokens)],
@@ -342,7 +345,7 @@ onMounted(load)
           <div class="metric-label">
             <span class="metric-icon info"><svg class="i"><use href="#i-monitor" /></svg></span>活跃客户端
           </div>
-          <div class="metric-value">{{ formatNumber(data.clients) }} <small>台</small></div>
+          <div class="metric-value">{{ formatNumber(latestClients.length) }} <small>台</small></div>
           <div class="metric-foot">
             {{ onlineClients }} 台在线 · {{ offlineClients }} 台离线
           </div>
@@ -544,7 +547,7 @@ onMounted(load)
               <div class="card-title">客户端版本分布</div>
               <div class="card-sub">按安装数量排序 · {{ onlineClients }} 台在线</div>
             </div>
-            <span class="badge">{{ clients.length }} 台</span>
+            <span class="badge">{{ latestClients.length }} 台</span>
           </header>
           <div class="card-body">
             <div v-if="versionRows.length === 0" class="empty">
@@ -563,7 +566,7 @@ onMounted(load)
             </div>
           </div>
           <div class="card-foot">
-            <span>{{ clients.length }} 台受管 · {{ nonCompliantClients }} 台不符合策略</span>
+            <span>{{ latestClients.length }} 台受管 · {{ nonCompliantClients }} 台不符合策略</span>
             <button type="button" class="btn-link" @click="router.push('/updates')">更新推送 →</button>
           </div>
         </article>

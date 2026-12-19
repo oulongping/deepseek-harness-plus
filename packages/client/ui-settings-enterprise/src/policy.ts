@@ -21,7 +21,7 @@ export class EnterprisePolicyError extends Error {
    * @param options - optional cause chain.
    */
   constructor(
-    readonly code: 'UPSTREAM_STATUS' | 'UPSTREAM_UNREACHABLE' | 'INVALID_RESPONSE',
+    readonly code: 'UPSTREAM_STATUS' | 'UPSTREAM_UNREACHABLE' | 'INVALID_RESPONSE' | 'CLIENT_UNAUTHORIZED',
     message: string,
     options?: ErrorOptions,
   ) {
@@ -307,7 +307,18 @@ export class PolicyReader {
       throw new EnterprisePolicyError('UPSTREAM_UNREACHABLE', 'The deployment policy request failed', { cause: error })
     }
     if (!response.ok) {
-      await response.body?.cancel()
+      let failure: unknown
+      try {
+        failure = await response.json()
+      } catch {
+        failure = undefined
+      }
+      if (isRecord(failure) && text(failure.code) === 'CLIENT_UNAUTHORIZED') {
+        throw new EnterprisePolicyError(
+          'CLIENT_UNAUTHORIZED',
+          text(failure.message) ?? 'The deployment account is not authorized to use the client',
+        )
+      }
       throw new EnterprisePolicyError('UPSTREAM_STATUS', `The deployment refused the policy request with HTTP ${String(response.status)}`)
     }
     let body: unknown

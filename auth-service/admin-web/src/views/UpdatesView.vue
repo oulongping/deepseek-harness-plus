@@ -22,6 +22,7 @@ import {
   type UpdateRollout,
 } from '../api'
 import { confirmAction } from '../confirm'
+import { latestClientRows } from '../clients'
 import { formatDate } from '../format'
 
 interface EditableUpdate extends UpdateChannel {
@@ -353,17 +354,7 @@ const currentPublishedIndex = computed(() => {
   )
 })
 
-const latestClients = computed(() => {
-  const byDevice = new Map<string, ClientRow>()
-  for (const client of clients.value) {
-    const key = `${client.userId}:${client.deviceName ?? client.deviceId ?? '未上报'}:${client.platform ?? ''}`
-    const current = byDevice.get(key)
-    const seen = client.lastSeenAt == null ? Number.NEGATIVE_INFINITY : Date.parse(client.lastSeenAt)
-    const currentSeen = current?.lastSeenAt == null ? Number.NEGATIVE_INFINITY : Date.parse(current.lastSeenAt)
-    if (current === undefined || seen > currentSeen) byDevice.set(key, client)
-  }
-  return [...byDevice.values()]
-})
+const latestClients = computed(() => latestClientRows(clients.value))
 
 const channelCards = computed(() =>
   updates.value.map((row, index) => {

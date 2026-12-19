@@ -16,6 +16,7 @@ import java.util.UUID;
  * @param roles assigned roles
  * @param dshInstance bound DSH instance identifier
  * @param hostUrl recorded DSH Host URL
+ * @param clientAuthorized whether the account may use the deployment client
  * @param createdAt creation time
  * @param updatedAt last update time
  */
@@ -28,5 +29,6 @@ public record UserResponse(
     Set<String> roles,
     String dshInstance,
     String hostUrl,
+    boolean clientAuthorized,
     Instant createdAt,
     Instant updatedAt) {}

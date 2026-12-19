@@ -208,6 +208,7 @@ export function apply(ctx: Context): void {
   const modelSignIn: ModelSignInService = {
     required: () => {
       const state = controller.state.getSnapshot()
+      if (state.authorizationDenied) return false
       return state.policy === undefined && state.status === 'unavailable'
     },
     request: async () => {

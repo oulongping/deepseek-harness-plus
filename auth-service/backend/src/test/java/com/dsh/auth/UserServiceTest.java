@@ -89,7 +89,7 @@ class UserServiceTest {
                 userService.update(
                     self,
                     admin.id(),
-                    new UpdateUserRequest(null, null, null, null, null, UserStatus.DISABLED)))
+                    new UpdateUserRequest(null, null, null, null, null, UserStatus.DISABLED, null)))
         .isInstanceOf(ApiException.class)
         .extracting(exception -> ((ApiException) exception).getCode())
         .isEqualTo("CANNOT_DISABLE_SELF");
