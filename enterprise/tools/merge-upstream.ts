@@ -18,8 +18,12 @@
  * `--continue`.
  *
  * Usage:
- *   pnpm run enterprise:merge <upstream-ref> [--branch <name>]
+ *   pnpm run enterprise:merge <upstream-ref> [--branch <name>] [--dry-run]
  *   pnpm run enterprise:merge --continue [--merge <ref>]
+ *
+ * `--dry-run` validates the branch and ref, then uses `git merge-tree` to
+ * report predicted conflicts, protected paths, and guarded packages without
+ * switching branches or touching the worktree.
  *
  * `<upstream-ref>` is a tag such as `dsh-v0.3.0-rc.5`, or an upstream branch ref
  * with `--branch <name>`. `--merge` names the merge commit (or the
@@ -31,9 +35,11 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pnpmInvocation } from '../../scripts/pnpm-invocation.ts'
 import {
+  GUARDED_PATCHES,
   MERGE_DRIVERS,
   branchStartErrors,
   deriveBranchName,
+  isProtectedPath,
 } from './merge-policy.ts'
 
 const root = resolve(import.meta.dirname, '../..')
@@ -50,8 +56,8 @@ interface MergeState {
 
 /** Recorded fork surface read for the branch-start check. */
 interface SurfaceRecord {
-  /** Merged upstream ref and commit, present once a merge recorded them. */
-  readonly upstream?: { readonly ref: string, readonly commit: string }
+  /** Merged upstream ref, present once a merge recorded it; its commit resolves from the ref. */
+  readonly upstream?: { readonly ref?: string, readonly commit?: string }
 }
 
 /**
@@ -193,6 +199,56 @@ function ensureDrivers(): void {
 }
 
 /**
+ * @param upstreamRef - upstream ref being merged.
+ * @param commit - resolved upstream commit.
+ * @param branch - enterprise branch the merge would run on.
+ * @returns nothing; prints predicted conflicts and affected guards without touching the worktree.
+ */
+function previewMerge(upstreamRef: string, commit: string, branch: string): void {
+  const mergeBase = tryGit(['merge-base', 'HEAD', commit])
+  const upstreamChanged = mergeBase === undefined
+    ? []
+    : (tryGit(['diff', '--name-only', '--diff-filter=ACDMR', `${mergeBase}..${commit}`]) ?? '').split('\n').filter(Boolean)
+  const protectedTouched = upstreamChanged.filter(path => isProtectedPath(path))
+  const guardedTouched = GUARDED_PATCHES.filter(patch => upstreamChanged.some(path => path.startsWith(patch.package)))
+  process.stdout.write(
+    `enterprise:merge: dry-run ${upstreamRef} (${commit}) into ${branch}: `
+    + `${String(upstreamChanged.length)} upstream path(s), ${String(protectedTouched.length)} protected, `
+    + `${String(guardedTouched.length)} guarded package(s)\n`,
+  )
+  if (protectedTouched.length > 0) {
+    process.stdout.write('\nprotected paths upstream touched (kept locally, then reviewed):\n')
+    for (const path of protectedTouched) process.stdout.write(`  ${path}\n`)
+  }
+  if (guardedTouched.length > 0) {
+    process.stdout.write('\nguarded packages whose specs will run:\n')
+    for (const patch of guardedTouched) process.stdout.write(`  ${patch.package} — ${patch.guards}\n`)
+  }
+  const result = spawnSync('git', ['merge-tree', '--write-tree', '--name-only', 'HEAD', commit], {
+    cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024,
+  })
+  if (result.error !== undefined) throw result.error
+  if (result.status !== 0 && result.status !== 1) {
+    process.stdout.write(`\nenterprise:merge: git merge-tree could not preview conflicts (exit ${String(result.status ?? 1)})\n`)
+    process.stdout.write(result.stderr)
+    return
+  }
+  const [treeLine = '', ...rest] = result.stdout.split('\n')
+  if (treeLine.trim() === '') {
+    process.stdout.write('\nenterprise:merge: git merge-tree returned no preview output\n')
+    return
+  }
+  if (result.status === 0) {
+    process.stdout.write('\nenterprise:merge: dry-run found no merge conflicts\n')
+    return
+  }
+  const blank = rest.indexOf('')
+  const conflicts = (blank === -1 ? rest : rest.slice(0, blank)).filter(Boolean)
+  process.stdout.write(`\nenterprise:merge: dry-run predicts ${String(conflicts.length)} conflict(s):\n`)
+  for (const path of conflicts) process.stdout.write(`  ${path}\n`)
+}
+
+/**
  * @param state - pending merge state.
  * @param ref - commit-ish to inspect; its merge commit or a reconciliation commit on top of it.
  * @returns the merge commit whose second parent matches the recorded upstream commit, or undefined.
@@ -265,19 +321,26 @@ function startMerge(args: readonly string[]): void {
     process.exit(1)
   }
   const surface = readSurface()
-  const recordedUpstreamCommit = surface?.upstream?.commit
+  const recordedUpstreamRef = surface?.upstream?.ref
+  const recordedUpstreamCommit = recordedUpstreamRef !== undefined
+    ? tryGit(['rev-parse', '--verify', `${recordedUpstreamRef}^{commit}`])
+    : surface?.upstream?.commit
   const headContainsRecordedUpstream = recordedUpstreamCommit === undefined
     || tryGit(['merge-base', '--is-ancestor', recordedUpstreamCommit, 'HEAD']) !== undefined
   const targetBranchExists = currentBranch !== branch
     && tryGit(['rev-parse', '--verify', `refs/heads/${branch}`]) !== undefined
+  const targetBranchRemoteExists = currentBranch !== branch
+    && tryGit(['rev-parse', '--verify', `refs/remotes/origin/${branch}`]) !== undefined
   const upstreamAlreadyMerged = currentBranch === branch
     && tryGit(['merge-base', '--is-ancestor', commit, 'HEAD']) !== undefined
   const startErrors = branchStartErrors({
     currentBranch,
     targetBranch: branch,
     targetBranchExists,
+    targetBranchRemoteExists,
     upstreamRef,
     upstreamAlreadyMerged,
+    surfaceRecorded: surface !== undefined,
     recordedUpstreamCommit,
     headContainsRecordedUpstream,
     newerEnterpriseBranches: newerEnterpriseBranches(currentBranch, branch),
@@ -285,6 +348,11 @@ function startMerge(args: readonly string[]): void {
   if (startErrors.length > 0) {
     for (const error of startErrors) process.stderr.write(`enterprise:merge: ${error}\n`)
     process.exit(1)
+  }
+
+  if (args.includes('--dry-run')) {
+    previewMerge(upstreamRef, commit, branch)
+    process.exit(0)
   }
 
   if (currentBranch !== branch) {

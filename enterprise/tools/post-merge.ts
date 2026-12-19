@@ -51,6 +51,7 @@ import {
   GUARDED_PATCHES,
   MERGE_DRIVERS,
   PROTECTED_GROUPS,
+  guardedSpecs,
   isProtectedPath,
   matchesProtectedPattern,
   mergeReviewMatches,
@@ -59,6 +60,7 @@ import {
   parseMergeReview,
   productionPackageKey,
   serializeMergeReview,
+  type BrandManifest,
   type MergeReviewRecord,
 } from './merge-policy.ts'
 
@@ -68,8 +70,14 @@ const TSX = 'node_modules/.bin/tsx'
 /** Brand-only files whose fork change the merge=brand driver reproduces, so they need no contract spec. */
 const BRAND_MANIFEST = JSON.parse(
   readFileSync(join(import.meta.dirname, 'brand-files.json'), 'utf8'),
-) as { readonly merge: readonly string[] }
+) as BrandManifest
 const BRAND_ONLY_PATHS = new Set(BRAND_MANIFEST.merge)
+const BRAND_KNOWN_PATHS = new Set([
+  ...BRAND_MANIFEST.rebrand,
+  ...BRAND_MANIFEST.merge,
+  ...BRAND_MANIFEST.review,
+  ...(BRAND_MANIFEST.mixed ?? []),
+])
 
 /**
  * @param args - command-line arguments after the script path.
@@ -189,6 +197,7 @@ if (mergeBase === undefined) {
 }
 
 const upstreamChanged = gitOrEmpty('diff', '--name-only', '--diff-filter=ACDMR', `${mergeBase}..${upstream}`)
+const upstreamAdded = gitOrEmpty('diff', '--name-only', '--diff-filter=A', `${mergeBase}..${upstream}`)
 const forkChanged = new Set(gitOrEmpty('diff', '--name-only', '--diff-filter=ACDMR', `${mergeBase}..${preMerge}`))
 const differsFromUpstream = new Set(
   gitOrEmpty('diff', '--name-only', '--diff-filter=ACDMR', `${upstream}..${mergeRef}`),
@@ -222,6 +231,27 @@ const resolvedLocally = upstreamChanged.filter(path => (
 if (resolvedLocally.length > 0) {
   process.stdout.write(`\nresolved locally rather than taking upstream (${String(resolvedLocally.length)}):\n`)
   for (const path of resolvedLocally) process.stdout.write(`  ${path}\n`)
+}
+
+const newBrandCandidates: string[] = []
+for (const path of upstreamAdded) {
+  if (BRAND_KNOWN_PATHS.has(path) || isProtectedPath(path)) continue
+  let content: string
+  try {
+    content = execFileSync('git', ['show', `${mergeRef}:${path}`], {
+      cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024,
+    })
+  } catch (error) {
+    // A binary or removed added path has no text to scan for product names.
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw error
+    continue
+  }
+  if (/DeepSeek Harness(?! Plus)/u.test(content)) newBrandCandidates.push(path)
+}
+if (newBrandCandidates.length > 0) {
+  process.stdout.write(`\nnew upstream file(s) carrying the upstream product name (${String(newBrandCandidates.length)}):\n`)
+  for (const path of newBrandCandidates) process.stdout.write(`  ${path}\n`)
+  process.stdout.write('  Add each to brand-files.json or confirm this distribution keeps the upstream name there.\n')
 }
 
 const reviewRecordPath = mergeCommit === undefined ? undefined : resolve(root, mergeReviewPath(mergeCommit))
@@ -313,24 +343,21 @@ if (unguardedKeys.length > 0) {
   process.stdout.write('  Add a GUARDED_PATCHES contract spec or a GUARD_EXEMPT_PACKAGES reason in enterprise/tools/merge-policy.ts.\n')
 }
 
-const touched = GUARDED_PATCHES.filter(patch => upstreamChanged.some(path => path.startsWith(patch.package)))
-if (touched.length > 0) {
-  const specs = [...new Set(touched.flatMap(patch => patch.specs))]
-  // Vitest exits zero when an argument selects no file, so a spec this
-  // distribution no longer ships has to fail here instead of passing quietly.
-  const absent = specs.filter(spec => !existsSync(join(root, spec)))
-  if (absent.length > 0) {
-    for (const spec of absent) process.stdout.write(`FAIL guarded spec is gone: ${spec}\n`)
+const specs = guardedSpecs()
+// Vitest exits zero when an argument selects no file, so a spec this
+// distribution no longer ships has to fail here instead of passing quietly.
+const absent = specs.filter(spec => !existsSync(join(root, spec)))
+if (absent.length > 0) {
+  for (const spec of absent) process.stdout.write(`FAIL guarded spec is gone: ${spec}\n`)
+  failed++
+} else {
+  const passed = run('node_modules/.bin/vitest', ['run', ...specs])
+  for (const patch of GUARDED_PATCHES) {
+    process.stdout.write(`${passed ? 'ok  ' : 'FAIL'} ${patch.guards}\n`)
+  }
+  if (!passed) {
     failed++
-  } else {
-    const passed = run('node_modules/.bin/vitest', ['run', ...specs])
-    for (const patch of touched) {
-      process.stdout.write(`${passed ? 'ok  ' : 'FAIL'} ${patch.guards}\n`)
-    }
-    if (!passed) {
-      failed++
-      process.stdout.write('  A guarded patch no longer behaves as this distribution requires; the specs above name it.\n')
-    }
+    process.stdout.write('  A guarded patch no longer behaves as this distribution requires; the specs above name it.\n')
   }
 }
 

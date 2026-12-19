@@ -49,9 +49,11 @@ packages/*/*/src/types.ts dsh-review-layer=interface
 # upstream merge reports drift once instead of leaving half-merged fixtures.
 # `merge=ours` and `merge=brand` require their driver entries in each clone;
 # postinstall configures both through `enterprise/tools/setup-git.mjs`.
-apps/desktop/resources/*.png binary
-apps/desktop/resources/*.ico binary
-apps/web/public/*.png binary
+apps/desktop/resources/*.png binary merge=ours
+apps/desktop/resources/*.ico binary merge=ours
+apps/desktop/resources/*.svg merge=ours
+apps/web/public/*.png binary merge=ours
+apps/web/public/*.svg merge=ours
 pnpm-lock.yaml merge=ours
 snapshots/** merge=ours
 apps/desktop/tests/expected/** merge=ours

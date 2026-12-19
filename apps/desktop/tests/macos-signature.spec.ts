@@ -14,7 +14,11 @@ import {
   assertMacOSSignatureDetails,
 } from '../scripts/verify-macos-signature.mjs'
 
-const applyLocalSignatureRequirement = vi.hoisted(() => vi.fn(async () => undefined))
+const applyLocalSignatureRequirement = vi.hoisted(() => vi.fn(async (_options: {
+  appPath: string
+  appId: string
+  entitlements: string
+}) => undefined))
 vi.mock('../scripts/macos-local-signature.mjs', () => ({
   applyMacOSLocalSignatureRequirement: applyLocalSignatureRequirement,
 }))
@@ -179,11 +183,10 @@ describe('desktop macOS release signature', () => {
       appOutDir: `/tmp/targets/mac-${arch}/unsigned-artifacts/mac-${arch}`,
       packager: { appInfo: { productFilename: 'DeepSeek Harness Plus' } },
     } as Parameters<typeof config.afterSign>[0])).resolves.toBeUndefined()
-    expect(applyLocalSignatureRequirement).toHaveBeenCalledWith({
-      appPath: `/tmp/targets/mac-${arch}/unsigned-artifacts/mac-${arch}/DeepSeek Harness Plus.app`,
-      appId: RELEASE_ENVIRONMENT.DSH_DESKTOP_APP_ID,
-      entitlements: expect.stringMatching(/\/scripts\/macos-entitlements\.plist$/u),
-    })
+    const signatureCall = applyLocalSignatureRequirement.mock.calls.at(-1)?.[0]
+    expect(signatureCall?.appPath).toBe(`/tmp/targets/mac-${arch}/unsigned-artifacts/mac-${arch}/DeepSeek Harness Plus.app`)
+    expect(signatureCall?.appId).toBe(RELEASE_ENVIRONMENT.DSH_DESKTOP_APP_ID)
+    expect(signatureCall?.entitlements).toMatch(/\/scripts\/macos-entitlements\.plist$/u)
     expect(config.artifactBuildCompleted({ file: '/tmp/local-unsigned.dmg' })).toBeUndefined()
   })
 

@@ -69,6 +69,12 @@ jobs:
           pnpm run verify-package-readme-model-experience
       - name: Check enterprise merge tools
         run: pnpm exec vitest run enterprise/tools/tests
+      - name: Run all guarded patch contract specs
+        run: pnpm run enterprise:guards
+      - name: Check the latest merge went through the local upstream workflow
+        run: pnpm run enterprise:merge-commit
+      - name: Typecheck
+        run: pnpm run typecheck
       - name: Check merge review record and guarded patches
         run: |
           merge=$(git rev-list --first-parent --merges -n 1 HEAD)

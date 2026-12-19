@@ -1,6 +1,6 @@
 ---
 description: "Enterprise skills library: manage reusable skills from the DSH sidebar and submit them to the enterprise market."
-kind: "package-reference"
+kind: "package-bundle"
 ---
 
 # @deepseek-ai/dsh-client-ui-skills-library

@@ -94,7 +94,7 @@ it('resolves an installed package through the profile and reads its display meta
 
 it('reads the locale detail Markdown file the client detail page shows', async () => {
   const { directory } = await packageFixture(DEFAULT_MANIFEST, {
-    zh: { meta: { title: '审核演示插件', description: '中文插件说明', detail: 'docs/DETAIL.md' } },
+    zh: { meta: { title: '审核演示插件', description: '中文插件说明', detail: join('docs', 'DETAIL.md') } },
   })
   await mkdir(join(directory, 'docs'), { recursive: true })
   await writeFile(join(directory, 'docs', 'DETAIL.md'), '\uFEFF---\ntitle: ignored\n---\n# 详细介绍\n\n正文。\n')

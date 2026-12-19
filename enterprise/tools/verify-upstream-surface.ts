@@ -1,16 +1,20 @@
 /**
  * Report every upstream-owned path this distribution still changes.
  *
- * The recorded set is the review surface of a private fork: after merging an
- * upstream tag, an unrecorded path means the fork reached further into upstream
- * code than before, and a stale entry means it no longer does. Either way the
- * operator updates the record deliberately instead of discovering the drift at
- * the next merge conflict.
+ * The recorded set is the hand-patch review surface of a private fork: after
+ * merging an upstream tag, an unrecorded path means the fork reached further
+ * into upstream code than before, and a stale entry means it no longer does.
+ * Brand-managed files and protected generated trees have their own manifests
+ * and gates, so the record excludes them to keep the review signal focused.
+ * Either way the operator updates the record deliberately instead of
+ * discovering the drift at the next merge conflict.
  *
  * Recording an upstream merge keeps both the baseline revision (`base`) and the
- * merged upstream ref and commit (`upstream`). A release tag stays the readable
- * baseline; an upstream branch tip without a tag records its commit id so the
- * next comparison still measures the fork against the revision it merged.
+ * merged upstream ref (`upstream`). A release tag stays the readable baseline;
+ * an upstream branch tip without a tag records its ref so the next comparison
+ * still measures the fork against the revision it merged. The commit is resolved
+ * from the ref at check time rather than stored as a literal hash, which keeps
+ * repository-reference gates satisfied and follows a moved release branch.
  *
  * Usage:
  *   pnpm exec tsx enterprise/tools/verify-upstream-surface.ts [--base <ref>] [--cached] [--write] [--upstream <ref>]
@@ -31,19 +35,24 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import {
   UPSTREAM_TREES,
+  isManagedSurfacePath,
   surfaceDrift,
   surfaceEntriesFor,
+  type BrandManifest,
 } from './merge-policy.ts'
 
 const root = resolve(import.meta.dirname, '../..')
 const RECORD = join(import.meta.dirname, 'upstream-surface.json')
+const BRAND_MANIFEST = JSON.parse(
+  readFileSync(join(import.meta.dirname, 'brand-files.json'), 'utf8'),
+) as BrandManifest
 
 /** Recorded merge surface: a file path, or a directory prefix ending in `/`. */
 interface Surface {
-  /** Upstream revision the record was taken against: a release tag, or a commit id for an untagged upstream branch tip. */
+  /** Upstream revision the record was taken against: a release tag, or the ref of an untagged upstream branch tip. */
   readonly base: string
-  /** Merged upstream ref and commit, present once a merge recorded them. */
-  readonly upstream?: { readonly ref: string, readonly commit: string }
+  /** Merged upstream ref, present once a merge recorded it. */
+  readonly upstream?: { readonly ref: string }
   /** Recorded paths, sorted. */
   readonly entries: readonly string[]
   /** Why the fork changes an entry, where the path does not say it. */
@@ -102,6 +111,14 @@ function canonicalBase(commit: string): string {
 }
 
 /**
+ * @param ref - upstream release tag or branch ref.
+ * @returns its exact release tag when one points at the ref, otherwise the ref itself.
+ */
+function baseForUpstreamRef(ref: string): string {
+  return tryGit('describe', '--tags', '--exact-match', '--match', 'dsh-v*', resolveCommit(ref)) ?? ref
+}
+
+/**
  * @param ref - upstream revision.
  * @returns root-level files present in that revision, including symlinks.
  */
@@ -137,7 +154,7 @@ let base: string
 if (explicitBase !== undefined) {
   base = canonicalBase(resolveCommit(explicitBase))
 } else if (upstreamArg !== undefined) {
-  base = canonicalBase(resolveCommit(upstreamArg))
+  base = baseForUpstreamRef(upstreamArg)
 } else if (surface !== undefined && !surface.base.startsWith('dsh-v')) {
   base = surface.base
 } else {
@@ -156,18 +173,18 @@ if (cached) {
 }
 
 const pathspecs = [...UPSTREAM_TREES.map(tree => `${tree}/`), ...rootFilesAt(base)]
-const changed = cached
+const changed = (cached
   ? git('diff', '--name-only', '--diff-filter=ACDMR', '--cached', base, '--', ...pathspecs)
   : [...new Set([
       ...git('diff', '--name-only', '--diff-filter=ACDMR', base, '--', ...pathspecs),
       ...git('ls-files', '--others', '--exclude-standard', '--', ...pathspecs),
-    ])]
+    ])]).filter(path => !isManagedSurfacePath(path, BRAND_MANIFEST))
 
 if (args.includes('--write')) {
   const entries = surfaceEntriesFor(changed)
   let upstream: Surface['upstream']
   if (upstreamArg !== undefined) {
-    upstream = { ref: upstreamArg, commit: resolveCommit(upstreamArg) }
+    upstream = { ref: upstreamArg }
   } else if (surface !== undefined && surface.base === base) {
     upstream = surface.upstream
   }

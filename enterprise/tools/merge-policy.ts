@@ -35,6 +35,8 @@ export interface BrandManifest {
   readonly merge: readonly string[]
   /** Files that also carry the upstream name where this distribution keeps it. */
   readonly review: readonly string[]
+  /** Files that carry branding plus deliberate fork changes, so `merge=brand` cannot own them. */
+  readonly mixed?: readonly string[]
 }
 
 /**
@@ -76,6 +78,16 @@ export const PROTECTED_GROUPS: readonly ProtectedGroup[] = [
   {
     patterns: ['pnpm-lock.yaml'],
     regenerate: 'pnpm install — absorb the dependency changes upstream shipped',
+  },
+  {
+    patterns: [
+      'apps/desktop/resources/*.png',
+      'apps/desktop/resources/*.ico',
+      'apps/desktop/resources/*.svg',
+      'apps/web/public/*.png',
+      'apps/web/public/*.svg',
+    ],
+    regenerate: 'restore the Plus brand artwork for these paths — then review the diff',
   },
   {
     patterns: ['snapshots/**'],
@@ -185,7 +197,14 @@ export function mergeDriverPatterns(text: string, driver: string): string[] {
  */
 export function matchesProtectedPattern(pattern: string, path: string): boolean {
   if (pattern.endsWith('/**')) return path.startsWith(pattern.slice(0, -2))
-  if (pattern.startsWith('*.')) return path.endsWith(pattern.slice(1))
+  if (pattern.startsWith('*.') && !pattern.slice(2).includes('*')) return path.endsWith(pattern.slice(1))
+  if (pattern.includes('*')) {
+    const source = pattern
+      .split('*')
+      .map(part => part.replace(/[.+?^${}()|[\]\\]/gu, '\\$&'))
+      .join('[^/]*')
+    return new RegExp(`^${source}$`, 'u').test(path)
+  }
   return path === pattern
 }
 
@@ -213,6 +232,19 @@ export function isProtectedPath(path: string): boolean {
 }
 
 /**
+ * @param path - repository-relative path.
+ * @param manifest - brand manifest listing managed brand files.
+ * @returns whether a manifest rule or protected tree owns the path instead of a hand patch.
+ */
+export function isManagedSurfacePath(path: string, manifest: BrandManifest): boolean {
+  if (isProtectedPath(path)) return true
+  return manifest.rebrand.includes(path)
+    || manifest.merge.includes(path)
+    || manifest.review.includes(path)
+    || (manifest.mixed ?? []).includes(path)
+}
+
+/**
  * @param manifest - brand manifest to check.
  * @param gitattributes - `.gitattributes` content.
  * @returns policy violations for the brand manifest and its `.gitattributes` drivers.
@@ -222,10 +254,16 @@ export function validateBrandManifest(manifest: BrandManifest, gitattributes: st
   const rebrand = new Set(manifest.rebrand)
   const merge = new Set(manifest.merge)
   const review = new Set(manifest.review)
+  const mixed = new Set(manifest.mixed ?? [])
   const brandPatterns = mergeDriverPatterns(gitattributes, 'brand')
   const brandPatternSet = new Set(brandPatterns)
 
-  for (const [label, entries] of [['rebrand', manifest.rebrand], ['merge', manifest.merge], ['review', manifest.review]] as const) {
+  for (const [label, entries] of [
+    ['rebrand', manifest.rebrand],
+    ['merge', manifest.merge],
+    ['review', manifest.review],
+    ['mixed', manifest.mixed ?? []],
+  ] as const) {
     const seen = new Set<string>()
     for (const path of entries) {
       if (seen.has(path)) errors.push(`duplicate ${label} entry: ${path}`)
@@ -243,6 +281,11 @@ export function validateBrandManifest(manifest: BrandManifest, gitattributes: st
     if (!brandPatternSet.has(path)) errors.push(`.gitattributes is missing "merge=brand" for ${path}`)
     if (isProtectedPath(path)) errors.push(`merge entry is inside a protected merge=ours tree: ${path}`)
     if (review.has(path)) errors.push(`merge entry is also listed in review: ${path}`)
+    if (mixed.has(path)) errors.push(`merge entry is also listed in mixed: ${path}`)
+  }
+  for (const path of manifest.mixed ?? []) {
+    if (!rebrand.has(path)) errors.push(`mixed entry is not listed in rebrand: ${path}`)
+    if (isProtectedPath(path)) errors.push(`mixed entry is inside a protected merge=ours tree: ${path}`)
   }
   for (const pattern of brandPatterns) {
     if (!merge.has(pattern)) errors.push(`.gitattributes declares "merge=brand" without a manifest entry: ${pattern}`)
@@ -277,6 +320,20 @@ export function validateProtectedPolicy(gitattributes: string): string[] {
 }
 
 /**
+ * @param ref - upstream tag or branch ref.
+ * @returns whether the ref names an upstream release tag or release branch.
+ */
+export function isAllowedUpstreamRef(ref: string): boolean {
+  const name = ref
+    .replace(/^refs\/tags\//u, '')
+    .replace(/^refs\/remotes\/upstream\//u, '')
+    .replace(/^refs\/heads\//u, '')
+    .replace(/^upstream\//u, '')
+  return /^dsh-v\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)\.\d+)?$/u.test(name)
+    || /^release\/dsh-\d+\.\d+\.\d+$/u.test(name)
+}
+
+/**
  * @param upstreamRef - upstream tag or branch ref being merged.
  * @returns the enterprise branch name for that ref, or undefined when the ref is not a release ref.
  */
@@ -302,12 +359,16 @@ export interface BranchStartFacts {
   readonly currentBranch: string
   /** Branch the merge runs on. */
   readonly targetBranch: string
-  /** Whether `targetBranch` already exists while another branch is checked out. */
+  /** Whether `targetBranch` already exists locally while another branch is checked out. */
   readonly targetBranchExists: boolean
+  /** Whether `targetBranch` already exists on origin. */
+  readonly targetBranchRemoteExists: boolean
   /** Upstream tag or branch ref being merged. */
   readonly upstreamRef: string
   /** Whether the upstream commit is already an ancestor of the target branch. */
   readonly upstreamAlreadyMerged: boolean
+  /** Whether a fork surface record exists in the working tree. */
+  readonly surfaceRecorded: boolean
   /** Upstream commit recorded by the fork surface, when a record exists. */
   readonly recordedUpstreamCommit: string | undefined
   /** Whether the current branch contains the recorded upstream commit. */
@@ -322,14 +383,23 @@ export interface BranchStartFacts {
  */
 export function branchStartErrors(facts: BranchStartFacts): string[] {
   const errors: string[] = []
-  if (/^(?:refs\/heads\/|upstream\/)?master$/u.test(facts.upstreamRef)) {
+  const isMaster = /^(?:refs\/heads\/|upstream\/)?master$/u.test(facts.upstreamRef)
+  if (isMaster) {
     errors.push('merge an upstream release tag, not master: master carries release-sync merges and unrelated history')
+  } else if (!isAllowedUpstreamRef(facts.upstreamRef)) {
+    errors.push(`merge an upstream release tag or release branch, not ${facts.upstreamRef}`)
   }
   const isEnterpriseBranch = facts.currentBranch === 'enterprise' || facts.currentBranch.startsWith('enterprise-')
   if (facts.newerEnterpriseBranches.length > 0) {
     errors.push(
       `branch ${facts.currentBranch} is behind newer enterprise branch(es): ${facts.newerEnterpriseBranches.join(', ')}; `
       + 'start from the newest one',
+    )
+  }
+  if (facts.surfaceRecorded && facts.recordedUpstreamCommit === undefined) {
+    errors.push(
+      'the fork surface record has no upstream baseline; backfill upstream.ref '
+      + 'in enterprise/tools/upstream-surface.json before merging',
     )
   }
   if (facts.currentBranch === facts.targetBranch) {
@@ -343,6 +413,9 @@ export function branchStartErrors(facts: BranchStartFacts): string[] {
   }
   if (facts.targetBranchExists) {
     errors.push(`branch ${facts.targetBranch} already exists`)
+  }
+  if (facts.targetBranchRemoteExists) {
+    errors.push(`branch ${facts.targetBranch} already exists on origin`)
   }
   if (facts.recordedUpstreamCommit !== undefined && !facts.headContainsRecordedUpstream) {
     errors.push(
@@ -500,6 +573,13 @@ export const GUARDED_PATCHES: readonly GuardedPatch[] = [
   },
 ]
 
+/**
+ * @returns every distinct contract spec path owned by {@link GUARDED_PATCHES}, sorted.
+ */
+export function guardedSpecs(): string[] {
+  return [...new Set(GUARDED_PATCHES.flatMap(patch => [...patch.specs]))].sort()
+}
+
 /** Production packages whose fork change needs no contract spec because a generator owns the file. */
 export const GUARD_EXEMPT_PACKAGES: readonly { readonly package: string, readonly reason: string }[] = [
   {
@@ -568,16 +648,27 @@ export const GENERATED_ZONES = [
 ] as const
 
 /**
+ * Private files that live inside upstream source or test directories under a
+ * distinctive prefix. Every path matching one is this distribution's own, so
+ * the surface record keeps the prefix instead of each file.
+ */
+export const PRIVATE_ZONES = [
+  'apps/desktop/src/private-',
+  'apps/desktop/tests/private-',
+  'apps/desktop-host/tests/private-',
+] as const
+
+/**
  * @param changed - changed upstream paths.
  * @returns recorded entries that collapse private roots and generated zones to directory or file prefixes.
  */
 export function surfaceEntriesFor(changed: readonly string[]): string[] {
   const zones: readonly string[] = [...PRIVATE_ROOTS, ...GENERATED_ZONES]
-  const entries = [
-    ...zones.filter(prefix => changed.some(path => path.startsWith(prefix))),
-    ...changed.filter(path => !zones.some(prefix => path.startsWith(prefix))),
-  ]
-  return [...new Set(entries)].sort()
+  const zoneEntries = zones.filter(prefix => changed.some(path => path.startsWith(prefix)))
+  const privateZoneEntries = PRIVATE_ZONES.filter(prefix => changed.some(path => path.startsWith(prefix)))
+  const remaining = changed.filter(path => !zones.some(prefix => path.startsWith(prefix))
+    && !PRIVATE_ZONES.some(prefix => path.startsWith(prefix)))
+  return [...new Set([...zoneEntries, ...privateZoneEntries, ...remaining])].sort()
 }
 
 /**
@@ -586,7 +677,11 @@ export function surfaceEntriesFor(changed: readonly string[]): string[] {
  * @returns whether an entry covers the path.
  */
 export function surfaceCovers(path: string, entries: readonly string[]): boolean {
-  return entries.some(entry => entry.endsWith('/') ? path.startsWith(entry) : path === entry)
+  return entries.some((entry) => {
+    if (entry.endsWith('/')) return path.startsWith(entry)
+    if (entry.endsWith('-')) return path.startsWith(entry)
+    return path === entry
+  })
 }
 
 /**
@@ -600,6 +695,7 @@ export function surfaceDrift(
 ): { readonly unrecorded: readonly string[], readonly stale: readonly string[] } {
   const unrecorded = changed.filter(path => !surfaceCovers(path, recorded))
   const stale = recorded.filter((entry) => {
+    if (entry.endsWith('-')) return !changed.some(path => path.startsWith(entry))
     const prefix = entry.replace(/\/$/u, '')
     return !changed.some(path => path === prefix || path.startsWith(`${prefix}/`))
   })

@@ -7,6 +7,8 @@ import {
   branchStartErrors,
   brandText,
   deriveBranchName,
+  guardedSpecs,
+  isManagedSurfacePath,
   matchesProtectedPattern,
   mergeReviewMatches,
   packageIsGuarded,
@@ -56,6 +58,8 @@ describe('protected pattern matching', () => {
     expect(matchesProtectedPattern('snapshots/**', 'docs/snapshots/a.jsonl')).toBe(false)
     expect(matchesProtectedPattern('*.i18n.yaml', 'packages/client/README.i18n.yaml')).toBe(true)
     expect(matchesProtectedPattern('docs/config-catalog.md', 'docs/config-catalog.zh.md')).toBe(false)
+    expect(matchesProtectedPattern('apps/web/public/*.png', 'apps/web/public/icon-192.png')).toBe(true)
+    expect(matchesProtectedPattern('apps/web/public/*.png', 'apps/web/public/icon.svg')).toBe(false)
   })
 })
 
@@ -123,6 +127,25 @@ describe('merge policy validation', () => {
       `duplicate review entry: ${manifest.review[0]}`,
     )
   })
+
+  it('rejects mixed entries outside rebrand or inside a protected tree', () => {
+    const mixed = manifestWith({
+      mixed: ['apps/desktop-publisher/src/desktop-rollout.ts', 'snapshots/web/document-preview/document.expected.md'],
+    })
+    const errors = validateBrandManifest(mixed, gitattributes)
+    expect(errors).toContain('mixed entry is inside a protected merge=ours tree: snapshots/web/document-preview/document.expected.md')
+    const outside = manifestWith({
+      mixed: ['apps/example.ts'],
+    })
+    expect(validateBrandManifest(outside, gitattributes)).toContain('mixed entry is not listed in rebrand: apps/example.ts')
+  })
+
+  it('rejects an entry listed as both merge and mixed', () => {
+    const both = manifestWith({ mixed: [manifest.merge[0] as string] })
+    expect(validateBrandManifest(both, gitattributes)).toContain(
+      `merge entry is also listed in mixed: ${manifest.merge[0]}`,
+    )
+  })
 })
 
 describe('brand rules', () => {
@@ -168,6 +191,30 @@ describe('upstream surface helpers', () => {
     expect(drift.unrecorded).toEqual(['docs/new.md'])
     expect(drift.stale).toEqual(['docs/old.md'])
   })
+
+  it('excludes brand-managed and protected paths from the hand-patch surface', () => {
+    expect(isManagedSurfacePath('packages/client/locale/src/locales/en.ts', manifest)).toBe(true)
+    expect(isManagedSurfacePath('snapshots/session/a.jsonl', manifest)).toBe(true)
+    expect(isManagedSurfacePath('apps/desktop/src/main.ts', manifest)).toBe(false)
+  })
+
+  it('collapses private-prefixed files and matches their recorded prefix', () => {
+    expect(surfaceEntriesFor([
+      'apps/desktop/src/private-auth.ts',
+      'apps/desktop/src/private-auth-window.ts',
+      'apps/desktop/tests/private-auth.spec.ts',
+      'apps/desktop/src/main.ts',
+    ])).toEqual([
+      'apps/desktop/src/main.ts',
+      'apps/desktop/src/private-',
+      'apps/desktop/tests/private-',
+    ])
+    const drift = surfaceDrift(
+      ['apps/desktop/src/private-auth.ts'],
+      ['apps/desktop/src/private-'],
+    )
+    expect(drift).toEqual({ unrecorded: [], stale: [] })
+  })
 })
 
 describe('guarded patches', () => {
@@ -187,6 +234,7 @@ describe('guarded patches', () => {
     for (const patch of GUARDED_PATCHES) {
       expect(patch.specs.length, patch.package).toBeGreaterThan(0)
     }
+    expect(guardedSpecs()).toEqual([...new Set(GUARDED_PATCHES.flatMap(patch => [...patch.specs]))].sort())
   })
 })
 
@@ -195,8 +243,10 @@ describe('branch start validation', () => {
     currentBranch: 'enterprise-v0.3.rc4',
     targetBranch: 'enterprise-v0.3.rc5',
     targetBranchExists: false,
+    targetBranchRemoteExists: false,
     upstreamRef: 'dsh-v0.3.0-rc.5',
     upstreamAlreadyMerged: false,
+    surfaceRecorded: true,
     recordedUpstreamCommit: 'abc123',
     headContainsRecordedUpstream: true,
     newerEnterpriseBranches: [],
@@ -233,9 +283,18 @@ describe('branch start validation', () => {
       ...base,
       currentBranch: 'master',
       targetBranchExists: true,
+      targetBranchRemoteExists: true,
     })
     expect(errors).toContain('start from an enterprise branch, not master')
     expect(errors).toContain('branch enterprise-v0.3.rc5 already exists')
+    expect(errors).toContain('branch enterprise-v0.3.rc5 already exists on origin')
+  })
+
+  it('rejects an upstream ref that is neither a release tag nor a release branch', () => {
+    expect(branchStartErrors({ ...base, upstreamRef: 'feature/experimental' })).toContain(
+      'merge an upstream release tag or release branch, not feature/experimental',
+    )
+    expect(branchStartErrors({ ...base, upstreamRef: 'release/dsh-0.3.0' })).toEqual([])
   })
 
   it('rejects re-merging an upstream ref already merged into the target branch', () => {
@@ -245,6 +304,17 @@ describe('branch start validation', () => {
       targetBranch: 'enterprise-v0.3.rc5',
       upstreamAlreadyMerged: true,
     })).toEqual(['dsh-v0.3.0-rc.5 is already merged into enterprise-v0.3.rc5'])
+  })
+
+  it('rejects a surface record without a recorded upstream baseline', () => {
+    expect(branchStartErrors({
+      ...base,
+      surfaceRecorded: true,
+      recordedUpstreamCommit: undefined,
+    })).toContain(
+      'the fork surface record has no upstream baseline; backfill upstream.ref '
+      + 'in enterprise/tools/upstream-surface.json before merging',
+    )
   })
 })
 

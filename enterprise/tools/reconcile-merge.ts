@@ -11,7 +11,7 @@
  * 2. align the fork's private package manifests with the merged release version
  * 3. absorb upstream workspace links into `pnpm-lock.yaml`
  * 4. regenerate the generated catalogs and whole-file documentation
- * 5. re-record bilingual pairing hashes from the merged documents
+ * 5. re-record bilingual pairing hashes where both sides changed in the merge
  * 6. advance `upstream-surface.json` to the merged upstream commit
  * 7. run the post-merge review report and drift gates
  *
@@ -105,7 +105,7 @@ const STEPS: readonly (readonly [string, readonly string[]])[] = [
   ['regenerate the config catalog pair', ['run', 'gen-config-catalog']],
   ['regenerate the graph documentation', ['run', 'gen-doc-graphs']],
   ['regenerate the tool catalog', ['run', 'gen-tool-catalog']],
-  ['re-record the bilingual pairing hashes', ['exec', 'tsx', 'scripts/verify-translation-pairing.ts', '--write', '--all']],
+  ['re-record bilingual pairing hashes only where both sides changed', ['exec', 'tsx', 'enterprise/tools/sync-translation-pairing.ts', ...(mergeRef === undefined ? [] : ['--merge', mergeRef])]],
   ['advance the recorded upstream surface', ['exec', 'tsx', 'enterprise/tools/verify-upstream-surface.ts', ...surfaceArgs]],
   ['run the post-merge report and drift gates', ['exec', 'tsx', 'enterprise/tools/post-merge.ts', ...(mergeRef === undefined ? [] : ['--merge', mergeRef])]],
 ]

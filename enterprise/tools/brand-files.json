@@ -246,6 +246,9 @@
     "scripts/client-build-environment.ts",
     "scripts/dev-web.spec.ts"
   ],
+  "mixed": [
+    "apps/desktop-publisher/src/desktop-rollout.ts"
+  ],
   "review": [
     "apps/desktop/tests/expected/fatal-dialog-with-report-en.txt",
     "apps/desktop/tests/expected/fatal-dialog-with-report-zh-CN.txt",

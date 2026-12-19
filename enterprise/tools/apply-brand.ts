@@ -4,9 +4,10 @@
  * Merging an upstream tag restores the upstream names in these files, so the
  * merge workflow ends here: resolve the merge, run this script, review its
  * report. `--check` reports the same work without writing, for a gate, and
- * also verifies that files listed under `merge` still equal the upstream copy
- * with branding applied; a hand edit beyond branding would make the next
- * `merge=brand` driver refuse the merge.
+ * also verifies that files listed under `rebrand` (except the declared `mixed`
+ * files) still equal the upstream copy with branding applied; a hand edit
+ * beyond branding would make the next `merge=brand` driver refuse the merge or
+ * turn a protected file into unrecorded drift.
  *
  * `brand-files.json` is the recorded set of upstream files this distribution
  * renames; it is a manifest, not a discovery rule, because nearby upstream files
@@ -64,6 +65,7 @@ if (check) {
   const surface = JSON.parse(
     readFileSync(join(import.meta.dirname, 'upstream-surface.json'), 'utf8'),
   ) as { readonly base: string }
+  const mixed = new Set(manifest.mixed ?? [])
   try {
     execFileSync('git', ['rev-parse', '--verify', `${surface.base}^{commit}`], { cwd: root, stdio: 'ignore' })
   } catch (error) {
@@ -75,7 +77,8 @@ if (check) {
     drift.push(`${surface.base}: unresolved upstream base`)
   }
   if (drift.length === 0) {
-    for (const path of manifest.merge) {
+    for (const path of manifest.rebrand) {
+      if (mixed.has(path)) continue
       let upstream: string
       try {
         upstream = execFileSync('git', ['show', `${surface.base}:${path}`], {

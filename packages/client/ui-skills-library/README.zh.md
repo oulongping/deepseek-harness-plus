@@ -1,29 +1,29 @@
 ---
 description: "企业技能库：在 DSH 左侧栏管理可复用技能，并将已安装技能提交到企业市场。"
-kind: "package-reference"
+kind: "package-bundle"
 ---
 
 # @deepseek-ai/dsh-client-ui-skills-library
 
 [English](README.md) | 中文
 
-## Summary
+## 概述
 
 在左侧栏新增「技能库」面板：上传 `SKILL.md`、技能文件夹或 `.zip` 技能包，从链接或 JSON / Git 索引安装技能，启用或移除已安装技能，并在对话中用 `/技能名` 引用。Host 端通过 `ctx.skills` 注册已启用技能，并把已安装技能打包为最小插件包提交到私有部署的企业市场。该包只由私有化部署组合挂载，官方 profile 不包含它。
 
-## Table of Contents
+## 目录
 
-- [Use this package](#use-this-package)
-- [Understand the implementation](#understand-the-implementation)
-- [Further Exploration](#further-exploration)
-- [Model Experience](#model-experience)
-- [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
-- [Dev Note](#dev-note)
+- [使用本包](#use-this-package)
+- [理解实现](#understand-the-implementation)
+- [进一步探索](#further-exploration)
+- [模型体验](#model-experience)
+- [已知限制与延期工作](#known-limitations-and-deferred-work)
+- [开发备注](#dev-note)
 
 -----
 
 <a id="use-this-package"></a>
-## Use this package
+## 使用本包
 
 私有化部署组合插入该插件行，profile 也可以把该包加入 `dsh.profile.bundles`；无需用户配置：
 
@@ -41,7 +41,7 @@ kind: "package-reference"
 -----
 
 <a id="understand-the-implementation"></a>
-## Understand the implementation
+## 理解实现
 
 <details>
 <summary>Implementation details — click to expand</summary>
@@ -57,14 +57,14 @@ Host 端把技能和发现源保存在 `$DSH_HOME/skills-library/`（`state.json
 -----
 
 <a id="further-exploration"></a>
-## Further Exploration
+## 进一步探索
 
 - [Skill 子系统](../../../docs/subsystems/skills.zh.md) — 提供方、目录发布与面向模型的 skill 工具。
 - [企业设置](../ui-settings-enterprise/README.zh.md) — 企业市场页面与已安装插件管理。
 - [企业认证](../../account/enterprise-auth/README.zh.md) — 提交使用的 `enterpriseSessions` 服务。
 
 <a id="model-experience"></a>
-## Model Experience
+## 模型体验
 
 Indirectly, through the Session skill catalog and skill tool, which list enabled library skills and load their bodies.
 
@@ -72,7 +72,7 @@ Indirectly, through the Session skill catalog and skill tool, which list enabled
 
 启用、停用、安装或移除技能都会使技能目录失效；之后的请求追加一份新的目录，较早请求的 token 保持不变。
 
-## Known Limitations and Deferred Work
+## 已知限制与延期工作
 
 <a id="known-limitations-and-deferred-work"></a>
 
@@ -84,7 +84,7 @@ Indirectly, through the Session skill catalog and skill tool, which list enabled
 - **仅用于私有化部署** — 官方 DSH profile 不挂载本包。
 
 <a id="dev-note"></a>
-### Dev Note
+### 开发备注
 
 <details>
 <summary>Working context for maintainers — click to expand</summary>
