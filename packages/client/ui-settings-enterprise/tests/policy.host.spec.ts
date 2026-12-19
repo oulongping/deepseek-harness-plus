@@ -1,8 +1,12 @@
 /** The deployment policy reader and the plugin-index synchronization it drives. */
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import type { EnterpriseSessionView, EnterpriseSessions } from '@deepseek-ai/dsh-enterprise-auth'
 import { EnterprisePolicyError, PolicyReader, parseClientConfig } from '../src/policy.ts'
 import { EnterprisePolicySync } from '../src/enterprise-policy.ts'
+import { createPolicyCache } from '../src/policy-cache.ts'
 
 const ISSUER = 'https://auth.example.com'
 const SESSION: EnterpriseSessionView = {
@@ -100,6 +104,26 @@ class TestMarket {
 }
 
 describe('parseClientConfig', () => {
+  it('reads the effective tool policy and device revocation flag', () => {
+    const snapshot = parseClientConfig(
+      {
+        ...deployment(),
+        toolPolicy: { allowed: ['read_file'], denied: ['bash'] },
+        deviceRevoked: true,
+      },
+      { subject: 'user-1', name: 'Alice', email: undefined },
+      42,
+    )
+    expect(snapshot.toolPolicy).toEqual({ allowed: ['read_file'], denied: ['bash'] })
+    expect(snapshot.deviceRevoked).toBe(true)
+  })
+
+  it('defaults absent tool policy and revocation fields', () => {
+    const snapshot = parseClientConfig(deployment(), { subject: 'user-1', name: 'Alice', email: undefined }, 42)
+    expect(snapshot.toolPolicy).toEqual({ allowed: [], denied: [] })
+    expect(snapshot.deviceRevoked).toBe(false)
+  })
+
   it('normalizes the deployment response and keeps the signed-in identity', () => {
     const snapshot = parseClientConfig(deployment(), { subject: 'user-1', name: 'Alice', email: undefined }, 42)
     expect(snapshot).toMatchObject({
@@ -329,5 +353,33 @@ describe('EnterprisePolicySync', () => {
     pending.resolve(new Response(JSON.stringify(deployment())))
     await Promise.all([first, second])
     expect(calls).toBe(1)
+  })
+
+  it('persists a snapshot per subject for offline startup', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'dsh-policy-cache-'))
+    try {
+      const cache = createPolicyCache(join(directory, 'cache.json'))
+      const snapshot = parseClientConfig(deployment(), SESSION, 42)
+      await cache.save(snapshot)
+      expect(await cache.load('user-1')).toEqual(snapshot)
+      expect(await cache.load('user-2')).toBeUndefined()
+      await cache.clear()
+      expect(await cache.load('user-1')).toBeUndefined()
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('restores a cached snapshot before the first live read', () => {
+    const snapshot = parseClientConfig(deployment(), SESSION, 42)
+    const sync = new EnterprisePolicySync({
+      sessions: sessions(SESSION),
+      reader: new PolicyReader({ issuer: ISSUER, timeoutMs: 1000, fetch: async () => new Response('{}') }),
+      market: undefined,
+      publishPluginIndex: true,
+      logger: { warn: () => {} },
+    })
+    sync.restore(snapshot)
+    expect(sync.current()).toEqual(snapshot)
   })
 })

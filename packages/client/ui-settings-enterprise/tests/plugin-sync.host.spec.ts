@@ -40,6 +40,26 @@ describe('EnterprisePluginSync', () => {
     await sync.ensureRequired()
   })
 
+  it('refuses to install a required bundle when no public key is published', async () => {
+    const warnings: string[] = []
+    let installs = 0
+    const sync = new EnterprisePluginSync({
+      distributed: () => [REQUIRED],
+      manager: {
+        listBundles: async () => [{ name: '@acme/guard', installed: false, enabled: false, version: '' }],
+        setBundleEnabled: async () => ({ changed: true }),
+        installBundle: async () => {
+          installs += 1
+        },
+      },
+      publicKey: () => '',
+      logger: { warn: (message) => { warnings.push(message) } },
+    })
+    await sync.ensureRequired()
+    expect(installs).toBe(0)
+    expect(warnings.some(message => message.includes('no distribution public key'))).toBe(true)
+  })
+
   it('reports an installed bundle without a readable version as an empty version', async () => {
     const sync = new EnterprisePluginSync({
       distributed: () => [REQUIRED],

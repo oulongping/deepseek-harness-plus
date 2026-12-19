@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { listInstances, type InstanceInfo } from '../api'
+import { fetchProvisionBundle, listInstances, type InstanceInfo } from '../api'
 
 const items = ref<InstanceInfo[]>([])
 const loading = ref(false)
@@ -44,6 +44,27 @@ async function copyHost(url: string): Promise<void> {
     await navigator.clipboard.writeText(url)
   } catch {
     // Clipboard access can be unavailable in non-secure contexts.
+  }
+}
+
+const provisioning = ref(false)
+
+async function downloadBundle(instance: InstanceInfo): Promise<void> {
+  provisioning.value = true
+  error.value = ''
+  try {
+    const bundle = await fetchProvisionBundle(instance.userId)
+    const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = `dsh-provision-${instance.username}.json`
+    anchor.click()
+    URL.revokeObjectURL(url)
+  } catch (failure) {
+    error.value = failure instanceof Error ? failure.message : String(failure)
+  } finally {
+    provisioning.value = false
   }
 }
 
@@ -262,6 +283,15 @@ onMounted(load)
         </div>
         <footer class="drawer-foot">
           <button type="button" class="btn" @click="selectedInstance = null">关闭</button>
+          <span class="grow"></span>
+          <button
+            type="button"
+            class="btn btn-primary"
+            :disabled="provisioning"
+            @click="downloadBundle(selectedInstance)"
+          >
+            {{ provisioning ? '生成中…' : '下载部署包' }}
+          </button>
         </footer>
       </aside>
     </template>

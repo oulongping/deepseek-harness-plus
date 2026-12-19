@@ -38,7 +38,7 @@ public class EnterpriseLlmGatewayController {
 
   private static final Logger LOG = LoggerFactory.getLogger(EnterpriseLlmGatewayController.class);
   private static final String PREFIX = "/api/enterprise/llm";
-  private static final int MAX_REQUEST_BYTES = 8 * 1024 * 1024;
+  private static final int MAX_REQUEST_BYTES = 64 * 1024 * 1024;
   private static final int MAX_CAPTURE_BYTES = 16 * 1024 * 1024;
   private static final int MAX_SSE_LINE_BYTES = 256 * 1024;
   private static final List<String> COMMON_HEADERS =

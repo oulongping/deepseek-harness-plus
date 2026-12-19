@@ -3,8 +3,13 @@ package com.dsh.auth.enterprise;
 import com.dsh.auth.audit.AuditAction;
 import com.dsh.auth.audit.AuditOutcome;
 import com.dsh.auth.audit.AuditService;
+import com.dsh.auth.enterprise.EnterpriseDtos.AdminTokenRequest;
 import com.dsh.auth.enterprise.EnterpriseDtos.ClientsResponse;
+import com.dsh.auth.enterprise.EnterpriseDtos.CreatedToken;
 import com.dsh.auth.enterprise.EnterpriseDtos.DesktopUpdatePackageRow;
+import com.dsh.auth.enterprise.EnterpriseDtos.DiagnosticRow;
+import com.dsh.auth.enterprise.EnterpriseDtos.ProvisionBundle;
+import com.dsh.auth.enterprise.EnterpriseDtos.TokenRow;
 import com.dsh.auth.enterprise.EnterpriseDtos.IdentitySettings;
 import com.dsh.auth.enterprise.EnterpriseDtos.OrgNameRequest;
 import com.dsh.auth.enterprise.EnterpriseDtos.OrgResponse;
@@ -33,6 +38,12 @@ import com.dsh.auth.enterprise.EnterpriseDtos.UpdateReleaseRow;
 import com.dsh.auth.enterprise.EnterpriseDtos.UpdateRolloutResponse;
 import com.dsh.auth.enterprise.EnterpriseDtos.UsageResponse;
 import com.dsh.auth.enterprise.EnterpriseDtos.WebhookTestResult;
+import com.dsh.auth.federation.FederationDtos.FederationView;
+import com.dsh.auth.federation.FederationDtos.TestRequest;
+import com.dsh.auth.federation.FederationDtos.TestResult;
+import com.dsh.auth.federation.FederationDtos.UpdateRequest;
+import com.dsh.auth.federation.FederationSettingsService;
+import com.dsh.auth.federation.SamlFederationService;
 import com.dsh.auth.security.Actor;
 import jakarta.validation.Valid;
 import java.io.IOException;
@@ -67,6 +78,9 @@ public class EnterpriseAdminController {
   private final ScimService scim;
   private final EnterpriseRoleService roles;
   private final AuditService audit;
+  private final PersonalAccessTokenService tokens;
+  private final FederationSettingsService federation;
+  private final SamlFederationService samlFederation;
 
   /**
    * Creates the controller.
@@ -75,16 +89,25 @@ public class EnterpriseAdminController {
    * @param scim SCIM integration service
    * @param roles role and permission service
    * @param audit audit writer used to record exports
+   * @param tokens personal access token service
+   * @param federation federation settings service
+   * @param samlFederation SAML federation service
    */
   public EnterpriseAdminController(
       EnterpriseService enterprise,
       ScimService scim,
       EnterpriseRoleService roles,
-      AuditService audit) {
+      AuditService audit,
+      PersonalAccessTokenService tokens,
+      FederationSettingsService federation,
+      SamlFederationService samlFederation) {
     this.enterprise = enterprise;
     this.scim = scim;
     this.roles = roles;
     this.audit = audit;
+    this.tokens = tokens;
+    this.federation = federation;
+    this.samlFederation = samlFederation;
   }
 
   /**
@@ -108,6 +131,51 @@ public class EnterpriseAdminController {
   public EnterpriseConfig saveConfig(
       JwtAuthenticationToken authentication, @RequestBody EnterpriseConfig config) {
     return enterprise.saveConfig(Actor.from(authentication).name(), config);
+  }
+
+  /**
+   * Returns identity federation settings with secrets masked.
+   *
+   * @return OIDC, LDAP, and SAML settings
+   */
+  @GetMapping("/federation")
+  public FederationView federation() {
+    return federation.view();
+  }
+
+  /**
+   * Tests connectivity for one configured identity provider.
+   *
+   * @param request provider to test: oidc, ldap, or saml
+   * @return test outcome
+   */
+  @PostMapping("/federation/test")
+  public TestResult testFederation(@RequestBody TestRequest request) {
+    String provider =
+        request == null || request.provider() == null
+            ? ""
+            : request.provider().trim().toLowerCase(java.util.Locale.ROOT);
+    return switch (provider) {
+      case "oidc" -> federation.testOidc();
+      case "ldap" -> federation.testLdap();
+      case "saml" -> samlFederation.testConfiguration();
+      default ->
+          throw new com.dsh.auth.web.ApiException(
+              HttpStatus.BAD_REQUEST, "FEDERATION_PROVIDER_UNKNOWN", "不支持的联邦类型");
+    };
+  }
+
+  /**
+   * Saves identity federation settings.
+   *
+   * @param authentication validated bearer token
+   * @param request updated federation settings
+   * @return saved settings with secrets masked
+   */
+  @PutMapping("/federation")
+  public FederationView saveFederation(
+      JwtAuthenticationToken authentication, @RequestBody UpdateRequest request) {
+    return federation.save(request, Actor.from(authentication).name());
   }
 
   /**
@@ -437,6 +505,137 @@ public class EnterpriseAdminController {
       @PathVariable UUID userId,
       @PathVariable String deviceId) {
     enterprise.deleteClientDevice(Actor.from(authentication).name(), userId, deviceId);
+  }
+
+  /**
+   * Renders the deployment bundle for one account's dedicated Host.
+   *
+   * @param userId account UUID
+   * @return rendered cordis patch, ingress snippet, and operator steps
+   */
+  @GetMapping("/instances/{userId}/provision")
+  public ProvisionBundle provisionBundle(@PathVariable UUID userId) {
+    return enterprise.provisionBundle(userId);
+  }
+
+  /**
+   * Revokes one client installation so its policy reads report the device as revoked.
+   *
+   * @param authentication validated bearer token
+   * @param userId account UUID
+   * @param deviceId installation identifier
+   */
+  @PostMapping("/clients/{userId}/devices/{deviceId}/revoke")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void revokeClientDevice(
+      JwtAuthenticationToken authentication,
+      @PathVariable UUID userId,
+      @PathVariable String deviceId) {
+    enterprise.setDeviceRevoked(Actor.from(authentication).name(), userId, deviceId, true);
+  }
+
+  /**
+   * Admits a previously revoked client installation again.
+   *
+   * @param authentication validated bearer token
+   * @param userId account UUID
+   * @param deviceId installation identifier
+   */
+  @DeleteMapping("/clients/{userId}/devices/{deviceId}/revoke")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void restoreClientDevice(
+      JwtAuthenticationToken authentication,
+      @PathVariable UUID userId,
+      @PathVariable String deviceId) {
+    enterprise.setDeviceRevoked(Actor.from(authentication).name(), userId, deviceId, false);
+  }
+
+  /**
+   * Lists uploaded client diagnostics newest first.
+   *
+   * @param query account or device text filter, empty for all
+   * @param page zero-based page index
+   * @param size page size
+   * @return one page of diagnostics reports
+   */
+  @GetMapping("/diagnostics")
+  public com.dsh.auth.web.PageResponse<DiagnosticRow> diagnostics(
+      @RequestParam(defaultValue = "") String query,
+      @RequestParam(defaultValue = "0") int page,
+      @RequestParam(defaultValue = "50") int size) {
+    return enterprise.diagnostics(query, page, size);
+  }
+
+  /**
+   * Deletes one stored client diagnostics report.
+   *
+   * @param authentication validated bearer token
+   * @param id report UUID
+   */
+  @DeleteMapping("/diagnostics/{id}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void deleteDiagnostic(
+      JwtAuthenticationToken authentication, @PathVariable UUID id) {
+    enterprise.deleteDiagnostic(id);
+    audit.record(
+        Actor.from(authentication).name(),
+        AuditAction.CLIENT_DIAGNOSTIC_DELETED,
+        "CLIENT_DIAGNOSTIC",
+        id.toString(),
+        AuditOutcome.SUCCESS,
+        null);
+  }
+
+  /**
+   * Lists personal access tokens, optionally filtered to one account.
+   *
+   * @param userId optional account UUID filter
+   * @return token metadata without secret values
+   */
+  @GetMapping("/tokens")
+  public List<TokenRow> listTokens(@RequestParam(required = false) UUID userId) {
+    return tokens.listAll(userId);
+  }
+
+  /**
+   * Issues one personal access token for a selected account. The secret is returned once.
+   *
+   * @param authentication validated bearer token
+   * @param request account, label, and optional expiry
+   * @return token metadata and plaintext value
+   */
+  @PostMapping("/tokens")
+  @ResponseStatus(HttpStatus.CREATED)
+  public CreatedToken createToken(
+      JwtAuthenticationToken authentication, @RequestBody AdminTokenRequest request) {
+    CreatedToken created = tokens.create(request.userId(), request.name(), request.expiresAt());
+    audit.record(
+        Actor.from(authentication).name(),
+        AuditAction.TOKEN_CREATED,
+        "PERSONAL_ACCESS_TOKEN",
+        created.token().id().toString(),
+        AuditOutcome.SUCCESS,
+        "user=" + created.token().username() + ", name=" + created.token().name());
+    return created;
+  }
+
+  /**
+   * Revokes one personal access token.
+   *
+   * @param authentication validated bearer token
+   * @param id token row UUID
+   */
+  @DeleteMapping("/tokens/{id}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void revokeToken(JwtAuthenticationToken authentication, @PathVariable UUID id) {
+    TokenRow revoked = tokens.revoke(id, null);
+    audit.record(
+        Actor.from(authentication).name(),
+        AuditAction.TOKEN_REVOKED,
+        "PERSONAL_ACCESS_TOKEN",
+        id.toString(),
+        AuditOutcome.SUCCESS,
+        "user=" + revoked.username() + ", name=" + revoked.name());
   }
 
   /**

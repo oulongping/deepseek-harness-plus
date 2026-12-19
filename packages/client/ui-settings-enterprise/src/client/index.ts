@@ -336,12 +336,25 @@ export function apply(ctx: Context): void {
       : '/'
     window.location.assign(new URL(location, document.baseURI).href)
   }
+  const uploadDiagnostics = async (): Promise<void> => {
+    const response = await fetch(new URL('api/enterprise/diagnostics', document.baseURI), {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { accept: 'application/json' },
+    })
+    if (!response.ok) {
+      await response.body?.cancel()
+      throw new Error(`ui-settings-enterprise: diagnostics upload failed with HTTP ${String(response.status)}`)
+    }
+    await response.body?.cancel()
+  }
   const operations = (view: EnterpriseSettingsView): EnterpriseSectionInjected => ({
     hooks: { policy: controller.state },
     view,
     reload: refresh => loadPolicy(refresh, true),
     signIn,
     signOut,
+    uploadDiagnostics,
   })
   const openUpdate = desktopUpdates === undefined ? undefined : (): void => { void desktopUpdates.open() }
   ctx.slots.inject('settings.launcher', () => ctx.slots.register({

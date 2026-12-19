@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
-import { fetchEnterpriseConfig, fetchPlugins, searchAdmin, type SearchHit, type SearchResponse } from '../api'
+import { changeOwnPassword, fetchEnterpriseConfig, fetchPlugins, searchAdmin, type SearchHit, type SearchResponse } from '../api'
 import { currentClaims, logout } from '../oidc'
+import { locale, t, toggleLocale } from '../i18n'
 
 const route = useRoute()
 const router = useRouter()
@@ -11,21 +12,50 @@ const displayName = computed(
   () =>
     (typeof claims?.name === 'string' ? claims.name : undefined) ??
     (typeof claims?.preferred_username === 'string' ? claims.preferred_username : undefined) ??
-    '管理员',
+    t('管理员'),
 )
 const username = computed(() =>
   typeof claims?.preferred_username === 'string' ? claims.preferred_username : '',
 )
-const avatarInitial = computed(() => (displayName.value || '管').slice(0, 1).toUpperCase())
+const avatarInitial = computed(() => (displayName.value || 'A').slice(0, 1).toUpperCase())
 const roleLabel = computed(() => {
   const roles = Array.isArray(claims?.roles) ? claims.roles : []
-  if (roles.length === 0) return username.value ? `@${username.value}` : '管理员'
+  if (roles.length === 0) return username.value ? `@${username.value}` : t('管理员')
   const labels: Record<string, string> = { ADMIN: '系统管理员', USER: '成员', AUDITOR: '审计员' }
-  if (roles.includes('ADMIN')) return '系统管理员'
-  if (roles.includes('AUDITOR')) return '审计员'
+  if (roles.includes('ADMIN')) return t('系统管理员')
+  if (roles.includes('AUDITOR')) return t('审计员')
   return roles.map((role) => labels[role] ?? role).join(' · ')
 })
 const pendingPlugins = ref(0)
+const passwordOpen = ref(false)
+const passwordBusy = ref(false)
+const passwordError = ref('')
+const passwordForm = ref({ current: '', next: '', confirm: '' })
+
+function openPassword(): void {
+  passwordForm.value = { current: '', next: '', confirm: '' }
+  passwordError.value = ''
+  passwordOpen.value = true
+}
+
+async function submitPassword(): Promise<void> {
+  const form = passwordForm.value
+  if (form.next !== form.confirm) {
+    passwordError.value = t('两次输入的新密码不一致')
+    return
+  }
+  passwordBusy.value = true
+  passwordError.value = ''
+  try {
+    await changeOwnPassword(form.current, form.next)
+    passwordOpen.value = false
+    await logout()
+  } catch (failure) {
+    passwordError.value = failure instanceof Error ? failure.message : String(failure)
+  } finally {
+    passwordBusy.value = false
+  }
+}
 
 const groups = [
   {
@@ -42,6 +72,8 @@ const groups = [
       { to: '/users', label: '用户管理', icon: 'i-user' },
       { to: '/authorization', label: '授权管理', icon: 'i-award' },
       { to: '/roles', label: '角色与权限', icon: 'i-shield' },
+      { to: '/federation', label: '联邦登录', icon: 'i-shield' },
+      { to: '/tokens', label: '访问令牌', icon: 'i-key' },
       { to: '/audit', label: '审计日志', icon: 'i-file' },
     ],
   },
@@ -49,6 +81,7 @@ const groups = [
     label: '客户端与分发',
     items: [
       { to: '/clients', label: '客户端管理', icon: 'i-monitor' },
+      { to: '/diagnostics', label: '客户端诊断', icon: 'i-activity' },
       { to: '/instances', label: '实例绑定', icon: 'i-server' },
       { to: '/updates', label: '更新推送', icon: 'i-download' },
       { to: '/plugins', label: '插件市场', icon: 'i-box' },
@@ -74,8 +107,11 @@ const labels: Record<string, string> = {
   '/users': '用户管理',
   '/authorization': '授权管理',
   '/roles': '角色与权限',
+  '/federation': '联邦登录',
+  '/tokens': '访问令牌',
   '/audit': '审计日志',
   '/clients': '客户端管理',
+  '/diagnostics': '客户端诊断',
   '/instances': '实例绑定',
   '/updates': '更新推送',
   '/plugins': '插件市场',
@@ -85,8 +121,8 @@ const labels: Record<string, string> = {
   '/settings': '系统设置',
 }
 
-const currentLabel = computed(() => labels[route.path] ?? '概览')
-const orgName = ref('企业空间')
+const currentLabel = computed(() => t(labels[route.path] ?? '概览'))
+const orgName = ref(t('企业空间'))
 const sideOpen = ref(false)
 
 const searchQuery = ref('')
@@ -162,7 +198,7 @@ onMounted(async () => {
   document.addEventListener('mousedown', onDocumentPointerDown)
   document.addEventListener('keydown', onGlobalKeydown)
   try {
-    orgName.value = (await fetchEnterpriseConfig()).system.orgName || '企业空间'
+    orgName.value = (await fetchEnterpriseConfig()).system.orgName || t('企业空间')
   } catch {
     // The shell keeps a neutral label when the organization name is unavailable.
   }
@@ -328,29 +364,29 @@ onBeforeUnmount(() => {
       </symbol>
     </svg>
 
-    <aside class="side" aria-label="主导航">
+    <aside class="side" :aria-label="t('主导航')">
       <div class="side-brand">
         <div class="side-brand-mark">DS</div>
         <div class="side-brand-text">
           <div class="side-brand-name">DeepSeek Harness</div>
-          <div class="side-brand-sub">管理控制台</div>
+          <div class="side-brand-sub">{{ t('管理控制台') }}</div>
         </div>
       </div>
 
-      <button type="button" class="side-org" title="当前组织">
+      <button type="button" class="side-org" :title="t('当前组织')">
         <span class="side-org-mark">{{ orgName.slice(0, 1) }}</span>
         <span class="side-org-text">
           <span class="side-org-name">{{ orgName }}</span>
-          <span class="side-org-sub">私有化部署</span>
+          <span class="side-org-sub">{{ t('私有化部署') }}</span>
         </span>
       </button>
 
       <nav class="side-nav">
         <div v-for="group in groups" :key="group.label" class="nav-group">
-          <div class="nav-group-label">{{ group.label }}</div>
+          <div class="nav-group-label">{{ t(group.label) }}</div>
           <RouterLink v-for="item in group.items" :key="item.to" :to="item.to" class="nav-link">
             <svg class="nav-icon"><use :href="`#${item.icon}`" /></svg>
-            {{ item.label }}
+            {{ t(item.label) }}
             <span v-if="item.to === '/plugins' && pendingPlugins > 0" class="nav-tag warn">
               {{ pendingPlugins }}
             </span>
@@ -364,7 +400,10 @@ onBeforeUnmount(() => {
           <span class="side-user-name">{{ displayName }}</span>
           <span class="side-user-role">{{ roleLabel }}</span>
         </span>
-        <button type="button" class="side-logout" aria-label="退出登录" title="退出登录" @click="signOut">
+        <button type="button" class="side-logout" :aria-label="t('修改密码')" :title="t('修改密码')" @click="openPassword">
+          <svg><use href="#i-key" /></svg>
+        </button>
+        <button type="button" class="side-logout" :aria-label="t('退出登录')" :title="t('退出登录')" @click="signOut">
           <svg><use href="#i-logout" /></svg>
         </button>
       </div>
@@ -377,7 +416,7 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="side-toggle"
-          aria-label="打开导航"
+          :aria-label="t('打开导航')"
           @click="sideOpen = !sideOpen"
         >
           <svg><use href="#i-menu" /></svg>
@@ -393,18 +432,18 @@ onBeforeUnmount(() => {
           <input
             ref="searchInput"
             v-model="searchQuery"
-            placeholder="搜索成员、客户端、插件…"
-            aria-label="全局搜索"
+            :placeholder="t('搜索成员、客户端、插件…')"
+            :aria-label="t('全局搜索')"
             @input="runSearch"
             @focus="searchQuery.trim() !== '' && (searchOpen = true)"
             @keydown.esc="searchOpen = false"
           />
           <span class="kbd" aria-hidden="true">⌘K</span>
           <div v-if="searchOpen" class="search-pop">
-            <div v-if="searching" class="search-empty">搜索中…</div>
+            <div v-if="searching" class="search-empty">{{ t('搜索中…') }}</div>
             <template v-else-if="hitGroups.length > 0">
               <div v-for="group in hitGroups" :key="group.label" class="search-group">
-                <div class="search-group-label">{{ group.label }}</div>
+                <div class="search-group-label">{{ t(group.label) }}</div>
                 <button
                   v-for="hit in group.items"
                   :key="`${group.label}:${hit.id}`"
@@ -417,11 +456,12 @@ onBeforeUnmount(() => {
                 </button>
               </div>
             </template>
-            <div v-else class="search-empty">没有匹配结果</div>
+            <div v-else class="search-empty">{{ t('没有匹配结果') }}</div>
           </div>
         </div>
 
-        <span class="env-chip"><span class="status-dot"></span>认证服务正常</span>
+        <button type="button" class="btn btn-ghost" :title="t('切换语言')" :aria-label="t('切换语言')" @click="toggleLocale">{{ locale === 'en' ? '中文' : 'EN' }}</button>
+        <span class="env-chip"><span class="status-dot"></span>{{ t('认证服务正常') }}</span>
         <span class="avatar topbar-avatar" :title="displayName">{{ avatarInitial }}</span>
       </header>
 
@@ -429,6 +469,43 @@ onBeforeUnmount(() => {
         <div class="content-inner">
           <RouterView />
         </div>
+
+        <template v-if="passwordOpen">
+          <div class="drawer-backdrop" @click="passwordOpen = false"></div>
+          <aside class="drawer" role="dialog" aria-modal="true"  :aria-label="t('修改密码')">
+            <form class="drawer-form" @submit.prevent="submitPassword">
+              <header class="drawer-head">
+                <div>
+                  <div class="drawer-title">{{ t('修改密码') }}</div>
+                  <div class="drawer-sub">{{ t('修改后所有会话将失效，需要使用新密码重新登录。') }}</div>
+                </div>
+                <button type="button" class="modal-close" :aria-label="t('关闭')" @click="passwordOpen = false">×</button>
+              </header>
+              <div class="drawer-body">
+                <div v-if="passwordError" class="alert alert-error" role="alert">{{ passwordError }}</div>
+                <div class="field">
+                  <label class="field-label" for="pwd-current">{{ t('当前密码') }}</label>
+                  <input id="pwd-current" v-model="passwordForm.current" class="input" type="password" autocomplete="current-password" required>
+                </div>
+                <div class="field">
+                  <label class="field-label" for="pwd-next">{{ t('新密码') }}</label>
+                  <input id="pwd-next" v-model="passwordForm.next" class="input" type="password" autocomplete="new-password" required>
+                </div>
+                <div class="field">
+                  <label class="field-label" for="pwd-confirm">{{ t('确认新密码') }}</label>
+                  <input id="pwd-confirm" v-model="passwordForm.confirm" class="input" type="password" autocomplete="new-password" required>
+                </div>
+              </div>
+              <footer class="drawer-foot">
+                <span class="grow"></span>
+                <button type="button" class="btn" @click="passwordOpen = false">{{ t('取消') }}</button>
+                <button type="submit" class="btn btn-primary" :disabled="passwordBusy">
+                  {{ passwordBusy ? t('提交中…') : t('修改密码') }}
+                </button>
+              </footer>
+            </form>
+          </aside>
+        </template>
       </main>
     </div>
   </div>

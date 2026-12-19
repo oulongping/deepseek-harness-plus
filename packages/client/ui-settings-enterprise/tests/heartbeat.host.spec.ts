@@ -4,6 +4,7 @@ import type { CredentialRecord } from '@deepseek-ai/dsh-credentials'
 import type { EnterpriseSessionView, EnterpriseSessions } from '@deepseek-ai/dsh-enterprise-auth'
 import {
   DeviceIdentity, type DeviceEnvironment, type DeviceRecordStore, HeartbeatReporter, hostDeviceEnvironment,
+  installedPluginReports,
 } from '../src/heartbeat.ts'
 
 const ISSUER = 'https://auth.example.com'
@@ -47,6 +48,7 @@ describe('HeartbeatReporter', () => {
     const reporter = new HeartbeatReporter({
       sessions: sessions(SESSION), issuer: ISSUER, timeoutMs: 1000, fetch: stub.fetch, logger: { warn: () => {} },
       identity: { id: async () => 'device-1' }, environment: ENVIRONMENT, policyVersion: () => 'policy-a',
+      installedPlugins: async () => [{ name: '@local/startup-animation', version: '1.0.2' }],
     })
     await reporter.flush()
     expect(stub.reports).toEqual([{
@@ -55,6 +57,7 @@ describe('HeartbeatReporter', () => {
       body: {
         deviceId: 'device-1', deviceName: 'studio', platform: 'macOS', arch: 'arm64',
         appVersion: '0.2.3', policyVersion: 'policy-a',
+        installedPlugins: [{ name: '@local/startup-animation', version: '1.0.2' }],
       },
     }])
   })
@@ -64,7 +67,7 @@ describe('HeartbeatReporter', () => {
     const reporter = new HeartbeatReporter({
       sessions: sessions(undefined), issuer: ISSUER, timeoutMs: 1000, fetch: signedOut.fetch,
       logger: { warn: () => {} }, identity: { id: async () => 'device-1' },
-      environment: ENVIRONMENT, policyVersion: () => 'policy-a',
+      environment: ENVIRONMENT, policyVersion: () => 'policy-a', installedPlugins: async () => [],
     })
     await reporter.flush()
     expect(signedOut.reports).toHaveLength(0)
@@ -73,10 +76,34 @@ describe('HeartbeatReporter', () => {
     const unread = new HeartbeatReporter({
       sessions: sessions(SESSION), issuer: ISSUER, timeoutMs: 1000, fetch: stub.fetch,
       logger: { warn: () => {} }, identity: { id: async () => 'device-1' },
-      environment: ENVIRONMENT, policyVersion: () => undefined,
+      environment: ENVIRONMENT, policyVersion: () => undefined, installedPlugins: async () => [],
     })
     await unread.flush()
     expect(stub.reports[0]?.body).not.toHaveProperty('policyVersion')
+  })
+
+  it('omits the installed plugin list when the Host cannot read it', async () => {
+    const unavailable = stubFetch()
+    const reporter = new HeartbeatReporter({
+      sessions: sessions(SESSION), issuer: ISSUER, timeoutMs: 1000, fetch: unavailable.fetch,
+      logger: { warn: () => {} }, identity: { id: async () => 'device-1' },
+      environment: ENVIRONMENT, policyVersion: () => 'policy-a', installedPlugins: async () => undefined,
+    })
+    await reporter.flush()
+    expect(unavailable.reports[0]?.body).not.toHaveProperty('installedPlugins')
+
+    const stub = stubFetch()
+    const warnings: string[] = []
+    const failing = new HeartbeatReporter({
+      sessions: sessions(SESSION), issuer: ISSUER, timeoutMs: 1000, fetch: stub.fetch,
+      logger: { warn: (message) => { warnings.push(message) } }, identity: { id: async () => 'device-1' },
+      environment: ENVIRONMENT, policyVersion: () => 'policy-a',
+      installedPlugins: async () => { throw new Error('manager down') },
+    })
+    await failing.flush()
+    expect(stub.reports).toHaveLength(1)
+    expect(stub.reports[0]?.body).not.toHaveProperty('installedPlugins')
+    expect(warnings).toEqual(['enterprise-policy: Reading installed plugins failed: manager down'])
   })
 
   it('reports one warning per failure class and recovers after a refusal', async () => {
@@ -85,7 +112,7 @@ describe('HeartbeatReporter', () => {
     const reporter = new HeartbeatReporter({
       sessions: sessions(SESSION), issuer: ISSUER, timeoutMs: 1000, fetch: stub.fetch,
       logger: { warn: (message) => { warnings.push(message) } }, identity: { id: async () => 'device-1' },
-      environment: ENVIRONMENT, policyVersion: () => 'policy-a',
+      environment: ENVIRONMENT, policyVersion: () => 'policy-a', installedPlugins: async () => [],
     })
     await reporter.flush()
     await reporter.flush()
@@ -102,6 +129,20 @@ describe('HeartbeatReporter', () => {
     expect(environment.deviceName.length).toBeGreaterThan(0)
     expect(environment.platform).toMatch(/^(macOS|Windows|Linux)$/u)
     expect(environment.arch.length).toBeGreaterThan(0)
+  })
+})
+
+describe('installedPluginReports', () => {
+  it('keeps installed profile bundles and drops shipped, missing, and uninstalled ones', () => {
+    expect(installedPluginReports([
+      { name: '@local/startup-animation', installed: true, availability: 'profile', version: '1.0.2' },
+      { name: 'dsh-shipped', installed: true, availability: 'installation', version: '0.9.0' },
+      { name: '@acme/catalog', installed: false, availability: 'missing' },
+      { name: '@acme/local', installed: true, availability: 'profile' },
+    ])).toEqual([
+      { name: '@local/startup-animation', version: '1.0.2' },
+      { name: '@acme/local', version: '' },
+    ])
   })
 })
 

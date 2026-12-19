@@ -43,7 +43,7 @@ ID Token 与 Access Token 都会写入：
 
 `roles` 通过控制台中的角色定义管理 API 鉴权：`ADMIN` 拥有全部权限，自定义角色拥有其配置的权限 ID 与数据范围。管理过滤器在每次请求时从数据库读取角色，因此权限变更无需重新签发令牌；请求 `admin` scope 本身不代表有管理权限。
 
-可选的外部 OIDC 联邦登录（授权码 + PKCE + JWKS 校验 ID Token）与 LDAP/AD 登录通过 `AUTH_OIDC_FEDERATION_*` 和 `AUTH_LDAP_*` 开启；目录用户按归一化用户名或邮箱映射到本地账号，并在允许时首次登录自动开通。
+可选的外部 OIDC 联邦登录（授权码 + PKCE + JWKS 校验 ID Token）、LDAP/AD 与 SAML 2.0 登录可通过 `AUTH_OIDC_FEDERATION_*`、`AUTH_LDAP_*`、`AUTH_SAML_*` 配置，也可在管理控制台的“联邦登录”页面修改；保存后的覆盖配置在下次登录时生效并优先于环境变量默认值。目录与 SAML 用户按归一化用户名或邮箱映射到本地账号，并在允许时首次登录自动开通。管理控制台提供中英文语言切换、各身份源的连接测试，以及 `/login/saml/metadata` 的 SP 元数据链接。企业系统设置还可配置密码长度与复杂度规则，以及可选的 Webhook 签名密钥；配置后外发 Webhook 请求会附带 `X-DSH-Signature: sha256=<hex>` 与 `X-DSH-Event` 头。
 
 ## 快速开始（Docker Compose）
 
@@ -151,6 +151,12 @@ npm run dev
 | GET | `/api/admin/enterprise/clients` | 客户端与客户端策略；列表按成员和设备聚合展示安装实例 |
 | DELETE | `/api/admin/enterprise/clients/devices?days=30` | 清理超过指定天数未活跃的安装记录并记录审计，不影响账号与用量数据 |
 | DELETE | `/api/admin/enterprise/clients/{userId}/devices/{deviceId}` | 删除一条离线安装记录；在线记录返回冲突错误 |
+| POST / DELETE | `/api/admin/enterprise/clients/{userId}/devices/{deviceId}/revoke` | 撤销或恢复一台安装实例；被撤销的客户端会看到 `deviceRevoked` 并清除网关令牌 |
+| GET / DELETE | `/api/admin/users/{id}/sessions[/{sessionId}]` | 列出单个账号的持久化 OAuth2 会话，并撤销单条会话（带审计记录） |
+| GET | `/api/admin/enterprise/diagnostics?query=&page=&size=` | 按时间倒序列出客户端上传的诊断报告 |
+| DELETE | `/api/admin/enterprise/diagnostics/{id}` | 删除一条诊断报告并记录审计 |
+| GET | `/api/admin/enterprise/instances/{userId}/provision` | 渲染单个账号专属 Host 的部署包：cordis patch、入口片段与操作步骤 |
+| GET / POST / DELETE | `/api/admin/enterprise/tokens[/{id}]` | 列出、为指定账号签发或撤销个人访问令牌 |
 | GET | `/api/admin/enterprise/quotas` | 成员本月用量、生效额度来源（个人/部门/全局默认）与部门风险人数；部门额度是成员个人上限，不是部门共享总池 |
 | GET | `/api/admin/enterprise/quotas/ledger?month=` | 额度面板背后的按成员用量明细 |
 | GET | `/api/admin/enterprise/quotas/ledger/export?month=` | 导出指定月份的额度流水 CSV，并记录导出审计 |
@@ -168,7 +174,7 @@ npm run dev
 | GET / PUT | `/api/admin/enterprise/config` | 供应商、模型目录与范围、更新、系统、客户端策略与策略组、额度 |
 | GET | `/api/admin/enterprise/providers/credentials` | 供应商密钥状态，只返回掩码，不返回值 |
 | PUT / DELETE | `/api/admin/enterprise/providers/{id}/credential` | 保存或清除单个供应商的上游密钥 |
-| GET | `/api/admin/enterprise/providers/health` | 供应商连通性、HTTP 状态与延迟 |
+| GET | `/api/admin/enterprise/providers/health` | 供应商连通性、HTTP 状态与延迟（使用已保存凭据探测） |
 | POST | `/api/admin/enterprise/webhook/test` | 向配置的 Webhook 发送测试事件 |
 | GET | `/api/admin/enterprise/license` | 许可证主体、到期、席位与状态 |
 
@@ -182,18 +188,28 @@ npm run dev
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/api/enterprise/config` | 当前账号的模型白名单、额度、发布元数据与渠道历史、组织归属与角色、设备心跳时间、诊断上传、私有市场索引地址与策略版本 |
-| POST | `/api/enterprise/heartbeat` | 注册客户端安装并确认已应用的策略版本 |
+| GET | `/api/enterprise/config` | 当前账号的模型白名单、额度、发布元数据与渠道历史、组织归属与角色、设备心跳时间、诊断上传、私有市场索引地址、策略版本、生效工具策略与设备撤销状态 |
+| POST | `/api/enterprise/diagnostics` | 上传一条脱敏诊断报告（设备信息、策略快照、合规状态、插件状态） |
+| GET / POST / DELETE | `/api/enterprise/tokens[/{id}]` | 列出、签发或撤销当前账号的个人访问令牌；密钥只显示一次 |
+| POST | `/api/account/password` | 校验当前密码后修改当前账号密码；修改后撤销该账号所有持久化会话 |
+| POST | `/api/admin/users/{id}/invite` | 为账号签发 24 小时邀请链接，并在配置 SMTP 时发送邮件；返回 `{delivered, inviteUrl, message}` |
+| GET / POST | `/login/forgot-password` | 渲染并处理自助找回密码请求；无论账号是否存在都返回确认状态 |
+| GET / POST | `/login/reset-password` | 渲染并完成邀请或重置令牌，设置新密码 |
+| POST | `/api/enterprise/heartbeat` | 注册客户端安装、确认已应用的策略版本并替换其上报的已安装插件 |
 | POST | `/api/enterprise/usage` | 上报模型用量；`usageDate` 缺省为今天 |
 | POST | `/api/enterprise/local-usage` | 上报本机按设备、按模型的本地用量，用于对账 |
 | GET | `/api/enterprise/usage/summary?days=7` | 当前登录账号跨设备的服务端权威用量明细 |
 | GET | `/api/enterprise/plugin-market/index.json` | 私有市场索引；无需令牌，供 DSH 插件市场读取 |
-| POST | `/api/enterprise/plugin-submissions` | 上传一个客户端构建或导入的插件包，进入审核 |
+| POST | `/api/enterprise/plugin-submissions` | 上传一个客户端构建或导入的插件包及其显示名称、说明和详情 Markdown，进入审核 |
 | GET | `/api/enterprise/plugin-artifacts/{id}/package.tgz` | 已批准插件的托管包；无需令牌，供客户端安装，附带 `X-DSH-Sha256` 与 `X-DSH-Signature` 响应头 |
 | GET | `/api/enterprise/distribution/public-key` | 客户端固定用于校验更新 feed 与插件包的 Ed25519 公钥 |
 | POST | `/api/enterprise/llm/**` | 服务端模型网关；使用企业访问令牌认证 |
 
-`/api/enterprise/config`、`/api/enterprise/heartbeat`、`/api/enterprise/usage`、`/api/enterprise/local-usage` 与 `/api/enterprise/plugin-submissions` 要求 `Authorization: Bearer <access_token>`；令牌主体决定归属账号。模型网关接受同一访问令牌的 `x-api-key` 形式，按账号范围校验请求模型，并用控制台保存的供应商密钥转发请求。供应商密钥只写不读：策略响应不会返回其值，管理端凭据状态只返回掩码前后缀。网关还会执行额度策略：`BLOCK` 返回 429 `QUOTA_EXHAUSTED`，`DEGRADE` 把请求模型改写为配置的降级模型，`WARN` 放行并在 `x-dsh-quota-action` 中标注。`/api/enterprise/config` 还接受 `x-dsh-device-id`；部署方将其与通道、版本一起哈希，判定每台安装是否进入已发布灰度。发布信息包含版本、灰度比例、暂停状态、发布时间、强制截止、更新说明以及本安装的灰度资格；控制台据此把设备标记为已是最新、待更新或灰度暂停。客户端可见模型与默认模型依次取匹配部门的范围、`ALL` 范围、全部启用模型。供应商保存接口地址、凭据引用与协议（`anthropic`、`openai-chat` 或 `openai-responses`），不保存密钥。网关按协议注入 `x-api-key` 或 `Authorization: Bearer`，仅向 Anthropic 供应商透传 Anthropic 请求头、向 OpenAI 供应商透传 `openai-beta`/`openai-organization`，并在接口地址已以 `/v1` 结尾时把 OpenAI 请求映射到 `/chat/completions` 或 `/responses` 而不重复 `/v1`。同一响应还返回本月额度是否已用尽、配置的超额动作与降级模型，以及账号的部门、团队、角色与绑定的 DSH 实例、`x-dsh-device-id` 的最后心跳时间、系统诊断上传开关和当前渠道最近五条已发布记录。私有市场索引只包含已批准插件，并携带每个版本的可见范围与分发级别；客户端配置携带 `REQUIRED`、`RECOMMENDED` 或 `OPTIONAL` 的已批准插件。心跳携带 `deviceId`、可选的设备名、平台、架构、应用版本，以及客户端已应用的策略版本；最后心跳在五分钟以内的设备在控制台显示为在线，确认版本与当前策略不同时显示待同步，并显示版本与平台是否符合当前客户端策略。
+`/api/enterprise/config`、`/api/enterprise/heartbeat`、`/api/enterprise/usage`、`/api/enterprise/local-usage`、`/api/enterprise/diagnostics`、`/api/enterprise/tokens` 与 `/api/enterprise/plugin-submissions` 要求 `Authorization: Bearer <access_token>`；令牌主体决定归属账号。个人访问令牌（`dsh_pat_<prefix>_<secret>`）可在同一 Bearer 头或 `x-api-key` 中用于 `/api/enterprise/**` 与模型网关，在账号启用且令牌未撤销、未过期时按签发账号认证，服务端只保存其 SHA-256 摘要。模型网关接受同一访问令牌的 `x-api-key` 形式，按账号范围校验请求模型，并用控制台保存的供应商密钥转发请求。供应商密钥只写不读：策略响应不会返回其值，管理端凭据状态只返回掩码前后缀。网关还会执行额度策略：`BLOCK` 返回 429 `QUOTA_EXHAUSTED`，`DEGRADE` 把请求模型改写为配置的降级模型，`WARN` 放行并在 `x-dsh-quota-action` 中标注。`/api/enterprise/config` 还接受 `x-dsh-device-id`；部署方将其与通道、版本一起哈希，判定每台安装是否进入已发布灰度。发布信息包含版本、灰度比例、暂停状态、发布时间、强制截止、更新说明以及本安装的灰度资格；控制台据此把设备标记为已是最新、待更新或灰度暂停。客户端可见模型与默认模型依次取匹配部门的范围、`ALL` 范围、全部启用模型。供应商保存接口地址、凭据引用与协议（`anthropic`、`openai-chat` 或 `openai-responses`），不保存密钥。网关按协议注入 `x-api-key` 或 `Authorization: Bearer`，仅向 Anthropic 供应商透传 Anthropic 请求头、向 OpenAI 供应商透传 `openai-beta`/`openai-organization`，并在接口地址已以 `/v1` 结尾时把 OpenAI 请求映射到 `/chat/completions` 或 `/responses` 而不重复 `/v1`。同一响应还返回本月额度是否已用尽、配置的超额动作与降级模型，以及账号的部门、团队、角色与绑定的 DSH 实例、`x-dsh-device-id` 的最后心跳时间、系统诊断上传开关和当前渠道最近五条已发布记录。邀请与找回密码邮件使用 `auth.mail`（`AUTH_MAIL_HOST`、`AUTH_MAIL_PORT`、`AUTH_MAIL_USERNAME`、`AUTH_MAIL_PASSWORD`、`AUTH_MAIL_FROM`、`AUTH_MAIL_STARTTLS`、`AUTH_MAIL_SSL`）；`AUTH_MAIL_HOST` 为空时邀请接口直接返回链接供人工发送，找回密码请求只生成令牌不发送邮件。`system.webhookAuditAlerts` 会在写入事务提交后把审计记录以 `audit.<action>` 事件转发到 Webhook。
+
+`system.mfaRequired` 要求所有账号在密码登录完成前先绑定动态口令；未绑定任何二次验证方式的账号会被引导到强制绑定页，已绑定 TOTP 或 WebAuthn 的账号继续走原有验证流程。账号可通过 `/api/account/password` 自助修改密码，校验当前密码后撤销其全部持久化会话。
+
+私有市场索引只包含已批准插件，并携带每个版本的可见范围与分发级别；客户端配置携带 `REQUIRED`、`RECOMMENDED` 或 `OPTIONAL` 的已批准插件。它还会返回 `toolPolicy`（按匹配部门工具范围、再按 `ALL` 解析出的允许与禁止工具名）和 `deviceRevoked`，Host 据此限制 agent 工具，并在安装不合规或被撤销时清除网关凭据。心跳携带 `deviceId`、可选的设备名、平台、架构、应用版本、客户端已应用的策略版本，以及可选的 `installedPlugins` 包名与版本列表，后者会替换该安装上报的 profile 已安装插件；目录条目的 `installs` 按上报其包名的去重安装数统计，未携带该字段的心跳不会改变已保存的列表。最后心跳在五分钟以内的设备在控制台显示为在线，确认版本与当前策略不同时显示待同步，并显示版本与平台是否符合当前客户端策略。
 
 目录模型的用量由模型网关解析三种协议的上游 JSON/SSE 用量字段后权威计量——Anthropic 的 `input_tokens`/`output_tokens`、OpenAI Chat 的 `prompt_tokens`/`completion_tokens`、OpenAI Responses 的 `input_tokens`/`output_tokens`（含 `response.usage` 与 `response.completed` SSE 事件）；OpenAI Chat 流式请求会自动补充 `stream_options.include_usage=true`，客户端请求路径必须与供应商协议匹配（`/v1/messages`、`/v1/chat/completions` 或 `/v1/responses`）。用量以 `gateway` 来源入库；Host 上报同目录模型会被忽略以避免重复计数，非目录模型/自定义模型仍通过 `/api/enterprise/usage` 上报。客户端配置还会返回 `accountUsage`（今日、本月、按模型、按日汇总）和部署的 Ed25519 `distributionPublicKey`。更新 feed 追加 `dshSignature` 行供客户端用该公钥校验，插件包响应携带 `X-DSH-Sha256` / `X-DSH-Signature` 响应头（并在客户端策略中提供 `sha256` / `signature`），固定公钥的客户端在安装必需插件前会校验。
 
@@ -233,13 +249,15 @@ npm run dev
 - 生产环境必须替换默认管理员密码、`DSH_OIDC_CLIENT_SECRET` 与数据库密码，并在 TLS 终止后设置 `AUTH_COOKIE_SECURE=true`。启用 MinIO 时还要替换其 root 凭据，并用 TLS 与网络策略保护 endpoint。
 - RSA 签名密钥持久化在 `auth_signing_keys` 表。首次启动且表中没有密钥时，会导入 `AUTH_SIGNING_KEY_FILE` 指向的文件，便于从文件存储迁移且不使现有会话失效；之后重启复用数据库中的密钥。生产环境应使用受管密钥服务，并保护数据库备份。
 - 禁用账号或重置密码会删除该账号的授权记录，刷新令牌立即失效；已签发的 JWT access token 仍会在剩余有效期内有效。
+- 个人访问令牌只保存 SHA-256 摘要，创建时仅显示一次，可按令牌撤销；禁用账号或撤销令牌后立即无法认证。
+- 邀请与找回密码令牌只保存 SHA-256 摘要，一次性使用，邀请 24 小时、重置 30 分钟过期；完成重置会撤销该账号全部持久化会话。
 - 刷新令牌只以 HMAC-SHA-256 摘要（`hmac-sha256:<hex>`）保存在 `oauth2_authorization` 表。轮换刷新令牌时，已退役令牌的摘要写入 `oauth2_refresh_token_history`；重放已退役令牌会撤销整个授权及其新刷新令牌。历史明文记录在首次使用时懒迁移。设置 `AUTH_REFRESH_TOKEN_HASH_KEY`（Base64 32 字节）让所有实例共享同一密钥；留空时由 issuer 与 `DSH_OIDC_CLIENT_SECRET` 派生。更换密钥会使现有刷新令牌失效。
 - 管理控制台把令牌放在 `sessionStorage`（仅当前标签页）。更高安全等级可改为同源 BFF 持有令牌。
 - 管理控制台与 DSH Web 共用同一个 issuer 浏览器会话。同一浏览器里切换身份时，先在管理端点“退出”（或使用独立浏览器 profile / 无痕窗口），否则另一个应用会沿用当前 issuer 账号，并被目标实例绑定拒绝。
 - 登出使用 issuer 的 RP-Initiated Logout；未配置 `end_session_endpoint` 时只清理本地令牌。
 - 审计记录包括登录成功/失败、登出、账号增删改、禁用/启用、重置密码、撤销会话、企业配置变更、插件提交与插件包上传、额度调整和 CSV 导出，不记录密码或令牌。
 - 每日保留任务会删除超过 `auditRetentionDays` 的审计记录和超过 `usageRetentionDays` 的用量明细；两项均在“系统设置”中配置。
-- 企业配置保存在 `enterprise_settings`，插件目录、上传插件包的元数据、用量、客户端设备、自定义角色与本地对账记录分别保存在 `plugin_catalog`、`plugin_artifacts`、`usage_daily`、`client_devices`、`enterprise_roles`、`custom_model_usage`；Flyway 迁移 `V2__enterprise_console.sql` 至 `V17__refresh_token_history.sql` 负责这些表与刷新令牌历史。旧的用户、实例和审计数据不受影响。
+- 企业配置保存在 `enterprise_settings`，插件目录、上传插件包的元数据、用量、客户端设备、自定义角色与本地对账记录分别保存在 `plugin_catalog`、`plugin_artifacts`、`usage_daily`、`client_devices`、`enterprise_roles`、`custom_model_usage`；客户端上报的已安装插件、客户端诊断与个人访问令牌保存在 `client_plugin_installs`、`client_diagnostics` 与 `personal_access_tokens`。Flyway 迁移 `V2__enterprise_console.sql` 至 `V22__plugin_detail.sql` 负责这些表、设备撤销列、刷新令牌历史、已安装插件上报与目录详情文档。旧的用户、实例和审计数据不受影响。
 - SCIM Bearer 令牌只保存 SHA-256 哈希，轮换时仅显示一次。自定义角色保存在 `enterprise_roles`；管理过滤器按请求读取角色与权限，因此角色和权限变更无需重新签发令牌。
 - 私有市场索引端点不要求令牌，只发布已审核插件；如果网络不可信，应在反向代理层限制访问来源。
 - 配置 `MINIO_ENDPOINT` 时，客户端提交的插件包保存在 MinIO；未配置时其 base64 内容仍保存在 `plugin_artifacts`。公开插件包地址只提供已批准条目；待审核上传只能通过需要认证的管理端地址下载。插件包地址使用配置的 issuer，客户端必须能访问该主机。

@@ -36,6 +36,9 @@ public class PluginCatalogEntry {
   @Column(length = 1000)
   private String description;
 
+  @Column(columnDefinition = "TEXT")
+  private String detail;
+
   @Column(length = 40)
   private String icon;
 
@@ -51,9 +54,6 @@ public class PluginCatalogEntry {
 
   @Column(nullable = false, length = 20)
   private String distribution = "OPTIONAL";
-
-  @Column(nullable = false)
-  private int installs;
 
   @Column(name = "created_at", nullable = false, updatable = false)
   private Instant createdAt;
@@ -197,6 +197,24 @@ public class PluginCatalogEntry {
   }
 
   /**
+   * Returns the detail Markdown document the client detail page shows.
+   *
+   * @return detail Markdown or {@code null}
+   */
+  public String getDetail() {
+    return detail;
+  }
+
+  /**
+   * Sets the detail Markdown document.
+   *
+   * @param detail detail Markdown or {@code null}
+   */
+  public void setDetail(String detail) {
+    this.detail = detail;
+  }
+
+  /**
    * Returns the icon token or URL.
    *
    * @return icon value or {@code null}
@@ -284,24 +302,6 @@ public class PluginCatalogEntry {
    */
   public void setDistribution(String distribution) {
     this.distribution = distribution;
-  }
-
-  /**
-   * Returns the recorded install count.
-   *
-   * @return install count
-   */
-  public int getInstalls() {
-    return installs;
-  }
-
-  /**
-   * Sets the recorded install count.
-   *
-   * @param installs install count
-   */
-  public void setInstalls(int installs) {
-    this.installs = installs;
   }
 
   /**

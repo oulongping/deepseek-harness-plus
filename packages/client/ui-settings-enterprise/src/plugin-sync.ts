@@ -147,7 +147,11 @@ export class EnterprisePluginSync {
         }
         if (manager.installBundle === undefined) continue
         const key = this.options.publicKey?.()?.trim() ?? ''
-        if (key === '') continue
+        if (key === '') {
+          throw new Error(
+            `required plugin ${plugin.name} cannot be verified: no distribution public key is published`,
+          )
+        }
         await this.installVerified(plugin, key, manager.installBundle.bind(manager))
         await manager.setBundleEnabled(plugin.name, true)
       }

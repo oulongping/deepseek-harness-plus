@@ -7,7 +7,7 @@ import type { EnterpriseSessionView } from '@deepseek-ai/dsh-enterprise-auth'
 import type {
   EnterpriseAccountUsage, EnterpriseAccountUsageDay, EnterpriseAccountUsageModel, EnterpriseClientPolicy,
   EnterpriseIdentity, EnterpriseModelProtocol, EnterprisePlugin, EnterprisePluginDistribution, EnterprisePolicyModel,
-  EnterprisePolicySnapshot, EnterpriseQuota, EnterpriseRelease, EnterpriseUpdate,
+  EnterprisePolicySnapshot, EnterpriseQuota, EnterpriseRelease, EnterpriseToolPolicy, EnterpriseUpdate,
 } from './types.ts'
 
 /** Route of the deployment's signed-in client configuration. */
@@ -163,6 +163,12 @@ function timestamp(value: unknown): number | null {
   return null
 }
 
+/** Validate the effective tool policy, defaulting to unrestricted when absent. */
+function toolPolicy(value: unknown): EnterpriseToolPolicy {
+  if (!isRecord(value)) return { allowed: [], denied: [] }
+  return { allowed: strings(value.allowed), denied: strings(value.denied) }
+}
+
 /** Validate the published update, absent when the deployment publishes none. */
 function update(value: unknown): EnterpriseUpdate | null {
   if (!isRecord(value) || typeof value.version !== 'string' || value.version.length === 0) return null
@@ -270,6 +276,8 @@ export function parseClientConfig(
     plugins: plugins(value.plugins),
     lastSeenAt: timestamp(value.lastSeenAt),
     updateHistory: updateHistory(value.updateHistory),
+    toolPolicy: toolPolicy(value.toolPolicy),
+    deviceRevoked: value.deviceRevoked === true,
     ...(account === undefined ? {} : { accountUsage: account }),
     ...(distributionKey === '' ? {} : { distributionPublicKey: distributionKey }),
   }

@@ -15,6 +15,7 @@ public class MfaLoginSuccessHandler implements AuthenticationSuccessHandler {
 
   private final MfaService mfa;
   private final MfaLoginService login;
+  private final com.dsh.auth.enterprise.EnterpriseService enterprise;
   private final SavedRequestAwareAuthenticationSuccessHandler delegate =
       new SavedRequestAwareAuthenticationSuccessHandler();
 
@@ -23,10 +24,15 @@ public class MfaLoginSuccessHandler implements AuthenticationSuccessHandler {
    *
    * @param mfa second-factor state
    * @param login pending-login helper
+   * @param enterprise enterprise policy reader
    */
-  public MfaLoginSuccessHandler(MfaService mfa, MfaLoginService login) {
+  public MfaLoginSuccessHandler(
+      MfaService mfa,
+      MfaLoginService login,
+      com.dsh.auth.enterprise.EnterpriseService enterprise) {
     this.mfa = mfa;
     this.login = login;
+    this.enterprise = enterprise;
     delegate.setDefaultTargetUrl("/");
   }
 
@@ -39,6 +45,11 @@ public class MfaLoginSuccessHandler implements AuthenticationSuccessHandler {
       if (mfa.isMfaRequired(userId)) {
         login.beginPending(request, response, userId);
         response.sendRedirect(MfaLoginService.mfaPath(request));
+        return;
+      }
+      if (enterprise.mfaRequired()) {
+        login.beginPending(request, response, userId);
+        response.sendRedirect(MfaLoginService.mfaPath(request) + "?enroll=1");
         return;
       }
     }

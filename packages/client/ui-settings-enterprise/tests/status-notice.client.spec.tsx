@@ -40,6 +40,8 @@ const policy: EnterprisePolicySnapshot = {
   plugins: [],
   lastSeenAt: null,
   updateHistory: [],
+  toolPolicy: { allowed: [], denied: [] },
+  deviceRevoked: false,
 }
 
 function translate(key: keyof typeof en, params?: Record<string, string>): string {

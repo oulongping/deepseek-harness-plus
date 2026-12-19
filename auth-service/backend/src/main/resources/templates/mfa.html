@@ -70,15 +70,28 @@
 </head>
 <body>
 <main class="panel">
-  <h1>两步验证</h1>
-  <p class="subtitle">账号 <strong th:text="${username}">user</strong> 已启用二次验证，请完成验证后继续。</p>
+  <h1 th:text="${enrollRequired != null and enrollRequired} ? '启用两步验证' : '两步验证'">两步验证</h1>
+  <p th:if="${enrollRequired == null or !enrollRequired}" class="subtitle">账号 <strong th:text="${username}">user</strong> 已启用二次验证，请完成验证后继续。</p>
+  <p th:if="${enrollRequired != null and enrollRequired}" class="subtitle">组织要求启用两步验证。请用身份验证器添加下方密钥，然后输入 6 位动态口令完成登录。</p>
 
   <div th:if="${param.error}" class="alert alert-error" role="alert">
     验证码不正确或尝试次数过多，请重试。
   </div>
   <div id="webauthn-error" class="alert alert-error" role="alert" hidden></div>
 
-  <form th:if="${hasTotp}" th:action="${actionPath}" method="post">
+  <div th:if="${enrollRequired != null and enrollRequired}">
+    <p class="subtitle">密钥：<code th:text="${secret}">SECRET</code></p>
+    <p class="subtitle" style="word-break: break-all">配置地址：<code th:text="${otpauthUri}">otpauth://</code></p>
+    <form th:action="${enrollPath}" method="post">
+      <div class="field">
+        <label for="enroll-code">动态口令</label>
+        <input id="enroll-code" name="code" autocomplete="one-time-code" placeholder="6 位动态口令" autofocus required>
+      </div>
+      <button type="submit">启用并登录</button>
+    </form>
+  </div>
+
+  <form th:if="${(enrollRequired == null or !enrollRequired) and hasTotp}" th:action="${actionPath}" method="post">
     <div class="field">
       <label for="code">动态口令或恢复码</label>
       <input id="code" name="code" autocomplete="one-time-code" placeholder="6 位动态口令或 XXXX-XXXX 恢复码" autofocus required>
@@ -86,8 +99,8 @@
     <button type="submit">验证</button>
   </form>
 
-  <button th:if="${hasWebAuthn}" id="webauthn-btn" class="secondary" type="button">使用安全密钥验证</button>
-  <p th:if="${!hasTotp and !hasWebAuthn}" class="alert alert-error">当前账号未配置可用的二次验证方式，请重新登录。</p>
+  <button th:if="${(enrollRequired == null or !enrollRequired) and hasWebAuthn}" id="webauthn-btn" class="secondary" type="button">使用安全密钥验证</button>
+  <p th:if="${(enrollRequired == null or !enrollRequired) and !hasTotp and !hasWebAuthn}" class="alert alert-error">当前账号未配置可用的二次验证方式，请重新登录。</p>
 
   <p class="muted">验证通过后将返回原登录流程。</p>
 </main>

@@ -5,12 +5,16 @@ import {
   createUser,
   deleteUser,
   fetchRoleDefinitions,
+  fetchUserSessions,
+  inviteUser,
   listUsers,
   resetPassword,
   revokeSessions,
+  revokeUserSession,
   updateUser,
   type RoleDefinition,
   type User,
+  type UserSessionRow,
 } from '../api'
 import { confirmAction } from '../confirm'
 import { formatDate } from '../format'
@@ -66,6 +70,11 @@ const resetTarget = ref<User | null>(null)
 const resetValue = ref('')
 const resetBusy = ref(false)
 const resetError = ref('')
+
+const sessions = ref<UserSessionRow[]>([])
+const sessionsLoading = ref(false)
+const sessionBusy = ref('')
+const sessionsError = ref('')
 
 const pageCount = computed(() => Math.max(1, Math.ceil(total.value / PAGE_SIZE)))
 
@@ -185,6 +194,42 @@ function openEdit(user: User): void {
   editForm.hostUrl = user.hostUrl ?? ''
   editForm.active = user.status === 'ACTIVE'
   editError.value = ''
+  inviteMessage.value = ''
+  void loadSessions(user.id)
+}
+
+async function loadSessions(userId: string): Promise<void> {
+  sessionsLoading.value = true
+  sessionsError.value = ''
+  try {
+    sessions.value = await fetchUserSessions(userId)
+  } catch (failure) {
+    sessionsError.value = messageOf(failure)
+    sessions.value = []
+  } finally {
+    sessionsLoading.value = false
+  }
+}
+
+async function revokeOneSession(session: UserSessionRow): Promise<void> {
+  if (!editing.value) return
+  sessionBusy.value = session.id
+  sessionsError.value = ''
+  try {
+    await revokeUserSession(editing.value.id, session.id)
+    await loadSessions(editing.value.id)
+    notice.value = '会话已撤销'
+  } catch (failure) {
+    sessionsError.value = messageOf(failure)
+  } finally {
+    sessionBusy.value = ''
+  }
+}
+
+function sessionClientLabel(clientId: string): string {
+  if (clientId.includes('desktop')) return 'Desktop'
+  if (clientId.includes('web')) return 'Web'
+  return clientId
 }
 
 async function submitEdit(): Promise<void> {
@@ -262,6 +307,26 @@ async function submitReset(): Promise<void> {
     resetError.value = messageOf(failure)
   } finally {
     resetBusy.value = false
+  }
+}
+
+const inviting = ref(false)
+const inviteMessage = ref('')
+
+async function sendInvite(target: User): Promise<void> {
+  inviting.value = true
+  editError.value = ''
+  inviteMessage.value = ''
+  try {
+    const result = await inviteUser(target.id)
+    inviteMessage.value = result.delivered
+      ? `邀请邮件已发送至 ${target.email}`
+      : `${result.message}：${result.inviteUrl}`
+    notice.value = result.delivered ? `已向 ${target.username} 发送邀请邮件` : result.message
+  } catch (failure) {
+    editError.value = messageOf(failure)
+  } finally {
+    inviting.value = false
   }
 }
 
@@ -583,6 +648,35 @@ onMounted(load)
               </div>
             </section>
             <section class="drawer-section">
+              <div class="sec-title">在线会话</div>
+              <div v-if="sessionsError" class="alert alert-error" role="alert">{{ sessionsError }}</div>
+              <div v-if="sessionsLoading" class="muted tiny">加载中…</div>
+              <div v-else-if="sessions.length === 0" class="muted tiny">暂无持久化会话</div>
+              <div v-else class="session-list">
+                <div v-for="session in sessions" :key="session.id" class="session-row">
+                  <div>
+                    <div class="tiny">
+                      <b>{{ sessionClientLabel(session.clientId) }}</b>
+                      <span class="badge" :class="session.active ? 'badge-info' : ''">
+                        {{ session.active ? '活跃' : '已过期' }}
+                      </span>
+                    </div>
+                    <div class="muted tiny">
+                      签发 {{ formatDate(session.issuedAt) }} · 刷新令牌到期 {{ formatDate(session.refreshTokenExpiresAt) }}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    class="btn btn-sm btn-danger"
+                    :disabled="sessionBusy === session.id"
+                    @click="revokeOneSession(session)"
+                  >
+                    {{ sessionBusy === session.id ? '撤销中…' : '撤销' }}
+                  </button>
+                </div>
+              </div>
+            </section>
+            <section class="drawer-section">
               <div class="sec-title">账号状态与安全</div>
               <div class="switch-row">
                 <div>
@@ -593,7 +687,13 @@ onMounted(load)
                   <input v-model="editForm.active" type="checkbox" aria-label="账号启用" />
                 </label>
               </div>
+              <div v-if="inviteMessage" class="alert" role="status" style="margin-top: 12px; word-break: break-all">
+                {{ inviteMessage }}
+              </div>
               <div class="row-wrap" style="margin-top: 12px">
+                <button type="button" class="btn btn-sm" :disabled="inviting" @click="sendInvite(editing)">
+                  {{ inviting ? '发送中…' : '发送邀请' }}
+                </button>
                 <button type="button" class="btn btn-sm" @click="openReset(editing)">重置密码</button>
                 <button type="button" class="btn btn-sm" @click="revoke(editing)">撤销会话</button>
                 <button type="button" class="btn btn-sm" @click="toggleStatus(editing)">
@@ -656,6 +756,8 @@ onMounted(load)
 </template>
 
 <style scoped>
+.session-list { display: grid; gap: 8px; }
+.session-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; }
 .drawer-form {
   display: flex;
   flex: 1 1 auto;

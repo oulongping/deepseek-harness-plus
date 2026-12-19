@@ -202,6 +202,18 @@ export interface EnterprisePolicySnapshot {
   readonly accountUsage?: EnterpriseAccountUsage
   /** Base64 Ed25519 key pinning update feeds and plugin packages, when the deployment publishes one. */
   readonly distributionPublicKey?: string
+  /** Tool visibility for the signed-in account's organization scope. */
+  readonly toolPolicy: EnterpriseToolPolicy
+  /** Whether the deployment revoked this installation. */
+  readonly deviceRevoked: boolean
+}
+
+/** Effective tool visibility delivered by the deployment. */
+export interface EnterpriseToolPolicy {
+  /** Tool names kept visible; empty keeps every tool not denied. */
+  readonly allowed: readonly string[]
+  /** Tool names removed from visibility. */
+  readonly denied: readonly string[]
 }
 
 /** One model total in the signed-in account's server-side usage summary. */
@@ -280,6 +292,8 @@ export interface EnterpriseDevice {
   readonly platform: string
   /** Processor architecture. */
   readonly arch: string
+  /** Whether an administrator revoked this installation. */
+  readonly revoked: boolean
 }
 
 /** Answer of the Host policy route. */

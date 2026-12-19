@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { RouterLink } from 'vue-router'
+import { locale, t, toggleLocale } from '../i18n'
 
 defineProps<{
   title: string
@@ -11,32 +12,30 @@ defineProps<{
   <main class="auth-page">
     <div class="auth-shell">
       <section class="auth-story">
-        <RouterLink to="/" class="auth-story-brand" aria-label="返回 DeepSeek Harness 首页">
+        <RouterLink to="/" class="auth-story-brand" :aria-label="t('返回 DeepSeek Harness 首页')">
           <span class="auth-mark">DS</span>
           <span>DeepSeek Harness</span>
         </RouterLink>
         <div class="auth-story-copy">
-          <span class="auth-kicker">企业管理控制台</span>
-          <h2>统一身份，<br />连接企业 AI 工作空间。</h2>
-          <p>
-            面向私有化部署的 DeepSeek Harness，集中管理组织成员、客户端分发、模型接入与额度。
-          </p>
+          <span class="auth-kicker">{{ t('企业管理控制台') }}</span>
+          <h2>{{ t('统一身份，连接企业 AI 工作空间。') }}</h2>
+          <p>{{ t('面向私有化部署的 DeepSeek Harness，集中管理组织成员、客户端分发、模型接入与额度。') }}</p>
           <ul class="auth-points">
             <li>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
-              <span>OIDC + PKCE 统一认证</span>
+              <span>{{ t('OIDC + PKCE 统一认证') }}</span>
             </li>
             <li>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
-              <span>角色权限与部门数据范围</span>
+              <span>{{ t('角色权限与部门数据范围') }}</span>
             </li>
             <li>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
-              <span>客户端、模型与额度集中管理</span>
+              <span>{{ t('客户端、模型与额度集中管理') }}</span>
             </li>
           </ul>
         </div>
-        <span class="auth-story-foot">私有化部署 · OIDC + PKCE</span>
+        <span class="auth-story-foot">{{ t('私有化部署 · OIDC + PKCE') }}</span>
       </section>
 
       <section class="auth-panel">
@@ -44,8 +43,17 @@ defineProps<{
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M19 12H5M11 6l-6 6 6 6" />
           </svg>
-          返回首页
+          {{ t('返回首页') }}
         </RouterLink>
+        <button
+          type="button"
+          class="auth-back"
+          style="margin-left: auto"
+          :aria-label="t('切换语言')"
+          @click="toggleLocale"
+        >
+          {{ locale === 'en' ? '中文' : 'EN' }}
+        </button>
         <div class="auth-panel-main">
           <h1>{{ title }}</h1>
           <p class="auth-desc">{{ description }}</p>
@@ -53,7 +61,7 @@ defineProps<{
             <slot />
           </div>
         </div>
-        <p class="auth-panel-foot">账号由组织管理员统一分配</p>
+        <p class="auth-panel-foot">{{ t('账号由组织管理员统一分配') }}</p>
       </section>
     </div>
   </main>

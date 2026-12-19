@@ -3,6 +3,7 @@ import { onMounted, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import AuthShell from '../components/AuthShell.vue'
 import { getAccessToken, startLogin } from '../oidc'
+import { t } from '../i18n'
 
 const route = useRoute()
 const router = useRouter()
@@ -32,25 +33,25 @@ onMounted(begin)
 
 <template>
   <AuthShell
-    title="登录管理控制台"
-    description="使用组织分配的账号，通过统一身份认证进入管理控制台。"
+    :title="t('登录管理控制台')"
+    :description="t('使用组织分配的账号，通过统一身份认证进入管理控制台。')"
   >
     <div v-if="error" class="auth-flow">
       <div class="alert alert-error" role="alert">{{ error }}</div>
       <button type="button" class="btn btn-primary btn-block auth-action" @click="begin">
-        重新登录
+        {{ t('重新登录') }}
       </button>
-      <RouterLink to="/" class="btn btn-ghost btn-block">返回首页</RouterLink>
+      <RouterLink to="/" class="btn btn-ghost btn-block">{{ t('返回首页') }}</RouterLink>
     </div>
     <div v-else class="auth-flow" role="status" aria-live="polite">
       <div class="auth-loading">
         <span class="spinner" aria-hidden="true"></span>
         <div>
-          <strong>{{ busy ? '正在前往统一身份认证…' : '正在确认登录状态…' }}</strong>
-          <p>验证通过后会自动进入管理控制台</p>
+          <strong>{{ busy ? t('正在前往统一身份认证…') : t('正在确认登录状态…') }}</strong>
+          <p>{{ t('验证通过后会自动进入管理控制台') }}</p>
         </div>
       </div>
-      <RouterLink to="/" class="btn btn-ghost btn-block">返回首页</RouterLink>
+      <RouterLink to="/" class="btn btn-ghost btn-block">{{ t('返回首页') }}</RouterLink>
     </div>
   </AuthShell>
 </template>

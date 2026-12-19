@@ -1,0 +1,103 @@
+replicaCount: 2
+
+image:
+  repository: dsh-auth
+  tag: latest
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  name: ""
+
+podAnnotations: {}
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  fsGroup: 10001
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: false
+  capabilities:
+    drop: ["ALL"]
+
+service:
+  type: ClusterIP
+  port: 8080
+
+ingress:
+  enabled: false
+  className: nginx
+  annotations: {}
+  hosts:
+    - host: auth.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 512Mi
+  limits:
+    cpu: "1"
+    memory: 1Gi
+
+livenessProbe:
+  httpGet:
+    path: /actuator/health/liveness
+    port: http
+  initialDelaySeconds: 40
+  periodSeconds: 15
+readinessProbe:
+  httpGet:
+    path: /actuator/health/readiness
+    port: http
+  initialDelaySeconds: 25
+  periodSeconds: 10
+
+serviceMonitor:
+  enabled: false
+  interval: 30s
+  scrapeTimeout: 10s
+  labels: {}
+
+# Non-secret environment. Override per deployment.
+env:
+  AUTH_ISSUER: "https://auth.example.com"
+  SPRING_DATASOURCE_URL: "jdbc:postgresql://postgres:5432/dsh_auth"
+  SPRING_DATASOURCE_USERNAME: "dsh_auth"
+  SPRING_DATA_REDIS_HOST: "redis"
+  SPRING_DATA_REDIS_PORT: "6379"
+  DSH_OIDC_REDIRECT_URIS: "https://dsh.example.com/auth/callback"
+  AUTH_LICENSE_ENFORCE: "true"
+  AUTH_MAIL_PORT: "587"
+  AUTH_MAIL_STARTTLS: "true"
+
+# Secret environment rendered into the chart Secret when existingSecret is empty.
+secretEnv:
+  SPRING_DATASOURCE_PASSWORD: "change-me-db-password"
+  DSH_OIDC_CLIENT_SECRET: "change-me-dsh-secret"
+  AUTH_ADMIN_PASSWORD: "change-me-admin-password"
+  AUTH_MAIL_PASSWORD: ""
+  AUTH_CREDENTIAL_ENCRYPTION_KEY: ""
+
+# Use a pre-created Secret instead of rendering secretEnv.
+existingSecret: ""
+
+# Mount a license file or signing key from an existing Secret.
+license:
+  existingSecret: ""
+  secretKey: license.json
+  mountPath: /etc/dsh-auth/license.json
+
+extraVolumes: []
+extraVolumeMounts: []
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

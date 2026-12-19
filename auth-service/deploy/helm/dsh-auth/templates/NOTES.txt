@@ -1,0 +1,6 @@
+DeepSeek Harness identity service installed as {{ include "dsh-auth.fullname" . }}.
+
+1. Provide PostgreSQL, Redis, and (optional) MinIO endpoints in values.env.
+2. Set the issuer URL in AUTH_ISSUER and register the DSH callback URLs in DSH_OIDC_REDIRECT_URIS.
+3. Put secrets in an existing Secret (existingSecret) or replace secretEnv before production use.
+4. Scrape /actuator/prometheus and forward logs from the deployment to your observability stack.

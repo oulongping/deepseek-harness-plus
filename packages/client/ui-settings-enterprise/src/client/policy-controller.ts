@@ -147,6 +147,10 @@ function isSnapshot(value: unknown): value is EnterprisePolicySnapshot {
     && Array.isArray(value.plugins) && value.plugins.every(isPlugin)
     && (value.lastSeenAt === null || typeof value.lastSeenAt === 'number')
     && Array.isArray(value.updateHistory) && value.updateHistory.every(isRelease)
+    && (value.toolPolicy === undefined || (isRecord(value.toolPolicy)
+      && Array.isArray(value.toolPolicy.allowed) && value.toolPolicy.allowed.every(item => typeof item === 'string')
+      && Array.isArray(value.toolPolicy.denied) && value.toolPolicy.denied.every(item => typeof item === 'string')))
+    && (value.deviceRevoked === undefined || typeof value.deviceRevoked === 'boolean')
 }
 
 /** @param value - candidate compliance record. @returns whether it carries the fields the page renders. */
@@ -167,6 +171,7 @@ function isDevice(value: unknown): value is EnterpriseDevice {
     && typeof value.name === 'string'
     && typeof value.platform === 'string'
     && typeof value.arch === 'string'
+    && (value.revoked === undefined || typeof value.revoked === 'boolean')
 }
 
 /** @param value - candidate response body. @returns the accepted answer, or undefined when it is not one. */

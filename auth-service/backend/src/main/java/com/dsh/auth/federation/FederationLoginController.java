@@ -3,7 +3,6 @@ package com.dsh.auth.federation;
 import com.dsh.auth.audit.AuditAction;
 import com.dsh.auth.audit.AuditOutcome;
 import com.dsh.auth.audit.AuditService;
-import com.dsh.auth.config.FederationProperties;
 import com.dsh.auth.enterprise.LicenseService;
 import com.dsh.auth.mfa.MfaLoginService;
 import com.dsh.auth.mfa.MfaService;
@@ -43,7 +42,7 @@ public class FederationLoginController {
   private static final String REDIRECT_URI = "dsh.oidc.redirect_uri";
 
   private final OidcFederationService oidc;
-  private final FederationProperties properties;
+  private final FederationSettingsService settings;
   private final UserRepository users;
   private final PasswordEncoder passwordEncoder;
   private final LicenseService licenseService;
@@ -55,7 +54,7 @@ public class FederationLoginController {
    * Creates the controller.
    *
    * @param oidc OIDC federation service
-   * @param properties federation settings
+   * @param settings federation settings provider
    * @param users local accounts
    * @param passwordEncoder local password encoder for unusable JIT passwords
    * @param licenseService seat check for federated auto-provisioning
@@ -65,7 +64,7 @@ public class FederationLoginController {
    */
   public FederationLoginController(
       OidcFederationService oidc,
-      FederationProperties properties,
+      FederationSettingsService settings,
       UserRepository users,
       PasswordEncoder passwordEncoder,
       LicenseService licenseService,
@@ -73,7 +72,7 @@ public class FederationLoginController {
       MfaService mfa,
       MfaLoginService mfaLogin) {
     this.oidc = oidc;
-    this.properties = properties;
+    this.settings = settings;
     this.users = users;
     this.passwordEncoder = passwordEncoder;
     this.licenseService = licenseService;
@@ -198,7 +197,7 @@ public class FederationLoginController {
         .or(() -> identity.email().isBlank() ? java.util.Optional.empty() : users.findFirstByEmailIgnoreCase(identity.email()))
         .orElse(null);
     if (user == null) {
-      if (!properties.oidc().provisionUsers()) {
+      if (!settings.current().oidc().provisionUsers()) {
         return null;
       }
       try {

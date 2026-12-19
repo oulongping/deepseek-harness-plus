@@ -50,6 +50,8 @@ const policy: EnterprisePolicySnapshot = {
     channel: 'stable', version: '0.2.3', publishedAt: '2026-12-04',
     notes: '常规更新', releaseNotes: ['Plugin market fix'],
   }],
+  toolPolicy: { allowed: [], denied: [] },
+  deviceRevoked: false,
 }
 const compliance = {
   compliant: true, issues: [] as const, platform: 'macOS', version: '0.2.3', minVersion: '0.2.3',
@@ -87,7 +89,7 @@ function fixture(
 it('renders the account, organization assignment, and device facts', () => {
   const { props } = fixture({
     status: 'ready', policy, compliance, failed: false, refreshing: false,
-    device: { id: 'device-1', name: 'studio', platform: 'macOS', arch: 'arm64' },
+    device: { id: 'device-1', name: 'studio', platform: 'macOS', arch: 'arm64', revoked: false },
   }, 'account')
   render(<EnterpriseSection {...props} />)
   expect(screen.getByRole('heading', { name: en.accountNav })).toBeTruthy()
@@ -115,7 +117,7 @@ it('explains absent account assignments and an installation without a heartbeat'
     compliance,
     failed: false,
     refreshing: false,
-    device: { id: '', name: 'studio', platform: 'macOS', arch: 'arm64' },
+    device: { id: '', name: 'studio', platform: 'macOS', arch: 'arm64', revoked: false },
   }, 'account')
   render(<EnterpriseSection {...props} />)
   expect(screen.getByText(en.neverSeen)).toBeTruthy()
@@ -256,7 +258,7 @@ it('renders authoritative account usage alongside this device', () => {
   }
   const { props } = fixture({
     status: 'ready', policy: accountPolicy, compliance, failed: false, refreshing: false,
-    device: { id: 'device-1', name: 'studio', platform: 'macOS', arch: 'arm64' },
+    device: { id: 'device-1', name: 'studio', platform: 'macOS', arch: 'arm64', revoked: false },
     localUsage: { todayTokens: 10, monthTokens: 20, models: [], days: [], lastReportedAt: null },
   }, 'usage')
   render(<EnterpriseSection {...props} />)
@@ -385,7 +387,7 @@ it('copies the support id and exports sanitized diagnostics', async () => {
   const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
   const { props } = fixture({
     status: 'ready', policy, compliance, failed: false, refreshing: false,
-    device: { id: 'device-1', name: 'studio', platform: 'macOS', arch: 'arm64' },
+    device: { id: 'device-1', name: 'studio', platform: 'macOS', arch: 'arm64', revoked: false },
     pluginStates: [{ name: '@acme/guard', installed: true, enabled: true, version: '0.9.1' }],
     localUsage: { todayTokens: 1, monthTokens: 2, models: [], days: [], lastReportedAt: null },
   }, 'diagnostics')

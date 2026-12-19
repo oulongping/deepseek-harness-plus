@@ -125,8 +125,8 @@ No model request content changes, so no request prefix is invalidated.
 ## Known Limitations and Deferred Work
 
 - **Session persistence uses the Host credential store.** The plugin injects `credentials`, so profiles must mount the credential service; the persisted record holds access and refresh tokens with the same trust level as other OAuth grants stored by the Host.
-- **No CLI or personal-access-token provider.** Only the browser cookie is verified; a private deployment that needs `dsh` CLI access must add a token provider or a gateway-issued API key.
-- **Logout is local.** The plugin clears its session and revokes the refresh token when the issuer supports revocation, but it does not redirect to the issuer's end-session endpoint or invalidate the issuer's own browser session.
+- **Personal access tokens authenticate the identity service, not the Host browser route.** The Host verifies only the browser cookie; CLI and scripts use the issuer's `dsh_pat_` bearer tokens against `/api/enterprise/**` and the model gateway, which the identity service accepts alongside access tokens.
+- **Logout follows the issuer's end-session endpoint when advertised.** The plugin clears its session, revokes the refresh token when supported, and redirects to RP-Initiated Logout when the issuer publishes `end_session_endpoint`; otherwise it clears only the local session.
 - **No identity provider or admin console.** Local accounts, groups, quotas, audit, and the admin UI belong to the separate identity service that implements the documented OIDC contract.
 - **`inferenceCredential` writes the access token to the Host credential store.** That store has the same trust level as an API key; the last session that wrote the reference owns its removal, so concurrent sessions on a shared Host can overwrite one another.
 - **A shared Host grants owner access to every verified account.** `sharedHost` is intended only for a deliberately shared workspace; per-user isolation requires one Host per user.

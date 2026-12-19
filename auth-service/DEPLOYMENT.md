@@ -255,6 +255,14 @@ pnpm enterprise:deploy:check   # 只检查是否过期，用于提交前或 CI
 
 Web 标记块包含 `clientSecret` 与主体标识；Desktop 标记块只含 `clientId: dsh-desktop`，不再分发客户端密钥。改完 `.env` 后不要把手改的生成结果提交到公开仓库。
 
+单用户 Host 的部署配置可由管理端「实例绑定 → 下载部署包」生成：`GET /api/admin/enterprise/instances/{userId}/provision` 返回该账号专属的 cordis patch、入口片段与操作步骤，其中 `expectedSubject` 取账号 UUID、`audience` 取实例标识、回调为 `Host URL + /auth/callback`。部署方仍需为账号创建 Host profile、注入 `DSH_OIDC_CLIENT_SECRET` 并把回调加入 `DSH_OIDC_REDIRECT_URIS`；管理端「客户端管理」可对单台安装执行撤销/恢复，被撤销的客户端在下次策略读取后清除网关令牌并暂停模型调用。
+
+邀请与找回密码：配置 `AUTH_MAIL_HOST` 等 `AUTH_MAIL_*` 变量后，管理端用户详情「发送邀请」会向账号邮箱发送 24 小时邀请链接，登录页「忘记密码？」可自助申请 30 分钟重置链接；未配置 SMTP 时邀请接口返回可复制的链接。审计外送在「系统设置 → Webhook」勾选「审计事件」后生效。生产多副本部署可使用 `auth-service/deploy/helm/dsh-auth` Helm Chart（含 Deployment、Service、Ingress、ServiceMonitor 与健康探针），并接入 `/actuator/prometheus` 与日志采集。
+
+管理端「系统设置」中的「强制两步验证」开启后，所有未绑定 TOTP/WebAuthn 的账号在密码登录成功后会被引导到强制绑定页，绑定动态口令后完成登录；账号可通过管理端右上角「修改密码」自助改密，修改后其全部持久化会话失效。管理端用户详情可查看该账号的持久化会话列表并逐条撤销。
+
+CLI 与脚本使用管理端「访问令牌」签发或由账号自助签发的个人访问令牌（`dsh_pat_...`，仅显示一次，可设过期时间与单独撤销）：把令牌放进 `Authorization: Bearer` 或 `x-api-key` 即可调用 `/api/enterprise/**` 与模型网关，无需浏览器会话。客户端诊断上传到 `POST /api/enterprise/diagnostics`，管理端「客户端诊断」可查看、查看详情与删除。
+
 ### 4.6 许可证配置
 
 许可证有两种来源，优先级如下：
@@ -511,7 +519,7 @@ pnpm run package:desktop:win:x64:dir
 pnpm run package:desktop:win:x64
 ```
 
-未签名命令读取 `apps/desktop/.env.windows`（从 `apps/desktop/.env.windows.example` 复制），至少填写 `DSH_DESKTOP_APP_ID` 与 mandatory-update 配置；产物在 `apps/desktop/.desktop-build/targets/win-x64/unsigned-artifacts/`，默认不包含自动更新配置，也不需要 EV 或上传凭据。签名命令按 [`apps/desktop/windows-signing/README.md`](../apps/desktop/windows-signing/README.md) 准备证书、SignTool 与 Token。
+未签名命令读取共享 `apps/desktop/.env.shared`（从 `apps/desktop/.env.shared.example` 复制）与 `apps/desktop/.env.windows`（从 `apps/desktop/.env.windows.example` 复制，平台值覆盖共享值），至少填写 `DSH_DESKTOP_APP_ID` 与 mandatory-update 配置；产物在 `apps/desktop/.desktop-build/targets/win-x64/unsigned-artifacts/`，默认不包含自动更新配置，也不需要 EV 或上传凭据。签名命令按 [`apps/desktop/windows-signing/README.md`](../apps/desktop/windows-signing/README.md) 准备证书、SignTool 与 Token。
 
 ### 7.3 接入管理端更新源（feed）
 
@@ -519,13 +527,18 @@ pnpm run package:desktop:win:x64
 
 1. 在管理端「更新推送 → 桌面客户端安装包」上传对应通道、版本、平台的安装包。
 2. 填入管理端页面显示的 feed 地址与通道：
-   - Windows：写入 `apps/desktop/.env.windows`，例如：
+   - Windows：写入 `apps/desktop/.env.shared` 或 `apps/desktop/.env.windows`（平台文件覆盖共享文件），例如：
      ```sh
      DSH_DESKTOP_UPDATE_FEED_URL=http://localhost:8080/api/enterprise/updates/feed/win-x64/
      DSH_DESKTOP_UPDATE_CHANNEL=stable
      ```
-   - macOS：本地 unsigned 构建完全不读 `.env.macos`（该文件只作用于签名/预设流程），也不继承 `.env.macos` 里的更新配置；每次打包都必须在命令行显式带上这两个变量（或先在当前 shell `export`）。只运行 `pnpm run package:desktop:mac:arm64:unsigned`、哪怕加了 `-- --build-version auto`，都不会写入更新源：
+   - macOS：写入 `apps/desktop/.env.shared` 或 `apps/desktop/.env.macos`（本地 unsigned 构建只读取其中 `DSH_DESKTOP_UPDATE_CHANNEL` 与 `DSH_DESKTOP_UPDATE_FEED_URL`，`.env.macos` 覆盖 `.env.shared`；其余签名/发布配置仍不生效），或在打包命令前显式设置（shell 变量优先于文件）。两者与 shell 都未设置 `DSH_DESKTOP_UPDATE_FEED_URL` 时，只运行 `pnpm run package:desktop:mac:arm64:unsigned`、哪怕加了 `-- --build-version auto`，都不会写入更新源：
      ```sh
+     # 方式一：写入 apps/desktop/.env.shared（或 .env.macos）
+     DSH_DESKTOP_UPDATE_FEED_URL=http://localhost:8080/api/enterprise/updates/feed/mac-arm64/
+     DSH_DESKTOP_UPDATE_CHANNEL=stable
+
+     # 方式二：命令行临时设置
      DSH_DESKTOP_UPDATE_FEED_URL=http://localhost:8080/api/enterprise/updates/feed/mac-arm64/ \
      DSH_DESKTOP_UPDATE_CHANNEL=stable \
      pnpm run package:desktop:mac:arm64:unsigned
@@ -534,7 +547,7 @@ pnpm run package:desktop:win:x64
 
 macOS 注意事项：
 
-- 缺少 `DSH_DESKTOP_UPDATE_FEED_URL` 时不会写入 `app-update.yml`，客户端点更新会报 `desktop update: this application has no packaged update source`；`--build-version auto` 只决定版本号（按当天已有产物顺延序号），与是否写入更新源无关。这种已打包出的应用无法通过应用内更新修复，必须按本节带上 feed 变量重新打包，上传新的 zip 并让客户端安装或替换为带 `app-update.yml` 的包。
+- `.env.shared`、`.env.macos` 与 shell 都缺少 `DSH_DESKTOP_UPDATE_FEED_URL` 时不会写入 `app-update.yml`，客户端点更新会报 `desktop update: this application has no packaged update source`；`--build-version auto` 只决定版本号（按当天已有产物顺延序号），与是否写入更新源无关。这种已打包出的应用无法通过应用内更新修复，必须按本节带上 feed 变量重新打包，上传新的 zip 并让客户端安装或替换为带 `app-update.yml` 的包。
 - 管理端必须上传 zip，dmg 只能用于首次安装。
 - 本地未签名构建在签名阶段会把外层 `.app` 重签为稳定的 `identifier "<appId>"` 指定要求（嵌套 ad-hoc 代码保留各自签名），这样使用同一打包命令生成的两版客户端才能通过 Squirrel.Mac 的代码签名校验；已安装的旧版本也需要用带该重签步骤的包重新安装一次。
 
@@ -575,13 +588,15 @@ pnpm run package:desktop:mac:arm64:unsigned -- --build-version auto
 
 - 构建版本必须是产品版本的扩展：预发布 `0.3.0-rc.3` 对应 `0.3.0-rc.3.<日期>.<序号>`，稳定版对应 `<base>-test.<日期>.<序号>`；不允许 `+build` 元数据，也不能换成不相关的预发布标识（`0.3.0-rc.3-beta.1` 会被拒绝）。
 - 该版本进入产物文件名、更新 feed 与上传校验，并决定打包后应用的 `app.getVersion()`；桌面端企业页与心跳上报的客户端版本也取这个值，代码清单仍保持产品版本。
-- 若要测试客户端内更新，或以后需要通过管理端 feed 自动更新，上面的命令必须同时带上第 7.3 节的 `DSH_DESKTOP_UPDATE_FEED_URL` 与 `DSH_DESKTOP_UPDATE_CHANNEL`，`--build-version auto` 也不能省略（macOS 本地 unsigned 构建不读 `.env.macos`，不带这两个变量就不会写入 `app-update.yml`，客户端会报 `desktop update: this application has no packaged update source`）：
+- 若要测试客户端内更新，或以后需要通过管理端 feed 自动更新，上面的命令必须提供第 7.3 节的 `DSH_DESKTOP_UPDATE_FEED_URL` 与 `DSH_DESKTOP_UPDATE_CHANNEL`（写入 `apps/desktop/.env.shared` 或 `apps/desktop/.env.macos`，或在命令前显式设置），`--build-version auto` 也不能省略（没有 `DSH_DESKTOP_UPDATE_FEED_URL` 就不会写入 `app-update.yml`，客户端会报 `desktop update: this application has no packaged update source`）：
 
 ```sh
 DSH_DESKTOP_UPDATE_FEED_URL=http://localhost:8080/api/enterprise/updates/feed/mac-arm64/ \
 DSH_DESKTOP_UPDATE_CHANNEL=stable \
 pnpm run package:desktop:mac:arm64:unsigned -- --build-version auto
 ```
+
+也可以把这两行写入 `apps/desktop/.env.shared` 或 `apps/desktop/.env.macos`，之后直接运行 `pnpm run package:desktop:mac:arm64:unsigned -- --build-version auto`。
 
 升级版本后按顺序补齐：
 
@@ -733,7 +748,7 @@ pnpm dsh web --dump-config | grep -E "enterprise-auth|plugin-market|llm-deepseek
 | 打包报 `must bind the same version of @deepseek-ai/dsh` | 根 `package.json` 与 `apps/desktop/package.json` 版本不一致；用 `pnpm run release:dsh <x.y.z>` 对齐，不要只改一处（见 7.4） |
 | 客户端上报的版本和安装包版本不同 | `.dsh-build/client-build-environment.json` 残留旧版本；重新执行 `pnpm run build:artifacts` 后重新打包 |
 | 安装包版本与通道版本相同但仍提示可更新 | 客户端未更新到带「已是最新」判断的构建；重新打包 Desktop（Web 端重新构建并刷新） |
-| 客户端更新报 `desktop update: this application has no packaged update source` | 打包时没设 `DSH_DESKTOP_UPDATE_FEED_URL`（macOS 本地 unsigned 构建不读 `.env.macos`，`--build-version auto` 也不会自动带上），应用内缺 `app-update.yml`；按 7.3 在打包命令前带上 feed 变量重新打包，上传新 zip 并让客户端更换为带更新源的包 |
+| 客户端更新报 `desktop update: this application has no packaged update source` | 打包时 `.env.shared`、`.env.macos` 与 shell 都没设 `DSH_DESKTOP_UPDATE_FEED_URL`（`--build-version auto` 也不会自动带上），应用内缺 `app-update.yml`；按 7.3 写入 `.env.shared` 或 `.env.macos` 或在打包命令前带上 feed 变量重新打包，上传新 zip 并让客户端更换为带更新源的包 |
 | macOS 更新下载后安装失败 | 管理端上传的是 dmg；Squirrel.Mac 只应用 zip，改传 `...-mac-arm64-unsigned.zip` |
 | macOS 更新安装报 `Code signature ... did not pass validation` 或「代码未能满足指定的代码要求」 | 旧包为普通 ad-hoc 签名（指定要求是 `cdhash`，每次构建都变），新包无法满足；本地包已改为外层重签为稳定 `identifier` 要求，重新打包旧版与更新包，并重新安装旧版后再试 |
 | 更新已安装但企业页「客户端版本」没变化 | 旧包把构建时内联的 `DSH_CLIENT_VERSION` 作为上报版本；需用包含 `app.getVersion()` 上报修复的包重新打包并重新安装 |

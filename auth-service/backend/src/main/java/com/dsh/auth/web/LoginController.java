@@ -1,8 +1,9 @@
 package com.dsh.auth.web;
 
 import com.dsh.auth.config.AuthProperties;
-import com.dsh.auth.config.FederationProperties;
+import com.dsh.auth.federation.FederationSettingsService;
 import com.dsh.auth.federation.OidcFederationService;
+import com.dsh.auth.federation.SamlFederationService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.stereotype.Controller;
@@ -15,22 +16,26 @@ public class LoginController {
 
   private final OidcFederationService oidcFederation;
   private final AuthProperties properties;
-  private final FederationProperties federationProperties;
+  private final FederationSettingsService federationSettings;
+  private final SamlFederationService samlFederation;
 
   /**
    * Creates the controller.
    *
    * @param oidcFederation external OIDC sign-in service
    * @param properties deployment settings controlling local password sign-in
-   * @param federationProperties federation settings controlling LDAP password sign-in
+   * @param federationSettings federation settings controlling LDAP password sign-in
+   * @param samlFederation SAML sign-in service
    */
   public LoginController(
       OidcFederationService oidcFederation,
       AuthProperties properties,
-      FederationProperties federationProperties) {
+      FederationSettingsService federationSettings,
+      SamlFederationService samlFederation) {
     this.oidcFederation = oidcFederation;
     this.properties = properties;
-    this.federationProperties = federationProperties;
+    this.federationSettings = federationSettings;
+    this.samlFederation = samlFederation;
   }
 
   /**
@@ -49,10 +54,12 @@ public class LoginController {
     model.addAttribute("admin", admin);
     model.addAttribute("oidcEnabled", !admin && oidcFederation.enabled());
     model.addAttribute("oidcDisplayName", oidcFederation.displayName());
+    model.addAttribute("samlEnabled", !admin && samlFederation.enabled());
+    model.addAttribute("samlDisplayName", samlFederation.displayName());
     model.addAttribute("localLoginEnabled", properties.localLoginEnabled());
     model.addAttribute(
         "passwordFormEnabled",
-        properties.localLoginEnabled() || federationProperties.ldap().enabled());
+        properties.localLoginEnabled() || federationSettings.current().ldap().enabled());
     model.addAttribute("loginAction", admin ? "/admin/login" : "/login");
     return "login";
   }

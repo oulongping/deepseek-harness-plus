@@ -72,6 +72,14 @@ auth:
   license-file: ${AUTH_LICENSE_FILE:}
   license-public-key: ${AUTH_LICENSE_PUBLIC_KEY:}
   license-enforce: ${AUTH_LICENSE_ENFORCE:false}
+  mail:
+    host: ${AUTH_MAIL_HOST:}
+    port: ${AUTH_MAIL_PORT:587}
+    username: ${AUTH_MAIL_USERNAME:}
+    password: ${AUTH_MAIL_PASSWORD:}
+    from: ${AUTH_MAIL_FROM:}
+    start-tls: ${AUTH_MAIL_STARTTLS:true}
+    ssl: ${AUTH_MAIL_SSL:false}
   local-login-enabled: ${AUTH_LOCAL_LOGIN_ENABLED:true}
   trust-forwarded-for: ${AUTH_TRUST_FORWARDED_FOR:false}
   login-max-failures: ${AUTH_LOGIN_MAX_FAILURES:5}
@@ -105,6 +113,17 @@ auth:
       department-attribute: ${AUTH_LDAP_DEPARTMENT_ATTRIBUTE:}
       provision-users: ${AUTH_LDAP_PROVISION_USERS:true}
       use-start-tls: ${AUTH_LDAP_USE_STARTTLS:false}
+    saml:
+      enabled: ${AUTH_SAML_ENABLED:false}
+      idp-entity-id: ${AUTH_SAML_IDP_ENTITY_ID:}
+      sso-url: ${AUTH_SAML_SSO_URL:}
+      certificate: ${AUTH_SAML_CERTIFICATE:}
+      metadata-url: ${AUTH_SAML_METADATA_URL:}
+      display-name: ${AUTH_SAML_DISPLAY_NAME:SAML 单点登录}
+      provision-users: ${AUTH_SAML_PROVISION_USERS:true}
+      email-attribute: ${AUTH_SAML_EMAIL_ATTRIBUTE:email}
+      display-name-attribute: ${AUTH_SAML_DISPLAY_NAME_ATTRIBUTE:displayName}
+      department-attribute: ${AUTH_SAML_DEPARTMENT_ATTRIBUTE:}
   plugin-artifacts:
     endpoint: ${MINIO_ENDPOINT:}
     access-key: ${MINIO_ACCESS_KEY:}

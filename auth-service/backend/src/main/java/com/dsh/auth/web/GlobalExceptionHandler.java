@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -26,6 +27,7 @@ public class GlobalExceptionHandler {
   @ExceptionHandler(ApiException.class)
   public ResponseEntity<ApiError> handleApiException(ApiException exception) {
     return ResponseEntity.status(exception.getStatus())
+        .contentType(MediaType.APPLICATION_JSON)
         .body(
             new ApiError(
                 exception.getCode(), exception.getMessage(), Map.of(), Instant.now()));
@@ -40,6 +42,7 @@ public class GlobalExceptionHandler {
   @ExceptionHandler(MfaVerificationException.class)
   public ResponseEntity<ApiError> handleMfaVerification(MfaVerificationException exception) {
     return ResponseEntity.badRequest()
+        .contentType(MediaType.APPLICATION_JSON)
         .body(
             new ApiError(
                 "MFA_VERIFICATION_FAILED",
@@ -67,6 +70,7 @@ public class GlobalExceptionHandler {
                     error.getDefaultMessage() == null ? "无效的值" : error.getDefaultMessage()));
     String message = fields.isEmpty() ? "请求参数校验失败" : fields.values().iterator().next();
     return ResponseEntity.badRequest()
+        .contentType(MediaType.APPLICATION_JSON)
         .body(new ApiError("VALIDATION_FAILED", message, fields, Instant.now()));
   }
 
@@ -79,6 +83,7 @@ public class GlobalExceptionHandler {
   @ExceptionHandler(DataIntegrityViolationException.class)
   public ResponseEntity<ApiError> handleConflict(DataIntegrityViolationException exception) {
     return ResponseEntity.status(HttpStatus.CONFLICT)
+        .contentType(MediaType.APPLICATION_JSON)
         .body(
             new ApiError(
                 "CONFLICT", "用户名或实例绑定已存在", Map.of(), Instant.now()));
@@ -93,6 +98,7 @@ public class GlobalExceptionHandler {
   @ExceptionHandler(HttpMessageNotReadableException.class)
   public ResponseEntity<ApiError> handleUnreadable(HttpMessageNotReadableException exception) {
     return ResponseEntity.badRequest()
+        .contentType(MediaType.APPLICATION_JSON)
         .body(new ApiError("INVALID_BODY", "请求体格式不正确", Map.of(), Instant.now()));
   }
 
@@ -105,6 +111,7 @@ public class GlobalExceptionHandler {
   @ExceptionHandler(MethodArgumentTypeMismatchException.class)
   public ResponseEntity<ApiError> handleTypeMismatch(MethodArgumentTypeMismatchException exception) {
     return ResponseEntity.badRequest()
+        .contentType(MediaType.APPLICATION_JSON)
         .body(new ApiError("INVALID_PARAMETER", "请求参数格式不正确", Map.of(), Instant.now()));
   }
 }

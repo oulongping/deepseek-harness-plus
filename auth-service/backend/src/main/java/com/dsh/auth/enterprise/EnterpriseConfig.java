@@ -24,6 +24,7 @@ import org.springframework.http.HttpStatus;
  * @param clientPolicy client rollout policy
  * @param policyGroups department policy overrides; empty means the global client policy applies
  * @param quotaDefaults default monthly quota
+ * @param toolScopes allowed and denied tools per organization scope; empty allows every tool
  * @param configVersion monotonic version incremented on every save
  */
 public record EnterpriseConfig(
@@ -37,6 +38,7 @@ public record EnterpriseConfig(
     ClientPolicy clientPolicy,
     List<PolicyGroup> policyGroups,
     QuotaDefaults quotaDefaults,
+    List<ToolScope> toolScopes,
     int configVersion) {
 
   /**
@@ -120,10 +122,15 @@ public record EnterpriseConfig(
    * @param usageRetentionDays usage-detail retention in days
    * @param diagnosticsUpload whether clients upload sanitized diagnostics
    * @param allowCustomModels whether clients may use local custom models
+   * @param mfaRequired whether signed-in accounts must enroll a second factor
+   * @param passwordMinLength minimum local password length
+   * @param passwordRequireComplexity whether local passwords need upper, lower, digit, and symbol
    * @param ssoIssuer organization single-sign-on issuer
    * @param webhookUrl notification webhook address, empty when none
    * @param webhookCrashAlerts whether crash events notify the webhook
    * @param webhookQuotaAlerts whether quota events notify the webhook
+   * @param webhookAuditAlerts whether audit events notify the webhook
+   * @param webhookSecret optional HMAC-SHA256 secret used to sign webhook requests
    * @param licenseSubject licensed organization
    * @param licenseExpiresAt license expiry as `YYYY-MM-DD`, empty when unset
    * @param licenseSeats licensed seat count; zero means unlimited
@@ -136,10 +143,15 @@ public record EnterpriseConfig(
       int usageRetentionDays,
       boolean diagnosticsUpload,
       boolean allowCustomModels,
+      boolean mfaRequired,
+      int passwordMinLength,
+      boolean passwordRequireComplexity,
       String ssoIssuer,
       String webhookUrl,
       boolean webhookCrashAlerts,
       boolean webhookQuotaAlerts,
+      boolean webhookAuditAlerts,
+      String webhookSecret,
       String licenseSubject,
       String licenseExpiresAt,
       int licenseSeats) {}
@@ -188,6 +200,15 @@ public record EnterpriseConfig(
       long monthlyTokens, BigDecimal monthlyCost, String overLimitAction, String degradeModel) {}
 
   /**
+   * Tool visibility for one organization scope.
+   *
+   * @param scope `ALL` or a department name
+   * @param allowed tool names that stay visible; empty keeps every tool not denied
+   * @param denied tool names removed from visibility
+   */
+  public record ToolScope(String scope, List<String> allowed, List<String> denied) {}
+
+  /**
    * Returns the initial policy used before an administrator saves one.
    *
    * @return default enterprise policy
@@ -216,12 +237,13 @@ public record EnterpriseConfig(
             new UpdateChannel(
                 "stable", "0.2.3-alpha.3", 100, false, false, null, null, "当前企业稳定版本", List.of())),
         new SystemSettings(
-            "星云科技", "admin@example.com", 480, 180, 730, true, true, "",
-            "", true, true, "星云科技有限公司", "2027-06-30", 1500),
+            "星云科技", "admin@example.com", 480, 180, 730, true, true, false, 8, false, "",
+            "", true, true, false, "", "星云科技有限公司", "2027-06-30", 1500),
         new ClientPolicy(
             "0.2.3-alpha.3", "stable", true, List.of("macOS", "Windows", "Linux"), false),
         List.of(),
         new QuotaDefaults(30_000_000L, new BigDecimal("1000.00"), "WARN", ""),
+        List.of(),
         1);
   }
 
@@ -243,6 +265,7 @@ public record EnterpriseConfig(
         clientPolicy,
         policyGroups,
         quotaDefaults,
+        toolScopes,
         version);
   }
 
@@ -264,6 +287,7 @@ public record EnterpriseConfig(
         clientPolicy,
         groups,
         quotaDefaults,
+        toolScopes,
         configVersion);
   }
 
@@ -305,10 +329,17 @@ public record EnterpriseConfig(
                     : system.usageRetentionDays(),
                 system.diagnosticsUpload(),
                 system.allowCustomModels(),
+                system.mfaRequired(),
+                system.passwordMinLength() <= 0
+                    ? base.system().passwordMinLength()
+                    : system.passwordMinLength(),
+                system.passwordRequireComplexity(),
                 system.ssoIssuer() == null ? "" : system.ssoIssuer(),
                 system.webhookUrl() == null ? "" : system.webhookUrl().trim(),
                 system.webhookCrashAlerts(),
                 system.webhookQuotaAlerts(),
+                system.webhookAuditAlerts(),
+                system.webhookSecret() == null ? "" : system.webhookSecret().trim(),
                 system.licenseSubject() == null ? "" : system.licenseSubject().trim(),
                 system.licenseExpiresAt() == null ? "" : system.licenseExpiresAt().trim(),
                 Math.max(0, system.licenseSeats()));
@@ -355,6 +386,20 @@ public record EnterpriseConfig(
                             group.updateChannel() == null ? "" : group.updateChannel().trim(),
                             group.telemetryEnabled()))
                 .toList();
+    List<ToolScope> normalizedToolScopes =
+        toolScopes == null
+            ? List.of()
+            : toolScopes.stream()
+                .filter(scope -> scope != null && scope.scope() != null && !scope.scope().isBlank())
+                .map(
+                    scope ->
+                        new ToolScope(
+                            blankTo(scope.scope(), "ALL").equalsIgnoreCase("ALL")
+                                ? "ALL"
+                                : scope.scope().trim(),
+                            toolNames(scope.allowed()),
+                            toolNames(scope.denied())))
+                .toList();
     return new EnterpriseConfig(
         normalizedProviders,
         normalizedModels,
@@ -366,7 +411,18 @@ public record EnterpriseConfig(
         normalizedPolicy,
         normalizedGroups,
         normalizedQuota,
+        normalizedToolScopes,
         configVersion <= 0 ? base.configVersion() : configVersion);
+  }
+
+  private static List<String> toolNames(List<String> names) {
+    return names == null
+        ? List.of()
+        : names.stream()
+            .filter(name -> name != null && !name.isBlank())
+            .map(String::trim)
+            .distinct()
+            .toList();
   }
 
   private static List<ModelProvider> normalizedProviders(

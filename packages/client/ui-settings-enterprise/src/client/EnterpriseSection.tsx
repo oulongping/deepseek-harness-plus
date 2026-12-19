@@ -46,6 +46,11 @@ export interface EnterpriseSectionInjected {
    * @returns fulfillment after the sign-in page opens.
    */
   signIn: () => Promise<void>
+  /**
+   * Upload one sanitized diagnostics report to the deployment.
+   * @returns fulfillment after the upload settles.
+   */
+  uploadDiagnostics: () => Promise<void>
 }
 
 /** Composed enterprise section props. */
@@ -86,7 +91,7 @@ interface AccountViewProps extends ViewProps {
  * @param props - localized copy, policy state, page identity, and the reload and sign-out actions.
  * @returns the requested enterprise page.
  */
-export function EnterpriseSection({ t, usePolicy, reload, view, signOut, signIn }: EnterpriseSectionProps) {
+export function EnterpriseSection({ t, usePolicy, reload, view, signOut, signIn, uploadDiagnostics }: EnterpriseSectionProps) {
   const state = usePolicy(snapshot => snapshot)
   const title = t(VIEW_NAV[view])
   useEffect(() => { void reload(false) }, [reload])
@@ -125,7 +130,7 @@ export function EnterpriseSection({ t, usePolicy, reload, view, signOut, signIn 
       {view === 'policy' && <PolicyView t={t} state={state} policy={policy} />}
       {view === 'usage' && <UsageView t={t} state={state} policy={policy} />}
       {view === 'update' && <UpdateView t={t} state={state} policy={policy} />}
-      {view === 'diagnostics' && <DiagnosticsView t={t} state={state} policy={policy} />}
+      {view === 'diagnostics' && <DiagnosticsView t={t} state={state} policy={policy} uploadDiagnostics={uploadDiagnostics} />}
       <footer className={css.footer}>
         <span className={css.notice}>{t('syncedAt', { time: formatTimestamp(policy.fetchedAt) })}</span>
         <Button variant="outline" size="sm" disabled={state.refreshing} onClick={refreshPolicy}>
@@ -374,8 +379,11 @@ function UpdateView({ t, state, policy }: ViewProps) {
 }
 
 /** Support identifier and sanitized diagnostics export. */
-function DiagnosticsView({ t, state, policy }: ViewProps) {
+function DiagnosticsView({ t, state, policy, uploadDiagnostics }: ViewProps & {
+  readonly uploadDiagnostics: () => Promise<void>
+}) {
   const [supportCopy, setSupportCopy] = useState<'idle' | 'copied' | 'failed'>('idle')
+  const [uploadState, setUploadState] = useState<'idle' | 'uploading' | 'uploaded' | 'failed'>('idle')
   const supportId = `SUP-${new Date(policy.fetchedAt).toISOString().slice(0, 10).replaceAll('-', '')}-${(state.device?.id ?? policy.identity.subject).slice(0, 4).toUpperCase()}`
   const copySupport = useCallback(async (): Promise<void> => {
     try {
@@ -386,6 +394,16 @@ function DiagnosticsView({ t, state, policy }: ViewProps) {
     }
   }, [supportId])
   const onCopySupport = useCallback((): void => { void copySupport() }, [copySupport])
+  const onUpload = useCallback(async (): Promise<void> => {
+    setUploadState('uploading')
+    try {
+      await uploadDiagnostics()
+      setUploadState('uploaded')
+    } catch {
+      setUploadState('failed')
+    }
+  }, [uploadDiagnostics])
+  const onUploadClick = useCallback((): void => { void onUpload() }, [onUpload])
   const exportDiagnostics = useCallback((): void => {
     const document = {
       generatedAt: new Date().toISOString(),
@@ -420,6 +438,13 @@ function DiagnosticsView({ t, state, policy }: ViewProps) {
           {supportCopy === 'copied' ? t('copied') : supportCopy === 'failed' ? t('copyFailed') : t('copySupportId')}
         </Button>
         <Button size="sm" onClick={exportDiagnostics}>{t('exportDiagnostics')}</Button>
+        <Button size="sm" variant="outline" disabled={uploadState === 'uploading'} onClick={onUploadClick}>
+          {uploadState === 'uploading'
+            ? t('uploading')
+            : uploadState === 'uploaded'
+              ? t('uploaded')
+              : uploadState === 'failed' ? t('uploadFailed') : t('uploadDiagnostics')}
+        </Button>
       </div>
     </Group>
   )

@@ -1,6 +1,7 @@
 package com.dsh.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -11,10 +12,16 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.dsh.auth.enterprise.ClientDevice;
 import com.dsh.auth.enterprise.ClientDeviceRepository;
+import com.dsh.auth.enterprise.ClientPluginInstall;
+import com.dsh.auth.enterprise.ClientPluginInstallRepository;
+import com.dsh.auth.account.AccountActionTokenRepository;
+import com.dsh.auth.enterprise.ClientDiagnosticRepository;
+import com.dsh.auth.enterprise.PersonalAccessTokenRepository;
 import com.dsh.auth.audit.AuditAction;
 import com.dsh.auth.audit.AuditLog;
 import com.dsh.auth.audit.AuditLogRepository;
@@ -76,6 +83,10 @@ class EnterpriseIntegrationTest {
   @Autowired private UsageDailyRepository usage;
   @Autowired private UserQuotaRepository quotas;
   @Autowired private ClientDeviceRepository devices;
+  @Autowired private ClientPluginInstallRepository pluginInstalls;
+  @Autowired private ClientDiagnosticRepository diagnostics;
+  @Autowired private PersonalAccessTokenRepository accessTokens;
+  @Autowired private AccountActionTokenRepository actionTokens;
   @Autowired private OrgQuotaRepository orgQuotas;
   @Autowired private OrgDepartmentRepository orgDepartments;
   @Autowired private OrgTeamRepository orgTeams;
@@ -83,9 +94,16 @@ class EnterpriseIntegrationTest {
   @Autowired private ProviderCredentialRepository providerCredentials;
   @Autowired private AuthSigningKeyRepository signingKeys;
   @Autowired private AuditLogRepository auditLogs;
+  @Autowired private com.dsh.auth.federation.FederationSettingRepository federationSettings;
+  @Autowired private org.springframework.jdbc.core.JdbcTemplate jdbc;
+  @Autowired private org.springframework.security.crypto.password.PasswordEncoder passwordEncoder;
 
   @BeforeEach
   void resetEnterpriseState() {
+    diagnostics.deleteAll();
+    accessTokens.deleteAll();
+    actionTokens.deleteAll();
+    pluginInstalls.deleteAll();
     devices.deleteAll();
     orgTeams.deleteAll();
     orgDepartments.deleteAll();
@@ -96,6 +114,7 @@ class EnterpriseIntegrationTest {
     quotas.deleteAll();
     plugins.deleteAll();
     settings.deleteAll();
+    federationSettings.deleteAll();
   }
 
   /** Returns defaults, saves a policy, and reads it back. */
@@ -208,10 +227,12 @@ class EnterpriseIntegrationTest {
                     .param("version", "1.0.0")
                     .param("title", "演示插件")
                     .param("description", "客户端提交")
+                    .param("detail", "# 详细介绍\n\n正文")
                     .with(userToken(alice)))
             .andExpect(status().isCreated())
             .andExpect(jsonPath("$.status").value("REVIEW"))
             .andExpect(jsonPath("$.submittedBy").value("alice"))
+            .andExpect(jsonPath("$.detail").value("# 详细介绍\n\n正文"))
             .andExpect(jsonPath("$.artifactSize").value(tgz.length))
             .andReturn()
             .getResponse()
@@ -245,7 +266,8 @@ class EnterpriseIntegrationTest {
                             "distribution", "OPTIONAL",
                             "status", "REJECTED"))))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.status").value("REJECTED"));
+        .andExpect(jsonPath("$.status").value("REJECTED"))
+        .andExpect(jsonPath("$.detail").value("# 详细介绍\n\n正文"));
 
     mockMvc
         .perform(
@@ -339,6 +361,79 @@ class EnterpriseIntegrationTest {
         .andExpect(jsonPath("$.models[0].model").value("deepseek-v4.1-flash"));
 
     assertThat(usage.findAll()).hasSize(1);
+  }
+
+  /** Counts distinct installations per plugin package from the installed plugins heartbeats report. */
+  @Test
+  void countsInstalledPluginsFromHeartbeats() throws Exception {
+    mockMvc
+        .perform(
+            post("/api/admin/enterprise/plugins")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    objectMapper.writeValueAsString(
+                        Map.of(
+                            "name", "@acme/kb",
+                            "title", "企业知识库",
+                            "version", "1.0.0",
+                            "spec", "@acme/kb@1.0.0",
+                            "status", "APPROVED"))))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.installs").value(0));
+
+    reportInstalledPlugins(
+        "device-a",
+        List.of(
+            Map.of("name", "@acme/kb", "version", "1.0.0"),
+            Map.of("name", "@acme/other", "version", "2.0.0")));
+    mockMvc
+        .perform(get("/api/admin/enterprise/plugins").with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.length()").value(1))
+        .andExpect(jsonPath("$[0].installs").value(1));
+
+    reportInstalledPlugins("device-b", List.of(Map.of("name", "@acme/kb", "version", "1.0.1")));
+    mockMvc
+        .perform(get("/api/admin/enterprise/plugins").with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].installs").value(2));
+
+    // A heartbeat without the field leaves the last reported plugins in place.
+    heartbeat("device-a", "0.2.3");
+    mockMvc
+        .perform(get("/api/admin/enterprise/plugins").with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].installs").value(2));
+
+    // An empty report clears that installation's plugins; re-reporting the same package keeps one row.
+    reportInstalledPlugins("device-b", List.of());
+    mockMvc
+        .perform(get("/api/admin/enterprise/plugins").with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].installs").value(1));
+
+    reportInstalledPlugins("device-a", List.of(Map.of("name", "@acme/kb", "version", "1.0.2")));
+    mockMvc
+        .perform(get("/api/admin/enterprise/plugins").with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].installs").value(1));
+    assertThat(pluginInstalls.findAll())
+        .extracting(ClientPluginInstall::getPluginName, ClientPluginInstall::getPluginVersion)
+        .containsExactly(org.assertj.core.groups.Tuple.tuple("@acme/kb", "1.0.2"));
+  }
+
+  private void reportInstalledPlugins(String deviceId, List<Map<String, String>> plugins)
+      throws Exception {
+    mockMvc
+        .perform(
+            post("/api/enterprise/heartbeat")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    objectMapper.writeValueAsString(
+                        Map.of("deviceId", deviceId, "appVersion", "0.2.3", "installedPlugins", plugins))))
+        .andExpect(status().isOk());
   }
 
   /** Registers one device from its heartbeat and exposes it to the admin client list. */
@@ -1384,6 +1479,17 @@ class EnterpriseIntegrationTest {
                   .content(
                       objectMapper.writeValueAsString(Map.of("model", "gpt-9", "messages", List.of()))))
           .andExpect(status().isForbidden());
+      mockMvc
+          .perform(
+              post("/api/enterprise/llm/v1/messages")
+                  .with(admin())
+                  .header("Accept", "text/event-stream")
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(
+                      objectMapper.writeValueAsString(Map.of("model", "gpt-9", "messages", List.of()))))
+          .andExpect(status().isForbidden())
+          .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+          .andExpect(jsonPath("$.code").value("MODEL_NOT_ALLOWED"));
     } finally {
       upstream.stop(0);
     }
@@ -1665,19 +1771,45 @@ class EnterpriseIntegrationTest {
         .andExpect(jsonPath("$.upgraded").value(1));
   }
 
-  /** Probes provider endpoints without exposing credentials. */
+  /** Probes provider endpoints with stored credentials and never exposes them. */
   @Test
   void probesProviderHealth() throws Exception {
+    AtomicReference<String> authorization = new AtomicReference<>();
+    AtomicReference<String> path = new AtomicReference<>();
+    AtomicReference<String> anthropicKey = new AtomicReference<>();
+    AtomicReference<String> anthropicPath = new AtomicReference<>();
     HttpServer upstream = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
     upstream.createContext(
         "/v1",
         exchange -> {
-          exchange.sendResponseHeaders(204, -1);
+          authorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
+          path.set(exchange.getRequestURI().getPath());
+          if (!"Bearer sk-upstream-test".equals(authorization.get())) {
+            exchange.sendResponseHeaders(401, -1);
+          } else {
+            exchange.sendResponseHeaders(204, -1);
+          }
+          exchange.close();
+        });
+    upstream.createContext(
+        "/anthropic",
+        exchange -> {
+          anthropicKey.set(exchange.getRequestHeaders().getFirst("x-api-key"));
+          anthropicPath.set(exchange.getRequestURI().getPath());
+          if (!"sk-upstream-test".equals(anthropicKey.get())) {
+            exchange.sendResponseHeaders(401, -1);
+          } else if ("GET".equals(exchange.getRequestMethod())) {
+            exchange.sendResponseHeaders(404, -1);
+          } else {
+            exchange.sendResponseHeaders(422, -1);
+          }
           exchange.close();
         });
     upstream.start();
     try {
       String endpoint = "http://127.0.0.1:" + upstream.getAddress().getPort() + "/v1";
+      String anthropicEndpoint =
+          "http://127.0.0.1:" + upstream.getAddress().getPort() + "/anthropic";
       mockMvc
           .perform(
               put("/api/admin/enterprise/config")
@@ -1693,17 +1825,32 @@ class EnterpriseIntegrationTest {
                                       "name", "Upstream",
                                       "endpoint", endpoint,
                                       "credentialRef", "KEY",
-                                      "enabled", true),
+                                      "enabled", true,
+                                      "protocol", "openai-chat"),
                                   Map.of(
                                       "id", "broken",
                                       "name", "Broken",
                                       "endpoint", "not-a-url",
                                       "credentialRef", "",
-                                      "enabled", true))))))
+                                      "enabled", true),
+                                  Map.of(
+                                      "id", "ds",
+                                      "name", "Anthropic Compatible",
+                                      "endpoint", anthropicEndpoint,
+                                      "credentialRef", "KEY",
+                                      "enabled", true,
+                                      "protocol", "anthropic"))))))
           .andExpect(status().isOk());
       mockMvc
           .perform(
               put("/api/admin/enterprise/providers/up/credential")
+                  .with(admin())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(objectMapper.writeValueAsString(Map.of("apiKey", "sk-upstream-test"))))
+          .andExpect(status().isOk());
+      mockMvc
+          .perform(
+              put("/api/admin/enterprise/providers/ds/credential")
                   .with(admin())
                   .contentType(MediaType.APPLICATION_JSON)
                   .content(objectMapper.writeValueAsString(Map.of("apiKey", "sk-upstream-test"))))
@@ -1714,13 +1861,26 @@ class EnterpriseIntegrationTest {
           .andExpect(status().isOk())
           .andExpect(jsonPath("$[0].providerId").value("up"))
           .andExpect(jsonPath("$[0].credentialConfigured").value(true))
+          .andExpect(jsonPath("$[0].authenticated").value(true))
           .andExpect(jsonPath("$[0].reachable").value(true))
           .andExpect(jsonPath("$[0].statusCode").value(204))
           .andExpect(jsonPath("$[0].error").value(org.hamcrest.Matchers.nullValue()))
           .andExpect(jsonPath("$[1].providerId").value("broken"))
           .andExpect(jsonPath("$[1].reachable").value(false))
           .andExpect(jsonPath("$[1].error").value("供应商地址无效"))
+          .andExpect(jsonPath("$[2].providerId").value("ds"))
+          .andExpect(jsonPath("$[2].credentialConfigured").value(true))
+          .andExpect(jsonPath("$[2].authenticated").value(true))
+          .andExpect(jsonPath("$[2].reachable").value(true))
+          .andExpect(jsonPath("$[2].statusCode").value(422))
+          .andExpect(jsonPath("$[2].error").value(org.hamcrest.Matchers.nullValue()))
           .andExpect(jsonPath("$[0].apiKey").doesNotExist());
+      org.assertj.core.api.Assertions.assertThat(authorization.get())
+          .isEqualTo("Bearer sk-upstream-test");
+      org.assertj.core.api.Assertions.assertThat(path.get()).isEqualTo("/v1/models");
+      org.assertj.core.api.Assertions.assertThat(anthropicKey.get()).isEqualTo("sk-upstream-test");
+      org.assertj.core.api.Assertions.assertThat(anthropicPath.get())
+          .isEqualTo("/anthropic/v1/messages");
     } finally {
       upstream.stop(0);
     }
@@ -2529,6 +2689,708 @@ class EnterpriseIntegrationTest {
         .andExpect(jsonPath("$.usedTokens").value(1200))
         .andExpect(jsonPath("$.overLimit").value(true))
         .andExpect(jsonPath("$.overLimitAction").value("DEGRADE"));
+  }
+
+  /** Enabled audit alerting forwards stored audit records to the configured webhook. */
+  @Test
+  void forwardsAuditRecordsToWebhookWhenEnabled() throws Exception {
+    com.sun.net.httpserver.HttpServer server =
+        com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress(0), 0);
+    java.util.concurrent.CountDownLatch delivered = new java.util.concurrent.CountDownLatch(1);
+    java.util.concurrent.atomic.AtomicReference<String> payload =
+        new java.util.concurrent.atomic.AtomicReference<>();
+    java.util.concurrent.atomic.AtomicReference<String> signature =
+        new java.util.concurrent.atomic.AtomicReference<>();
+    server.createContext(
+        "/hook",
+        exchange -> {
+          payload.set(new String(exchange.getRequestBody().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+          signature.set(exchange.getRequestHeaders().getFirst("X-DSH-Signature"));
+          exchange.sendResponseHeaders(200, -1);
+          exchange.close();
+          delivered.countDown();
+        });
+    server.start();
+    try {
+      String url = "http://127.0.0.1:" + server.getAddress().getPort() + "/hook";
+      mockMvc
+          .perform(
+              put("/api/admin/enterprise/config")
+                  .with(admin())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(
+                      objectMapper.writeValueAsString(
+                          Map.of(
+                              "system",
+                              Map.of(
+                                  "orgName", "Webhook Org",
+                                  "webhookUrl", url,
+                                  "webhookAuditAlerts", true,
+                                  "webhookSecret", "top-secret")))))
+          .andExpect(status().isOk());
+      mockMvc
+          .perform(
+              put("/api/admin/enterprise/config")
+                  .with(admin())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(
+                      objectMapper.writeValueAsString(
+                          Map.of(
+                              "system",
+                              Map.of(
+                                  "orgName", "Webhook Org 2",
+                                  "webhookUrl", url,
+                                  "webhookAuditAlerts", true,
+                                  "webhookSecret", "top-secret")))))
+          .andExpect(status().isOk());
+      assertThat(delivered.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+      assertThat(payload.get()).contains("audit.enterprise_config_updated");
+      javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
+      mac.init(
+          new javax.crypto.spec.SecretKeySpec(
+              "top-secret".getBytes(java.nio.charset.StandardCharsets.UTF_8), "HmacSHA256"));
+      String expected =
+          "sha256="
+              + java.util.HexFormat.of()
+                  .formatHex(
+                      mac.doFinal(payload.get().getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+      assertThat(signature.get()).isEqualTo(expected);
+    } finally {
+      server.stop(0);
+    }
+  }
+
+  /** An invitation link sets the account password once and forgot-password accepts identifiers. */
+  @Test
+  void invitationLinkSetsPasswordOnce() throws Exception {
+    String created =
+        mockMvc
+            .perform(
+                post("/api/admin/users")
+                    .with(admin())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(
+                        objectMapper.writeValueAsString(
+                            Map.of(
+                                "username", "invite.target",
+                                "password", "StrongPass123!",
+                                "displayName", "Invite Target",
+                                "email", "invite@example.com",
+                                "roles", List.of("USER")))))
+            .andExpect(status().isCreated())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    UUID userId = UUID.fromString(objectMapper.readTree(created).get("id").asText());
+    try {
+      String inviteBody =
+          mockMvc
+              .perform(post("/api/admin/users/" + userId + "/invite").with(admin()))
+              .andExpect(status().isCreated())
+              .andExpect(jsonPath("$.delivered").value(false))
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+      String inviteUrl = objectMapper.readTree(inviteBody).get("inviteUrl").asText();
+      assertThat(inviteUrl).contains("/login/reset-password?token=");
+      String token = inviteUrl.substring(inviteUrl.indexOf("token=") + 6, inviteUrl.indexOf("&purpose="));
+
+      mockMvc
+          .perform(get("/login/reset-password").param("token", token).param("purpose", "invite"))
+          .andExpect(status().isOk());
+      mockMvc
+          .perform(
+              post("/login/reset-password")
+                  .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
+                  .param("token", token)
+                  .param("purpose", "invite")
+                  .param("password", "NewStrongPass456!")
+                  .param("confirm", "NewStrongPass456!"))
+          .andExpect(status().is3xxRedirection())
+          .andExpect(redirectedUrl("/login?reset=1"));
+      assertThat(passwordEncoder.matches("NewStrongPass456!", users.findById(userId).orElseThrow().getPasswordHash()))
+          .isTrue();
+      mockMvc
+          .perform(
+              post("/login/reset-password")
+                  .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
+                  .param("token", token)
+                  .param("purpose", "invite")
+                  .param("password", "AnotherPass789!")
+                  .param("confirm", "AnotherPass789!"))
+          .andExpect(status().isOk())
+          .andExpect(content().string(org.hamcrest.Matchers.containsString("链接无效或已过期")));
+
+      mockMvc.perform(get("/login/forgot-password")).andExpect(status().isOk());
+      mockMvc
+          .perform(
+              post("/login/forgot-password")
+                  .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
+                  .param("identifier", "invite@example.com"))
+          .andExpect(status().is3xxRedirection())
+          .andExpect(redirectedUrl("/login/forgot-password?sent=1"));
+      assertThat(actionTokens.count()).isEqualTo(2);
+    } finally {
+      users.deleteById(userId);
+    }
+  }
+
+  /** Administrators can list and revoke one individual account session. */
+  @Test
+  void listsAndRevokesIndividualAccountSessions() throws Exception {
+    User admin = adminUser();
+    String sessionId = "session-test-" + UUID.randomUUID();
+    try {
+      jdbc.update(
+          "INSERT INTO oauth2_authorization (id, registered_client_id, principal_name, authorization_grant_type, authorized_scopes, access_token_issued_at, access_token_expires_at) VALUES (?,?,?,?,?,?,?)",
+          sessionId,
+          "dsh-web",
+          admin.getId().toString(),
+          "authorization_code",
+          "openid",
+          java.sql.Timestamp.from(java.time.Instant.now()),
+          java.sql.Timestamp.from(java.time.Instant.now().plusSeconds(3600)));
+      String body =
+          mockMvc
+              .perform(get("/api/admin/users/" + admin.getId() + "/sessions").with(admin()))
+              .andExpect(status().isOk())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+      JsonNode row = null;
+      for (JsonNode candidate : objectMapper.readTree(body)) {
+        if (sessionId.equals(candidate.path("id").asText())) {
+          row = candidate;
+        }
+      }
+      assertThat(row).isNotNull();
+      assertThat(row.path("active").asBoolean()).isTrue();
+
+      mockMvc
+          .perform(
+              delete("/api/admin/users/" + admin.getId() + "/sessions/" + sessionId).with(admin()))
+          .andExpect(status().isNoContent());
+      mockMvc
+          .perform(
+              delete("/api/admin/users/" + admin.getId() + "/sessions/" + sessionId).with(admin()))
+          .andExpect(status().isNotFound());
+    } finally {
+      jdbc.update("DELETE FROM oauth2_authorization WHERE id = ?", sessionId);
+    }
+  }
+
+  /** A signed-in account can change its own password after proving the current one. */
+  @Test
+  void changesOwnPasswordAfterVerifyingCurrentPassword() throws Exception {
+    String created =
+        mockMvc
+            .perform(
+                post("/api/admin/users")
+                    .with(admin())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(
+                        objectMapper.writeValueAsString(
+                            Map.of(
+                                "username", "self.password",
+                                "password", "StrongPass123!",
+                                "displayName", "Self Password",
+                                "email", "self@example.com",
+                                "roles", List.of("USER")))))
+            .andExpect(status().isCreated())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    UUID userId = UUID.fromString(objectMapper.readTree(created).get("id").asText());
+    try {
+      User user = users.findById(userId).orElseThrow();
+      mockMvc
+          .perform(
+              post("/api/account/password")
+                  .with(userToken(user))
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(
+                      objectMapper.writeValueAsString(
+                          Map.of(
+                              "currentPassword", "WrongPass123!",
+                              "newPassword", "NewStrongPass456!"))))
+          .andExpect(status().isBadRequest());
+      mockMvc
+          .perform(
+              post("/api/account/password")
+                  .with(userToken(user))
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(
+                      objectMapper.writeValueAsString(
+                          Map.of(
+                              "currentPassword", "StrongPass123!",
+                              "newPassword", "NewStrongPass456!"))))
+          .andExpect(status().isNoContent());
+      assertThat(passwordEncoder.matches("NewStrongPass456!", users.findById(userId).orElseThrow().getPasswordHash()))
+          .isTrue();
+    } finally {
+      users.deleteById(userId);
+    }
+  }
+
+  /** Requiring MFA diverts an account without a factor to mandated TOTP enrollment. */
+  @Test
+  void mfaRequiredPolicyDivertsLoginToEnrollment() throws Exception {
+    mockMvc
+        .perform(
+            put("/api/admin/enterprise/config")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("system", Map.of("mfaRequired", true)))))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.system.mfaRequired").value(true));
+
+    String created =
+        mockMvc
+            .perform(
+                post("/api/admin/users")
+                    .with(admin())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(
+                        objectMapper.writeValueAsString(
+                            Map.of(
+                                "username", "mfa.enroll",
+                                "password", "StrongPass123!",
+                                "displayName", "MFA Enroll",
+                                "email", "mfa@example.com",
+                                "roles", List.of("USER")))))
+            .andExpect(status().isCreated())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    UUID userId = UUID.fromString(objectMapper.readTree(created).get("id").asText());
+    try {
+      mockMvc
+          .perform(
+              post("/login")
+                  .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
+                  .param("username", "mfa.enroll")
+                  .param("password", "StrongPass123!"))
+          .andExpect(status().is3xxRedirection())
+          .andExpect(redirectedUrl("/login/mfa?enroll=1"));
+    } finally {
+      users.deleteById(userId);
+    }
+  }
+
+  /** Administrators can render a per-user Host provisioning bundle. */
+  @Test
+  void rendersPerUserHostProvisioningBundle() throws Exception {
+    String createdUser =
+        mockMvc
+            .perform(
+                post("/api/admin/users")
+                    .with(admin())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(
+                        objectMapper.writeValueAsString(
+                            Map.of(
+                                "username", "provision.target",
+                                "password", "StrongPass123!",
+                                "displayName", "Provision Target",
+                                "email", "provision@example.com",
+                                "roles", List.of("USER")))))
+            .andExpect(status().isCreated())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    UUID userId = UUID.fromString(objectMapper.readTree(createdUser).get("id").asText());
+    try {
+      User target = users.findById(userId).orElseThrow();
+      target.setDshInstance("dsh:provision-test");
+      target.setHostUrl("https://host.example.com/");
+      users.save(target);
+
+      mockMvc
+          .perform(get("/api/admin/enterprise/instances/" + userId + "/provision").with(admin()))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.dshInstance").value("dsh:provision-test"))
+          .andExpect(jsonPath("$.expectedSubject").value(userId.toString()))
+          .andExpect(jsonPath("$.redirectUri").value("https://host.example.com/auth/callback"))
+          .andExpect(jsonPath("$.cordisPatch").value(containsString("audience: \"dsh:provision-test\"")))
+          .andExpect(jsonPath("$.steps.length()").value(5));
+    } finally {
+      users.deleteById(userId);
+    }
+  }
+
+  /** A signed-in client can upload diagnostics that administrators list and delete. */
+  @Test
+  void storesListsAndDeletesClientDiagnostics() throws Exception {
+    mockMvc
+        .perform(
+            post("/api/enterprise/diagnostics")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    objectMapper.writeValueAsString(
+                        Map.of(
+                            "deviceId", "device-1",
+                            "deviceName", "MacBook",
+                            "platform", "darwin",
+                            "arch", "arm64",
+                            "appVersion", "0.3.0",
+                            "kind", "crash",
+                            "message", "Host exited",
+                            "detail", "{\"compliance\":true}"))))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.kind").value("crash"))
+        .andExpect(jsonPath("$.message").value("Host exited"));
+
+    String body =
+        mockMvc
+            .perform(get("/api/admin/enterprise/diagnostics").with(admin()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.total").value(1))
+            .andExpect(jsonPath("$.items[0].deviceId").value("device-1"))
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    String id = objectMapper.readTree(body).path("items").get(0).path("id").asText();
+
+    mockMvc
+        .perform(delete("/api/admin/enterprise/diagnostics/" + id).with(admin()))
+        .andExpect(status().isNoContent());
+    mockMvc
+        .perform(get("/api/admin/enterprise/diagnostics").with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.total").value(0));
+  }
+
+  /** Personal access tokens authenticate client APIs until revoked. */
+  @Test
+  void personalAccessTokenAuthenticatesUntilRevoked() throws Exception {
+    String created =
+        mockMvc
+            .perform(
+                post("/api/enterprise/tokens")
+                    .with(admin())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(Map.of("name", "cli"))))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.value").isString())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    JsonNode node = objectMapper.readTree(created);
+    String value = node.path("value").asText();
+    String tokenId = node.path("token").path("id").asText();
+
+    mockMvc
+        .perform(get("/api/enterprise/config").header("Authorization", "Bearer " + value))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.defaultModel").isString());
+
+    mockMvc
+        .perform(get("/api/enterprise/tokens").with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].name").value("cli"))
+        .andExpect(jsonPath("$[0].prefix").isString());
+
+    mockMvc
+        .perform(delete("/api/enterprise/tokens/" + tokenId).with(admin()))
+        .andExpect(status().isNoContent());
+    mockMvc
+        .perform(get("/api/enterprise/config").header("Authorization", "Bearer " + value))
+        .andExpect(status().isUnauthorized());
+  }
+
+  /** Revoking one device reports the revocation to that installation and restoring clears it. */
+  @Test
+  void revokesAndRestoresOneClientDevice() throws Exception {
+    mockMvc
+        .perform(
+            post("/api/enterprise/heartbeat")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    objectMapper.writeValueAsString(
+                        Map.of(
+                            "deviceId", "device-revoke",
+                            "deviceName", "MacBook",
+                            "platform", "darwin",
+                            "arch", "arm64",
+                            "appVersion", "0.3.0",
+                            "policyVersion", ""))))
+        .andExpect(status().isOk());
+    User admin = adminUser();
+    mockMvc
+        .perform(
+            post("/api/admin/enterprise/clients/" + admin.getId() + "/devices/device-revoke/revoke")
+                .with(admin()))
+        .andExpect(status().isNoContent());
+    mockMvc
+        .perform(
+            get("/api/enterprise/config")
+                .with(admin())
+                .header("x-dsh-device-id", "device-revoke"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.deviceRevoked").value(true));
+    mockMvc
+        .perform(
+            delete("/api/admin/enterprise/clients/" + admin.getId() + "/devices/device-revoke/revoke")
+                .with(admin()))
+        .andExpect(status().isNoContent());
+    mockMvc
+        .perform(
+            get("/api/enterprise/config")
+                .with(admin())
+                .header("x-dsh-device-id", "device-revoke"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.deviceRevoked").value(false));
+  }
+
+  /** Tool scopes are normalized, saved, and delivered to clients matching their department. */
+  @Test
+  void deliversEffectiveToolPolicyToClientConfig() throws Exception {
+    mockMvc
+        .perform(
+            put("/api/admin/enterprise/config")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    objectMapper.writeValueAsString(
+                        Map.of(
+                            "toolScopes",
+                            List.of(
+                                Map.of("scope", "ALL", "allowed", List.of(), "denied", List.of("bash")),
+                                Map.of(
+                                    "scope", "研发中心",
+                                    "allowed", List.of("read_file"),
+                                    "denied", List.of("write_file")))))))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.toolScopes[0].scope").value("ALL"));
+
+    mockMvc
+        .perform(get("/api/enterprise/config").with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.toolPolicy.denied[0]").value("bash"));
+  }
+
+  /** Federation overrides are validated, saved, and returned with secrets masked. */
+  @Test
+  void managesFederationSettingsWithSecretMasking() throws Exception {
+    mockMvc
+        .perform(get("/api/admin/enterprise/federation").with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.oidc.enabled").value(false))
+        .andExpect(jsonPath("$.saml.enabled").value(false));
+
+    mockMvc
+        .perform(
+            put("/api/admin/enterprise/federation")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"saml\":{\"enabled\":true,\"ssoUrl\":\"\",\"certificate\":\"\"}}"))
+        .andExpect(status().isBadRequest());
+
+    mockMvc
+        .perform(
+            put("/api/admin/enterprise/federation")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {
+                      "oidc": {
+                        "enabled": true,
+                        "issuer": "https://idp.example.com",
+                        "clientId": "dsh-admin",
+                        "clientSecret": "s3cret",
+                        "scopes": ["openid", "email"],
+                        "displayName": "Corp SSO",
+                        "provisionUsers": true
+                      }
+                    }
+                    """))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.oidc.enabled").value(true))
+        .andExpect(jsonPath("$.oidc.clientId").value("dsh-admin"))
+        .andExpect(jsonPath("$.oidc.clientSecretConfigured").value(true))
+        .andExpect(jsonPath("$.oidc.clientSecret").doesNotExist());
+
+    mockMvc
+        .perform(
+            put("/api/admin/enterprise/federation")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"oidc\":{\"displayName\":\"Corp Login\",\"clientSecret\":\"\"}}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.oidc.displayName").value("Corp Login"))
+        .andExpect(jsonPath("$.oidc.clientSecretConfigured").value(true));
+
+    assertThat(federationSettings.findById(1).orElseThrow().getPayload())
+        .contains("s3cret")
+        .contains("Corp Login");
+    assertThat(
+            auditLogs.findAll().stream()
+                .anyMatch(entry -> "FEDERATION_CONFIG_UPDATED".equals(entry.getAction())))
+        .isTrue();
+  }
+
+  /** Enterprise password policy applies to administrator-created accounts. */
+  @Test
+  void enforcesEnterprisePasswordPolicy() throws Exception {
+    mockMvc
+        .perform(
+            put("/api/admin/enterprise/config")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    objectMapper.writeValueAsString(
+                        Map.of(
+                            "system",
+                            Map.of(
+                                "passwordMinLength", 12,
+                                "passwordRequireComplexity", true)))))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.system.passwordMinLength").value(12));
+
+    mockMvc
+        .perform(
+            post("/api/admin/users")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    objectMapper.writeValueAsString(
+                        Map.of(
+                            "username", "policy.short",
+                            "password", "Short1!",
+                            "displayName", "Policy Short",
+                            "email", "policy.short@example.com",
+                            "roles", List.of("USER")))))
+        .andExpect(status().isBadRequest());
+
+    mockMvc
+        .perform(
+            post("/api/admin/users")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    objectMapper.writeValueAsString(
+                        Map.of(
+                            "username", "policy.weak",
+                            "password", "longpassword1",
+                            "displayName", "Policy Weak",
+                            "email", "policy.weak@example.com",
+                            "roles", List.of("USER")))))
+        .andExpect(status().isBadRequest());
+
+    mockMvc
+        .perform(
+            post("/api/admin/users")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    objectMapper.writeValueAsString(
+                        Map.of(
+                            "username", "policy.strong",
+                            "password", "LongPassword1!",
+                            "displayName", "Policy Strong",
+                            "email", "policy.strong@example.com",
+                            "roles", List.of("USER")))))
+        .andExpect(status().isCreated());
+  }
+
+  /** Federation tests report provider reachability and expose SP metadata publicly. */
+  @Test
+  void testsFederationProvidersAndPublishesSpMetadata() throws Exception {
+    mockMvc
+        .perform(get("/login/saml/metadata"))
+        .andExpect(status().isOk())
+        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_XML))
+        .andExpect(content().string(org.hamcrest.Matchers.containsString("entityID=\"http://localhost:8080/saml\"")))
+        .andExpect(content().string(org.hamcrest.Matchers.containsString("http://localhost:8080/login/saml/acs")));
+
+    com.sun.net.httpserver.HttpServer server =
+        com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress(0), 0);
+    server.createContext(
+        "/.well-known/openid-configuration",
+        exchange -> {
+          String base = "http://127.0.0.1:" + server.getAddress().getPort();
+          byte[] body =
+              ("{\"issuer\":\"" + base + "\",\"authorization_endpoint\":\"" + base
+                      + "/authorize\",\"token_endpoint\":\"" + base
+                      + "/token\",\"jwks_uri\":\"" + base + "/jwks\"}")
+                  .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+          exchange.sendResponseHeaders(200, body.length);
+          exchange.getResponseBody().write(body);
+          exchange.close();
+        });
+    server.start();
+    try {
+      String base = "http://127.0.0.1:" + server.getAddress().getPort();
+      mockMvc
+          .perform(
+              put("/api/admin/enterprise/federation")
+                  .with(admin())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(
+                      objectMapper.writeValueAsString(
+                          Map.of(
+                              "oidc",
+                              Map.of(
+                                  "enabled", true,
+                                  "issuer", base,
+                                  "clientId", "dsh-admin")))))
+          .andExpect(status().isOk());
+      mockMvc
+          .perform(
+              post("/api/admin/enterprise/federation/test")
+                  .with(admin())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content("{\"provider\":\"oidc\"}"))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.ok").value(true));
+
+      mockMvc
+          .perform(
+              put("/api/admin/enterprise/federation")
+                  .with(admin())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(
+                      objectMapper.writeValueAsString(
+                          Map.of(
+                              "ldap",
+                              Map.of(
+                                  "enabled", true,
+                                  "url", "ldap://127.0.0.1:1",
+                                  "baseDn", "dc=example",
+                                  "bindDn", "cn=read,dc=example",
+                                  "bindPassword", "pw")))))
+          .andExpect(status().isOk());
+      mockMvc
+          .perform(
+              post("/api/admin/enterprise/federation/test")
+                  .with(admin())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content("{\"provider\":\"ldap\"}"))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.ok").value(false));
+
+      mockMvc
+          .perform(
+              post("/api/admin/enterprise/federation/test")
+                  .with(admin())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content("{\"provider\":\"saml\"}"))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.ok").value(false));
+
+      mockMvc
+          .perform(
+              post("/api/admin/enterprise/federation/test")
+                  .with(admin())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content("{\"provider\":\"unknown\"}"))
+          .andExpect(status().isBadRequest());
+    } finally {
+      server.stop(0);
+    }
   }
 
   private void reportUsage(String model, long inputTokens, long outputTokens, String cost) throws Exception {

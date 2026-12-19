@@ -68,6 +68,24 @@ describe('GatewayTokenSync', () => {
     expect(warnings[0]).toContain('store unavailable')
   })
 
+  it('clears the token while the policy blocks model calls and restores it later', async () => {
+    const holder = { token: 'token-1' as string | undefined }
+    const credentials = writer()
+    let allowed = true
+    const sync = new GatewayTokenSync({
+      sessions: sessions(holder), credentials: () => credentials, logger: { warn: () => {} },
+      allowed: () => allowed,
+    })
+    await sync.sync()
+    expect(credentials.calls.at(-1)).toEqual({ kind: 'set', ref: REF, value: 'token-1' })
+    allowed = false
+    await sync.sync()
+    expect(credentials.calls.at(-1)).toEqual({ kind: 'unset', ref: REF })
+    allowed = true
+    await sync.sync()
+    expect(credentials.calls.at(-1)).toEqual({ kind: 'set', ref: REF, value: 'token-1' })
+  })
+
   it('does nothing without a mounted credential store', async () => {
     const holder = { token: 'token-1' as string | undefined }
     const sync = new GatewayTokenSync({

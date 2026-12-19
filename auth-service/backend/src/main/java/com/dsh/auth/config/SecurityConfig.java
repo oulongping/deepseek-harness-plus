@@ -83,11 +83,14 @@ public class SecurityConfig {
     DefaultBearerTokenResolver authorization = new DefaultBearerTokenResolver();
     return request -> {
       String token = authorization.resolve(request);
-      if (token != null) {
-        return token;
+      if (token == null) {
+        String apiKey = request.getHeader("x-api-key");
+        token = apiKey == null || apiKey.isBlank() ? null : apiKey;
       }
-      String apiKey = request.getHeader("x-api-key");
-      return apiKey == null || apiKey.isBlank() ? null : apiKey;
+      // Personal access tokens are opaque; PersonalAccessTokenAuthenticationFilter validates them.
+      return token == null || token.startsWith(com.dsh.auth.enterprise.PersonalAccessTokenService.TOKEN_PREFIX)
+          ? null
+          : token;
     };
   }
 
@@ -186,7 +189,8 @@ public class SecurityConfig {
       AccountStatusFilter accountStatusFilter,
       AuthenticationProvider federationAuthenticationProvider,
       MfaService mfa,
-      MfaLoginService mfaLogin)
+      MfaLoginService mfaLogin,
+      com.dsh.auth.enterprise.EnterpriseService enterprise)
       throws Exception {
     http.securityMatcher("/admin/**")
         .csrf(
@@ -207,7 +211,7 @@ public class SecurityConfig {
                     .loginProcessingUrl("/admin/login")
                     .permitAll()
                     .failureUrl("/admin/login?error")
-                    .successHandler(new MfaLoginSuccessHandler(mfa, mfaLogin)))
+                    .successHandler(new MfaLoginSuccessHandler(mfa, mfaLogin, enterprise)))
         .addFilterAfter(accountStatusFilter, SecurityContextHolderFilter.class);
     return http.build();
   }
@@ -239,7 +243,9 @@ public class SecurityConfig {
       UserRepository users,
       EnterpriseRoleService roles,
       MfaService mfa,
-      MfaLoginService mfaLogin)
+      MfaLoginService mfaLogin,
+      com.dsh.auth.enterprise.EnterpriseService enterprise,
+      com.dsh.auth.enterprise.PersonalAccessTokenService personalAccessTokens)
       throws Exception {
     http.cors(cors -> cors.configurationSource(corsConfigurationSource))
         .csrf(
@@ -249,6 +255,7 @@ public class SecurityConfig {
                     "/api/enterprise/**",
                     "/api/mfa/**",
                     "/login/mfa/webauthn/**",
+                    "/login/saml/acs",
                     "/scim/**"))
         .authorizeHttpRequests(
             authorize ->
@@ -282,7 +289,7 @@ public class SecurityConfig {
                 form.loginPage("/login")
                     .permitAll()
                     .failureUrl("/login?error")
-                    .successHandler(new MfaLoginSuccessHandler(mfa, mfaLogin)))
+                    .successHandler(new MfaLoginSuccessHandler(mfa, mfaLogin, enterprise)))
         .logout(
             logout ->
                 logout
@@ -294,6 +301,9 @@ public class SecurityConfig {
                 resourceServer
                     .bearerTokenResolver(bearerTokenResolver)
                     .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter)))
+        .addFilterBefore(
+            new com.dsh.auth.enterprise.PersonalAccessTokenAuthenticationFilter(personalAccessTokens),
+            BearerTokenAuthenticationFilter.class)
         .addFilterAfter(new AdminPermissionFilter(users, roles), BearerTokenAuthenticationFilter.class)
         .addFilterAfter(new JwtAccountStatusFilter(users), AdminPermissionFilter.class)
         .addFilterAfter(accountStatusFilter, SecurityContextHolderFilter.class);

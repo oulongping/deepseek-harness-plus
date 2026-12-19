@@ -69,6 +69,16 @@ export class EnterprisePolicySync {
   }
 
   /**
+   * Seed the snapshot from an offline cache before the first successful read. An existing
+   * snapshot is kept so a live read always wins.
+   * @param snapshot - cached policy snapshot for the signed-in subject.
+   */
+  restore(snapshot: EnterprisePolicySnapshot): void {
+    if (this.disposed || this.snapshot !== undefined) return
+    this.snapshot = snapshot
+  }
+
+  /**
    * Latest failure class seen while reading the deployment policy.
    * @returns the failure message, or undefined while the last read succeeded.
    */

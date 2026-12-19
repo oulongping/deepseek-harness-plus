@@ -44,6 +44,8 @@ const policy: EnterprisePolicySnapshot = {
   plugins: [],
   lastSeenAt: null,
   updateHistory: [],
+  toolPolicy: { allowed: [], denied: [] },
+  deviceRevoked: false,
 }
 
 const update: EnterpriseUpdate = {

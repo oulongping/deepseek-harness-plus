@@ -114,8 +114,13 @@ public class AdminPermissionFilter extends OncePerRequestFilter {
         || path.startsWith("/api/admin/enterprise/scim")) {
       return "org" + suffix;
     }
-    if (path.startsWith("/api/admin/enterprise/clients")) {
+    if (path.startsWith("/api/admin/enterprise/clients")
+        || path.startsWith("/api/admin/enterprise/diagnostics")) {
       return "clients" + suffix;
+    }
+    if (path.startsWith("/api/admin/enterprise/tokens")
+        || path.startsWith("/api/admin/enterprise/instances")) {
+      return "org" + suffix;
     }
     if (path.startsWith("/api/admin/enterprise/updates")) {
       return "updates" + suffix;

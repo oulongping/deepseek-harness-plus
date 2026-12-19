@@ -1,11 +1,13 @@
 package com.dsh.auth.enterprise;
 
 import com.dsh.auth.audit.AuditEntryResponse;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -160,7 +162,8 @@ public final class EnterpriseDtos {
       boolean online,
       boolean compliant,
       List<String> complianceIssues,
-      String updateStatus) {}
+      String updateStatus,
+      boolean revoked) {}
 
   /** Update published for the signed-in client's channel. */
   public record ClientUpdate(
@@ -212,6 +215,7 @@ public final class EnterpriseDtos {
       String name,
       String endpoint,
       boolean credentialConfigured,
+      boolean authenticated,
       boolean reachable,
       Integer statusCode,
       long latencyMs,
@@ -282,6 +286,7 @@ public final class EnterpriseDtos {
       String spec,
       String registry,
       String description,
+      String detail,
       String icon,
       String tags,
       String visibility,
@@ -306,6 +311,7 @@ public final class EnterpriseDtos {
       @NotBlank String spec,
       String registry,
       String description,
+      String detail,
       String icon,
       String tags,
       String visibility,
@@ -323,6 +329,10 @@ public final class EnterpriseDtos {
       @Min(0) long monthlyTokens,
       @NotNull @DecimalMin("0") @Digits(integer = 12, fraction = 2) BigDecimal monthlyCost) {}
 
+  /** One profile-installed plugin reported with a heartbeat. */
+  public record InstalledPluginRequest(
+      @NotBlank @Size(max = 200) String name, @Size(max = 80) String version) {}
+
   /** One client heartbeat. */
   public record HeartbeatRequest(
       @NotBlank String deviceId,
@@ -330,7 +340,8 @@ public final class EnterpriseDtos {
       String platform,
       String arch,
       String appVersion,
-      String policyVersion) {}
+      String policyVersion,
+      @Size(max = 200) List<@Valid InstalledPluginRequest> installedPlugins) {}
 
   /** Answer of one heartbeat. */
   public record HeartbeatResponse(String policyVersion, boolean policyUpToDate) {}
@@ -405,7 +416,77 @@ public final class EnterpriseDtos {
       boolean diagnosticsUpload,
       List<ClientRelease> updateHistory,
       ClientUsageSummary accountUsage,
-      String distributionPublicKey) {}
+      String distributionPublicKey,
+      boolean deviceRevoked,
+      ToolPolicy toolPolicy) {}
+
+  /** Effective tool visibility for the signed-in client's organization scope. */
+  public record ToolPolicy(List<String> allowed, List<String> denied) {}
+
+  /** One sanitized diagnostics report uploaded by a signed-in client. */
+  public record DiagnosticReportRequest(
+      String deviceId,
+      String deviceName,
+      String platform,
+      String arch,
+      String appVersion,
+      String kind,
+      String message,
+      String detail) {}
+
+  /** One diagnostics report shown in the administration console. */
+  public record DiagnosticRow(
+      UUID id,
+      UUID userId,
+      String username,
+      String displayName,
+      String deviceId,
+      String deviceName,
+      String platform,
+      String arch,
+      String appVersion,
+      String kind,
+      String message,
+      String detail,
+      Instant createdAt) {}
+
+  /** Request to create a personal access token for the signed-in account. */
+  public record TokenRequest(String name, Instant expiresAt) {}
+
+  /** Request to create a personal access token for a selected account. */
+  public record AdminTokenRequest(UUID userId, String name, Instant expiresAt) {}
+
+  /** One personal access token without its secret value. */
+  public record TokenRow(
+      UUID id,
+      UUID userId,
+      String username,
+      String displayName,
+      String name,
+      String prefix,
+      Instant createdAt,
+      Instant expiresAt,
+      Instant lastUsedAt,
+      Instant revokedAt) {}
+
+  /** A newly created personal access token; the secret is shown only in this response. */
+  public record CreatedToken(TokenRow token, String value) {}
+
+  /** Rendered deployment bundle for one account's dedicated Host. */
+  public record ProvisionBundle(
+      UUID userId,
+      String username,
+      String displayName,
+      String dshInstance,
+      String hostUrl,
+      String expectedSubject,
+      String issuer,
+      String redirectUri,
+      String pluginIndexUrl,
+      String gatewayBaseUrl,
+      String cordisPatch,
+      String nginxSnippet,
+      List<String> steps) {}
 
   /** One model the signed-in client may select, including its provider wire protocol. */
   public record ClientModel(

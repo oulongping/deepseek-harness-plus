@@ -34,6 +34,7 @@ const dirty = computed(() => savedSnapshot.value !== '' && snapshot() !== savedS
 const sections = [
   { id: 'general', label: '组织信息', icon: 'i-building' },
   { id: 'session', label: '会话与审计', icon: 'i-clock' },
+  { id: 'password', label: '密码策略', icon: 'i-key' },
   { id: 'webhook', label: '通知与 Webhook', icon: 'i-bell' },
   { id: 'models', label: '模型与默认额度', icon: 'i-sparkles' },
   { id: 'identity', label: '身份服务', icon: 'i-key' },
@@ -228,6 +229,35 @@ onMounted(load)
             </div>
           </section>
 
+          <section id="settings-password" class="card settings-section">
+            <header class="card-head">
+              <div>
+                <div class="card-title">密码策略</div>
+                <div class="card-sub">适用于管理员创建账号、重置密码、邀请设置密码与自助修改密码。</div>
+              </div>
+            </header>
+            <div class="card-body">
+              <div class="setting-row">
+                <div>
+                  <label class="setting-label" for="password-min-length">最小长度</label>
+                  <div class="setting-desc">与环境变量 AUTH_PASSWORD_MIN_LENGTH 取较大值。</div>
+                </div>
+                <div class="setting-control">
+                  <input id="password-min-length" v-model.number="system.passwordMinLength" class="input num" type="number" min="1" max="200">
+                </div>
+              </div>
+              <div class="setting-row">
+                <div>
+                  <div class="setting-label">复杂度要求</div>
+                  <div class="setting-desc">要求同时包含大写字母、小写字母、数字与特殊字符。</div>
+                </div>
+                <div class="setting-control">
+                  <input v-model="system.passwordRequireComplexity" type="checkbox">
+                </div>
+              </div>
+            </div>
+          </section>
+
           <section id="settings-webhook" class="card settings-section">
             <header class="card-head">
               <div>
@@ -265,7 +295,27 @@ onMounted(load)
                       <input v-model="system.webhookQuotaAlerts" type="checkbox">
                       <span>额度预警</span>
                     </label>
+                    <label class="checkbox">
+                      <input v-model="system.webhookAuditAlerts" type="checkbox">
+                      <span>审计事件</span>
+                    </label>
                   </div>
+                </div>
+              </div>
+              <div class="setting-row">
+                <div>
+                  <label class="setting-label" for="webhook-secret">签名密钥</label>
+                  <div class="setting-desc">填写后请求会附带 X-DSH-Signature（HMAC-SHA256）与 X-DSH-Event 头，留空不签名。</div>
+                </div>
+                <div class="setting-control">
+                  <input
+                    id="webhook-secret"
+                    v-model="system.webhookSecret"
+                    class="input mono"
+                    type="password"
+                    autocomplete="new-password"
+                    placeholder="可选，用于校验 Webhook 来源"
+                  >
                 </div>
               </div>
               <div class="member-actions row-wrap webhook-test">
@@ -295,6 +345,17 @@ onMounted(load)
                 <div class="setting-control">
                   <label class="switch setting-inline">
                     <input v-model="system.allowCustomModels" type="checkbox" aria-label="允许自定义模型">
+                  </label>
+                </div>
+              </div>
+              <div class="setting-row">
+                <div>
+                  <div class="setting-label">强制两步验证</div>
+                  <div class="setting-desc">开启后，未绑定两步验证的账号登录时必须先绑定动态口令。</div>
+                </div>
+                <div class="setting-control">
+                  <label class="switch setting-inline">
+                    <input v-model="system.mfaRequired" type="checkbox" aria-label="强制两步验证">
                   </label>
                 </div>
               </div>

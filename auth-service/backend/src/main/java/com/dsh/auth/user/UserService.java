@@ -5,6 +5,7 @@ import com.dsh.auth.audit.AuditOutcome;
 import com.dsh.auth.audit.AuditService;
 import com.dsh.auth.config.AuthProperties;
 import com.dsh.auth.enterprise.EnterpriseRoleRepository;
+import com.dsh.auth.enterprise.EnterpriseService;
 import com.dsh.auth.enterprise.LicenseService;
 import com.dsh.auth.security.Actor;
 import com.dsh.auth.security.AuthorizationRevocationService;
@@ -41,6 +42,7 @@ public class UserService {
   private final AuditService audit;
   private final EnterpriseRoleRepository roleDefinitions;
   private final LicenseService licenseService;
+  private final EnterpriseService enterprise;
 
   /**
    * Creates the service.
@@ -52,6 +54,7 @@ public class UserService {
    * @param audit audit writer
    * @param roleDefinitions administrator-defined role names
    * @param licenseService signed license and seat enforcement
+   * @param enterprise enterprise policy for password rules
    */
   public UserService(
       UserRepository users,
@@ -60,7 +63,8 @@ public class UserService {
       AuthorizationRevocationService revocations,
       AuditService audit,
       EnterpriseRoleRepository roleDefinitions,
-      LicenseService licenseService) {
+      LicenseService licenseService,
+      EnterpriseService enterprise) {
     this.users = users;
     this.passwordEncoder = passwordEncoder;
     this.properties = properties;
@@ -68,6 +72,7 @@ public class UserService {
     this.audit = audit;
     this.roleDefinitions = roleDefinitions;
     this.licenseService = licenseService;
+    this.enterprise = enterprise;
   }
 
   /**
@@ -213,6 +218,58 @@ public class UserService {
   }
 
   /**
+   * Replaces the signed-in account's password after verifying the current one, then revokes all
+   * persisted authorizations so other sessions must sign in again.
+   *
+   * @param actor signed-in account
+   * @param currentPassword current password
+   * @param newPassword replacement password
+   */
+  @Transactional
+  public void changeOwnPassword(Actor actor, String currentPassword, String newPassword) {
+    User user = requireUser(actor.id());
+    if (currentPassword == null || !passwordEncoder.matches(currentPassword, user.getPasswordHash())) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "CURRENT_PASSWORD_INVALID", "当前密码不正确");
+    }
+    validatePassword(newPassword);
+    if (passwordEncoder.matches(newPassword, user.getPasswordHash())) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "PASSWORD_UNCHANGED", "新密码不能与当前密码相同");
+    }
+    user.setPasswordHash(passwordEncoder.encode(newPassword));
+    users.save(user);
+    revocations.revokeAllForUser(user.getId());
+    audit.record(
+        actor.name(),
+        AuditAction.PASSWORD_CHANGED,
+        "USER",
+        user.getId().toString(),
+        AuditOutcome.SUCCESS,
+        "username=" + user.getUsername());
+  }
+
+  /**
+   * Sets a new password after a valid invitation or reset token, revoking every persisted session.
+   *
+   * @param userId account UUID
+   * @param password replacement password
+   */
+  @Transactional
+  public void completePasswordReset(UUID userId, String password) {
+    User user = requireUser(userId);
+    validatePassword(password);
+    user.setPasswordHash(passwordEncoder.encode(password));
+    users.save(user);
+    revocations.revokeAllForUser(userId);
+    audit.record(
+        user.getUsername(),
+        AuditAction.PASSWORD_RESET,
+        "USER",
+        userId.toString(),
+        AuditOutcome.SUCCESS,
+        "self-service");
+  }
+
+  /**
    * Revokes every persisted authorization of an account without changing the password.
    *
    * @param actor administrator performing the change
@@ -350,14 +407,26 @@ public class UserService {
   }
 
   private void validatePassword(String password) {
-    if (password == null || password.length() < properties.passwordMinLength()) {
+    var system = enterprise.config().system();
+    int minimum = Math.max(properties.passwordMinLength(), system.passwordMinLength());
+    if (password == null || password.length() < minimum) {
       throw new ApiException(
           HttpStatus.BAD_REQUEST,
           "WEAK_PASSWORD",
-          "密码至少需要 " + properties.passwordMinLength() + " 个字符");
+          "密码至少需要 " + minimum + " 个字符");
     }
     if (password.length() > 200) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "WEAK_PASSWORD", "密码不能超过 200 个字符");
+    }
+    if (system.passwordRequireComplexity()
+        && !(password.chars().anyMatch(Character::isUpperCase)
+            && password.chars().anyMatch(Character::isLowerCase)
+            && password.chars().anyMatch(Character::isDigit)
+            && password.chars().anyMatch(ch -> !Character.isLetterOrDigit(ch)))) {
+      throw new ApiException(
+          HttpStatus.BAD_REQUEST,
+          "WEAK_PASSWORD",
+          "密码需同时包含大写字母、小写字母、数字与特殊字符");
     }
   }
 

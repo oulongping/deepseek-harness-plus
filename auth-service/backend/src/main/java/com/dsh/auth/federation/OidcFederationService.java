@@ -31,7 +31,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
@@ -39,7 +41,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class OidcFederationService {
 
-  private final FederationProperties properties;
+  private final Supplier<FederationProperties> properties;
   private final AuthProperties authProperties;
   private final ObjectMapper objectMapper;
   private final SecureRandom random = new SecureRandom();
@@ -48,7 +50,20 @@ public class OidcFederationService {
   private volatile Discovery cachedDiscovery;
 
   /**
-   * Creates the service.
+   * Creates the service backed by database federation settings.
+   *
+   * @param settings federation settings provider
+   * @param authProperties deployment issuer and redirect base
+   * @param objectMapper JSON mapper
+   */
+  @Autowired
+  public OidcFederationService(
+      FederationSettingsService settings, AuthProperties authProperties, ObjectMapper objectMapper) {
+    this(() -> settings.current(), authProperties, objectMapper);
+  }
+
+  /**
+   * Creates the service with fixed settings.
    *
    * @param properties federation settings
    * @param authProperties deployment issuer and redirect base
@@ -56,6 +71,11 @@ public class OidcFederationService {
    */
   public OidcFederationService(
       FederationProperties properties, AuthProperties authProperties, ObjectMapper objectMapper) {
+    this(() -> properties, authProperties, objectMapper);
+  }
+
+  private OidcFederationService(
+      Supplier<FederationProperties> properties, AuthProperties authProperties, ObjectMapper objectMapper) {
     this.properties = properties;
     this.authProperties = authProperties;
     this.objectMapper = objectMapper;
@@ -63,13 +83,13 @@ public class OidcFederationService {
 
   /** @return whether external OIDC sign-in is enabled and configured */
   public boolean enabled() {
-    Oidc oidc = properties.oidc();
+    Oidc oidc = properties.get().oidc();
     return oidc.enabled() && !oidc.issuer().isBlank() && !oidc.clientId().isBlank();
   }
 
   /** @return display label of the configured provider */
   public String displayName() {
-    return properties.oidc().displayName();
+    return properties.get().oidc().displayName();
   }
 
   /**
@@ -78,7 +98,7 @@ public class OidcFederationService {
    * @return authorization URL and the state, nonce, and verifier bound to it
    */
   public AuthorizationRequest authorizationRequest() {
-    Oidc oidc = properties.oidc();
+    Oidc oidc = properties.get().oidc();
     Discovery discovery = discovery(oidc.issuer());
     String state = randomToken();
     String nonce = randomToken();
@@ -110,7 +130,7 @@ public class OidcFederationService {
    */
   public OidcIdentity exchange(
       String code, String codeVerifier, String expectedNonce, String redirectUri) {
-    Oidc oidc = properties.oidc();
+    Oidc oidc = properties.get().oidc();
     Discovery discovery = discovery(oidc.issuer());
     Map<String, String> form = new LinkedHashMap<>();
     form.put("grant_type", "authorization_code");

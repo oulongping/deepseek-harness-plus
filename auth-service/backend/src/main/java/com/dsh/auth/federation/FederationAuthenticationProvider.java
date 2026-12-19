@@ -12,6 +12,8 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.authentication.AuthenticationServiceException;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -34,13 +36,36 @@ public class FederationAuthenticationProvider implements AuthenticationProvider 
   private final UserRepository users;
   private final PasswordEncoder passwordEncoder;
   private final LdapFederationClient ldap;
-  private final FederationProperties properties;
+  private final Supplier<FederationProperties> properties;
   private final AuthProperties authProperties;
   private final LoginAttemptService loginAttempts;
   private final LicenseService licenseService;
 
   /**
-   * Creates the provider.
+   * Creates the provider backed by database federation settings.
+   *
+   * @param users account repository
+   * @param passwordEncoder local password encoder
+   * @param ldap directory client
+   * @param settings federation settings provider
+   * @param authProperties deployment settings controlling local login and lockout
+   * @param loginAttempts persistent failure limiter
+   * @param licenseService seat check for directory-provisioned accounts
+   */
+  @Autowired
+  public FederationAuthenticationProvider(
+      UserRepository users,
+      PasswordEncoder passwordEncoder,
+      LdapFederationClient ldap,
+      FederationSettingsService settings,
+      AuthProperties authProperties,
+      LoginAttemptService loginAttempts,
+      LicenseService licenseService) {
+    this(users, passwordEncoder, ldap, () -> settings.current(), authProperties, loginAttempts, licenseService);
+  }
+
+  /**
+   * Creates the provider with fixed settings.
    *
    * @param users account repository
    * @param passwordEncoder local password encoder
@@ -55,6 +80,17 @@ public class FederationAuthenticationProvider implements AuthenticationProvider 
       PasswordEncoder passwordEncoder,
       LdapFederationClient ldap,
       FederationProperties properties,
+      AuthProperties authProperties,
+      LoginAttemptService loginAttempts,
+      LicenseService licenseService) {
+    this(users, passwordEncoder, ldap, () -> properties, authProperties, loginAttempts, licenseService);
+  }
+
+  private FederationAuthenticationProvider(
+      UserRepository users,
+      PasswordEncoder passwordEncoder,
+      LdapFederationClient ldap,
+      Supplier<FederationProperties> properties,
       AuthProperties authProperties,
       LoginAttemptService loginAttempts,
       LicenseService licenseService) {
@@ -82,7 +118,7 @@ public class FederationAuthenticationProvider implements AuthenticationProvider 
         return result;
       }
     }
-    if (properties.ldap().enabled()) {
+    if (properties.get().ldap().enabled()) {
       Optional<LdapIdentity> directory = ldap.authenticate(normalized, password);
       if (directory.isPresent()) {
         User user = mapDirectoryUser(directory.get());
@@ -100,7 +136,7 @@ public class FederationAuthenticationProvider implements AuthenticationProvider 
         .or(() -> identity.email().isBlank() ? Optional.empty() : users.findFirstByEmailIgnoreCase(identity.email()))
         .orElse(null);
     if (user == null) {
-      FederationProperties.Ldap ldap = properties.ldap();
+      FederationProperties.Ldap ldap = properties.get().ldap();
       if (!ldap.provisionUsers()) {
         throw new BadCredentialsException("目录账号尚未在本地开通");
       }

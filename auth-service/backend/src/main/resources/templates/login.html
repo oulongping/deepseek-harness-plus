@@ -325,6 +325,9 @@
       <div th:if="${param.logout}" class="alert alert-info" role="status">
         已安全退出登录。
       </div>
+      <div th:if="${param.reset}" class="alert alert-info" role="status">
+        密码已重置，请使用新密码登录。
+      </div>
 
       <form th:if="${passwordFormEnabled}" th:action="${loginAction}" method="post">
         <div class="field">
@@ -338,11 +341,15 @@
         <button type="submit">登录</button>
       </form>
 
-      <div th:if="${oidcEnabled and passwordFormEnabled}" class="oidc-divider">或</div>
+      <div th:if="${(oidcEnabled or samlEnabled) and passwordFormEnabled}" class="oidc-divider">或</div>
       <a th:if="${oidcEnabled}" class="oidc-button" th:href="@{/login/oidc}" th:text="${oidcDisplayName}">企业统一身份登录</a>
-      <p th:if="${!passwordFormEnabled and !oidcEnabled}" class="alert alert-error">本地登录已关闭，请联系管理员配置 LDAP 或企业统一身份登录。</p>
+      <a th:if="${samlEnabled}" class="oidc-button" th:href="@{/login/saml}" th:text="${samlDisplayName}">SAML 单点登录</a>
+      <p th:if="${!passwordFormEnabled and !oidcEnabled and !samlEnabled}" class="alert alert-error">本地登录已关闭，请联系管理员配置 LDAP、企业统一身份登录或 SAML 单点登录。</p>
 
-      <p class="footer">账号由组织管理员统一分配</p>
+      <p class="footer">
+        账号由组织管理员统一分配
+        <span th:if="${passwordFormEnabled}"> · <a th:href="@{/login/forgot-password}">忘记密码？</a></span>
+      </p>
     </div>
   </section>
 </main>

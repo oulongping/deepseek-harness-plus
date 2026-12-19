@@ -16,6 +16,14 @@ export const MAX_SUBMISSION_BYTES = 20 * 1024 * 1024
 /** Directories and files a plugin tarball never carries. */
 const SKIPPED_ENTRIES = new Set(['node_modules', '.git', '.DS_Store', '.turbo', 'coverage'])
 
+/** Largest detail document text a submission sends to the management console. */
+const MAX_SUBMISSION_DETAIL_CHARS = 100_000
+
+/** README names tried in order where a source cannot list a directory. */
+const README_NAMES: readonly string[] = ['README.md', 'readme.md', 'Readme.md', 'README.markdown', 'README']
+
+const README_PATTERN = /^readme(?:\.md|\.markdown)?$/iu
+
 /** One installed bundle fact the submitter needs. */
 export interface SubmissionBundle {
   /** npm package name. */
@@ -72,6 +80,8 @@ export interface SubmissionMetadata {
   readonly title: string
   /** Package description, empty when absent. */
   readonly description: string
+  /** Detail Markdown document the client detail page shows, empty when absent. */
+  readonly detail: string
 }
 
 /** What the management console reports after accepting a submission. */
@@ -141,6 +151,151 @@ export function resolveSubmissionPackageDir(
   return undefined
 }
 
+/** @param value - candidate display field. @returns the trimmed text, or undefined when absent or blank. */
+function displayText(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const trimmed = value.trim()
+  return trimmed === '' ? undefined : trimmed
+}
+
+/**
+ * Validate a locale `meta.detail` value as a Markdown path inside the package.
+ * @param value - declared `meta.detail` value.
+ * @returns the relative path, or undefined when absent or not a safe Markdown path.
+ */
+function detailPath(value: unknown): string | undefined {
+  const path = displayText(value)
+  if (path === undefined) return undefined
+  if (path.includes('\\') || /^[A-Za-z][A-Za-z\d+.-]*:/u.test(path)) return undefined
+  if (path.split('/').some(segment => segment === '' || segment === '.' || segment === '..')) return undefined
+  return /\.(?:md|markdown)$/iu.test(path) ? path : undefined
+}
+
+/**
+ * Read one locale JSON file's `meta` display fields.
+ * @param file - locale JSON file path.
+ * @returns its title, description, and detail path, or undefined when the file cannot be read as metadata.
+ */
+async function readLocaleMeta(
+  file: string,
+): Promise<{ title?: string; description?: string; detail?: string } | undefined> {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(await readFile(file, 'utf8'))
+  } catch (error) {
+    // A malformed locale file leaves the package metadata fallback in place.
+    void error
+    return undefined
+  }
+  if (!isRecord(parsed) || !isRecord(parsed.meta)) return undefined
+  const title = displayText(parsed.meta.title)
+  const description = displayText(parsed.meta.description)
+  const detail = detailPath(parsed.meta.detail)
+  return {
+    ...title === undefined ? {} : { title },
+    ...description === undefined ? {} : { description },
+    ...detail === undefined ? {} : { detail },
+  }
+}
+
+/**
+ * Read the localized display fields the client plugin manager shows for a package.
+ * @param directory - installed package directory.
+ * @returns the preferred locale's fields, with Chinese before English before other locales.
+ */
+async function readLocaleDisplay(
+  directory: string,
+): Promise<{ title?: string; description?: string; detail?: string }> {
+  let names: string[]
+  try {
+    names = await readdir(join(directory, 'locale'))
+  } catch (error) {
+    // A package without a locale directory reports its manifest text instead.
+    void error
+    return {}
+  }
+  const byLanguage = new Map<string, { title?: string; description?: string; detail?: string }>()
+  for (const name of names.sort()) {
+    if (!name.endsWith('.json')) continue
+    const meta = await readLocaleMeta(join(directory, 'locale', name))
+    if (meta !== undefined) byLanguage.set(name.slice(0, -'.json'.length).toLowerCase(), meta)
+  }
+  const ordered: { title?: string; description?: string; detail?: string }[] = []
+  for (const language of ['zh', 'en']) {
+    const meta = byLanguage.get(language)
+    if (meta !== undefined) ordered.push(meta)
+  }
+  for (const [language, meta] of byLanguage) {
+    if (language !== 'zh' && language !== 'en') ordered.push(meta)
+  }
+  const title = ordered.map(meta => meta.title).find(value => value !== undefined)
+  const description = ordered.map(meta => meta.description).find(value => value !== undefined)
+  const detail = ordered.map(meta => meta.detail).find(value => value !== undefined)
+  return {
+    ...title === undefined ? {} : { title },
+    ...description === undefined ? {} : { description },
+    ...detail === undefined ? {} : { detail },
+  }
+}
+
+/** @param text - raw Markdown file text. @returns the document without BOM, front matter, or outer blank lines. */
+function markdownText(text: string): string {
+  return text
+    .replace(/^\uFEFF/u, '')
+    .replace(/^---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/u, '')
+    .trim()
+}
+
+/**
+ * Read one Markdown file, or undefined when it cannot be read.
+ * @param file - absolute file path.
+ * @returns the document text, or undefined.
+ */
+async function readDetailFile(file: string): Promise<string | undefined> {
+  let text: string
+  try {
+    text = await readFile(file, 'utf8')
+  } catch (error) {
+    // An unreadable or missing detail file leaves the submission without a detail document.
+    void error
+    return undefined
+  }
+  const markdown = markdownText(text)
+  return markdown === '' ? undefined : markdown
+}
+
+/**
+ * Read the detail document the client plugin detail page shows: the locale `meta.detail` Markdown file, otherwise the
+ * package README.
+ * @param directory - installed package directory.
+ * @param detail - validated `meta.detail` path, when a locale declares one.
+ * @returns the Markdown document, empty when the package has none.
+ */
+async function readSubmissionDetail(directory: string, detail: string | undefined): Promise<string> {
+  if (detail !== undefined) {
+    const declared = await readDetailFile(join(directory, ...detail.split('/')))
+    if (declared !== undefined) return declared.slice(0, MAX_SUBMISSION_DETAIL_CHARS)
+  }
+  let names: string[]
+  try {
+    names = await readdir(directory)
+  } catch (error) {
+    // A package directory that cannot be listed has no README detail document.
+    void error
+    return ''
+  }
+  const rank = (name: string): number => {
+    const index = README_NAMES.indexOf(name)
+    return index === -1 ? README_NAMES.length : index
+  }
+  const readme = names
+    .filter(name => README_PATTERN.test(name))
+    .sort((left, right) => rank(left) - rank(right) || (left < right ? -1 : 1))[0]
+  if (readme === undefined) return ''
+  const markdown = await readDetailFile(join(directory, readme))
+  return markdown === undefined ? '' : markdown.slice(0, MAX_SUBMISSION_DETAIL_CHARS)
+}
+
 /**
  * Read the package metadata a submission reports to the management console.
  * @param directory - installed package directory.
@@ -165,12 +320,14 @@ export async function readSubmissionMetadata(directory: string): Promise<Submiss
   if (!isRecord(manifest.dsh) || !isRecord(manifest.dsh.bundle)) {
     throw new PluginSubmissionError('invalid-package', '该包没有声明 dsh.bundle')
   }
-  const declaredTitle = manifest.dsh.bundle.title
+  const declaredTitle = displayText(manifest.dsh.bundle.title)
+  const locale = await readLocaleDisplay(directory)
   return {
     name,
     version,
-    title: typeof declaredTitle === 'string' && declaredTitle.trim() !== '' ? declaredTitle.trim() : name,
-    description,
+    title: locale.title ?? declaredTitle ?? name,
+    description: locale.description ?? description,
+    detail: await readSubmissionDetail(directory, locale.detail),
   }
 }
 
@@ -281,6 +438,7 @@ export async function submitInstalledPlugin(
   form.set('version', metadata.version)
   form.set('title', metadata.title)
   if (metadata.description !== '') form.set('description', metadata.description)
+  if (metadata.detail !== '') form.set('detail', metadata.detail)
   form.set('file', new Blob([new Uint8Array(content)], { type: 'application/gzip' }),
     `${metadata.name.replace(/^@/u, '').replaceAll('/', '-')}-${metadata.version}.tgz`)
   let response: Response

@@ -50,6 +50,8 @@ const policy: EnterprisePolicySnapshot = {
   plugins: [required, optional],
   lastSeenAt: null,
   updateHistory: [],
+  toolPolicy: { allowed: [], denied: [] },
+  deviceRevoked: false,
 }
 
 const readyPolicy: EnterprisePolicyState = {

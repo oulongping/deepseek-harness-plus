@@ -4,6 +4,8 @@ import { useRoute } from 'vue-router'
 import {
   cleanupClientDevices,
   deleteClientDevice,
+  restoreClientDevice,
+  revokeClientDevice,
   fetchClients,
   fetchEnterpriseConfig,
   saveEnterpriseConfig,
@@ -43,6 +45,7 @@ const policyOpen = ref(false)
 const showInstallations = ref(false)
 const expandedGroups = ref<string[]>([])
 const deletingDevice = ref('')
+const revokingDevice = ref('')
 const cleanupDays = ref(30)
 const cleaningDevices = ref(false)
 
@@ -197,6 +200,42 @@ async function removeInstallation(row: ClientRow): Promise<void> {
     error.value = failure instanceof Error ? failure.message : String(failure)
   } finally {
     deletingDevice.value = ''
+  }
+}
+
+async function toggleDeviceRevoked(row: ClientRow): Promise<void> {
+  if (!row.deviceId) return
+  const revoke = !row.revoked
+  if (
+    !(await confirmAction({
+      title: revoke ? '撤销设备' : '恢复设备',
+      message: revoke
+        ? `撤销 ${row.deviceName ?? row.username} 的安装实例？该设备的模型调用会被暂停，直到恢复。`
+        : `恢复 ${row.deviceName ?? row.username} 的安装实例？该设备可以继续使用企业模型。`,
+      confirmText: revoke ? '撤销' : '恢复',
+      danger: revoke,
+    }))
+  ) {
+    return
+  }
+  revokingDevice.value = row.deviceId
+  error.value = ''
+  notice.value = ''
+  try {
+    if (revoke) await revokeClientDevice(row.userId, row.deviceId)
+    else await restoreClientDevice(row.userId, row.deviceId)
+    clients.value = clients.value.map((client) =>
+      client.userId === row.userId && client.deviceId === row.deviceId
+        ? { ...client, revoked: revoke }
+        : client)
+    if (selectedClient.value?.deviceId === row.deviceId) {
+      selectedClient.value = { ...selectedClient.value, revoked: revoke }
+    }
+    notice.value = revoke ? '设备已撤销' : '设备已恢复'
+  } catch (failure) {
+    error.value = failure instanceof Error ? failure.message : String(failure)
+  } finally {
+    revokingDevice.value = ''
   }
 }
 
@@ -582,10 +621,21 @@ onMounted(load)
                           <span class="installation-dot" :class="{ online: row.online }" />
                           <code :title="row.deviceId ?? ''">{{ row.deviceId ?? '—' }}</code>
                           <span v-if="row === group.primary" class="badge badge-info">最近活跃</span>
+                          <span v-if="row.revoked" class="badge badge-warn">已撤销</span>
                         </div>
                         <div class="installation-time">
                           最后活跃 {{ row.lastSeenAt ? formatDate(row.lastSeenAt) : '—' }}
                         </div>
+                        <button
+                          type="button"
+                          class="btn btn-sm"
+                          :class="{ 'btn-danger': !row.revoked }"
+                          :disabled="revokingDevice === row.deviceId || row.deviceId === null"
+                          :title="row.revoked ? '恢复该设备的企业模型访问' : '暂停该设备的企业模型访问'"
+                          @click="toggleDeviceRevoked(row)"
+                        >
+                          {{ revokingDevice === row.deviceId ? '处理中…' : row.revoked ? '恢复设备' : '撤销设备' }}
+                        </button>
                         <button
                           v-if="row.online"
                           type="button"

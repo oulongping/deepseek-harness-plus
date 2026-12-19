@@ -25,10 +25,13 @@ import com.dsh.auth.enterprise.EnterpriseDtos.DeviceCleanupResponse;
 import com.dsh.auth.enterprise.EnterpriseDtos.DailyUsage;
 import com.dsh.auth.enterprise.EnterpriseDtos.DepartmentUsage;
 import com.dsh.auth.enterprise.EnterpriseDtos.DesktopUpdatePackageContent;
+import com.dsh.auth.enterprise.EnterpriseDtos.DiagnosticReportRequest;
+import com.dsh.auth.enterprise.EnterpriseDtos.DiagnosticRow;
 import com.dsh.auth.enterprise.EnterpriseDtos.DesktopUpdatePackageRow;
 import com.dsh.auth.enterprise.EnterpriseDtos.HeartbeatRequest;
 import com.dsh.auth.enterprise.EnterpriseDtos.HeartbeatResponse;
 import com.dsh.auth.enterprise.EnterpriseDtos.IdentitySettings;
+import com.dsh.auth.enterprise.EnterpriseDtos.InstalledPluginRequest;
 import com.dsh.auth.enterprise.EnterpriseDtos.LocalUsageRowRequest;
 import com.dsh.auth.enterprise.EnterpriseDtos.LicenseStatus;
 import com.dsh.auth.enterprise.EnterpriseDtos.ModelUsage;
@@ -90,6 +93,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -127,6 +131,7 @@ public class EnterpriseService {
   private static final BigDecimal MILLION_TOKENS = new BigDecimal(1_000_000);
   /** Largest plugin package a client may submit. */
   private static final int MAX_PLUGIN_ARTIFACT_BYTES = 20 * 1024 * 1024;
+  private static final int MAX_PLUGIN_DETAIL_CHARS = 200_000;
   /** Largest desktop installer accepted from the admin console. */
   private static final long MAX_DESKTOP_INSTALLER_BYTES = 512L * 1024 * 1024;
   /** Desktop platform targets supported by the packaged updater feed. */
@@ -167,6 +172,8 @@ public class EnterpriseService {
   private final UsageDailyRepository usage;
   private final CustomModelUsageRepository localUsage;
   private final ClientDeviceRepository devices;
+  private final ClientPluginInstallRepository pluginInstalls;
+  private final ClientDiagnosticRepository diagnostics;
   private final UserRepository users;
   private final AuditLogRepository auditLog;
   private final AuditService audit;
@@ -192,6 +199,8 @@ public class EnterpriseService {
    * @param usage usage persistence
    * @param localUsage client-recorded local usage persistence
    * @param devices client-device persistence
+   * @param pluginInstalls reported client plugin installations
+   * @param diagnostics client-diagnostics persistence
    * @param users account persistence
    * @param auditLog audit persistence
    * @param audit audit writer
@@ -217,6 +226,8 @@ public class EnterpriseService {
       UsageDailyRepository usage,
       CustomModelUsageRepository localUsage,
       ClientDeviceRepository devices,
+      ClientPluginInstallRepository pluginInstalls,
+      ClientDiagnosticRepository diagnostics,
       UserRepository users,
       AuditLogRepository auditLog,
       AuditService audit,
@@ -240,6 +251,8 @@ public class EnterpriseService {
     this.usage = usage;
     this.localUsage = localUsage;
     this.devices = devices;
+    this.pluginInstalls = pluginInstalls;
+    this.diagnostics = diagnostics;
     this.users = users;
     this.auditLog = auditLog;
     this.audit = audit;
@@ -470,57 +483,127 @@ public class EnterpriseService {
   }
 
   /**
-   * Probes every configured model provider without sending its credential.
+   * Probes every configured model provider, sending each stored credential when present.
+   * When a provider has no model-list endpoint, a minimal invalid protocol request verifies
+   * authentication without consuming model output.
    *
-   * @return reachability, HTTP status, and latency of each provider
+   * @return reachability, authentication result, HTTP status, and latency of each provider
    */
   public List<ProviderHealth> providerHealth() {
     EnterpriseConfig policy = config();
-    Set<String> configured =
+    Map<String, ProviderCredential> saved =
         providerCredentials.findAll().stream()
-            .map(ProviderCredential::getProviderId)
-            .collect(Collectors.toSet());
+            .collect(
+                Collectors.toMap(
+                    ProviderCredential::getProviderId, Function.identity(), (left, right) -> left));
     HttpClient client =
         HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
     List<ProviderHealth> result = new ArrayList<>();
     for (EnterpriseConfig.ModelProvider provider : policy.providers()) {
       Instant checkedAt = Instant.now();
       String endpoint = provider.endpoint() == null ? "" : provider.endpoint().trim();
+      ProviderCredential credential = saved.get(provider.id());
+      boolean credentialConfigured = credential != null;
       if (!endpoint.startsWith("http://") && !endpoint.startsWith("https://")) {
         result.add(
             new ProviderHealth(
-                provider.id(), provider.name(), endpoint, configured.contains(provider.id()),
+                provider.id(), provider.name(), endpoint, credentialConfigured, false,
                 false, null, 0, checkedAt, "供应商地址无效"));
+        continue;
+      }
+      String apiKey;
+      try {
+        apiKey = credential == null ? null : credentialCipher.decrypt(credential.getApiKey());
+      } catch (IllegalStateException failure) {
+        result.add(
+            new ProviderHealth(
+                provider.id(), provider.name(), endpoint, credentialConfigured, false,
+                false, null, 0, checkedAt, "供应商凭据无法解密"));
         continue;
       }
       long started = System.nanoTime();
       try {
-        HttpRequest request =
-            HttpRequest.newBuilder(URI.create(endpoint))
+        String protocol = providerProtocol(provider.protocol());
+        HttpRequest.Builder builder =
+            HttpRequest.newBuilder(providerProbeUri(endpoint))
                 .timeout(Duration.ofSeconds(2))
-                .method("HEAD", HttpRequest.BodyPublishers.noBody())
-                .build();
-        HttpResponse<Void> response = client.send(request, HttpResponse.BodyHandlers.discarding());
+                .method("GET", HttpRequest.BodyPublishers.noBody());
+        addProbeCredential(builder, protocol, apiKey);
+        HttpResponse<Void> response =
+            client.send(builder.build(), HttpResponse.BodyHandlers.discarding());
+        int statusCode = response.statusCode();
+        boolean authenticated = credentialConfigured && statusCode >= 200 && statusCode < 300;
+        if (credentialConfigured && (statusCode == 404 || statusCode == 405)) {
+          HttpRequest.Builder authProbe =
+              HttpRequest.newBuilder(providerAuthProbeUri(endpoint, protocol))
+                  .timeout(Duration.ofSeconds(2))
+                  .header("content-type", "application/json")
+                  .method("POST", HttpRequest.BodyPublishers.ofString("{}"));
+          addProbeCredential(authProbe, protocol, apiKey);
+          HttpResponse<Void> authResponse =
+              client.send(authProbe.build(), HttpResponse.BodyHandlers.discarding());
+          statusCode = authResponse.statusCode();
+          authenticated = statusCode == 400 || statusCode == 422;
+        }
         long latencyMs = Math.max(0, (System.nanoTime() - started) / 1_000_000);
         result.add(
             new ProviderHealth(
-                provider.id(), provider.name(), endpoint, configured.contains(provider.id()),
-                true, response.statusCode(), latencyMs, checkedAt, null));
+                provider.id(), provider.name(), endpoint, credentialConfigured, authenticated,
+                true, statusCode, latencyMs, checkedAt, null));
       } catch (InterruptedException interrupted) {
         Thread.currentThread().interrupt();
         result.add(
             new ProviderHealth(
-                provider.id(), provider.name(), endpoint, configured.contains(provider.id()),
+                provider.id(), provider.name(), endpoint, credentialConfigured, false,
                 false, null, 0, checkedAt, "探测被中断"));
       } catch (IOException | IllegalArgumentException failure) {
         long latencyMs = Math.max(0, (System.nanoTime() - started) / 1_000_000);
         result.add(
             new ProviderHealth(
-                provider.id(), provider.name(), endpoint, configured.contains(provider.id()),
+                provider.id(), provider.name(), endpoint, credentialConfigured, false,
                 false, null, latencyMs, checkedAt, "供应商不可达"));
       }
     }
     return result;
+  }
+
+  /** Probe the provider's model-list endpoint with the same base-path rule as the gateway. */
+  private static URI providerProbeUri(String endpoint) {
+    String base = endpoint.replaceAll("/+$", "");
+    String path = URI.create(base).getPath();
+    return URI.create(base + (path != null && path.endsWith("/v1") ? "/models" : "/v1/models"));
+  }
+
+  /** Minimal protocol request path used to confirm authentication when no model-list endpoint exists. */
+  private static URI providerAuthProbeUri(String endpoint, String protocol) {
+    String base = endpoint.replaceAll("/+$", "");
+    String path = URI.create(base).getPath();
+    boolean hasV1 = path != null && path.endsWith("/v1");
+    String suffix =
+        protocol.equals("openai-chat")
+            ? "/chat/completions"
+            : protocol.equals("openai-responses") ? "/responses" : "/messages";
+    return URI.create(base + (hasV1 ? suffix : "/v1" + suffix));
+  }
+
+  /** Add the provider protocol's credential headers to a probe request. */
+  private static void addProbeCredential(
+      HttpRequest.Builder builder, String protocol, String apiKey) {
+    if (apiKey == null || apiKey.isBlank()) {
+      return;
+    }
+    if (protocol.equals("anthropic")) {
+      builder.header("x-api-key", apiKey);
+      builder.header("anthropic-version", "2023-06-01");
+    } else {
+      builder.header("Authorization", "Bearer " + apiKey);
+    }
+  }
+
+  /** Normalize the provider wire protocol used to pick the health-probe auth header. */
+  private static String providerProtocol(String value) {
+    String protocol = value == null ? "" : value.trim().toLowerCase(Locale.ROOT);
+    return protocol.isEmpty() ? "anthropic" : protocol;
   }
 
   /**
@@ -644,12 +727,17 @@ public class EnterpriseService {
                   "organization", config().system().orgName(),
                   "detail", detail,
                   "timestamp", Instant.now().toString()));
-      HttpRequest request =
+      HttpRequest.Builder builder =
           HttpRequest.newBuilder(URI.create(url))
               .timeout(Duration.ofSeconds(3))
-              .header("content-type", "application/json")
-              .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
-              .build();
+              .header("content-type", "application/json");
+      String secret = config().system().webhookSecret();
+      if (secret != null && !secret.isBlank()) {
+        builder.header("x-dsh-signature", "sha256=" + webhookSignature(body, secret));
+        builder.header("x-dsh-event", event);
+      }
+      HttpRequest request =
+          builder.POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8)).build();
       HttpResponse<Void> response = client.send(request, HttpResponse.BodyHandlers.discarding());
       long latencyMs = Math.max(0, (System.nanoTime() - started) / 1_000_000);
       return response.statusCode() >= 200 && response.statusCode() < 300
@@ -661,6 +749,51 @@ public class EnterpriseService {
     } catch (IOException | IllegalArgumentException failure) {
       return new WebhookTestResult(false, null, Math.max(0, (System.nanoTime() - started) / 1_000_000), "Webhook 不可达");
     }
+  }
+
+  private static String webhookSignature(String body, String secret) {
+    try {
+      javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
+      mac.init(
+          new javax.crypto.spec.SecretKeySpec(
+              secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+      return java.util.HexFormat.of()
+          .formatHex(mac.doFinal(body.getBytes(StandardCharsets.UTF_8)));
+    } catch (java.security.GeneralSecurityException failure) {
+      throw new IllegalStateException("HmacSHA256 unavailable", failure);
+    }
+  }
+
+  /**
+   * Reports whether audit alert forwarding is enabled and has a webhook target.
+   *
+   * @return true when stored audit records should be forwarded
+   */
+  @Transactional(readOnly = true)
+  public boolean webhookAuditEnabled() {
+    EnterpriseConfig.SystemSettings system = config().system();
+    return system.webhookAuditAlerts()
+        && system.webhookUrl() != null
+        && !system.webhookUrl().isBlank();
+  }
+
+  /**
+   * Forwards one stored audit record to the configured webhook.
+   *
+   * @param event stored audit record
+   */
+  public void publishAuditWebhook(com.dsh.auth.audit.AuditRecordedEvent event) {
+    String detail =
+        "actor="
+            + event.actor()
+            + ",target="
+            + event.targetType()
+            + ":"
+            + event.targetId()
+            + ",outcome="
+            + event.outcome()
+            + (event.detail() == null || event.detail().isBlank() ? "" : ",detail=" + event.detail());
+    notifyWebhook("audit." + event.action().name().toLowerCase(Locale.ROOT), detail);
   }
 
   private void notifyWebhook(String event, String detail) {
@@ -863,6 +996,7 @@ public class EnterpriseService {
             policy.clientPolicy(),
             policy.policyGroups(),
             policy.quotaDefaults(),
+            policy.toolScopes(),
             policy.configVersion()));
     audit.record(
         actor,
@@ -1737,7 +1871,8 @@ public class EnterpriseService {
               false,
               false,
               List.of(),
-              null));
+              null,
+              false));
     }
     return new ClientsResponse(rows, policy.clientPolicy());
   }
@@ -1762,6 +1897,7 @@ public class EnterpriseService {
       throw new ApiException(HttpStatus.CONFLICT, "DEVICE_ONLINE", "在线客户端不能删除，请等待其离线后再清理");
     }
     devices.delete(device);
+    pluginInstalls.deleteAll(pluginInstalls.findByUserIdAndDeviceId(userId, deviceId));
     audit.record(
         actor,
         AuditAction.CLIENT_DEVICE_DELETED,
@@ -1794,6 +1930,9 @@ public class EnterpriseService {
             })
             .toList();
     devices.deleteAll(stale);
+    for (ClientDevice device : stale) {
+      pluginInstalls.deleteAll(pluginInstalls.findByUserIdAndDeviceId(device.getUserId(), device.getDeviceId()));
+    }
     if (!stale.isEmpty()) {
       audit.record(
           actor,
@@ -1836,9 +1975,67 @@ public class EnterpriseService {
     device.setPolicyVersion(blankToNull(request.policyVersion()));
     device.setLastSeenAt(now);
     devices.save(device);
+    if (request.installedPlugins() != null) {
+      replaceInstalledPlugins(userId, deviceId, request.installedPlugins(), now);
+    }
     String currentPolicy = policyVersion();
     return new HeartbeatResponse(
         currentPolicy, currentPolicy.equals(device.getPolicyVersion()));
+  }
+
+  /**
+   * Replaces the plugins one installation reported, keeping rows whose package name stays installed.
+   *
+   * @param userId owning account UUID
+   * @param deviceId installation identifier
+   * @param reported plugins the client reports installed in its profile
+   * @param now heartbeat time
+   */
+  private void replaceInstalledPlugins(
+      UUID userId, String deviceId, List<InstalledPluginRequest> reported, Instant now) {
+    Map<String, ClientPluginInstall> existing = new LinkedHashMap<>();
+    for (ClientPluginInstall row : pluginInstalls.findByUserIdAndDeviceId(userId, deviceId)) {
+      existing.put(row.getPluginName(), row);
+    }
+    Set<String> seen = new HashSet<>();
+    List<ClientPluginInstall> saved = new ArrayList<>();
+    for (InstalledPluginRequest plugin : reported) {
+      String name = plugin.name().trim();
+      if (name.isEmpty() || !seen.add(name)) {
+        continue;
+      }
+      ClientPluginInstall row = existing.remove(name);
+      if (row == null) {
+        row = new ClientPluginInstall();
+        row.setUserId(userId);
+        row.setDeviceId(deviceId);
+        row.setPluginName(name);
+      }
+      row.setPluginVersion(trimToNull(plugin.version(), 80));
+      row.setReportedAt(now);
+      saved.add(row);
+    }
+    pluginInstalls.deleteAll(existing.values());
+    pluginInstalls.saveAll(saved);
+  }
+
+  /**
+   * Counts installations per installed plugin package name.
+   *
+   * @return distinct reporting installations keyed by package name
+   */
+  private Map<String, Integer> pluginInstallCounts() {
+    Map<String, Set<String>> devicesByPlugin = new HashMap<>();
+    for (ClientPluginInstall row : pluginInstalls.findAll()) {
+      devicesByPlugin
+          .computeIfAbsent(row.getPluginName(), key -> new HashSet<>())
+          .add(row.getUserId() + ":" + row.getDeviceId());
+    }
+    Map<String, Integer> counts = new HashMap<>();
+    for (Map.Entry<String, Set<String>> entry : devicesByPlugin.entrySet()) {
+      counts.put(entry.getKey(), entry.getValue().size());
+    }
+    return counts;
   }
 
   private static ClientRow clientRow(
@@ -1880,7 +2077,8 @@ public class EnterpriseService {
         online,
         complianceIssues.isEmpty(),
         complianceIssues,
-        updateStatus(device.getAppVersion(), update));
+        updateStatus(device.getAppVersion(), update),
+        device.getRevokedAt() != null);
   }
 
   /**
@@ -2713,7 +2911,10 @@ public class EnterpriseService {
    */
   @Transactional(readOnly = true)
   public List<PluginResponse> plugins() {
-    return plugins.findAllByOrderByCreatedAtDesc().stream().map(this::pluginResponse).toList();
+    Map<String, Integer> installCounts = pluginInstallCounts();
+    return plugins.findAllByOrderByCreatedAtDesc().stream()
+        .map(entry -> pluginResponse(entry, installCounts))
+        .toList();
   }
 
   /**
@@ -2803,6 +3004,7 @@ public class EnterpriseService {
    * @param title display title, defaulting to the package name
    * @param version package version
    * @param description package description
+   * @param detail detail Markdown document shown on the client detail page
    * @param filename uploaded package filename
    * @param contentType uploaded content type
    * @param content gzipped npm package bytes
@@ -2815,6 +3017,7 @@ public class EnterpriseService {
       String title,
       String version,
       String description,
+      String detail,
       String filename,
       String contentType,
       byte[] content) {
@@ -2846,10 +3049,12 @@ public class EnterpriseService {
     PluginCatalogEntry entry = new PluginCatalogEntry();
     entry.setId(pluginId);
     entry.setName(packageName);
-    entry.setTitle(blankTo(title, packageName));
+    String submittedTitle = trimToNull(title, 200);
+    entry.setTitle(submittedTitle == null ? packageName : submittedTitle);
     entry.setVersion(packageVersion);
     entry.setSpec(pluginArtifactUrl(pluginId));
-    entry.setDescription(blankToNull(description));
+    entry.setDescription(trimToNull(description, 1000));
+    entry.setDetail(trimToNull(detail, MAX_PLUGIN_DETAIL_CHARS));
     entry.setStatus(PluginStatus.REVIEW);
     entry.setVisibility("ALL");
     entry.setDistribution("OPTIONAL");
@@ -3255,6 +3460,12 @@ public class EnterpriseService {
             : devices.findByUserIdAndDeviceId(userId, deviceId)
                 .map(ClientDevice::getLastSeenAt)
                 .orElse(null);
+    boolean deviceRevoked =
+        deviceId != null
+            && !deviceId.isBlank()
+            && devices.findByUserIdAndDeviceId(userId, deviceId)
+                .map(device -> device.getRevokedAt() != null)
+                .orElse(false);
     List<ClientRelease> updateHistory =
         releases.findAllByOrderByCreatedAtDesc().stream()
             .filter(release -> release.getChannel().equalsIgnoreCase(channel.channel()))
@@ -3313,7 +3524,331 @@ public class EnterpriseService {
         policy.system().diagnosticsUpload(),
         updateHistory,
         clientUsageSummary(userId, 7),
-        distributionSigner.publicKeyBase64());
+        distributionSigner.publicKeyBase64(),
+        deviceRevoked,
+        toolPolicy(policy, user.getDepartment()));
+  }
+
+  /**
+   * Resolves the effective tool visibility for one department.
+   *
+   * @param policy normalized enterprise policy
+   * @param department signed-in account's department, when assigned
+   * @return allowed and denied tool names; both empty means every tool stays available
+   */
+  private static EnterpriseDtos.ToolPolicy toolPolicy(EnterpriseConfig policy, String department) {
+    List<EnterpriseConfig.ToolScope> scopes = policy.toolScopes();
+    if (scopes == null || scopes.isEmpty()) {
+      return new EnterpriseDtos.ToolPolicy(List.of(), List.of());
+    }
+    EnterpriseConfig.ToolScope selected = null;
+    if (department != null && !department.isBlank()) {
+      String name = department.trim();
+      selected =
+          scopes.stream()
+              .filter(scope -> scope.scope().equalsIgnoreCase(name))
+              .findFirst()
+              .orElse(null);
+    }
+    if (selected == null) {
+      selected =
+          scopes.stream()
+              .filter(scope -> scope.scope().equalsIgnoreCase("ALL"))
+              .findFirst()
+              .orElse(null);
+    }
+    if (selected == null) {
+      return new EnterpriseDtos.ToolPolicy(List.of(), List.of());
+    }
+    return new EnterpriseDtos.ToolPolicy(
+        selected.allowed() == null ? List.of() : selected.allowed(),
+        selected.denied() == null ? List.of() : selected.denied());
+  }
+
+  /**
+   * Returns whether the deployment requires every signed-in account to enroll a second factor.
+   *
+   * @return true when the enterprise policy mandates MFA
+   */
+  @Transactional(readOnly = true)
+  public boolean mfaRequired() {
+    return config().system().mfaRequired();
+  }
+
+  /**
+   * Renders the deployment bundle for one account's dedicated Host: the cordis patch, an ingress
+   * snippet, and the operator steps that bind the Host to this account.
+   *
+   * @param userId account UUID
+   * @return the rendered deployment bundle
+   */
+  @Transactional(readOnly = true)
+  public EnterpriseDtos.ProvisionBundle provisionBundle(UUID userId) {
+    User user = requireUser(userId);
+    String instance = user.getDshInstance();
+    if (instance == null || instance.isBlank()) {
+      throw new ApiException(
+          HttpStatus.BAD_REQUEST, "INSTANCE_NOT_CONFIGURED", "请先为该账号配置 DSH 实例标识");
+    }
+    String hostUrl = user.getHostUrl();
+    if (hostUrl == null || hostUrl.isBlank()) {
+      throw new ApiException(
+          HttpStatus.BAD_REQUEST, "HOST_URL_NOT_CONFIGURED", "请先为该账号配置 Host URL");
+    }
+    String base = hostUrl.endsWith("/") ? hostUrl.substring(0, hostUrl.length() - 1) : hostUrl;
+    String issuer = properties.issuer();
+    String redirectUri = base + "/auth/callback";
+    boolean loopback = base.startsWith("http://localhost") || base.startsWith("http://127.0.0.1");
+    String pluginIndexUrl = issuer + "/api/enterprise/plugin-market/index.json";
+    String gatewayBaseUrl = issuer + "/api/enterprise/llm";
+    String expectedSubject = user.getId().toString();
+    String cordisPatch =
+        """
+        # Dedicated Host patch for %s (%s)
+        - id: authentication-token
+          disabled: true
+        - id: remote-connection
+          disabled: true
+        - id: deepseek-account
+          disabled: true
+        - id: llm-deepseek-account
+          disabled: true
+        - id: ui-settings-account
+          disabled: true
+        - id: ui-account-notifications
+          disabled: true
+        - insert:
+            - id: enterprise-auth
+              name: '@deepseek-ai/dsh-enterprise-auth'
+              config:
+                issuer: "%s"
+                clientId: "dsh-web"
+                clientSecret: "${DSH_OIDC_CLIENT_SECRET}"
+                redirectUri: "%s"
+                cookieMaxAgeDays: 30
+                audience: "%s"
+                expectedSubject: "%s"
+                allowLoopbackHttp: %s
+            - id: enterprise-settings
+              name: '@deepseek-ai/dsh-client-ui-settings-enterprise'
+              config:
+                pollIntervalMs: 60000
+                requestTimeoutMs: 10000
+                publishPluginIndex: true
+        - id: plugin-market
+          name: '@deepseek-ai/dsh-plugin-market'
+          config:
+            indexes:
+              - "%s"
+        - id: llm-deepseek
+          name: '@deepseek-ai/dsh-llm-deepseek-api-key'
+          config:
+            baseURL: "%s"
+            apiKeyEnv: DSH_ENTERPRISE_GATEWAY_TOKEN
+        """
+            .formatted(
+                user.getUsername(),
+                instance,
+                issuer,
+                redirectUri,
+                instance,
+                expectedSubject,
+                loopback,
+                pluginIndexUrl,
+                gatewayBaseUrl);
+    String nginxSnippet =
+        """
+        # Replace the upstream port with this Host's listener.
+        server {
+          listen 443 ssl;
+          server_name %s;
+          location / {
+            proxy_pass http://127.0.0.1:3080;
+            proxy_set_header Host $host;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+          }
+        }
+        """
+            .formatted(hostUrl.replaceFirst("^https?://", "").replaceFirst("/.*$", ""));
+    List<String> steps =
+        List.of(
+            "为账号创建专属 Host profile，并写入上面的 cordisPatch",
+            "通过环境变量 DSH_OIDC_CLIENT_SECRET 提供 dsh-web 客户端密钥",
+            "按 nginxSnippet 配置入口，并将回调地址 " + redirectUri + " 加入 DSH_OIDC_REDIRECT_URIS",
+            "启动 Host，确认管理端出现该账号的在线心跳",
+            "使用该账号登录客户端，企业页应显示已绑定实例");
+    return new EnterpriseDtos.ProvisionBundle(
+        user.getId(),
+        user.getUsername(),
+        user.getDisplayName(),
+        instance,
+        hostUrl,
+        expectedSubject,
+        issuer,
+        redirectUri,
+        pluginIndexUrl,
+        gatewayBaseUrl,
+        cordisPatch,
+        nginxSnippet,
+        steps);
+  }
+
+  /**
+   * Stores one sanitized diagnostics report from a signed-in client.
+   *
+   * @param userId reporting account UUID
+   * @param request diagnostics payload
+   * @return the stored report
+   */
+  @Transactional
+  public DiagnosticRow reportDiagnostic(UUID userId, DiagnosticReportRequest request) {
+    User user = requireUser(userId);
+    String kind =
+        request.kind() == null || request.kind().isBlank()
+            ? "manual"
+            : request.kind().trim().toLowerCase(Locale.ROOT);
+    if (kind.length() > 40) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "DIAGNOSTIC_KIND_INVALID", "诊断类型过长");
+    }
+    String message = bounded(request.message(), 2000, "诊断消息过长");
+    String detail = bounded(request.detail(), 64 * 1024, "诊断详情过大");
+    ClientDiagnostic row = new ClientDiagnostic();
+    row.setUserId(userId);
+    row.setDeviceId(trimToNull(request.deviceId(), 200));
+    row.setDeviceName(trimToNull(request.deviceName(), 200));
+    row.setPlatform(trimToNull(request.platform(), 40));
+    row.setArch(trimToNull(request.arch(), 40));
+    row.setAppVersion(trimToNull(request.appVersion(), 80));
+    row.setKind(kind);
+    row.setMessage(message);
+    row.setDetail(detail);
+    row.setCreatedAt(Instant.now());
+    return diagnosticRow(diagnostics.save(row), user);
+  }
+
+  /**
+   * Lists diagnostics reports newest first, optionally matching account text.
+   *
+   * @param query account or device text filter, empty for all reports
+   * @param page zero-based page index
+   * @param size page size
+   * @return one page of reports
+   */
+  @Transactional(readOnly = true)
+  public com.dsh.auth.web.PageResponse<DiagnosticRow> diagnostics(
+      String query, int page, int size) {
+    PageRequest pageable = PageRequest.of(Math.max(0, page), Math.max(1, Math.min(100, size)));
+    String needle = query == null ? "" : query.trim();
+    org.springframework.data.domain.Page<ClientDiagnostic> found;
+    if (needle.isEmpty()) {
+      found = diagnostics.findAllByOrderByCreatedAtDesc(pageable);
+    } else {
+      List<UUID> matchingUsers =
+          users.findAllByOrderByUsernameAsc().stream()
+              .filter(
+                  user ->
+                      user.getUsername().toLowerCase(Locale.ROOT).contains(needle.toLowerCase(Locale.ROOT))
+                          || user.getDisplayName()
+                              .toLowerCase(Locale.ROOT)
+                              .contains(needle.toLowerCase(Locale.ROOT)))
+              .map(User::getId)
+              .toList();
+      if (matchingUsers.isEmpty()) {
+        return new com.dsh.auth.web.PageResponse<>(List.of(), 0, pageable.getPageNumber(), pageable.getPageSize());
+      }
+      found = diagnostics.findByUserIdInOrderByCreatedAtDesc(matchingUsers, pageable);
+    }
+    Map<UUID, User> byId = new HashMap<>();
+    for (User user : users.findAllById(found.getContent().stream().map(ClientDiagnostic::getUserId).distinct().toList())) {
+      byId.put(user.getId(), user);
+    }
+    List<DiagnosticRow> rows =
+        found.getContent().stream()
+            .map(row -> diagnosticRow(row, byId.get(row.getUserId())))
+            .toList();
+    return new com.dsh.auth.web.PageResponse<>(
+        rows, found.getTotalElements(), pageable.getPageNumber(), pageable.getPageSize());
+  }
+
+  /**
+   * Deletes one stored diagnostics report.
+   *
+   * @param id report UUID
+   */
+  @Transactional
+  public void deleteDiagnostic(UUID id) {
+    ClientDiagnostic row =
+        diagnostics
+            .findById(id)
+            .orElseThrow(
+                () -> new ApiException(HttpStatus.NOT_FOUND, "DIAGNOSTIC_NOT_FOUND", "诊断记录不存在"));
+    diagnostics.delete(row);
+  }
+
+  /**
+   * Marks one client installation revoked or admitted again.
+   *
+   * @param actor administrator performing the change
+   * @param userId account owning the installation
+   * @param deviceId installation identifier
+   * @param revoked whether the installation is revoked
+   */
+  @Transactional
+  public void setDeviceRevoked(String actor, UUID userId, String deviceId, boolean revoked) {
+    User user = requireUser(userId);
+    ClientDevice device =
+        devices
+            .findByUserIdAndDeviceId(userId, deviceId)
+            .orElseThrow(
+                () -> new ApiException(HttpStatus.NOT_FOUND, "DEVICE_NOT_FOUND", "客户端安装记录不存在"));
+    device.setRevokedAt(revoked ? Instant.now() : null);
+    devices.save(device);
+    audit.record(
+        actor,
+        revoked ? AuditAction.CLIENT_DEVICE_REVOKED : AuditAction.CLIENT_DEVICE_RESTORED,
+        "CLIENT_DEVICE",
+        deviceId,
+        AuditOutcome.SUCCESS,
+        "user=" + user.getUsername());
+  }
+
+  private static DiagnosticRow diagnosticRow(ClientDiagnostic row, User user) {
+    return new DiagnosticRow(
+        row.getId(),
+        row.getUserId(),
+        user == null ? "" : user.getUsername(),
+        user == null ? "" : user.getDisplayName(),
+        row.getDeviceId() == null ? "" : row.getDeviceId(),
+        row.getDeviceName() == null ? "" : row.getDeviceName(),
+        row.getPlatform() == null ? "" : row.getPlatform(),
+        row.getArch() == null ? "" : row.getArch(),
+        row.getAppVersion() == null ? "" : row.getAppVersion(),
+        row.getKind(),
+        row.getMessage() == null ? "" : row.getMessage(),
+        row.getDetail() == null ? "" : row.getDetail(),
+        row.getCreatedAt());
+  }
+
+  private static String bounded(String value, int max, String message) {
+    if (value == null) {
+      return "";
+    }
+    if (value.length() > max) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "DIAGNOSTIC_PAYLOAD_TOO_LARGE", message);
+    }
+    return value;
+  }
+
+  private static String trimToNull(String value, int max) {
+    if (value == null) {
+      return null;
+    }
+    String trimmed = value.trim();
+    if (trimmed.isEmpty()) {
+      return null;
+    }
+    return trimmed.length() > max ? trimmed.substring(0, max) : trimmed;
   }
 
   /** @param release - recorded release @return its client-facing history row */
@@ -3771,6 +4306,9 @@ public class EnterpriseService {
     entry.setSpec(spec);
     entry.setRegistry(blankToNull(request.registry()));
     entry.setDescription(blankToNull(request.description()));
+    if (request.detail() != null) {
+      entry.setDetail(trimToNull(request.detail(), MAX_PLUGIN_DETAIL_CHARS));
+    }
     entry.setIcon(blankToNull(request.icon()));
     entry.setTags(blankToNull(request.tags()));
     entry.setVisibility(normalizedVisibility(request.visibility()));
@@ -3810,6 +4348,10 @@ public class EnterpriseService {
   }
 
   private PluginResponse pluginResponse(PluginCatalogEntry entry) {
+    return pluginResponse(entry, pluginInstallCounts());
+  }
+
+  private PluginResponse pluginResponse(PluginCatalogEntry entry, Map<String, Integer> installCounts) {
     return new PluginResponse(
         entry.getId(),
         entry.getName(),
@@ -3818,12 +4360,13 @@ public class EnterpriseService {
         pluginSpec(entry),
         entry.getRegistry(),
         entry.getDescription(),
+        entry.getDetail(),
         entry.getIcon(),
         entry.getTags(),
         entry.getVisibility(),
         entry.getDistribution(),
         entry.getStatus().name(),
-        entry.getInstalls(),
+        installCounts.getOrDefault(entry.getName(), 0),
         entry.getCreatedAt(),
         entry.getUpdatedAt(),
         entry.getSubmittedBy(),

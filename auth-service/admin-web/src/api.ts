@@ -190,6 +190,46 @@ export function revokeSessions(id: string): Promise<void> {
   return request<void>(`/api/admin/users/${id}/revoke-sessions`, { method: 'POST' })
 }
 
+export interface UserSessionRow {
+  id: string
+  clientId: string
+  grantType: string
+  scopes: string
+  issuedAt: string | null
+  accessTokenExpiresAt: string | null
+  refreshTokenExpiresAt: string | null
+  active: boolean
+}
+
+export function fetchUserSessions(id: string): Promise<UserSessionRow[]> {
+  return request<UserSessionRow[]>(`/api/admin/users/${id}/sessions`)
+}
+
+export function revokeUserSession(id: string, sessionId: string): Promise<void> {
+  return request<void>(`/api/admin/users/${id}/sessions/${encodeURIComponent(sessionId)}`, {
+    method: 'DELETE',
+  })
+}
+
+export interface InviteResult {
+  delivered: boolean
+  inviteUrl: string
+  message: string
+}
+
+export function inviteUser(id: string): Promise<InviteResult> {
+  return request<InviteResult>(`/api/admin/users/${encodeURIComponent(id)}/invite`, {
+    method: 'POST',
+  })
+}
+
+export function changeOwnPassword(currentPassword: string, newPassword: string): Promise<void> {
+  return request<void>('/api/account/password', {
+    method: 'POST',
+    body: JSON.stringify({ currentPassword, newPassword }),
+  })
+}
+
 /**
  * Deletes an account.
  *
@@ -340,6 +380,7 @@ export interface ProviderHealth {
   name: string
   endpoint: string
   credentialConfigured: boolean
+  authenticated: boolean
   reachable: boolean
   statusCode: number | null
   latencyMs: number
@@ -355,10 +396,15 @@ export interface SystemSettings {
   usageRetentionDays: number
   diagnosticsUpload: boolean
   allowCustomModels: boolean
+  mfaRequired: boolean
+  passwordMinLength: number
+  passwordRequireComplexity: boolean
   ssoIssuer: string
   webhookUrl: string
   webhookCrashAlerts: boolean
   webhookQuotaAlerts: boolean
+  webhookAuditAlerts: boolean
+  webhookSecret: string
   licenseSubject: string
   licenseExpiresAt: string
   licenseSeats: number
@@ -416,6 +462,7 @@ export interface EnterpriseConfig {
   clientPolicy: ClientPolicy
   policyGroups: PolicyGroup[]
   quotaDefaults: QuotaDefaults
+  toolScopes: ToolScope[]
   configVersion: number
 }
 
@@ -630,6 +677,54 @@ export interface ClientRow {
   compliant: boolean
   complianceIssues: string[]
   updateStatus: string | null
+  revoked: boolean
+}
+
+export interface DiagnosticRow {
+  id: string
+  userId: string
+  username: string
+  displayName: string
+  deviceId: string
+  deviceName: string
+  platform: string
+  arch: string
+  appVersion: string
+  kind: string
+  message: string
+  detail: string
+  createdAt: string
+}
+
+export interface DiagnosticsResponse {
+  items: DiagnosticRow[]
+  total: number
+  page: number
+  size: number
+}
+
+export interface TokenRow {
+  id: string
+  userId: string
+  username: string
+  displayName: string
+  name: string
+  prefix: string
+  createdAt: string
+  expiresAt: string | null
+  lastUsedAt: string | null
+  revokedAt: string | null
+}
+
+export interface CreatedToken {
+  token: TokenRow
+  value: string
+}
+
+export interface ToolScope {
+  scope: string
+  allowed: string[]
+  denied: string[]
 }
 
 export interface ClientsResponse {
@@ -689,6 +784,7 @@ export interface PluginEntry {
   spec: string
   registry: string | null
   description: string | null
+  detail: string | null
   icon: string | null
   tags: string | null
   visibility: string
@@ -899,6 +995,65 @@ export function cleanupClientDevices(days: number): Promise<{ deleted: number }>
   )
 }
 
+export function revokeClientDevice(userId: string, deviceId: string): Promise<void> {
+  return request<void>(
+    `/api/admin/enterprise/clients/${encodeURIComponent(userId)}/devices/${encodeURIComponent(deviceId)}/revoke`,
+    { method: 'POST' },
+  )
+}
+
+export function restoreClientDevice(userId: string, deviceId: string): Promise<void> {
+  return request<void>(
+    `/api/admin/enterprise/clients/${encodeURIComponent(userId)}/devices/${encodeURIComponent(deviceId)}/revoke`,
+    { method: 'DELETE' },
+  )
+}
+
+export function fetchDiagnostics(query: string, page: number, size: number): Promise<DiagnosticsResponse> {
+  const params = new URLSearchParams({ query, page: String(page), size: String(size) })
+  return request<DiagnosticsResponse>(`/api/admin/enterprise/diagnostics?${params.toString()}`)
+}
+
+export function deleteDiagnostic(id: string): Promise<void> {
+  return request<void>(`/api/admin/enterprise/diagnostics/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
+export interface ProvisionBundle {
+  userId: string
+  username: string
+  displayName: string
+  dshInstance: string
+  hostUrl: string
+  expectedSubject: string
+  issuer: string
+  redirectUri: string
+  pluginIndexUrl: string
+  gatewayBaseUrl: string
+  cordisPatch: string
+  nginxSnippet: string
+  steps: string[]
+}
+
+export function fetchProvisionBundle(userId: string): Promise<ProvisionBundle> {
+  return request<ProvisionBundle>(`/api/admin/enterprise/instances/${encodeURIComponent(userId)}/provision`)
+}
+
+export function fetchTokens(userId?: string): Promise<TokenRow[]> {
+  const query = userId === undefined || userId === '' ? '' : `?userId=${encodeURIComponent(userId)}`
+  return request<TokenRow[]>(`/api/admin/enterprise/tokens${query}`)
+}
+
+export function createToken(userId: string, name: string, expiresAt: string | null): Promise<CreatedToken> {
+  return request<CreatedToken>('/api/admin/enterprise/tokens', {
+    method: 'POST',
+    body: JSON.stringify({ userId, name, expiresAt }),
+  })
+}
+
+export function revokeToken(id: string): Promise<void> {
+  return request<void>(`/api/admin/enterprise/tokens/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
 export function fetchQuotas(): Promise<QuotaResponse> {
   return request<QuotaResponse>('/api/admin/enterprise/quotas')
 }
@@ -1103,4 +1258,81 @@ export async function uploadDesktopUpdatePackage(input: {
 
 export function deleteDesktopUpdatePackage(id: string): Promise<void> {
   return request<void>(`/api/admin/enterprise/updates/packages/${id}`, { method: 'DELETE' })
+}
+
+export interface FederationOidcView {
+  enabled: boolean
+  issuer: string
+  clientId: string
+  clientSecretConfigured: boolean
+  scopes: string[]
+  displayName: string
+  provisionUsers: boolean
+}
+
+export interface FederationLdapView {
+  enabled: boolean
+  url: string
+  baseDn: string
+  userFilter: string
+  userDnPattern: string
+  bindDn: string
+  bindPasswordConfigured: boolean
+  emailAttribute: string
+  displayNameAttribute: string
+  departmentAttribute: string
+  provisionUsers: boolean
+  useStartTls: boolean
+}
+
+export interface FederationSamlView {
+  enabled: boolean
+  idpEntityId: string
+  ssoUrl: string
+  certificate: string
+  metadataUrl: string
+  displayName: string
+  provisionUsers: boolean
+  emailAttribute: string
+  displayNameAttribute: string
+  departmentAttribute: string
+}
+
+export interface FederationView {
+  oidc: FederationOidcView
+  ldap: FederationLdapView
+  saml: FederationSamlView
+}
+
+export interface FederationUpdate {
+  oidc?: Partial<Omit<FederationOidcView, 'clientSecretConfigured'>> & { clientSecret?: string }
+  ldap?: Partial<Omit<FederationLdapView, 'bindPasswordConfigured'>> & { bindPassword?: string }
+  saml?: Partial<FederationSamlView>
+}
+
+export function fetchFederation(): Promise<FederationView> {
+  return request<FederationView>('/api/admin/enterprise/federation')
+}
+
+export function saveFederation(input: FederationUpdate): Promise<FederationView> {
+  return request<FederationView>('/api/admin/enterprise/federation', {
+    method: 'PUT',
+    body: JSON.stringify(input),
+  })
+}
+
+export interface FederationTestResult {
+  ok: boolean
+  message: string
+}
+
+export function testFederation(provider: 'oidc' | 'ldap' | 'saml'): Promise<FederationTestResult> {
+  return request<FederationTestResult>('/api/admin/enterprise/federation/test', {
+    method: 'POST',
+    body: JSON.stringify({ provider }),
+  })
+}
+
+export function samlMetadataUrl(): string {
+  return `${API_BASE}/login/saml/metadata`
 }

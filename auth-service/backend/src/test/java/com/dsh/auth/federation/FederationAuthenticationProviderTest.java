@@ -9,6 +9,7 @@ import com.dsh.auth.config.AuthProperties;
 import com.dsh.auth.config.FederationProperties;
 import com.dsh.auth.config.FederationProperties.Ldap;
 import com.dsh.auth.config.FederationProperties.Oidc;
+import com.dsh.auth.config.FederationProperties.Saml;
 import com.dsh.auth.enterprise.LicenseService;
 import com.dsh.auth.security.LoginAttemptService;
 import com.dsh.auth.user.User;
@@ -49,7 +50,7 @@ class FederationAuthenticationProviderTest {
             Oidc.disabled(),
             new Ldap(
                 true, "ldap://ldap", "dc=example", "(uid={0})", "", "cn=read", "pw", "mail", "cn",
-                "department", true));
+                "department", true), Saml.disabled());
     AuthProperties authProperties = mock(AuthProperties.class);
     when(authProperties.localLoginEnabled()).thenReturn(true);
     FederationAuthenticationProvider provider =

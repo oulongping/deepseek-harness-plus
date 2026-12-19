@@ -12,8 +12,8 @@
   en: e0b878e218330b9f
   zh: c5295d9510d025f5
 /dsh-authentication-service/protocol-capabilities:
-  en: fdc500562352c4ad
-  zh: aeb446f64a168153
+  en: b2d53ad03429a72e
+  zh: a4ac3101f99a2e2d
 /dsh-authentication-service/quick-start-docker-compose:
   en: a192bec89d0af733
   zh: 7b5aa3a59c4a5089
@@ -24,20 +24,20 @@
   en: df2692695d18f52c
   zh: c90f523719667312
 /dsh-authentication-service/management-api:
-  en: c2fb80f53a076613
-  zh: 2e21ca3173901f27
+  en: ab1e236756a6560a
+  zh: 6bfdc1b4b2d997a5
 /dsh-authentication-service/scim-directory-api:
   en: f9fe92f3ed9d10e9
   zh: d16c2f5f19949563
 /dsh-authentication-service/client-api:
-  en: 1758cb3e307f5243
-  zh: 57f0fc5dec1efdc0
+  en: b6bd5dfcb29dd554
+  zh: 949f4ae620622206
 /dsh-authentication-service/environment-variables:
   en: d4fdd56bfd6a5a26
   zh: d922cc225f6d51d9
 /dsh-authentication-service/security-notes-and-known-limitations:
-  en: 8f37dedbf0ecd7aa
-  zh: 93d31203c6121267
+  en: a855b5fc38194bad
+  zh: cf3329842370ac52
 /dsh-authentication-service/verification:
   en: 80937328f4f7b240
   zh: f88454c968d631e0

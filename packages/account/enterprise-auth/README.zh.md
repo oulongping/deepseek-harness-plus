@@ -129,8 +129,8 @@ No model request content changes, so no request prefix is invalidated.
 ## 已知限制与后续工作
 
 - **会话持久化使用 Host 凭据存储。** 该插件注入 `credentials`，profile 必须挂载凭据服务；持久化记录包含访问令牌和刷新令牌，信任级别与 Host 保存的其他 OAuth 授权相同。
-- **没有 CLI 或个人访问令牌提供方。** 只校验浏览器 Cookie；需要 `dsh` CLI 访问的私有化部署必须增加令牌提供方或网关签发的 API Key。
-- **登出是本地行为。** 插件会清除自己的会话，并在 issuer 支持撤销时撤销刷新令牌，但不会跳转到 issuer 的 end-session 端点，也不会让 issuer 自己的浏览器会话失效。
+- **个人访问令牌认证的是身份服务，而不是 Host 浏览器路由。** Host 仍只校验浏览器 Cookie；CLI 与脚本使用 issuer 签发的 `dsh_pat_` Bearer 令牌访问 `/api/enterprise/**` 与模型网关，身份服务会与访问令牌一并校验。
+- **登出在 issuer 公布时走 end-session 端点。** 插件会清除本地会话、在支持时撤销刷新令牌，并在 issuer 公布 `end_session_endpoint` 时跳转 RP-Initiated Logout；否则只清理本地会话。
 - **不包含身份提供方或管理端。** 本地账号、组、配额、审计和管理界面属于实现文档所述 OIDC 契约的独立身份服务。
 - **`inferenceCredential` 会把访问令牌写入 Host 凭据存储。** 该存储的信任级别与 API Key 相同；最后一个写入该引用的会话负责移除它，因此共享 Host 上的并发会话可能互相覆盖。
 - **共享 Host 会给每个已校验账号 owner 权限。** `sharedHost` 只适用于刻意共享的工作区；每用户隔离要求每用户一个 Host。

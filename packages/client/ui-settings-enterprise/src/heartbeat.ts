@@ -26,6 +26,40 @@ export interface DeviceEnvironment {
   readonly appVersion: string
 }
 
+/** One profile-installed plugin reported with a heartbeat. */
+export interface InstalledPluginReport {
+  /** npm package name. */
+  readonly name: string
+  /** Installed version, empty when the bundle declares none. */
+  readonly version: string
+}
+
+/** One bundle fact the heartbeat uses to select installed plugins. */
+export interface InstalledPluginBundle {
+  /** npm package name. */
+  readonly name: string
+  /** Whether the profile declares the package. */
+  readonly installed: boolean
+  /** Where the package's files come from; only profile-installed bundles are reported. */
+  readonly availability: 'installation' | 'profile' | 'missing'
+  /** Installed version, absent when the package declares none. */
+  readonly version?: string
+}
+
+/**
+ * Select the profile-installed plugins a heartbeat reports.
+ * @param bundles - Host plugin-manager bundle list.
+ * @returns installed profile bundles in list order.
+ */
+export function installedPluginReports(bundles: readonly InstalledPluginBundle[]): InstalledPluginReport[] {
+  const reports: InstalledPluginReport[] = []
+  for (const bundle of bundles) {
+    if (!bundle.installed || bundle.availability !== 'profile') continue
+    reports.push({ name: bundle.name, version: bundle.version ?? '' })
+  }
+  return reports
+}
+
 /** Source of the installation id sent with each heartbeat. */
 export interface DeviceIdentitySource {
   /**
@@ -135,6 +169,11 @@ export interface HeartbeatReporterOptions {
   readonly environment: DeviceEnvironment
   /** @returns the last policy version the Host applied, or undefined before the first read. */
   readonly policyVersion: () => string | undefined
+  /**
+   * Read the profile-installed plugins to report, or undefined when the Host cannot read them.
+   * @returns installed profile plugins, or undefined to omit the field from this heartbeat.
+   */
+  readonly installedPlugins: () => Promise<readonly InstalledPluginReport[] | undefined>
 }
 
 /** @param error - a rejection. @returns its message without rendering a non-Error as `unknown`. */
@@ -163,6 +202,7 @@ export class HeartbeatReporter {
     try {
       const deviceId = await this.options.identity.id()
       const policyVersion = this.options.policyVersion()
+      const installedPlugins = await this.readInstalledPlugins()
       const response = await this.options.fetch(new URL(HEARTBEAT_PATH, this.options.issuer), {
         method: 'POST',
         headers: {
@@ -174,6 +214,7 @@ export class HeartbeatReporter {
           deviceId,
           ...this.options.environment,
           ...policyVersion === undefined ? {} : { policyVersion },
+          ...installedPlugins === undefined ? {} : { installedPlugins },
         }),
         signal: AbortSignal.timeout(this.options.timeoutMs),
       })
@@ -188,6 +229,16 @@ export class HeartbeatReporter {
       this.fail(`The heartbeat request failed: ${messageOf(error)}`)
     } finally {
       this.flushing = false
+    }
+  }
+
+  /** @returns the installed plugin list, or undefined when reading it fails or is unavailable. */
+  private async readInstalledPlugins(): Promise<readonly InstalledPluginReport[] | undefined> {
+    try {
+      return await this.options.installedPlugins()
+    } catch (error) {
+      this.fail(`Reading installed plugins failed: ${messageOf(error)}`)
+      return undefined
     }
   }
 

@@ -33,6 +33,8 @@ export interface GatewayTokenSyncOptions {
   readonly credentials: () => GatewayCredentialWriter | undefined
   /** Host logger receiving one warning per failure class. */
   readonly logger: { warn(message: string, error?: unknown): void }
+  /** Whether the current policy admits model calls; absent admits while a session exists. */
+  readonly allowed?: () => boolean
 }
 
 /** @param error - a rejection. @returns its message without rendering a non-Error as `unknown`. */
@@ -58,7 +60,8 @@ export class GatewayTokenSync {
     if (this.isDisposed()) return
     const credentials = this.options.credentials()
     if (credentials === undefined) return
-    const token = this.options.sessions.latest()?.accessToken
+    const sessionToken = this.options.sessions.latest()?.accessToken
+    const token = sessionToken === undefined || (this.options.allowed?.() ?? true) ? sessionToken : undefined
     if (token === this.last) return
     try {
       if (token === undefined) await credentials.unset(GATEWAY_TOKEN_REF)

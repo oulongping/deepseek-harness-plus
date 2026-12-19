@@ -22,6 +22,12 @@ public enum AuditAction {
   USER_DELETED,
   /** All persisted authorizations of an account removed. */
   SESSIONS_REVOKED,
+  /** One individual account session was revoked. */
+  SESSION_REVOKED,
+  /** An account changed its own password. */
+  PASSWORD_CHANGED,
+  /** An administrator sent an invitation to set an account password. */
+  USER_INVITED,
   /** TOTP second factor enabled for an account. */
   MFA_TOTP_ENABLED,
   /** TOTP second factor disabled for an account. */
@@ -32,6 +38,7 @@ public enum AuditAction {
   MFA_WEBAUTHN_REMOVED,
   /** Enterprise policy or organization settings updated. */
   ENTERPRISE_CONFIG_UPDATED,
+  FEDERATION_CONFIG_UPDATED,
   /** One recorded update release was removed from update history. */
   UPDATE_RELEASE_DELETED,
   /** A desktop installer package was uploaded or replaced for a channel target. */
@@ -40,6 +47,16 @@ public enum AuditAction {
   DESKTOP_UPDATE_PACKAGE_DELETED,
   /** An offline client installation record was removed. */
   CLIENT_DEVICE_DELETED,
+  /** One client installation was revoked by an administrator. */
+  CLIENT_DEVICE_REVOKED,
+  /** One revoked client installation was admitted again. */
+  CLIENT_DEVICE_RESTORED,
+  /** One stored client diagnostics report was deleted. */
+  CLIENT_DIAGNOSTIC_DELETED,
+  /** A personal access token was issued. */
+  TOKEN_CREATED,
+  /** A personal access token was revoked. */
+  TOKEN_REVOKED,
   /** Department created. */
   ORG_DEPARTMENT_CREATED,
   /** Department renamed. */

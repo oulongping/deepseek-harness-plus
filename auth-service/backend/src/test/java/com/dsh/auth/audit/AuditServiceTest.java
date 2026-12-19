@@ -68,7 +68,7 @@ class AuditServiceTest {
           }
         };
     RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(forwarded));
-    new AuditService(repository, properties)
+    new AuditService(repository, properties, event -> {})
         .record("alice", AuditAction.LOGIN_SUCCESS, "session", "1", AuditOutcome.SUCCESS, "ok");
   }
 

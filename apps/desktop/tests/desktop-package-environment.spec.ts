@@ -121,23 +121,103 @@ describe('Desktop local packaging configuration', () => {
         .toEqual({ DSH_DESKTOP_PACKAGE_CACHE_DIR: directory })
     })
   })
-  it('selects macOS local defaults while excluding inherited release settings and retaining build networking', () => {
-    const parent = {
-      PATH: 'build-tools', HTTPS_PROXY: 'http://proxy.example:8080', DSH_DESKTOP_NPM_REGISTRY: 'https://registry.npmmirror.com',
-      DSH_DESKTOP_APP_ID: 'com.example.release', DSH_DESKTOP_UNSIGNED: '0',
-      DSH_DESKTOP_AUTO_UPDATE_ENV: 'production', DSH_DESKTOP_MANDATORY_UPDATE_CONFIG: 'invalid-json',
-      DSH_DESKTOP_MANDATORY_UPDATE_PROD_ORIGIN: 'https://policy.example.com',
-      DSH_DESKTOP_MACOS_SIGNING_IDENTITY: 'Release identity', CSC_LINK: 'missing.p12',
-      APPLE_API_KEY: 'missing.p8', DOWNLOAD_PROD_COS_SECRET_KEY: 'unused-secret',
-    }
-    const local = localUnsignedPackageEnvironment(parent)
-    expect(local).toEqual({
-      PATH: parent.PATH, HTTPS_PROXY: parent.HTTPS_PROXY, DSH_DESKTOP_NPM_REGISTRY: parent.DSH_DESKTOP_NPM_REGISTRY,
-      DSH_DESKTOP_APP_ID: 'com.deepseek.harness.plus', DSH_DESKTOP_UNSIGNED: '1',
+  it('selects macOS local defaults while excluding inherited release settings and retaining build networking', async () => {
+    await withDirectory(async (directory) => {
+      const parent = {
+        PATH: 'build-tools', HTTPS_PROXY: 'http://proxy.example:8080', DSH_DESKTOP_NPM_REGISTRY: 'https://registry.npmmirror.com',
+        DSH_DESKTOP_APP_ID: 'com.example.release', DSH_DESKTOP_UNSIGNED: '0',
+        DSH_DESKTOP_AUTO_UPDATE_ENV: 'production', DSH_DESKTOP_MANDATORY_UPDATE_CONFIG: 'invalid-json',
+        DSH_DESKTOP_MANDATORY_UPDATE_PROD_ORIGIN: 'https://policy.example.com',
+        DSH_DESKTOP_MACOS_SIGNING_IDENTITY: 'Release identity', CSC_LINK: 'missing.p12',
+        APPLE_API_KEY: 'missing.p8', DOWNLOAD_PROD_COS_SECRET_KEY: 'unused-secret',
+      }
+      const local = localUnsignedPackageEnvironment('darwin', parent, directory)
+      expect(local).toEqual({
+        PATH: parent.PATH, HTTPS_PROXY: parent.HTTPS_PROXY, DSH_DESKTOP_NPM_REGISTRY: parent.DSH_DESKTOP_NPM_REGISTRY,
+        DSH_DESKTOP_APP_ID: 'com.deepseek.harness.plus', DSH_DESKTOP_UNSIGNED: '1',
+      })
+      expect(() => { validateDesktopPackageEnvironment(local, MACOS, { unsigned: true }) }).not.toThrow()
+      expect(parent.DSH_DESKTOP_UNSIGNED).toBe('0')
+      expect(parent.DSH_DESKTOP_APP_ID).toBe('com.example.release')
     })
-    expect(() => { validateDesktopPackageEnvironment(local, MACOS, { unsigned: true }) }).not.toThrow()
-    expect(parent.DSH_DESKTOP_UNSIGNED).toBe('0')
-    expect(parent.DSH_DESKTOP_APP_ID).toBe('com.example.release')
+  })
+
+  it('reads only account-service update settings from .env.shared and .env.macos and lets the environment override them', async () => {
+    await withDirectory(async (directory) => {
+      const feed = 'http://localhost:8080/api/enterprise/updates/feed/mac-arm64/'
+      await writeFile(join(directory, '.env.shared'), [
+        'DSH_DESKTOP_APP_ID=com.example.release',
+        'DSH_DESKTOP_UPDATE_FEED_URL=http://localhost:8080/api/enterprise/updates/feed/shared/',
+        'DSH_DESKTOP_UPDATE_CHANNEL=nightly',
+      ].join('\n') + '\n')
+      await writeFile(join(directory, '.env.macos'), [
+        'CSC_LINK=missing.p12',
+        'APPLE_API_KEY=missing.p8',
+        `DSH_DESKTOP_UPDATE_FEED_URL=${feed}`,
+        'DSH_DESKTOP_UPDATE_CHANNEL=stable',
+      ].join('\n') + '\n')
+      const local = localUnsignedPackageEnvironment('darwin', {}, directory)
+      expect(local).toEqual({
+        DSH_DESKTOP_APP_ID: 'com.deepseek.harness.plus', DSH_DESKTOP_UNSIGNED: '1',
+        DSH_DESKTOP_UPDATE_FEED_URL: feed, DSH_DESKTOP_UPDATE_CHANNEL: 'stable',
+      })
+      expect(() => { validateDesktopPackageEnvironment(local, MACOS, { unsigned: true }) }).not.toThrow()
+      expect(localUnsignedPackageEnvironment('linux', {}, directory)).toEqual({
+        DSH_DESKTOP_APP_ID: 'com.deepseek.harness.plus', DSH_DESKTOP_UNSIGNED: '1',
+      })
+      await writeFile(join(directory, '.env.macos'), '')
+      expect(localUnsignedPackageEnvironment('darwin', {}, directory).DSH_DESKTOP_UPDATE_FEED_URL)
+        .toBe('http://localhost:8080/api/enterprise/updates/feed/shared/')
+      const overridden = localUnsignedPackageEnvironment('darwin', { DSH_DESKTOP_UPDATE_CHANNEL: 'develop' }, directory)
+      expect(overridden.DSH_DESKTOP_UPDATE_CHANNEL).toBe('develop')
+      await writeFile(join(directory, '.env.macos'), `DSH_DESKTOP_UPDATE_FEED_URL=${feed}\nDSH_DESKTOP_UPDATE_CHANNEL=latest\n`)
+      const invalid = localUnsignedPackageEnvironment('darwin', {}, directory)
+      expect(() => { validateDesktopPackageEnvironment(invalid, MACOS, { unsigned: true }) }).toThrow(/channel/u)
+    })
+  })
+
+  it('loads shared settings from .env.shared and lets the platform file override them', async () => {
+    await withDirectory(async (directory) => {
+      await writeFile(join(directory, '.env.shared'), [
+        'DSH_DESKTOP_APP_ID=com.example.shared',
+        'DSH_DESKTOP_AUTO_UPDATE_ENV=test',
+        'DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN=https://policy.example.com',
+        'DOWNLOAD_TEST_ORIGIN=https://updates.example.com',
+        'DOWNLOAD_TEST_RELEASE_ID=0123456789abcdef0123456789abcdef',
+        'DSH_DESKTOP_UPDATE_CHANNEL=stable',
+      ].join('\n') + '\n')
+      await writeFile(join(directory, '.env.macos'), [
+        'DSH_DESKTOP_MACOS_SIGNING_IDENTITY=Example Company (TEAMID1234)',
+        'DSH_DESKTOP_MACOS_TEAM_ID=TEAMID1234',
+        'DSH_DESKTOP_UPDATE_CHANNEL=nightly',
+      ].join('\n') + '\n')
+      const selected = loadDesktopPackageEnvironment('darwin', {}, directory, { unsigned: true })
+      expect(selected.DSH_DESKTOP_APP_ID).toBe('com.example.shared')
+      expect(selected.DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN).toBe('https://policy.example.com')
+      expect(selected.DSH_DESKTOP_UPDATE_CHANNEL).toBe('nightly')
+      expect(selected.DSH_DESKTOP_MACOS_SIGNING_IDENTITY).toBe('Example Company (TEAMID1234)')
+      await writeFile(join(directory, '.env.shared'), 'CSC_LINK=missing.p12\n')
+      expect(() => loadDesktopPackageEnvironment('darwin', {}, directory, { unsigned: true }))
+        .toThrow(/unsupported setting CSC_LINK/u)
+      await writeFile(join(directory, '.env.linux'), '')
+      await writeFile(join(directory, '.env.shared'),
+        'DSH_DESKTOP_APP_ID=com.example.shared\nDOWNLOAD_TEST_COS_SECRET_ID=unused-secret\n')
+      const linux = loadDesktopPackageEnvironment('linux', {}, directory, { unsigned: true })
+      expect(linux.DSH_DESKTOP_APP_ID).toBe('com.example.shared')
+      expect(linux.DOWNLOAD_TEST_COS_SECRET_ID).toBeUndefined()
+    })
+  })
+
+  it('ignores .env.shared when a machine preset is selected', async () => {
+    await withDirectory(async (directory) => {
+      await mkdir(join(directory, 'presets'))
+      await writeFile(join(directory, 'presets', 'test.env'),
+        'DSH_DESKTOP_AUTO_UPDATE_ENV=test\nDSH_DESKTOP_APP_ID=com.example.preset\n')
+      await writeFile(join(directory, '.env.shared'), 'DSH_DESKTOP_APP_ID=com.example.shared\n')
+      const selected = loadDesktopPackageEnvironment('linux',
+        { DSH_PACKAGING_PRESET: 'test', DSH_PACKAGING_CONFIG_DIR: directory }, directory)
+      expect(selected.DSH_DESKTOP_APP_ID).toBe('com.example.preset')
+    })
   })
 
   it('takes cache concurrency from the Windows file and defaults to four without ambient overrides', async () => {
@@ -275,12 +355,14 @@ describe('Desktop local packaging configuration', () => {
     }).not.toThrow()
   })
 
-  it('accepts unsigned macOS configuration without Apple or update policy settings while keeping release validation', () => {
-    const local = localUnsignedPackageEnvironment({})
-    expect(() => { validateDesktopPackageEnvironment(local, MACOS, { unsigned: true }) }).not.toThrow()
-    expect(() => { validateDesktopPackageEnvironment(local, MACOS) })
-      .toThrow('DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN')
-    expect(() => { validateDesktopPackageEnvironment(RELEASE, MACOS) }).toThrow('DSH_DESKTOP_MACOS_SIGNING_IDENTITY')
+  it('accepts unsigned macOS configuration without Apple or update policy settings while keeping release validation', async () => {
+    await withDirectory(async (directory) => {
+      const local = localUnsignedPackageEnvironment('darwin', {}, directory)
+      expect(() => { validateDesktopPackageEnvironment(local, MACOS, { unsigned: true }) }).not.toThrow()
+      expect(() => { validateDesktopPackageEnvironment(local, MACOS) })
+        .toThrow('DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN')
+      expect(() => { validateDesktopPackageEnvironment(RELEASE, MACOS) }).toThrow('DSH_DESKTOP_MACOS_SIGNING_IDENTITY')
+    })
   })
 
   it('accepts one local npm registry mirror and rejects other registry forms', () => {

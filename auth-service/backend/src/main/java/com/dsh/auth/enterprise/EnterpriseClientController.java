@@ -1,8 +1,13 @@
 package com.dsh.auth.enterprise;
 
 import com.dsh.auth.enterprise.EnterpriseDtos.ClientConfigResponse;
+import com.dsh.auth.enterprise.EnterpriseDtos.CreatedToken;
 import com.dsh.auth.enterprise.EnterpriseDtos.DesktopUpdatePackageContent;
+import com.dsh.auth.enterprise.EnterpriseDtos.DiagnosticReportRequest;
+import com.dsh.auth.enterprise.EnterpriseDtos.DiagnosticRow;
 import com.dsh.auth.enterprise.EnterpriseDtos.HeartbeatRequest;
+import com.dsh.auth.enterprise.EnterpriseDtos.TokenRequest;
+import com.dsh.auth.enterprise.EnterpriseDtos.TokenRow;
 import com.dsh.auth.enterprise.EnterpriseDtos.HeartbeatResponse;
 import com.dsh.auth.enterprise.EnterpriseDtos.LocalUsageRowRequest;
 import com.dsh.auth.enterprise.EnterpriseDtos.ClientUsageSummary;
@@ -22,6 +27,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -39,14 +45,71 @@ import org.springframework.web.multipart.MultipartFile;
 public class EnterpriseClientController {
 
   private final EnterpriseService enterprise;
+  private final PersonalAccessTokenService tokens;
 
   /**
    * Creates the controller.
    *
    * @param enterprise enterprise service
+   * @param tokens personal access token service
    */
-  public EnterpriseClientController(EnterpriseService enterprise) {
+  public EnterpriseClientController(
+      EnterpriseService enterprise, PersonalAccessTokenService tokens) {
     this.enterprise = enterprise;
+    this.tokens = tokens;
+  }
+
+  /**
+   * Lists the signed-in account's personal access tokens.
+   *
+   * @param authentication validated bearer token
+   * @return token metadata without secret values
+   */
+  @GetMapping("/tokens")
+  public List<TokenRow> listTokens(JwtAuthenticationToken authentication) {
+    return tokens.list(Actor.from(authentication).id());
+  }
+
+  /**
+   * Issues one personal access token for the signed-in account. The secret is returned once.
+   *
+   * @param authentication validated bearer token
+   * @param request token label and optional expiry
+   * @return token metadata and plaintext value
+   */
+  @PostMapping("/tokens")
+  @ResponseStatus(HttpStatus.CREATED)
+  public CreatedToken createToken(
+      JwtAuthenticationToken authentication, @RequestBody TokenRequest request) {
+    return tokens.create(Actor.from(authentication).id(), request.name(), request.expiresAt());
+  }
+
+  /**
+   * Revokes one of the signed-in account's personal access tokens.
+   *
+   * @param authentication validated bearer token
+   * @param id token row UUID
+   */
+  @DeleteMapping("/tokens/{id}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void revokeToken(
+      JwtAuthenticationToken authentication, @PathVariable UUID id) {
+    tokens.revoke(id, Actor.from(authentication).id());
+  }
+
+  /**
+   * Stores one sanitized diagnostics report uploaded by the signed-in client.
+   *
+   * @param authentication validated bearer token
+   * @param request diagnostics payload
+   * @return the stored report
+   */
+  @PostMapping("/diagnostics")
+  @ResponseStatus(HttpStatus.CREATED)
+  public DiagnosticRow reportDiagnostic(
+      JwtAuthenticationToken authentication,
+      @RequestBody DiagnosticReportRequest request) {
+    return enterprise.reportDiagnostic(Actor.from(authentication).id(), request);
   }
 
   /**
@@ -148,6 +211,7 @@ public class EnterpriseClientController {
    * @param title display title
    * @param version package version
    * @param description package description
+   * @param detail detail Markdown document shown on the client detail page
    * @return the pending catalog entry
    * @throws IOException when the uploaded package cannot be read
    */
@@ -159,7 +223,8 @@ public class EnterpriseClientController {
       @RequestParam String name,
       @RequestParam(required = false) String title,
       @RequestParam(required = false) String version,
-      @RequestParam(required = false) String description)
+      @RequestParam(required = false) String description,
+      @RequestParam(required = false) String detail)
       throws IOException {
     byte[] content = file.getBytes();
     if (content.length < 2 || (content[0] & 0xff) != 0x1f || (content[1] & 0xff) != 0x8b) {
@@ -172,6 +237,7 @@ public class EnterpriseClientController {
         title,
         version,
         description,
+        detail,
         file.getOriginalFilename(),
         file.getContentType(),
         content);

@@ -24,16 +24,22 @@ public class MfaLoginController {
 
   private final MfaLoginService login;
   private final MfaService mfa;
+  private final com.dsh.auth.enterprise.EnterpriseService enterprise;
 
   /**
    * Creates the controller.
    *
    * @param login pending-login helper
    * @param mfa second-factor state
+   * @param enterprise enterprise policy reader
    */
-  public MfaLoginController(MfaLoginService login, MfaService mfa) {
+  public MfaLoginController(
+      MfaLoginService login,
+      MfaService mfa,
+      com.dsh.auth.enterprise.EnterpriseService enterprise) {
     this.login = login;
     this.mfa = mfa;
+    this.enterprise = enterprise;
   }
 
   /**
@@ -62,9 +68,49 @@ public class MfaLoginController {
     model.addAttribute("actionPath", base);
     model.addAttribute("webauthnOptionsPath", base + "/webauthn/options");
     model.addAttribute("webauthnVerifyPath", base + "/webauthn/verify");
+    boolean enrollRequired =
+        !status.totpEnabled()
+            && status.webauthnCredentials() == 0
+            && enterprise.mfaRequired();
+    if (enrollRequired) {
+      MfaService.TotpSetup setup = mfa.beginTotpSetup(userId, user.getUsername());
+      model.addAttribute("enrollRequired", true);
+      model.addAttribute("secret", setup.secret());
+      model.addAttribute("otpauthUri", setup.otpauthUri());
+      model.addAttribute("enrollPath", base + "/enroll");
+    }
     model.addAttribute("hasTotp", status.totpEnabled());
     model.addAttribute("hasWebAuthn", status.webauthnCredentials() > 0);
     return "mfa";
+  }
+
+  /**
+   * Completes a mandated TOTP enrollment and signs the account in.
+   *
+   * @param request current request
+   * @param response current response
+   * @param code submitted authenticator code
+   * @return redirect to the originally requested page
+   */
+  @PostMapping({"/login/mfa/enroll", "/admin/login/mfa/enroll"})
+  public String enrollTotp(
+      HttpServletRequest request,
+      HttpServletResponse response,
+      @RequestParam(required = false) String code) {
+    String base = MfaLoginService.mfaPath(request);
+    UUID userId = login.pendingUserId(request);
+    if (userId == null) {
+      return "redirect:" + loginPath(request);
+    }
+    User user;
+    try {
+      user = login.requirePendingUser(request);
+      mfa.enableTotp(userId, user.getUsername(), code == null ? "" : code.trim());
+    } catch (MfaVerificationException | LockedException | ApiException failure) {
+      return "redirect:" + base + "?enroll=1&error";
+    }
+    login.complete(request, response, user);
+    return "redirect:" + login.redirectTarget(request, response);
   }
 
   /**

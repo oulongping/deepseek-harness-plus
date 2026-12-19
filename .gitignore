@@ -1,5 +1,6 @@
 CLAUDE.local.md
 .env
+apps/desktop/.env.shared
 apps/desktop/.env.windows
 apps/desktop/.env.linux
 apps/desktop/.env.macos

@@ -1,6 +1,11 @@
 package com.dsh.auth.user;
 
+import com.dsh.auth.audit.AuditAction;
+import com.dsh.auth.audit.AuditOutcome;
+import com.dsh.auth.audit.AuditService;
 import com.dsh.auth.security.Actor;
+import com.dsh.auth.security.SessionAdminService;
+import com.dsh.auth.web.ApiException;
 import com.dsh.auth.user.dto.CreateUserRequest;
 import com.dsh.auth.user.dto.InstanceResponse;
 import com.dsh.auth.user.dto.MeResponse;
@@ -30,14 +35,21 @@ import org.springframework.web.bind.annotation.RestController;
 public class AdminUserController {
 
   private final UserService userService;
+  private final SessionAdminService sessions;
+  private final AuditService audit;
 
   /**
    * Creates the controller.
    *
    * @param userService account administration
+   * @param sessions per-session administration
+   * @param audit audit writer
    */
-  public AdminUserController(UserService userService) {
+  public AdminUserController(
+      UserService userService, SessionAdminService sessions, AuditService audit) {
     this.userService = userService;
+    this.sessions = sessions;
+    this.audit = audit;
   }
 
   /**
@@ -134,6 +146,44 @@ public class AdminUserController {
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void revokeSessions(JwtAuthenticationToken authentication, @PathVariable UUID id) {
     userService.revokeSessions(Actor.from(authentication), id);
+  }
+
+  /**
+   * Lists one account's persisted sessions.
+   *
+   * @param id account UUID
+   * @return session rows, newest first
+   */
+  @GetMapping("/users/{id}/sessions")
+  public List<SessionAdminService.SessionRow> listSessions(@PathVariable UUID id) {
+    userService.get(id);
+    return sessions.list(id);
+  }
+
+  /**
+   * Revokes one individual session of an account.
+   *
+   * @param authentication validated bearer token
+   * @param id account UUID
+   * @param sessionId authorization row id
+   */
+  @DeleteMapping("/users/{id}/sessions/{sessionId}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void revokeSession(
+      JwtAuthenticationToken authentication,
+      @PathVariable UUID id,
+      @PathVariable String sessionId) {
+    userService.get(id);
+    if (!sessions.revoke(id, sessionId)) {
+      throw new ApiException(HttpStatus.NOT_FOUND, "SESSION_NOT_FOUND", "会话不存在");
+    }
+    audit.record(
+        Actor.from(authentication).name(),
+        AuditAction.SESSION_REVOKED,
+        "USER",
+        id.toString(),
+        AuditOutcome.SUCCESS,
+        "session=" + sessionId);
   }
 
   /**

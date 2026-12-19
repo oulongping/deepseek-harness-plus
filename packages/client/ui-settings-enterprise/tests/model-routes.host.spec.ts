@@ -20,6 +20,7 @@ function snapshot(models: EnterprisePolicyModel[], defaultModel = 'deepseek-flas
     },
     update: null, quota: { monthlyTokens: 0, monthlyCost: 0, usedTokens: 0, usedCost: 0, overLimit: false, overLimitAction: '', degradeModel: '' },
     allowCustomModels: false, pluginIndexUrl: null, plugins: [], lastSeenAt: null, updateHistory: [],
+    toolPolicy: { allowed: [], denied: [] }, deviceRevoked: false,
   }
 }
 

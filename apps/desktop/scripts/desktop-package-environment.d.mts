@@ -1,14 +1,16 @@
 /** Select local test defaults or platform release settings without changing the caller's environment. */
 
 /**
- * Select local unsigned build defaults without reading dotenv files or inheriting release settings.
- * @param environment Parent environment, retained for build tools and networking.
+ * Select local unsigned build defaults, reading optional account-service update settings from `.env.shared` and `.env.macos` on macOS without inheriting release settings.
+ * @param platform Target platform; only macOS reads optional update settings from the shared and macOS files.
+ * @param environment Parent environment, retained for build tools, networking and update overrides.
+ * @param appRoot Desktop application directory containing the optional `.env.shared` and `.env.macos`.
  * @returns Unsigned build environment with the standard application identifier and no update policy.
  */
-export function localUnsignedPackageEnvironment(environment?: NodeJS.ProcessEnv): NodeJS.ProcessEnv
+export function localUnsignedPackageEnvironment(platform?: NodeJS.Platform, environment?: NodeJS.ProcessEnv, appRoot?: string): NodeJS.ProcessEnv
 
 /**
- * Read a machine preset when selected, otherwise the target's required dotenv; no ambient release fallback.
+ * Read a machine preset when selected, otherwise optional shared `.env.shared` plus the target's required dotenv; platform values override shared values and no ambient release fallback applies.
  * PACKAGE_TEST_RELEASE_ID overrides the test preset only; blank retains its configured ID.
  * PACKAGE_MACOS_ZIP_COMPRESSION_LEVEL overrides the Mac file setting with 3 or 7; an empty value is invalid.
  * Any defined Mac ZIP override rejects Windows, including an empty value; nonempty Windows overrides reject macOS.

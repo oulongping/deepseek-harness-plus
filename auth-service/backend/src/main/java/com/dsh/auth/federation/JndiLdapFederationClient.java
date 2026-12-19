@@ -21,6 +21,8 @@ import javax.naming.ldap.StartTlsRequest;
 import javax.naming.ldap.StartTlsResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import java.util.function.Supplier;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /** JNDI-backed LDAP/AD bind and search implementation. */
@@ -29,20 +31,34 @@ public class JndiLdapFederationClient implements LdapFederationClient {
 
   private static final Logger LOG = LoggerFactory.getLogger(JndiLdapFederationClient.class);
 
-  private final FederationProperties properties;
+  private final Supplier<FederationProperties> properties;
 
   /**
-   * Creates the client.
+   * Creates the client backed by database federation settings.
+   *
+   * @param settings federation settings provider
+   */
+  @Autowired
+  public JndiLdapFederationClient(FederationSettingsService settings) {
+    this(() -> settings.current());
+  }
+
+  /**
+   * Creates the client with fixed settings.
    *
    * @param properties federation settings
    */
   public JndiLdapFederationClient(FederationProperties properties) {
+    this(() -> properties);
+  }
+
+  private JndiLdapFederationClient(Supplier<FederationProperties> properties) {
     this.properties = properties;
   }
 
   @Override
   public Optional<LdapIdentity> authenticate(String username, String password) {
-    Ldap ldap = properties.ldap();
+    Ldap ldap = properties.get().ldap();
     if (!ldap.enabled() || ldap.url().isBlank() || username == null || username.isBlank()
         || password == null || password.isEmpty()) {
       return Optional.empty();

@@ -16,11 +16,27 @@ afterEach(async () => {
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true })
 })
 
-/** @returns one temporary package directory with its manifest and one built file. */
-async function packageFixture(manifest: Record<string, unknown> = {
+/** Manifest a realistic profile-installed plugin carries, without a legacy title field. */
+const DEFAULT_MANIFEST = {
   name: '@acme/demo', version: '1.2.0', description: 'Demo plugin',
-  dsh: { bundle: { patch: './cordis.patch.yml', title: '演示插件' } },
-}): Promise<{ root: string; directory: string; profile: SubmissionProfile }> {
+  dsh: { bundle: { patch: './cordis.patch.yml' } },
+}
+
+/** Locale metadata the client plugin manager reads for display text. */
+const DEFAULT_LOCALES: Record<string, unknown> = {
+  en: { meta: { title: 'Review demo', description: 'English demo plugin' } },
+  zh: { meta: { title: '审核演示插件', description: '中文插件说明' } },
+}
+
+/** README the default fixture package carries. */
+const DEFAULT_README = '# Demo\n\nLong introduction.\n'
+
+/** @returns one temporary package directory with its manifest, locale files, README, and one built file. */
+async function packageFixture(
+  manifest: Record<string, unknown> = DEFAULT_MANIFEST,
+  locales: Record<string, unknown> | null = DEFAULT_LOCALES,
+  readme: string | null = DEFAULT_README,
+): Promise<{ root: string; directory: string; profile: SubmissionProfile }> {
   const root = await mkdtemp(join(tmpdir(), 'dsh-submission-'))
   roots.push(root)
   const directory = join(root, 'node_modules', '@acme', 'demo')
@@ -28,6 +44,13 @@ async function packageFixture(manifest: Record<string, unknown> = {
   await writeFile(join(directory, 'package.json'), JSON.stringify(manifest))
   await writeFile(join(directory, 'lib', 'index.js'), 'export const value = 1\n')
   await writeFile(join(directory, 'cordis.patch.yml'), '- id: demo\n')
+  if (readme !== null) await writeFile(join(directory, 'README.md'), readme)
+  if (locales !== null) {
+    await mkdir(join(directory, 'locale'), { recursive: true })
+    for (const [language, content] of Object.entries(locales)) {
+      await writeFile(join(directory, 'locale', `${language}.json`), JSON.stringify(content))
+    }
+  }
   const installAnchor = join(root, 'install', 'package.json')
   await mkdir(join(root, 'install'), { recursive: true })
   await writeFile(installAnchor, '{"name":"dsh"}')
@@ -59,12 +82,49 @@ function manager(bundle: Partial<SubmissionBundle> = {}): SubmissionBundleManage
   return { listBundles: async () => [row] }
 }
 
-it('resolves an installed package through the profile and reads its bundle metadata', async () => {
+it('resolves an installed package through the profile and reads its display metadata', async () => {
   const { directory, profile } = await packageFixture()
   expect(resolveSubmissionPackageDir('@acme/demo', profile)).toBe(directory)
   expect(resolveSubmissionPackageDir('@acme/absent', profile)).toBeUndefined()
   expect(await readSubmissionMetadata(directory)).toEqual({
+    name: '@acme/demo', version: '1.2.0', title: '审核演示插件', description: '中文插件说明',
+    detail: '# Demo\n\nLong introduction.',
+  })
+})
+
+it('reads the locale detail Markdown file the client detail page shows', async () => {
+  const { directory } = await packageFixture(DEFAULT_MANIFEST, {
+    zh: { meta: { title: '审核演示插件', description: '中文插件说明', detail: 'docs/DETAIL.md' } },
+  })
+  await mkdir(join(directory, 'docs'), { recursive: true })
+  await writeFile(join(directory, 'docs', 'DETAIL.md'), '\uFEFF---\ntitle: ignored\n---\n# 详细介绍\n\n正文。\n')
+  expect((await readSubmissionMetadata(directory)).detail).toBe('# 详细介绍\n\n正文。')
+})
+
+it('uses English locale text, then the legacy manifest title, when Chinese is absent', async () => {
+  const english = await packageFixture(DEFAULT_MANIFEST, { en: DEFAULT_LOCALES.en })
+  expect(await readSubmissionMetadata(english.directory)).toEqual({
+    name: '@acme/demo', version: '1.2.0', title: 'Review demo', description: 'English demo plugin',
+    detail: '# Demo\n\nLong introduction.',
+  })
+  const legacy = await packageFixture({
+    name: '@acme/demo', version: '1.2.0', description: 'Demo plugin',
+    dsh: { bundle: { patch: './cordis.patch.yml', title: '演示插件' } },
+  }, null)
+  expect(await readSubmissionMetadata(legacy.directory)).toEqual({
     name: '@acme/demo', version: '1.2.0', title: '演示插件', description: 'Demo plugin',
+    detail: '# Demo\n\nLong introduction.',
+  })
+})
+
+it('ignores malformed locale files and falls back to the manifest text', async () => {
+  const { directory } = await packageFixture({
+    name: '@acme/demo', version: '1.2.0', description: 'Demo plugin', dsh: { bundle: {} },
+  }, { zh: { meta: { title: 7 } } })
+  await writeFile(join(directory, 'locale', 'en.json'), '{')
+  expect(await readSubmissionMetadata(directory)).toEqual({
+    name: '@acme/demo', version: '1.2.0', title: '@acme/demo', description: 'Demo plugin',
+    detail: '# Demo\n\nLong introduction.',
   })
 })
 
@@ -83,9 +143,13 @@ it('rejects manifests without identity or a bundle declaration', async () => {
 })
 
 it('falls back to the package name and an empty description', async () => {
-  const { directory } = await packageFixture({ name: '@acme/demo', version: '1.0.0', dsh: { bundle: {} } })
+  const { directory } = await packageFixture(
+    { name: '@acme/demo', version: '1.0.0', dsh: { bundle: {} } },
+    null,
+    null,
+  )
   expect(await readSubmissionMetadata(directory)).toEqual({
-    name: '@acme/demo', version: '1.0.0', title: '@acme/demo', description: '',
+    name: '@acme/demo', version: '1.0.0', title: '@acme/demo', description: '', detail: '',
   })
 })
 
@@ -164,8 +228,9 @@ it('submits an installed bundle with its package metadata', async () => {
   const form = init.body as FormData
   expect(form.get('name')).toBe('@acme/demo')
   expect(form.get('version')).toBe('1.2.0')
-  expect(form.get('title')).toBe('演示插件')
-  expect(form.get('description')).toBe('Demo plugin')
+  expect(form.get('title')).toBe('审核演示插件')
+  expect(form.get('description')).toBe('中文插件说明')
+  expect(form.get('detail')).toBe('# Demo\n\nLong introduction.')
   const file = form.get('file') as File
   expect(file.name).toBe('acme-demo-1.2.0.tgz')
   const entries = tarEntries(Buffer.from(await file.arrayBuffer()))
@@ -219,7 +284,11 @@ it('refuses an installed bundle whose directory cannot be resolved', async () =>
 })
 
 it('submits a package without a description', async () => {
-  const { profile } = await packageFixture({ name: '@acme/demo', version: '1.2.0', dsh: { bundle: {} } })
+  const { profile } = await packageFixture(
+    { name: '@acme/demo', version: '1.2.0', dsh: { bundle: {} } },
+    null,
+    null,
+  )
   const fetch = vi.fn(async (_input: URL, _init: RequestInit) =>
     new Response(JSON.stringify({ id: 'entry-1', status: 'REVIEW' }), { status: 201 }))
   const receipt = await submitInstalledPlugin('@acme/demo', {

@@ -43,8 +43,30 @@ public class ClientDevice {
   @Column(name = "last_seen_at", nullable = false)
   private Instant lastSeenAt;
 
+  /** Set when an administrator revokes this installation; null while the installation stays admitted. */
+  @Column(name = "revoked_at")
+  private Instant revokedAt;
+
   /** Creates an empty device row for JPA. */
   public ClientDevice() {}
+
+  /**
+   * Returns when an administrator revoked this installation.
+   *
+   * @return revocation time, or null while admitted
+   */
+  public Instant getRevokedAt() {
+    return revokedAt;
+  }
+
+  /**
+   * Sets when this installation was revoked.
+   *
+   * @param revokedAt revocation time, or null to admit the installation again
+   */
+  public void setRevokedAt(Instant revokedAt) {
+    this.revokedAt = revokedAt;
+  }
 
   /**
    * Returns the row identifier.

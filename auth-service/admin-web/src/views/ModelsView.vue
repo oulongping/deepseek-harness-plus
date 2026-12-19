@@ -15,11 +15,18 @@ import {
   type ModelScope,
   type ProviderCredentialStatus,
   type ProviderHealth,
+  type ToolScope,
 } from '../api'
 import { confirmAction } from '../confirm'
 
 interface EditableModel extends ModelEntry {
   capabilitiesText: string
+}
+
+interface EditableToolScope {
+  scope: string
+  allowedText: string
+  deniedText: string
 }
 
 type Tab = 'providers' | 'catalog' | 'policy'
@@ -29,6 +36,7 @@ const config = ref<EnterpriseConfig | null>(null)
 const providers = ref<ModelProvider[]>([])
 const models = ref<EditableModel[]>([])
 const scopes = ref<ModelScope[]>([])
+const toolScopes = ref<EditableToolScope[]>([])
 const departments = ref<string[]>([])
 const credentialStatuses = ref<Record<string, ProviderCredentialStatus>>({})
 const credentialDrafts = ref<Record<string, string>>({})
@@ -116,6 +124,11 @@ function applyConfig(policy: EnterpriseConfig): void {
   providers.value = policy.providers.map((provider) => ({ ...provider }))
   models.value = policy.models.map(editable)
   scopes.value = policy.modelScopes.map((scope) => ({ ...scope, modelIds: [...scope.modelIds] }))
+  toolScopes.value = (policy.toolScopes ?? []).map((scope) => ({
+    scope: scope.scope,
+    allowedText: (scope.allowed ?? []).join(', '),
+    deniedText: (scope.denied ?? []).join(', '),
+  }))
   defaultModel.value = policy.defaultModel
   reasoningEffort.value = policy.reasoningEffort
   degradeModel.value = policy.quotaDefaults.degradeModel
@@ -143,7 +156,12 @@ function healthStatus(row: ProviderHealth): { label: string; tone: string } {
   if (!row.reachable) return { label: '不可达', tone: 'badge-bad' }
   if (row.statusCode === null) return { label: '已响应', tone: 'badge-ok' }
   if (row.statusCode >= 500) return { label: '服务异常', tone: 'badge-bad' }
-  if (row.statusCode === 401 || row.statusCode === 403) return { label: '需鉴权', tone: 'badge-warn' }
+  if (row.statusCode === 401 || row.statusCode === 403) {
+    return row.credentialConfigured
+      ? { label: '鉴权失败', tone: 'badge-bad' }
+      : { label: '需鉴权', tone: 'badge-warn' }
+  }
+  if (row.authenticated) return { label: '连接正常', tone: 'badge-ok' }
   if (row.statusCode >= 400) return { label: `HTTP ${row.statusCode}`, tone: 'badge-warn' }
   return { label: '连接正常', tone: 'badge-ok' }
 }
@@ -345,6 +363,31 @@ function removeScope(index: number): void {
   scopes.value.splice(index, 1)
 }
 
+function addToolScope(): void {
+  toolScopes.value.push({ scope: '', allowedText: '', deniedText: '' })
+}
+
+function removeToolScope(index: number): void {
+  toolScopes.value.splice(index, 1)
+}
+
+function splitToolNames(value: string): string[] {
+  return value
+    .split(/[,，\n]/u)
+    .map((name) => name.trim())
+    .filter((name) => name !== '')
+}
+
+function toolScopePayload(): ToolScope[] {
+  return toolScopes.value
+    .filter((scope) => scope.scope.trim() !== '')
+    .map((scope) => ({
+      scope: scope.scope.trim(),
+      allowed: splitToolNames(scope.allowedText),
+      denied: splitToolNames(scope.deniedText),
+    }))
+}
+
 function contextLabel(value: number): string {
   if (!(value > 0)) return '—'
   if (value >= 1_000_000) return `${Number((value / 1_000_000).toFixed(1))}M`
@@ -378,6 +421,7 @@ async function save(): Promise<void> {
       })),
       defaultModel: defaultModel.value,
       reasoningEffort: reasoningEffort.value,
+      toolScopes: toolScopePayload(),
       system: { ...config.value.system, allowCustomModels: allowCustomModels.value },
       clientPolicy: {
         ...config.value.clientPolicy,
@@ -565,9 +609,15 @@ onMounted(load)
                       </span>
                       <span v-if="row.error" class="cell-sub break-text">{{ row.error }}</span>
                       <span
-                        v-else-if="healthStatus(row).label === '需鉴权'"
+                        v-else-if="row.statusCode === 401 || row.statusCode === 403"
                         class="cell-sub break-text"
-                      >探测不携带凭据，网络可达但需要鉴权</span>
+                      >{{ row.credentialConfigured
+                        ? '已携带保存的凭据探测，但被上游拒绝：请检查 Key 是否有效、过期或无权限'
+                        : '未配置凭据，端点要求鉴权' }}</span>
+                      <span
+                        v-else-if="row.authenticated && (row.statusCode ?? 0) >= 400"
+                        class="cell-sub break-text"
+                      >模型列表接口不可用，已通过协议请求验证凭据有效（HTTP {{ row.statusCode }}）</span>
                     </div>
                   </td>
                   <td>
@@ -868,6 +918,63 @@ onMounted(load)
                 </div>
                 <div class="scope-item-foot">
                   <button type="button" class="btn-link danger" @click="removeScope(index)">删除</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <article class="card">
+          <header class="card-head">
+            <div>
+              <div class="card-title">工具策略</div>
+              <div class="card-sub">按组织范围限制客户端可用工具；留空表示不限制，ALL 表示全部组织</div>
+            </div>
+            <button type="button" class="btn btn-sm" @click="addToolScope">新增范围</button>
+          </header>
+          <div class="card-body">
+            <datalist id="tool-scope-departments">
+              <option value="ALL" />
+              <option v-for="department in departments" :key="department" :value="department" />
+            </datalist>
+            <div v-if="toolScopes.length === 0" class="empty">
+              <span class="empty-title">未设置工具策略</span>
+              <span class="empty-sub">未设置时，全部工具对客户端可见。</span>
+            </div>
+            <div v-else class="scope-grid">
+              <div v-for="(scope, index) in toolScopes" :key="index" class="surface-inset">
+                <div class="form-grid">
+                  <div class="field span-2">
+                    <label class="field-label" :for="`tool-scope-name-${index}`">范围</label>
+                    <input
+                      :id="`tool-scope-name-${index}`"
+                      v-model="scope.scope"
+                      class="input input-sm"
+                      list="tool-scope-departments"
+                      placeholder="ALL 或部门名称"
+                    >
+                  </div>
+                  <div class="field span-2">
+                    <label class="field-label" :for="`tool-scope-allowed-${index}`">允许工具（逗号分隔，留空表示不限制）</label>
+                    <input
+                      :id="`tool-scope-allowed-${index}`"
+                      v-model="scope.allowedText"
+                      class="input input-sm mono"
+                      placeholder="read_file, grep"
+                    >
+                  </div>
+                  <div class="field span-2">
+                    <label class="field-label" :for="`tool-scope-denied-${index}`">禁止工具（逗号分隔）</label>
+                    <input
+                      :id="`tool-scope-denied-${index}`"
+                      v-model="scope.deniedText"
+                      class="input input-sm mono"
+                      placeholder="bash, write_file"
+                    >
+                  </div>
+                </div>
+                <div class="scope-item-foot">
+                  <button type="button" class="btn-link danger" @click="removeToolScope(index)">删除</button>
                 </div>
               </div>
             </div>

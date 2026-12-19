@@ -4,6 +4,8 @@ import com.dsh.auth.config.AuthProperties;
 import jakarta.servlet.ServletRequest;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletRequestWrapper;
+import java.time.Instant;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.request.RequestAttributes;
@@ -16,16 +18,20 @@ public class AuditService {
 
   private final AuditLogRepository repository;
   private final AuthProperties properties;
+  private final ApplicationEventPublisher publisher;
 
   /**
    * Creates the audit service.
    *
    * @param repository audit persistence
    * @param properties deployment settings controlling proxy header trust
+   * @param publisher in-process event publisher for audit webhook delivery
    */
-  public AuditService(AuditLogRepository repository, AuthProperties properties) {
+  public AuditService(
+      AuditLogRepository repository, AuthProperties properties, ApplicationEventPublisher publisher) {
     this.repository = repository;
     this.properties = properties;
+    this.publisher = publisher;
   }
 
   /**
@@ -52,9 +58,20 @@ public class AuditService {
     entry.setTargetType(truncate(targetType, 50));
     entry.setTargetId(truncate(targetId, 200));
     entry.setOutcome(outcome.name());
-    entry.setIpAddress(truncate(currentIpAddress(), 100));
+    String ipAddress = truncate(currentIpAddress(), 100);
+    entry.setIpAddress(ipAddress);
     entry.setDetail(truncate(detail, 2000));
     repository.save(entry);
+    publisher.publishEvent(
+        new AuditRecordedEvent(
+            entry.getActor(),
+            action,
+            entry.getTargetType(),
+            entry.getTargetId(),
+            outcome,
+            entry.getDetail(),
+            ipAddress,
+            Instant.now()));
   }
 
   private String currentIpAddress() {

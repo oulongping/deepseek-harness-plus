@@ -8,6 +8,7 @@ import com.dsh.auth.config.AuthProperties;
 import com.dsh.auth.config.FederationProperties;
 import com.dsh.auth.config.FederationProperties.Ldap;
 import com.dsh.auth.config.FederationProperties.Oidc;
+import com.dsh.auth.config.FederationProperties.Saml;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
 import java.net.InetSocketAddress;
@@ -37,7 +38,7 @@ class OidcFederationServiceTest {
       when(auth.issuer()).thenReturn(issuer);
       FederationProperties properties = new FederationProperties(
           new Oidc(true, issuer, "dsh-web", "secret", List.of("openid", "profile", "email"), "企业登录", true),
-          Ldap.disabled());
+          Ldap.disabled(), Saml.disabled());
       OidcFederationService service = new OidcFederationService(properties, auth, new ObjectMapper());
       assertThat(service.enabled()).isTrue();
       OidcFederationService.AuthorizationRequest request = service.authorizationRequest();

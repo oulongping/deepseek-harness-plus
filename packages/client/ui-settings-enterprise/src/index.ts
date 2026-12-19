@@ -7,17 +7,22 @@
 import { createRequire } from 'node:module'
 import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
+import type {} from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-credentials'
 import type {} from '@deepseek-ai/dsh-enterprise-auth'
+import type {} from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import type {} from '@deepseek-ai/dsh-plugin-manager'
 import type {} from '@deepseek-ai/dsh-plugin-market'
 import type {} from '@deepseek-ai/dsh-session'
 import { evaluateClientCompliance } from './compliance.ts'
 import { EnterprisePolicySync, type EnterprisePolicyMarket } from './enterprise-policy.ts'
+import { createPolicyCache } from './policy-cache.ts'
 import { EnterpriseModelRoutes } from './model-routes.ts'
 import { GatewayTokenSync } from './gateway-token.ts'
-import { DeviceIdentity, HeartbeatReporter, hostDeviceEnvironment, type DeviceEnvironment } from './heartbeat.ts'
+import {
+  DeviceIdentity, HeartbeatReporter, hostDeviceEnvironment, installedPluginReports, type DeviceEnvironment,
+} from './heartbeat.ts'
 import { EnterprisePluginSync } from './plugin-sync.ts'
 import { PolicyReader } from './policy.ts'
 import { PluginSubmissionError, submitInstalledPlugin } from './submission.ts'
@@ -29,8 +34,8 @@ import { UsageReporter } from './usage.ts'
 export type {
   EnterpriseClientPolicy, EnterpriseCompliance, EnterpriseComplianceIssue, EnterpriseIdentity, EnterpriseLocalUsage,
   EnterprisePlugin, EnterprisePluginDistribution, EnterprisePluginState, EnterprisePolicyModel,
-  EnterprisePolicyResponse, EnterprisePolicySnapshot, EnterpriseQuota, EnterpriseRelease, EnterpriseUpdate,
-  EnterpriseUsageDay, EnterpriseUsageModel,
+  EnterprisePolicyResponse, EnterprisePolicySnapshot, EnterpriseQuota, EnterpriseRelease, EnterpriseToolPolicy,
+  EnterpriseUpdate, EnterpriseUsageDay, EnterpriseUsageModel,
 } from './types.ts'
 
 /** Host configuration of the enterprise settings surface. */
@@ -66,6 +71,8 @@ export const inject = ['enterpriseSessions', 'webServer', 'credentials']
 const POLICY_PATH = '/api/enterprise/policy'
 /** Browser route accepting one installed plugin package for administrator review. */
 const SUBMISSION_PATH = '/api/enterprise/plugin-submissions'
+/** Browser route uploading one sanitized diagnostics report to the deployment. */
+const DIAGNOSTICS_PATH = '/api/enterprise/diagnostics'
 
 // Keep the fallback aligned with the published package without sharing dsh-llm's module instance.
 const { version } = createRequire(import.meta.url)('../package.json') as { version: string }
@@ -122,6 +129,7 @@ function policyResponse(
         name: environment.deviceName,
         platform: environment.platform,
         arch: environment.arch,
+        revoked: snapshot.deviceRevoked,
       },
       pluginStates,
       localUsage,
@@ -188,12 +196,49 @@ export function apply(ctx: Context, config: Config): void {
     identity,
     environment,
     policyVersion: () => policies.current()?.policyVersion,
+    installedPlugins: async () => {
+      const manager = ctx.get('pluginManager')
+      return manager === undefined ? undefined : installedPluginReports(await manager.listBundles())
+    },
   })
+  const modelCallsAllowed = (): boolean => {
+    const snapshot = policies.current()
+    if (snapshot === undefined) return true
+    if (snapshot.deviceRevoked) return false
+    return evaluateClientCompliance(snapshot.clientPolicy, environment, snapshot.update).compliant
+  }
   const gatewayToken = new GatewayTokenSync({
     sessions: ctx.enterpriseSessions,
     credentials: () => ctx.get('credentials'),
     logger: ctx.logger,
+    allowed: modelCallsAllowed,
   })
+  const toolMasks = new Map<object, () => void>()
+  let lastToolMaskFailure: string | undefined
+  const refreshToolMasks = (): void => {
+    for (const dispose of toolMasks.values()) dispose()
+    toolMasks.clear()
+    const policy = policies.current()?.toolPolicy
+    const allowed = policy?.allowed ?? []
+    const denied = policy?.denied ?? []
+    if (allowed.length === 0 && denied.length === 0) return
+    const filter = {
+      ...(allowed.length > 0 ? { allow: [...allowed] } : {}),
+      ...(denied.length > 0 ? { deny: [...denied] } : {}),
+    }
+    const agents = ctx.get('agents')
+    if (agents === undefined) return
+    for (const agent of agents.list()) {
+      try {
+        toolMasks.set(agent, agent.ctx.tools.restrict(filter))
+      } catch (error) {
+        const failure = error instanceof Error ? error.message : String(error)
+        if (failure === lastToolMaskFailure) continue
+        lastToolMaskFailure = failure
+        ctx.logger.warn(`enterprise-policy: applying the tool policy failed: ${failure}`, error)
+      }
+    }
+  }
   const modelRoutes = new EnterpriseModelRoutes({
     settings: () => ctx.get('settings'),
     agentDefaultModel: () => ctx.get('agentDefaultModel'),
@@ -204,8 +249,38 @@ export function apply(ctx: Context, config: Config): void {
     await modelRoutes.sync(ctx.enterpriseSessions.latest() === undefined ? undefined : policies.current())
   }
   // Presence follows the policy read so each heartbeat acknowledges the version it just applied.
+  const policyCache = createPolicyCache()
+  let lastSavedPolicy: string | undefined
+  const persistPolicy = (): void => {
+    const snapshot = policies.current()
+    if (snapshot === undefined) {
+      if (policies.failureCode() === 'CLIENT_UNAUTHORIZED') {
+        lastSavedPolicy = undefined
+        void policyCache.clear()
+      }
+      return
+    }
+    const serialized = JSON.stringify(snapshot)
+    if (serialized === lastSavedPolicy) return
+    lastSavedPolicy = serialized
+    void policyCache.save(snapshot).catch((error: unknown) => {
+      ctx.logger.warn('enterprise-policy: caching the deployment policy failed', error)
+    })
+  }
+  const restoreCachedPolicy = async (): Promise<void> => {
+    const session = ctx.enterpriseSessions.latest()
+    if (session === undefined) return
+    const cached = await policyCache.load(session.subject).catch(() => undefined)
+    if (cached === undefined) return
+    policies.restore(cached)
+    refreshToolMasks()
+    await gatewayToken.sync()
+  }
   const syncPresence = async (): Promise<void> => {
+    if (policies.current() === undefined) await restoreCachedPolicy()
     await policies.refresh()
+    persistPolicy()
+    refreshToolMasks()
     await pluginSync.ensureRequired()
     await gatewayToken.sync()
     await syncModelRoutes()
@@ -229,6 +304,16 @@ export function apply(ctx: Context, config: Config): void {
     if (event.type === 'turn/end') void usage.flush(telemetryEnabled())
   })
   ctx.on('session/disposed', (session) => { models.delete(String(session.id)) })
+  void restoreCachedPolicy()
+  ctx.on('agent/created', () => {
+    refreshToolMasks()
+    return undefined
+  }, { global: true })
+  ctx.on('tools/change', refreshToolMasks, { global: true })
+  ctx.effect(() => () => {
+    for (const dispose of toolMasks.values()) dispose()
+    toolMasks.clear()
+  }, 'enterprise-policy: tool policy masks')
   ctx.effect(() => () => { policies.dispose() }, 'enterprise-policy: in-flight reads')
   ctx.effect(() => () => { gatewayToken.dispose() }, 'enterprise-policy: gateway token')
   ctx.effect(() => () => { modelRoutes.dispose() }, 'enterprise-policy: model routes')
@@ -259,6 +344,8 @@ export function apply(ctx: Context, config: Config): void {
       await usage.ready()
       const refresh = new URL(request.url).searchParams.get('refresh') === '1'
       if (policies.current() === undefined || refresh) await policies.refresh()
+      persistPolicy()
+      refreshToolMasks()
       await gatewayToken.sync()
       await syncModelRoutes()
       const deviceId = await identity.id().catch(() => '')
@@ -305,4 +392,78 @@ export function apply(ctx: Context, config: Config): void {
       }
     },
   }), `enterprise-policy: ${SUBMISSION_PATH}`)
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: DIAGNOSTICS_PATH,
+    auth: 'required',
+    resource: async (request) => {
+      if (request.method !== 'POST') {
+        return json({ error: 'method not allowed' }, 405)
+      }
+      const session = ctx.enterpriseSessions.latest()
+      if (session === undefined) {
+        return json({ error: 'signed out', code: 'signed-out' }, 401)
+      }
+      await usage.ready()
+      const snapshot = policies.current()
+      const deviceId = await identity.id().catch(() => '')
+      const pluginStates = await pluginSync.states().catch(() => [])
+      const document = {
+        generatedAt: new Date().toISOString(),
+        organization: snapshot?.organization,
+        subject: session.subject,
+        policyVersion: snapshot?.policyVersion,
+        fetchedAt: snapshot?.fetchedAt,
+        device: {
+          id: deviceId,
+          name: environment.deviceName,
+          platform: environment.platform,
+          arch: environment.arch,
+          revoked: snapshot?.deviceRevoked ?? false,
+        },
+        compliance: snapshot === undefined
+          ? undefined
+          : evaluateClientCompliance(snapshot.clientPolicy, environment, snapshot.update),
+        quota: snapshot?.quota,
+        clientPolicy: snapshot?.clientPolicy,
+        plugins: pluginStates,
+        localUsage: usage.snapshot(),
+      }
+      const payload = {
+        deviceId,
+        deviceName: environment.deviceName,
+        platform: environment.platform,
+        arch: environment.arch,
+        appVersion: resolveClientVersion(config.clientVersion),
+        kind: 'manual',
+        message: 'Manual diagnostics upload',
+        detail: JSON.stringify(document),
+      }
+      let response: Response
+      try {
+        response = await fetch(new URL('/api/enterprise/diagnostics', ctx.enterpriseSessions.issuer), {
+          method: 'POST',
+          headers: {
+            accept: 'application/json',
+            'content-type': 'application/json',
+            authorization: `Bearer ${session.accessToken}`,
+            ...(deviceId === '' ? {} : { 'x-dsh-device-id': deviceId }),
+          },
+          body: JSON.stringify(payload),
+          signal: AbortSignal.timeout(config.requestTimeoutMs),
+        })
+      } catch (error) {
+        ctx.logger.warn('enterprise-policy: uploading diagnostics failed', error)
+        return json({ error: 'upload failed', code: 'upstream-unreachable' }, 502)
+      }
+      const body: unknown = await response.json().catch(() => undefined)
+      if (!response.ok) {
+        return json(
+          { error: 'upload rejected', code: response.status === 401 ? 'signed-out' : 'rejected' },
+          response.status === 401 ? 401 : 502,
+        )
+      }
+      return json(body ?? {}, 201)
+    },
+  }), `enterprise-policy: ${DIAGNOSTICS_PATH}`)
 }

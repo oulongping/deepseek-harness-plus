@@ -780,10 +780,17 @@ onMounted(load)
                   id="plugin-description"
                   v-model="form.description"
                   class="textarea"
-                  rows="3"
+                  rows="5"
                   placeholder="插件用途与权限说明"
                 />
               </div>
+            </div>
+          </section>
+          <section v-if="editingEntry" class="drawer-section">
+            <div class="sec-title">客户端介绍</div>
+            <div v-if="editingEntry.detail" class="plugin-detail-doc">{{ editingEntry.detail }}</div>
+            <div v-else class="field-hint">
+              该条目未携带客户端详情介绍；从客户端重新提交的插件会自动带上 locale 说明与 README 内容。
             </div>
           </section>
           <section v-if="editingEntry" class="drawer-section">
@@ -1087,6 +1094,20 @@ onMounted(load)
   margin-left: auto;
   color: var(--ink-3);
   font-size: 11.5px;
+}
+
+.plugin-detail-doc {
+  max-height: 320px;
+  overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 @media (max-width: 1100px) {

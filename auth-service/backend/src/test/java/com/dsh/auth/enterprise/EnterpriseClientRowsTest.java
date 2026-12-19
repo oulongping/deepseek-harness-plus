@@ -99,6 +99,7 @@ class EnterpriseClientRowsTest {
         lastSeenAt != null,
         true,
         List.of(),
-        "CURRENT");
+        "CURRENT",
+        false);
   }
 }

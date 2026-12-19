@@ -3,6 +3,9 @@ import App from './App.vue'
 import router from './router'
 import './styles.css'
 import './console.css'
+import { locale } from './i18n'
+
+document.documentElement.lang = locale.value === 'en' ? 'en' : 'zh-CN'
 
 function applyTableLabels(table: HTMLTableElement): void {
   table.classList.add('data-table', 'responsive-cards')

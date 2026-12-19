@@ -19,14 +19,7 @@ export function readDesktopPackageSettings(path, accepts) {
   catch {
     throw new Error(`desktop package: cannot read ${path}; copy ${path}.example and fill in the local settings`)
   }
-  let settings
-  try {
-    settings = parseEnv(contents.replace(/^\uFEFF/u, ''))
-  }
-  catch {
-    // Parser diagnostics can contain credential-bearing input.
-    throw new Error(`desktop package: invalid dotenv syntax in ${path}`)
-  }
+  const settings = parseDesktopSettings(path, contents)
   for (const name of Object.keys(settings)) {
     if (!accepts(name)) {
       throw new Error(`desktop package: unsupported setting ${name} in ${path}; use the platform template`)
@@ -37,4 +30,42 @@ export function readDesktopPackageSettings(path, accepts) {
     if (settings[name]?.trim()) settings[name] = resolve(dirname(path), settings[name].trim())
   }
   return settings
+}
+
+/**
+ * Read an optional dotenv, rejecting unaccepted settings unless they are explicitly ignored.
+ * @param {string} path Optional dotenv path.
+ * @param {(name: string) => boolean} accepts Whether this file may declare a setting.
+ * @param {{ ignoreUnaccepted?: boolean }} options Unaccepted settings are ignored only when explicitly requested.
+ * @returns {Record<string, string>} Accepted settings, or an empty object when the file is absent.
+ */
+export function readOptionalDesktopPackageSettings(path, accepts, options = {}) {
+  let contents
+  try {
+    contents = readFileSync(path, 'utf8')
+  }
+  catch (error) {
+    if (error?.code === 'ENOENT') return {}
+    throw new Error(`desktop package: cannot read ${path}`)
+  }
+  const selected = {}
+  for (const [name, value] of Object.entries(parseDesktopSettings(path, contents))) {
+    if (!accepts(name)) {
+      if (options.ignoreUnaccepted === true) continue
+      throw new Error(`desktop package: unsupported setting ${name} in ${path}; use the shared template`)
+    }
+    if (value.includes('\0')) throw new Error(`desktop package: ${name} cannot contain a NUL character`)
+    selected[name] = value
+  }
+  return selected
+}
+
+function parseDesktopSettings(path, contents) {
+  try {
+    return parseEnv(contents.replace(/^\uFEFF/u, ''))
+  }
+  catch {
+    // Parser diagnostics can contain credential-bearing input.
+    throw new Error(`desktop package: invalid dotenv syntax in ${path}`)
+  }
 }
