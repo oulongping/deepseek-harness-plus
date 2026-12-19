@@ -39,8 +39,7 @@
       name: '@deepseek-ai/dsh-enterprise-auth'
       config:
         issuer: "http://localhost:8080"
-        clientId: "dsh-web"
-        clientSecret: "change-me-dsh-secret"
+        clientId: "dsh-desktop"
         redirectUri: "http://localhost:3090/auth/callback"
         cookieMaxAgeDays: 30
         cookieName: dsh_desktop_session

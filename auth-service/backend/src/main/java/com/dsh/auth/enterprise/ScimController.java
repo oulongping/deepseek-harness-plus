@@ -1,8 +1,10 @@
 package com.dsh.auth.enterprise;
 
+import com.dsh.auth.security.AuthorizationRevocationService;
 import com.dsh.auth.user.User;
 import com.dsh.auth.user.UserRepository;
 import com.dsh.auth.user.UserStatus;
+import com.dsh.auth.web.ApiException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
@@ -48,6 +50,8 @@ public class ScimController {
   private final UserRepository users;
   private final ObjectMapper objectMapper;
   private final PasswordEncoder passwordEncoder;
+  private final LicenseService licenseService;
+  private final AuthorizationRevocationService revocations;
 
   /**
    * Creates the controller.
@@ -56,16 +60,22 @@ public class ScimController {
    * @param users account persistence
    * @param objectMapper JSON mapper
    * @param passwordEncoder local password encoder for generated credentials
+   * @param licenseService seat check for provisioned accounts
+   * @param revocations session revocation when the directory disables an account
    */
   public ScimController(
       ScimService scim,
       UserRepository users,
       ObjectMapper objectMapper,
-      PasswordEncoder passwordEncoder) {
+      PasswordEncoder passwordEncoder,
+      LicenseService licenseService,
+      AuthorizationRevocationService revocations) {
     this.scim = scim;
     this.users = users;
     this.objectMapper = objectMapper;
     this.passwordEncoder = passwordEncoder;
+    this.licenseService = licenseService;
+    this.revocations = revocations;
   }
 
   /**
@@ -165,6 +175,14 @@ public class ScimController {
     if (users.findByUsername(normalized).isPresent()) {
       return scimError(HttpStatus.CONFLICT, "userName already exists");
     }
+    boolean enabled = active(body);
+    if (enabled) {
+      try {
+        licenseService.assertSeatAvailable();
+      } catch (ApiException failure) {
+        return scimError(HttpStatus.FORBIDDEN, failure.getMessage());
+      }
+    }
     User user = new User();
     user.setUsername(normalized);
     String password = text(body.path("password"));
@@ -175,7 +193,8 @@ public class ScimController {
                 : password));
     user.setDisplayName(displayName(body, normalized));
     user.setEmail(email(body));
-    user.setStatus(active(body) ? UserStatus.ACTIVE : UserStatus.DISABLED);
+    user.setStatus(enabled ? UserStatus.ACTIVE : UserStatus.DISABLED);
+    user.setClientAuthorized(true);
     Set<String> roles = new LinkedHashSet<>();
     roles.add("USER");
     user.setRoles(roles);
@@ -201,6 +220,7 @@ public class ScimController {
       @RequestBody JsonNode body) {
     scim.requireAuthorized(authorization);
     User user = requireUser(id);
+    UserStatus previousStatus = user.getStatus();
     String username = text(body.path("userName"));
     if (username != null && !username.isBlank()) {
       String normalized = username.trim().toLowerCase(Locale.ROOT);
@@ -229,7 +249,11 @@ public class ScimController {
     if (body.has("team")) {
       user.setTeam(team(body));
     }
+    assertSeatForActivation(previousStatus, user);
     User saved = users.save(user);
+    if (saved.getStatus() == UserStatus.DISABLED) {
+      revocations.revokeAllForUser(saved.getId());
+    }
     scim.markSync("Users", "replace");
     return userResource(saved);
   }
@@ -249,6 +273,7 @@ public class ScimController {
       @RequestBody JsonNode body) {
     scim.requireAuthorized(authorization);
     User user = requireUser(id);
+    UserStatus previousStatus = user.getStatus();
     for (JsonNode operation : body.path("Operations")) {
       String path = text(operation.path("path"));
       JsonNode value = operation.path("value");
@@ -263,7 +288,11 @@ public class ScimController {
         user.setDisplayName(value.asText(user.getDisplayName()));
       }
     }
+    assertSeatForActivation(previousStatus, user);
     User saved = users.save(user);
+    if (saved.getStatus() == UserStatus.DISABLED) {
+      revocations.revokeAllForUser(saved.getId());
+    }
     scim.markSync("Users", "patch");
     return userResource(saved);
   }
@@ -283,6 +312,7 @@ public class ScimController {
     User user = requireUser(id);
     user.setStatus(UserStatus.DISABLED);
     users.save(user);
+    revocations.revokeAllForUser(user.getId());
     scim.markSync("Users", "disable");
     return ResponseEntity.noContent().build();
   }
@@ -430,6 +460,18 @@ public class ScimController {
             () ->
                 new org.springframework.web.server.ResponseStatusException(
                     HttpStatus.NOT_FOUND, "user not found"));
+  }
+
+  private void assertSeatForActivation(UserStatus previousStatus, User user) {
+    if (previousStatus == UserStatus.ACTIVE || user.getStatus() != UserStatus.ACTIVE) {
+      return;
+    }
+    try {
+      licenseService.assertSeatAvailable();
+    } catch (ApiException failure) {
+      throw new org.springframework.web.server.ResponseStatusException(
+          HttpStatus.FORBIDDEN, failure.getMessage(), failure);
+    }
   }
 
   private static String filterValue(String filter) {

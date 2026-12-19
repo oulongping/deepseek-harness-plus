@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>两步验证 · DeepSeek Harness</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --canvas: #f5f5f2;
+      --surface: #ffffff;
+      --line: #e8e7e2;
+      --ink: #18181b;
+      --ink-2: #52525b;
+      --brand: #4d6bfe;
+      --brand-hover: #3c59ee;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      background: var(--canvas);
+      color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "PingFang SC",
+        "HarmonyOS Sans SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    .panel {
+      width: min(420px, 100%);
+      padding: 32px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 20px;
+      box-shadow: 0 24px 60px -28px rgba(24, 24, 27, 0.25);
+    }
+    h1 { margin: 0 0 8px; font-size: 20px; }
+    .subtitle { margin: 0 0 22px; color: var(--ink-2); }
+    .alert { margin: 0 0 16px; padding: 10px 12px; border-radius: 10px; }
+    .alert-error { background: #fff1f0; border: 1px solid #ffd3cf; color: #b42318; }
+    .field { margin-bottom: 16px; }
+    label { display: block; margin-bottom: 6px; color: var(--ink-2); }
+    input {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      font-size: 14px;
+    }
+    button {
+      width: 100%;
+      padding: 10px 14px;
+      border: 0;
+      border-radius: 10px;
+      background: var(--brand);
+      color: #fff;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover { background: var(--brand-hover); }
+    button.secondary { margin-top: 10px; background: #18181b; }
+    button.secondary:hover { background: #2f2f35; }
+    button:disabled { opacity: 0.6; cursor: default; }
+    .muted { margin-top: 18px; color: var(--ink-2); font-size: 12px; }
+  </style>
+</head>
+<body>
+<main class="panel">
+  <h1>两步验证</h1>
+  <p class="subtitle">账号 <strong th:text="${username}">user</strong> 已启用二次验证，请完成验证后继续。</p>
+
+  <div th:if="${param.error}" class="alert alert-error" role="alert">
+    验证码不正确或尝试次数过多，请重试。
+  </div>
+  <div id="webauthn-error" class="alert alert-error" role="alert" hidden></div>
+
+  <form th:if="${hasTotp}" th:action="${actionPath}" method="post">
+    <div class="field">
+      <label for="code">动态口令或恢复码</label>
+      <input id="code" name="code" autocomplete="one-time-code" placeholder="6 位动态口令或 XXXX-XXXX 恢复码" autofocus required>
+    </div>
+    <button type="submit">验证</button>
+  </form>
+
+  <button th:if="${hasWebAuthn}" id="webauthn-btn" class="secondary" type="button">使用安全密钥验证</button>
+  <p th:if="${!hasTotp and !hasWebAuthn}" class="alert alert-error">当前账号未配置可用的二次验证方式，请重新登录。</p>
+
+  <p class="muted">验证通过后将返回原登录流程。</p>
+</main>
+
+<script th:if="${hasWebAuthn}" th:inline="javascript">
+  (function () {
+    const optionsUrl = /*[[${webauthnOptionsPath}]]*/ '/login/mfa/webauthn/options';
+    const verifyUrl = /*[[${webauthnVerifyPath}]]*/ '/login/mfa/webauthn/verify';
+    const button = document.getElementById('webauthn-btn');
+    const errorBox = document.getElementById('webauthn-error');
+
+    function decodeBase64Url(value) {
+      const pad = '='.repeat((4 - (value.length % 4)) % 4);
+      const binary = atob((value + pad).replace(/-/g, '+').replace(/_/g, '/'));
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      return bytes.buffer;
+    }
+
+    function encodeBase64Url(buffer) {
+      let binary = '';
+      const bytes = new Uint8Array(buffer);
+      for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+      return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    }
+
+    function showError(message) {
+      errorBox.textContent = message;
+      errorBox.hidden = false;
+    }
+
+    button.addEventListener('click', async function () {
+      errorBox.hidden = true;
+      button.disabled = true;
+      try {
+        const optionsResponse = await fetch(optionsUrl, {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}'
+        });
+        if (!optionsResponse.ok) throw new Error('无法获取安全密钥验证参数');
+        const payload = await optionsResponse.json();
+        const publicKey = payload.options;
+        publicKey.challenge = decodeBase64Url(publicKey.challenge);
+        publicKey.allowCredentials = (publicKey.allowCredentials || []).map(function (item) {
+          return Object.assign({}, item, { id: decodeBase64Url(item.id) });
+        });
+        const credential = await navigator.credentials.get({ publicKey: publicKey });
+        const assertion = {
+          id: credential.id,
+          rawId: encodeBase64Url(credential.rawId),
+          type: credential.type,
+          response: {
+            clientDataJSON: encodeBase64Url(credential.response.clientDataJSON),
+            authenticatorData: encodeBase64Url(credential.response.authenticatorData),
+            signature: encodeBase64Url(credential.response.signature),
+            userHandle: credential.response.userHandle
+              ? encodeBase64Url(credential.response.userHandle)
+              : null
+          }
+        };
+        const verifyResponse = await fetch(verifyUrl, {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ challengeId: payload.challengeId, credential: assertion })
+        });
+        if (!verifyResponse.ok) throw new Error('安全密钥验证失败');
+        const result = await verifyResponse.json();
+        window.location.assign(result.redirect || '/');
+      } catch (error) {
+        showError(error && error.message ? error.message : '安全密钥验证失败');
+        button.disabled = false;
+      }
+    });
+  })();
+</script>
+</body>
+</html>

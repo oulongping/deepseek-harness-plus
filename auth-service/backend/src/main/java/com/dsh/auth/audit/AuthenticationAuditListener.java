@@ -1,5 +1,6 @@
 package com.dsh.auth.audit;
 
+import com.dsh.auth.mfa.MfaService;
 import com.dsh.auth.user.User;
 import io.micrometer.core.instrument.MeterRegistry;
 import com.dsh.auth.user.UserRepository;
@@ -22,6 +23,7 @@ public class AuthenticationAuditListener {
   private final AuditService audit;
   private final UserRepository users;
   private final MeterRegistry meterRegistry;
+  private final MfaService mfa;
 
   /**
    * Creates the listener.
@@ -29,12 +31,14 @@ public class AuthenticationAuditListener {
    * @param audit audit writer
    * @param users account lookup used to resolve the login name
    * @param meterRegistry metrics registry for login outcome counters
+   * @param mfa second-factor state used to defer the success record until MFA completes
    */
   public AuthenticationAuditListener(
-      AuditService audit, UserRepository users, MeterRegistry meterRegistry) {
+      AuditService audit, UserRepository users, MeterRegistry meterRegistry, MfaService mfa) {
     this.audit = audit;
     this.users = users;
     this.meterRegistry = meterRegistry;
+    this.mfa = mfa;
   }
 
   /**
@@ -51,6 +55,9 @@ public class AuthenticationAuditListener {
       return;
     }
     String subject = principal.getUsername();
+    if (requiresMfa(subject)) {
+      return;
+    }
     meterRegistry.counter("dsh.auth.logins", "outcome", "success").increment();
     safeRecord(resolveName(subject), AuditAction.LOGIN_SUCCESS, subject, AuditOutcome.SUCCESS, null);
   }
@@ -83,6 +90,14 @@ public class AuthenticationAuditListener {
       audit.record(actor, action, "USER", targetId, outcome, detail);
     } catch (RuntimeException exception) {
       log.warn("Failed to write authentication audit record for '{}'", actor, exception);
+    }
+  }
+
+  private boolean requiresMfa(String subject) {
+    try {
+      return mfa.isMfaRequired(UUID.fromString(subject));
+    } catch (IllegalArgumentException exception) {
+      return false;
     }
   }
 

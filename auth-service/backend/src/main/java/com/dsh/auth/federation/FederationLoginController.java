@@ -1,6 +1,12 @@
 package com.dsh.auth.federation;
 
+import com.dsh.auth.audit.AuditAction;
+import com.dsh.auth.audit.AuditOutcome;
+import com.dsh.auth.audit.AuditService;
 import com.dsh.auth.config.FederationProperties;
+import com.dsh.auth.enterprise.LicenseService;
+import com.dsh.auth.mfa.MfaLoginService;
+import com.dsh.auth.mfa.MfaService;
 import com.dsh.auth.user.User;
 import com.dsh.auth.user.UserRepository;
 import com.dsh.auth.user.UserStatus;
@@ -40,6 +46,10 @@ public class FederationLoginController {
   private final FederationProperties properties;
   private final UserRepository users;
   private final PasswordEncoder passwordEncoder;
+  private final LicenseService licenseService;
+  private final AuditService audit;
+  private final MfaService mfa;
+  private final MfaLoginService mfaLogin;
 
   /**
    * Creates the controller.
@@ -48,16 +58,28 @@ public class FederationLoginController {
    * @param properties federation settings
    * @param users local accounts
    * @param passwordEncoder local password encoder for unusable JIT passwords
+   * @param licenseService seat check for federated auto-provisioning
+   * @param audit audit writer
+   * @param mfa second-factor state
+   * @param mfaLogin pending-login helper
    */
   public FederationLoginController(
       OidcFederationService oidc,
       FederationProperties properties,
       UserRepository users,
-      PasswordEncoder passwordEncoder) {
+      PasswordEncoder passwordEncoder,
+      LicenseService licenseService,
+      AuditService audit,
+      MfaService mfa,
+      MfaLoginService mfaLogin) {
     this.oidc = oidc;
     this.properties = properties;
     this.users = users;
     this.passwordEncoder = passwordEncoder;
+    this.licenseService = licenseService;
+    this.audit = audit;
+    this.mfa = mfa;
+    this.mfaLogin = mfaLogin;
   }
 
   /**
@@ -127,7 +149,18 @@ public class FederationLoginController {
     }
     User user = resolveUser(identity);
     if (user == null) {
+      audit.record(
+          identity.username(),
+          AuditAction.LOGIN_FAILURE,
+          "USER",
+          identity.username(),
+          AuditOutcome.FAILURE,
+          "oidc");
       return "redirect:/login?error";
+    }
+    if (mfa.isMfaRequired(user.getId())) {
+      mfaLogin.beginPending(request, response, user.getId());
+      return "redirect:/login/mfa";
     }
     UserDetails details = org.springframework.security.core.userdetails.User
         .withUsername(user.getId().toString())
@@ -142,6 +175,13 @@ public class FederationLoginController {
     context.setAuthentication(authentication);
     SecurityContextHolder.setContext(context);
     new HttpSessionSecurityContextRepository().saveContext(context, request, response);
+    audit.record(
+        user.getUsername(),
+        AuditAction.LOGIN_SUCCESS,
+        "USER",
+        user.getId().toString(),
+        AuditOutcome.SUCCESS,
+        "oidc");
     HttpSessionRequestCache requestCache = new HttpSessionRequestCache();
     SavedRequest saved = requestCache.getRequest(request, response);
     if (saved != null) {
@@ -161,6 +201,11 @@ public class FederationLoginController {
       if (!properties.oidc().provisionUsers()) {
         return null;
       }
+      try {
+        licenseService.assertSeatAvailable();
+      } catch (ApiException failure) {
+        return null;
+      }
       user = new User();
       user.setUsername(identity.username());
       user.setPasswordHash(passwordEncoder.encode(UUID.randomUUID().toString()));
@@ -168,6 +213,7 @@ public class FederationLoginController {
       user.setEmail(identity.email().isBlank() ? null : identity.email());
       user.setRoles(new LinkedHashSet<>(Set.of("USER")));
       user.setStatus(UserStatus.ACTIVE);
+      user.setClientAuthorized(true);
       users.save(user);
       return user;
     }

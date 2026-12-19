@@ -29,6 +29,24 @@ import org.springframework.validation.annotation.Validated;
  * @param licenseFile optional signed license JSON file used as the authoritative license source
  * @param licensePublicKey Base64 X.509 Ed25519 public key verifying {@code licenseFile}
  * @param licenseEnforce whether invalid, expired, or missing licenses block client access and new seats
+ * @param localLoginEnabled whether username and password sign-in is accepted; disable for SSO-only
+ *     deployments
+ * @param trustForwardedFor whether audit records take the client address from
+ *     {@code X-Forwarded-For}; enable only behind a reverse proxy that overwrites the header
+ * @param loginMaxFailures failed sign-in attempts before a temporary lockout
+ * @param loginFailureWindow window in which failed attempts are counted
+ * @param loginLockout how long a locked account name stays rejected
+ * @param credentialEncryptionKey Base64 32-byte AES-256 key for provider credentials; empty stores
+ *     credentials unencrypted
+ * @param adminClientId OAuth client id of the administration console whose browser flow uses an
+ *     isolated admin session cookie
+ * @param loginAttemptStore login failure limiter backend: {@code db} or {@code redis}
+ * @param webauthnRpId relying-party id for WebAuthn; empty derives the issuer host
+ * @param desktopClientId OAuth client id for the public desktop client using PKCE without a secret
+ * @param desktopRedirectUris registered desktop callback URLs; when empty, the
+ *     {@code dshRedirectUris} list is reused
+ * @param refreshTokenHashKey optional Base64 32-byte key for HMAC-SHA-256 refresh-token hashing;
+ *     when empty a key is derived from the issuer and {@code dshClientSecret}
  */
 @Validated
 @ConfigurationProperties(prefix = "auth")
@@ -49,7 +67,19 @@ public record AuthProperties(
     String signingKeyFile,
     String licenseFile,
     String licensePublicKey,
-    boolean licenseEnforce) {
+    boolean licenseEnforce,
+    boolean localLoginEnabled,
+    boolean trustForwardedFor,
+    int loginMaxFailures,
+    Duration loginFailureWindow,
+    Duration loginLockout,
+    String credentialEncryptionKey,
+    String adminClientId,
+    String loginAttemptStore,
+    String webauthnRpId,
+    String desktopClientId,
+    List<String> desktopRedirectUris,
+    String refreshTokenHashKey) {
 
   /** Applies defaults for optional durations, the password policy, and post-logout URLs. */
   public AuthProperties {
@@ -60,6 +90,49 @@ public record AuthProperties(
     licenseFile = licenseFile == null ? "" : licenseFile.trim();
     licensePublicKey = licensePublicKey == null ? "" : licensePublicKey.trim();
     dshPostLogoutRedirectUris = postLogoutRedirectUris(dshRedirectUris, dshPostLogoutRedirectUris);
+    loginMaxFailures = loginMaxFailures <= 0 ? 5 : loginMaxFailures;
+    loginFailureWindow =
+        loginFailureWindow == null || loginFailureWindow.isNegative() || loginFailureWindow.isZero()
+            ? Duration.ofMinutes(15)
+            : loginFailureWindow;
+    loginLockout =
+        loginLockout == null || loginLockout.isNegative() || loginLockout.isZero()
+            ? Duration.ofMinutes(15)
+            : loginLockout;
+    credentialEncryptionKey =
+        credentialEncryptionKey == null ? "" : credentialEncryptionKey.trim();
+    adminClientId =
+        adminClientId == null || adminClientId.isBlank() ? "dsh-admin" : adminClientId.trim();
+    loginAttemptStore =
+        loginAttemptStore == null || loginAttemptStore.isBlank()
+            ? "db"
+            : loginAttemptStore.trim().toLowerCase(java.util.Locale.ROOT);
+    webauthnRpId = webauthnRpId == null ? "" : webauthnRpId.trim();
+    desktopClientId =
+        desktopClientId == null || desktopClientId.isBlank()
+            ? "dsh-desktop"
+            : desktopClientId.trim();
+    desktopRedirectUris =
+        desktopRedirectUris == null
+            ? List.of()
+            : desktopRedirectUris.stream()
+                .filter(uri -> uri != null && !uri.isBlank())
+                .map(String::trim)
+                .toList();
+    if (desktopRedirectUris.isEmpty()) {
+      desktopRedirectUris = List.copyOf(dshRedirectUris);
+    }
+    refreshTokenHashKey = refreshTokenHashKey == null ? "" : refreshTokenHashKey.trim();
+  }
+
+  /**
+   * Post-logout URLs registered for the desktop public client, derived from the origin root of
+   * each desktop callback URL.
+   *
+   * @return registered desktop post-logout URLs
+   */
+  public List<String> desktopPostLogoutRedirectUris() {
+    return postLogoutRedirectUris(desktopRedirectUris, List.of());
   }
 
   private static List<String> postLogoutRedirectUris(

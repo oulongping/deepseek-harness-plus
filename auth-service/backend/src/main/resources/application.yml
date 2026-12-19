@@ -18,6 +18,10 @@ spring:
     multipart:
       max-file-size: 512MB
       max-request-size: 513MB
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:55432/dsh_auth}
     username: ${DB_USERNAME:dsh}
@@ -59,6 +63,7 @@ auth:
   dsh-post-logout-redirect-uris: ${DSH_OIDC_POST_LOGOUT_REDIRECT_URIS:}
   admin-client-redirect-uris: ${ADMIN_OIDC_REDIRECT_URIS:http://localhost:5173/callback,http://localhost:5173/login,http://localhost:5173/}
   admin-console-origins: ${ADMIN_CONSOLE_ORIGINS:http://localhost:5173}
+  admin-client-id: ${ADMIN_CLIENT_ID:dsh-admin}
   access-token-ttl: ${AUTH_ACCESS_TOKEN_TTL:PT15M}
   refresh-token-ttl: ${AUTH_REFRESH_TOKEN_TTL:P30D}
   admin-access-token-ttl: ${AUTH_ADMIN_ACCESS_TOKEN_TTL:PT15M}
@@ -67,6 +72,17 @@ auth:
   license-file: ${AUTH_LICENSE_FILE:}
   license-public-key: ${AUTH_LICENSE_PUBLIC_KEY:}
   license-enforce: ${AUTH_LICENSE_ENFORCE:false}
+  local-login-enabled: ${AUTH_LOCAL_LOGIN_ENABLED:true}
+  trust-forwarded-for: ${AUTH_TRUST_FORWARDED_FOR:false}
+  login-max-failures: ${AUTH_LOGIN_MAX_FAILURES:5}
+  login-failure-window: ${AUTH_LOGIN_FAILURE_WINDOW:PT15M}
+  login-lockout: ${AUTH_LOGIN_LOCKOUT:PT15M}
+  credential-encryption-key: ${AUTH_CREDENTIAL_ENCRYPTION_KEY:}
+  login-attempt-store: ${AUTH_LOGIN_ATTEMPT_STORE:db}
+  webauthn-rp-id: ${AUTH_WEBAUTHN_RP_ID:}
+  desktop-client-id: ${DSH_DESKTOP_OIDC_CLIENT_ID:dsh-desktop}
+  desktop-redirect-uris: ${DSH_DESKTOP_OIDC_REDIRECT_URIS:}
+  refresh-token-hash-key: ${AUTH_REFRESH_TOKEN_HASH_KEY:}
   federation:
     oidc:
       enabled: ${AUTH_OIDC_FEDERATION_ENABLED:false}
@@ -88,6 +104,7 @@ auth:
       display-name-attribute: ${AUTH_LDAP_DISPLAY_NAME_ATTRIBUTE:cn}
       department-attribute: ${AUTH_LDAP_DEPARTMENT_ATTRIBUTE:}
       provision-users: ${AUTH_LDAP_PROVISION_USERS:true}
+      use-start-tls: ${AUTH_LDAP_USE_STARTTLS:false}
   plugin-artifacts:
     endpoint: ${MINIO_ENDPOINT:}
     access-key: ${MINIO_ACCESS_KEY:}

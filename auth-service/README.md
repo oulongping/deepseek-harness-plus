@@ -11,7 +11,7 @@ English | [中文](README.zh.md)
 - Backend: JDK 21, Spring Boot 3.4.6, Spring Authorization Server 1.4, Spring Security, Spring Data JPA, Flyway, PostgreSQL 16
 - Frontend: Vue 3, Vue Router, TypeScript, Vite
 - Passwords: Argon2id (legacy bcrypt passwords still verify)
-- Clients: `dsh-web` confidential client (authorization code + PKCE + refresh token); `dsh-admin` public SPA client (PKCE)
+- Clients: `dsh-web` confidential client (authorization code + PKCE + refresh token); `dsh-desktop` public Desktop client (authorization code + PKCE S256 + rotating refresh token, no client secret); `dsh-admin` public SPA client (PKCE)
 
 ## Repository layout
 
@@ -30,7 +30,7 @@ auth-service/
 |---|---|
 | `/.well-known/openid-configuration` | OIDC discovery document |
 | `/oauth2/authorize` | Authorization code + PKCE S256 |
-| `/oauth2/token` | Code exchange and refresh-token rotation |
+| `/oauth2/token` | Code exchange and refresh-token rotation for confidential and public PKCE clients |
 | `/oauth2/jwks` | RSA signing public keys |
 | `/userinfo` | OIDC UserInfo |
 | `/connect/logout` | RP-Initiated Logout |
@@ -87,7 +87,7 @@ The default configuration assumes:
 
 - Issuer / API: `http://localhost:8080`
 - Management console: `http://localhost:5173`
-- `dsh-web` callback: `http://localhost:8787/auth/callback` (local Web: `http://localhost:3080/auth/callback`; Desktop: `http://localhost:3090/auth/callback`)
+- `dsh-web` callback: `http://localhost:8787/auth/callback` (local Web: `http://localhost:3080/auth/callback`); `dsh-desktop` callback: `http://localhost:3090/auth/callback`
 
 Local integration requires DSH Web and the authentication service on the same site name. The DSH Host connection layer rejects a callback carrying `Sec-Fetch-Site: cross-site`: when the issuer is `http://localhost:8080`, open DSH Web at `http://localhost:3080` and register `http://localhost:3080/auth/callback` for `dsh-web`. Mixing `localhost` with `127.0.0.1` yields `403 forbidden` at the callback.
 
@@ -113,7 +113,7 @@ For other addresses, change `auth-service/.env` only: the callback allowlists, a
     inferenceCredential: DSH_LLM_TOKEN
 ```
 
-`redirectUri` must appear in the backend's `DSH_OIDC_REDIRECT_URIS`, and `clientSecret` must equal `DSH_OIDC_CLIENT_SECRET`. One user has one Host; the instance identifier and the subject together prevent a token from crossing users or instances. The private Web and Desktop bundles generate these fields from `.env` with `pnpm enterprise:deploy` instead of carrying them by hand.
+`redirectUri` must appear in the backend's `DSH_OIDC_REDIRECT_URIS`, and `clientSecret` must equal `DSH_OIDC_CLIENT_SECRET`. The Desktop app instead uses the public client `dsh-desktop` with PKCE S256 and omits `clientSecret`; its callback must appear in `DSH_DESKTOP_OIDC_REDIRECT_URIS` (falling back to `DSH_OIDC_REDIRECT_URIS` when blank). One user has one Host; the instance identifier and the subject together prevent a token from crossing users or instances. The private Web and Desktop bundles generate these fields from `.env` with `pnpm enterprise:deploy` instead of carrying them by hand.
 
 ## Management API
 
@@ -205,7 +205,9 @@ Catalog-model usage is metered authoritatively by the model gateway from upstrea
 | `DB_URL` / `DB_USERNAME` / `DB_PASSWORD` | `jdbc:postgresql://localhost:55432/dsh_auth` / `dsh` / `dsh` | Database connection; Compose overrides it in containers |
 | `AUTH_ADMIN_USERNAME` / `AUTH_ADMIN_PASSWORD` | `admin` / `ChangeMe123!` | Administrator created on first startup |
 | `AUTH_ADMIN_EMAIL` | `admin@example.com` | Administrator email |
-| `DSH_OIDC_CLIENT_ID` / `DSH_OIDC_CLIENT_SECRET` | `dsh-web` / `change-me-dsh-secret` | Confidential client every DSH Host uses |
+| `DSH_OIDC_CLIENT_ID` / `DSH_OIDC_CLIENT_SECRET` | `dsh-web` / `change-me-dsh-secret` | Confidential client the Web Host uses |
+| `DSH_DESKTOP_OIDC_CLIENT_ID` | `dsh-desktop` | Public Desktop client using PKCE S256 without a client secret |
+| `DSH_DESKTOP_OIDC_REDIRECT_URIS` | empty (falls back to `DSH_OIDC_REDIRECT_URIS`) | Desktop callback allowlist, comma-separated |
 | `DSH_WEB_URL` / `DSH_DESKTOP_URL` | `http://localhost:3080` / `http://localhost:3090` | Host addresses; their callbacks are derived from them |
 | `DSH_INSTANCE` / `DSH_EXPECTED_SUBJECT` | `dsh:instance-local` / account UUID | Instance and subject binding of the private bundles |
 | `DSH_SHARED_HOST` | `false` | When `true`, the private bundles carry `sharedHost: true` and accept any account this issuer verified |
@@ -218,29 +220,30 @@ Catalog-model usage is metered authoritatively by the model gateway from upstrea
 | `AUTH_COOKIE_SECURE` | `false` | Set to `true` for HTTPS deployments |
 | `AUTH_SESSION_TIMEOUT` | `30d` | Login session lifetime and persistent `AUTH_SESSION` cookie max-age; keeps Desktop clients signed in across update restarts |
 | `AUTH_ACCESS_TOKEN_TTL` / `AUTH_REFRESH_TOKEN_TTL` | `PT15M` / `P30D` | Token lifetimes |
+| `AUTH_REFRESH_TOKEN_HASH_KEY` | empty (derived from issuer and `DSH_OIDC_CLIENT_SECRET`) | Base64 32-byte HMAC key hashing stored refresh tokens; every instance must share the same key |
 | `MINIO_ENDPOINT` / `MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY` / `MINIO_BUCKET` | empty / empty / empty / `dsh-plugins` | Object storage for client-submitted plugin packages; a blank endpoint keeps them in PostgreSQL. Compose maps its MinIO root credentials into the backend. |
 | `AUTH_LICENSE_FILE` / `AUTH_LICENSE_PUBLIC_KEY` / `AUTH_LICENSE_ENFORCE` | empty / empty / `false` | Signed Ed25519 license JSON file, its Base64 SPKI public key, and whether invalid/expired/missing licenses block client access and new seats |
 | `AUTH_OIDC_FEDERATION_*` | disabled | External OIDC issuer, client id/secret, scopes, login label, and JIT provisioning toggle |
 | `AUTH_LDAP_*` | disabled | LDAP/AD URL, base DN, user filter or DN pattern, bind credentials, mapped attributes, and JIT provisioning toggle |
 
-Only explicitly configured `ADMIN_OIDC_REDIRECT_URIS` and `DSH_OIDC_REDIRECT_URIS` are registered; changes need a restart. Clients are written to the database only on first startup, and existing rows are not overwritten by environment changes.
+Only explicitly configured `ADMIN_OIDC_REDIRECT_URIS`, `DSH_OIDC_REDIRECT_URIS`, and `DSH_DESKTOP_OIDC_REDIRECT_URIS` (or its fallback) are registered; changes need a restart. Seed clients are created on startup when missing, and existing rows are not overwritten by environment changes.
 
 ## Security notes and known limitations
 
 - Production must replace the default administrator password, `DSH_OIDC_CLIENT_SECRET`, and the database password, and must set `AUTH_COOKIE_SECURE=true` behind TLS termination. When MinIO is configured, replace its root credentials and protect the endpoint with TLS and network policy.
 - RSA signing keys persist in the `auth_signing_keys` table. The first startup imports `AUTH_SIGNING_KEY_FILE` when the table is empty, so an installation moving from file storage keeps its sessions; later restarts reuse the stored key. Production should use a managed key service and protect database backups.
 - Disabling an account or resetting its password deletes that account's authorizations and invalidates refresh tokens immediately; issued JWT access tokens remain valid for their remaining lifetime.
-- Refresh tokens are opaque random values from Spring Authorization Server, currently stored as written in the `oauth2_authorization` table; protect that table with database access control and an encrypted volume. Storing only hashes requires a custom `OAuth2AuthorizationService`.
+- Refresh tokens are stored only as HMAC-SHA-256 digests (`hmac-sha256:<hex>`) in `oauth2_authorization`. Rotating a refresh token records its retired digest in `oauth2_refresh_token_history`; replaying a retired token revokes the whole authorization and its new refresh token. Legacy plaintext rows migrate lazily on first use. Set `AUTH_REFRESH_TOKEN_HASH_KEY` (Base64 32 bytes) so all instances share one key; when unset, the key derives from the issuer and `DSH_OIDC_CLIENT_SECRET`. Changing the key invalidates outstanding refresh tokens.
 - The management console keeps tokens in `sessionStorage` (current tab only). A same-origin BFF holding tokens is a stronger option.
 - The management console and DSH Web share one issuer browser session. When switching identities in one browser, sign out in the console first (or use a separate browser profile or private window); otherwise the other application keeps the current issuer account and the target instance binding rejects it.
 - Logout uses the issuer's RP-Initiated Logout; without a configured `end_session_endpoint` it clears local tokens only.
 - Audit records cover successful and failed sign-ins, sign-outs, account create/update/delete, disable/enable, password resets, session revocation, enterprise configuration changes, plugin submissions and artifact uploads, quota changes, and CSV exports; passwords and tokens are never recorded.
 - Daily retention jobs delete audit records older than `auditRetentionDays` and usage detail older than `usageRetentionDays`; both are configured under System settings.
-- Enterprise configuration lives in `enterprise_settings`; the plugin catalog, uploaded package metadata, usage, client devices, custom roles, and local reconciliation rows live in `plugin_catalog`, `plugin_artifacts`, `usage_daily`, `client_devices`, `enterprise_roles`, and `custom_model_usage`. Flyway's `V2__enterprise_console.sql` through `V10__plugin_artifact_object_storage.sql` perform the migrations. Existing users, instances, and audit data are unaffected.
+- Enterprise configuration lives in `enterprise_settings`; the plugin catalog, uploaded package metadata, usage, client devices, custom roles, and local reconciliation rows live in `plugin_catalog`, `plugin_artifacts`, `usage_daily`, `client_devices`, `enterprise_roles`, and `custom_model_usage`. Flyway migrations `V2__enterprise_console.sql` through `V17__refresh_token_history.sql` evolve these tables and refresh-token history. Existing users, instances, and audit data are unaffected.
 - SCIM bearer tokens are stored as SHA-256 hashes and shown once when rotated. Custom roles are stored in `enterprise_roles`; the management filter reads them per request, so role and permission changes do not require reissuing tokens.
 - The private market index endpoint is token-free and publishes reviewed plugins only; untrusted networks should restrict its reachability at the reverse proxy.
 - Client-submitted packages are stored in MinIO when `MINIO_ENDPOINT` is configured; otherwise their base64 bytes stay in `plugin_artifacts`. The public artifact route serves an approved entry only; pending uploads stay behind the authenticated admin route. The artifact URL uses the configured issuer, so clients must reach that host.
-- A configured signed license file replaces the console license fields as the authoritative source and exposes its `source` and `enforced` state; setting `AUTH_LICENSE_ENFORCE=true` blocks client config, gateway calls, and account creation when the license is missing, invalid, or expired, and enforces the seat cap on new accounts.
+- A configured signed license file replaces the console license fields as the authoritative source and exposes its `source` and `enforced` state; setting `AUTH_LICENSE_ENFORCE=true` blocks client config, gateway calls, and account creation when the license is missing, invalid, or expired, and enforces the seat cap on new or reactivated accounts.
 - Updates and uploaded plugin artifacts are signed with an Ed25519 distribution key persisted in `enterprise_settings`; clients pin the published public key through `DSH_DISTRIBUTION_PUBLIC_KEY` (falling back to the authenticated client configuration) and reject unsigned or tampered feed/plugin data.
 - `/actuator/prometheus` exposes gateway, token, quota, and login counters to administrators; use `scripts/backup.sh` and `RESTORE_CONFIRM=YES scripts/restore.sh` for verified PostgreSQL backups and restores as described in `DEPLOYMENT.md`.
 

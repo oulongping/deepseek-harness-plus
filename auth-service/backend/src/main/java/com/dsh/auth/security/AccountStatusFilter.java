@@ -12,6 +12,7 @@ import java.util.UUID;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -49,21 +50,24 @@ public class AccountStatusFilter extends OncePerRequestFilter {
       HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
       throws ServletException, IOException {
     Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-    if (authentication != null
-        && authentication.isAuthenticated()
-        && authentication.getPrincipal() instanceof UserDetails principal) {
-      UUID accountId = parse(principal.getUsername());
-      boolean inactive =
-          accountId != null
-              && users.findById(accountId)
-                  .map(user -> user.getStatus() != UserStatus.ACTIVE)
-                  .orElse(true);
-      if (inactive) {
-        SecurityContextHolder.clearContext();
-        HttpSession session = request.getSession(false);
-        if (session != null) {
-          session.invalidate();
-        }
+    UUID accountId = null;
+    if (authentication != null && authentication.isAuthenticated()) {
+      if (authentication.getPrincipal() instanceof UserDetails principal) {
+        accountId = parse(principal.getUsername());
+      } else if (authentication instanceof JwtAuthenticationToken jwt) {
+        accountId = parse(jwt.getToken().getSubject());
+      }
+    }
+    boolean inactive =
+        accountId != null
+            && users.findById(accountId)
+                .map(user -> user.getStatus() != UserStatus.ACTIVE)
+                .orElse(true);
+    if (inactive) {
+      SecurityContextHolder.clearContext();
+      HttpSession session = request.getSession(false);
+      if (session != null) {
+        session.invalidate();
       }
     }
     filterChain.doFilter(request, response);

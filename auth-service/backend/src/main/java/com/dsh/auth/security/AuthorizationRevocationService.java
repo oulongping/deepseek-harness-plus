@@ -31,6 +31,8 @@ public class AuthorizationRevocationService {
   @Transactional
   public void revokeAllForUser(UUID accountId) {
     jdbcTemplate.update(
+        "DELETE FROM oauth2_refresh_token_history WHERE principal_name = ?", accountId.toString());
+    jdbcTemplate.update(
         "DELETE FROM oauth2_authorization WHERE principal_name = ?", accountId.toString());
     jdbcTemplate.update(
         "DELETE FROM oauth2_authorization_consent WHERE principal_name = ?", accountId.toString());

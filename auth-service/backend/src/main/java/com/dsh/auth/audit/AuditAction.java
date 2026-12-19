@@ -22,6 +22,14 @@ public enum AuditAction {
   USER_DELETED,
   /** All persisted authorizations of an account removed. */
   SESSIONS_REVOKED,
+  /** TOTP second factor enabled for an account. */
+  MFA_TOTP_ENABLED,
+  /** TOTP second factor disabled for an account. */
+  MFA_TOTP_DISABLED,
+  /** A WebAuthn authenticator was registered for an account. */
+  MFA_WEBAUTHN_REGISTERED,
+  /** A WebAuthn authenticator was removed from an account. */
+  MFA_WEBAUTHN_REMOVED,
   /** Enterprise policy or organization settings updated. */
   ENTERPRISE_CONFIG_UPDATED,
   /** One recorded update release was removed from update history. */

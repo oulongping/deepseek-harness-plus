@@ -11,7 +11,7 @@
 - 后端：JDK 21、Spring Boot 3.4.6、Spring Authorization Server 1.4、Spring Security、Spring Data JPA、Flyway、PostgreSQL 16
 - 前端：Vue 3、Vue Router、TypeScript、Vite
 - 密码：Argon2id（历史 bcrypt 密码仍可校验）
-- 客户端：`dsh-web` 机密客户端（authorization code + PKCE + refresh token）；`dsh-admin` 公共 SPA 客户端（PKCE）
+- 客户端：`dsh-web` 机密客户端（authorization code + PKCE + refresh token）；`dsh-desktop` 桌面端公共客户端（authorization code + PKCE S256 + 轮换刷新令牌，无 client secret）；`dsh-admin` 公共 SPA 客户端（PKCE）
 
 ## 目录结构
 
@@ -30,7 +30,7 @@ auth-service/
 |---|---|
 | `/.well-known/openid-configuration` | OIDC 发现文档 |
 | `/oauth2/authorize` | 授权码 + PKCE S256 |
-| `/oauth2/token` | 授权码兑换、刷新令牌轮换 |
+| `/oauth2/token` | 机密客户端与公共 PKCE 客户端的授权码兑换和刷新令牌轮换 |
 | `/oauth2/jwks` | RSA 签名公钥 |
 | `/userinfo` | OIDC UserInfo |
 | `/connect/logout` | RP-Initiated Logout |
@@ -87,7 +87,7 @@ npm run dev
 
 - issuer / API：`http://localhost:8080`
 - 管理控制台：`http://localhost:5173`
-- `dsh-web` 回调：`http://localhost:8787/auth/callback`（本地 Web：`http://localhost:3080/auth/callback`；Desktop：`http://localhost:3090/auth/callback`）
+- `dsh-web` 回调：`http://localhost:8787/auth/callback`（本地 Web：`http://localhost:3080/auth/callback`）；`dsh-desktop` 回调：`http://localhost:3090/auth/callback`
 
 本地联调时必须让 DSH Web 与认证服务使用同一个站点名。DSH Host 的连接层会拒绝 `Sec-Fetch-Site: cross-site` 的回调：如果认证服务是 `http://localhost:8080`，就用 `http://localhost:3080` 打开 DSH Web，并把 `http://localhost:3080/auth/callback` 注册为 `dsh-web` 的回调。混用 `localhost` 与 `127.0.0.1` 会在回调处得到 `403 forbidden`。
 
@@ -113,7 +113,7 @@ npm run dev
     inferenceCredential: DSH_LLM_TOKEN
 ```
 
-`redirectUri` 必须出现在后端 `DSH_OIDC_REDIRECT_URIS` 中；`clientSecret` 必须与 `DSH_OIDC_CLIENT_SECRET` 一致。一个用户一个 Host，实例标识与主体标识共同阻止令牌跨用户、跨实例使用。私有化的 Web 与 Desktop bundle 用 `pnpm enterprise:deploy` 从 `.env` 生成这些字段，不再手写。
+`redirectUri` 必须出现在后端 `DSH_OIDC_REDIRECT_URIS` 中；`clientSecret` 必须与 `DSH_OIDC_CLIENT_SECRET` 一致。桌面端改用公共客户端 `dsh-desktop`，使用 PKCE S256 且不配置 `clientSecret`；其回调必须出现在 `DSH_DESKTOP_OIDC_REDIRECT_URIS`（留空时复用 `DSH_OIDC_REDIRECT_URIS`）。一个用户一个 Host，实例标识与主体标识共同阻止令牌跨用户、跨实例使用。私有化的 Web 与 Desktop bundle 用 `pnpm enterprise:deploy` 从 `.env` 生成这些字段，不再手写。
 
 ## 管理 API
 
@@ -205,7 +205,9 @@ npm run dev
 | `DB_URL` / `DB_USERNAME` / `DB_PASSWORD` | `jdbc:postgresql://localhost:55432/dsh_auth` / `dsh` / `dsh` | 数据库连接；容器内由 compose 显式覆盖 |
 | `AUTH_ADMIN_USERNAME` / `AUTH_ADMIN_PASSWORD` | `admin` / `ChangeMe123!` | 首次启动的管理员 |
 | `AUTH_ADMIN_EMAIL` | `admin@example.com` | 管理员邮箱 |
-| `DSH_OIDC_CLIENT_ID` / `DSH_OIDC_CLIENT_SECRET` | `dsh-web` / `change-me-dsh-secret` | DSH Host 使用的机密客户端 |
+| `DSH_OIDC_CLIENT_ID` / `DSH_OIDC_CLIENT_SECRET` | `dsh-web` / `change-me-dsh-secret` | Web Host 使用的机密客户端 |
+| `DSH_DESKTOP_OIDC_CLIENT_ID` | `dsh-desktop` | 桌面端公共客户端，使用 PKCE S256，无 client secret |
+| `DSH_DESKTOP_OIDC_REDIRECT_URIS` | 留空（复用 `DSH_OIDC_REDIRECT_URIS`） | 桌面端回调白名单，逗号分隔 |
 | `DSH_WEB_URL` / `DSH_DESKTOP_URL` | `http://localhost:3080` / `http://localhost:3090` | 两个 Host 的访问地址，回调由它们派生 |
 | `DSH_INSTANCE` / `DSH_EXPECTED_SUBJECT` | `dsh:instance-local` / 用户 UUID | 私有 bundle 的实例绑定与主体绑定 |
 | `DSH_SHARED_HOST` | `false` | 设为 `true` 时私有 bundle 生成 `sharedHost: true`，接受该 issuer 验证通过的任何账号 |
@@ -218,29 +220,30 @@ npm run dev
 | `AUTH_COOKIE_SECURE` | `false` | HTTPS 部署时设为 `true` |
 | `AUTH_SESSION_TIMEOUT` | `30d` | 登录会话有效期与 `AUTH_SESSION` 持久 Cookie 的 max-age；让桌面客户端更新重启后保持登录 |
 | `AUTH_ACCESS_TOKEN_TTL` / `AUTH_REFRESH_TOKEN_TTL` | `PT15M` / `P30D` | 令牌有效期 |
+| `AUTH_REFRESH_TOKEN_HASH_KEY` | 留空（由 issuer 与 `DSH_OIDC_CLIENT_SECRET` 派生） | Base64 32 字节 HMAC 密钥，用于哈希存储刷新令牌；所有实例必须共享同一密钥 |
 | `MINIO_ENDPOINT` / `MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY` / `MINIO_BUCKET` | 空 / 空 / 空 / `dsh-plugins` | 客户端提交插件包的对象存储；endpoint 为空时仍保存在 PostgreSQL。Compose 会把 MinIO root 凭据映射给后端。 |
 | `AUTH_LICENSE_FILE` / `AUTH_LICENSE_PUBLIC_KEY` / `AUTH_LICENSE_ENFORCE` | 空 / 空 / `false` | 签名 Ed25519 许可证 JSON 文件、其 Base64 SPKI 公钥，以及无效/过期/未配置许可证时是否阻断客户端访问与新席位 |
 | `AUTH_OIDC_FEDERATION_*` | 关闭 | 外部 OIDC issuer、client id/secret、scopes、登录按钮文案与首次登录自动开通开关 |
 | `AUTH_LDAP_*` | 关闭 | LDAP/AD 地址、Base DN、用户过滤条件或 DN 模板、绑定凭据、属性映射与首次登录自动开通开关 |
 
-只有显式设置的 `ADMIN_OIDC_REDIRECT_URIS`、`DSH_OIDC_REDIRECT_URIS` 会被注册；修改后需要重启服务。客户端只在首次启动时写入数据库，已有行不会被环境变量覆盖。
+只有显式设置的 `ADMIN_OIDC_REDIRECT_URIS`、`DSH_OIDC_REDIRECT_URIS` 与 `DSH_DESKTOP_OIDC_REDIRECT_URIS`（或其回退列表）会被注册；修改后需要重启服务。种子客户端会在启动时补建缺失行，已有行不会被环境变量覆盖。
 
 ## 安全说明与已知限制
 
 - 生产环境必须替换默认管理员密码、`DSH_OIDC_CLIENT_SECRET` 与数据库密码，并在 TLS 终止后设置 `AUTH_COOKIE_SECURE=true`。启用 MinIO 时还要替换其 root 凭据，并用 TLS 与网络策略保护 endpoint。
 - RSA 签名密钥持久化在 `auth_signing_keys` 表。首次启动且表中没有密钥时，会导入 `AUTH_SIGNING_KEY_FILE` 指向的文件，便于从文件存储迁移且不使现有会话失效；之后重启复用数据库中的密钥。生产环境应使用受管密钥服务，并保护数据库备份。
 - 禁用账号或重置密码会删除该账号的授权记录，刷新令牌立即失效；已签发的 JWT access token 仍会在剩余有效期内有效。
-- 刷新令牌是 Spring Authorization Server 生成的不透明随机值，当前按原值保存在 `oauth2_authorization` 表，应通过数据库访问控制与加密卷保护。若要求数据库只保存哈希，需要自定义 `OAuth2AuthorizationService`。
+- 刷新令牌只以 HMAC-SHA-256 摘要（`hmac-sha256:<hex>`）保存在 `oauth2_authorization` 表。轮换刷新令牌时，已退役令牌的摘要写入 `oauth2_refresh_token_history`；重放已退役令牌会撤销整个授权及其新刷新令牌。历史明文记录在首次使用时懒迁移。设置 `AUTH_REFRESH_TOKEN_HASH_KEY`（Base64 32 字节）让所有实例共享同一密钥；留空时由 issuer 与 `DSH_OIDC_CLIENT_SECRET` 派生。更换密钥会使现有刷新令牌失效。
 - 管理控制台把令牌放在 `sessionStorage`（仅当前标签页）。更高安全等级可改为同源 BFF 持有令牌。
 - 管理控制台与 DSH Web 共用同一个 issuer 浏览器会话。同一浏览器里切换身份时，先在管理端点“退出”（或使用独立浏览器 profile / 无痕窗口），否则另一个应用会沿用当前 issuer 账号，并被目标实例绑定拒绝。
 - 登出使用 issuer 的 RP-Initiated Logout；未配置 `end_session_endpoint` 时只清理本地令牌。
 - 审计记录包括登录成功/失败、登出、账号增删改、禁用/启用、重置密码、撤销会话、企业配置变更、插件提交与插件包上传、额度调整和 CSV 导出，不记录密码或令牌。
 - 每日保留任务会删除超过 `auditRetentionDays` 的审计记录和超过 `usageRetentionDays` 的用量明细；两项均在“系统设置”中配置。
-- 企业配置保存在 `enterprise_settings`，插件目录、上传插件包的元数据、用量、客户端设备、自定义角色与本地对账记录分别保存在 `plugin_catalog`、`plugin_artifacts`、`usage_daily`、`client_devices`、`enterprise_roles`、`custom_model_usage`；数据库迁移由 Flyway 的 `V2__enterprise_console.sql` 至 `V10__plugin_artifact_object_storage.sql` 完成。旧的用户、实例和审计数据不受影响。
+- 企业配置保存在 `enterprise_settings`，插件目录、上传插件包的元数据、用量、客户端设备、自定义角色与本地对账记录分别保存在 `plugin_catalog`、`plugin_artifacts`、`usage_daily`、`client_devices`、`enterprise_roles`、`custom_model_usage`；Flyway 迁移 `V2__enterprise_console.sql` 至 `V17__refresh_token_history.sql` 负责这些表与刷新令牌历史。旧的用户、实例和审计数据不受影响。
 - SCIM Bearer 令牌只保存 SHA-256 哈希，轮换时仅显示一次。自定义角色保存在 `enterprise_roles`；管理过滤器按请求读取角色与权限，因此角色和权限变更无需重新签发令牌。
 - 私有市场索引端点不要求令牌，只发布已审核插件；如果网络不可信，应在反向代理层限制访问来源。
 - 配置 `MINIO_ENDPOINT` 时，客户端提交的插件包保存在 MinIO；未配置时其 base64 内容仍保存在 `plugin_artifacts`。公开插件包地址只提供已批准条目；待审核上传只能通过需要认证的管理端地址下载。插件包地址使用配置的 issuer，客户端必须能访问该主机。
-- 配置签名许可证文件后，它取代控制台许可证字段成为权威来源，并在状态中返回 `source` 与 `enforced`；设置 `AUTH_LICENSE_ENFORCE=true` 后，许可证缺失、无效或过期会阻断客户端配置、模型网关调用和新建账号，并限制新账号不超过席位上限。
+- 配置签名许可证文件后，它取代控制台许可证字段成为权威来源，并在状态中返回 `source` 与 `enforced`；设置 `AUTH_LICENSE_ENFORCE=true` 后，许可证缺失、无效或过期会阻断客户端配置、模型网关调用和新建账号，并限制新建或重新启用的账号不超过席位上限。
 - 更新 feed 与上传插件包使用持久化在 `enterprise_settings` 的 Ed25519 分发密钥签名；客户端通过 `DSH_DISTRIBUTION_PUBLIC_KEY`（未设置时回退到认证后的客户端配置）固定公钥，并拒绝未签名或被篡改的 feed/插件内容。
 - `/actuator/prometheus` 向管理员暴露网关、令牌、额度和登录指标；使用 `scripts/backup.sh` 与 `RESTORE_CONFIRM=YES scripts/restore.sh` 完成带校验的 PostgreSQL 备份恢复，详见 `DEPLOYMENT.md`。
 

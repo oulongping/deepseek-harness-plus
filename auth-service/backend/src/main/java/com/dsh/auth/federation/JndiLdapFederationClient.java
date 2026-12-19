@@ -2,6 +2,7 @@ package com.dsh.auth.federation;
 
 import com.dsh.auth.config.FederationProperties;
 import com.dsh.auth.config.FederationProperties.Ldap;
+import java.io.IOException;
 import java.util.Hashtable;
 import java.util.Locale;
 import java.util.Optional;
@@ -13,6 +14,11 @@ import javax.naming.directory.DirContext;
 import javax.naming.directory.InitialDirContext;
 import javax.naming.directory.SearchControls;
 import javax.naming.directory.SearchResult;
+import javax.naming.ldap.ExtendedResponse;
+import javax.naming.ldap.InitialLdapContext;
+import javax.naming.ldap.LdapContext;
+import javax.naming.ldap.StartTlsRequest;
+import javax.naming.ldap.StartTlsResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -45,7 +51,7 @@ public class JndiLdapFederationClient implements LdapFederationClient {
     try {
       if (!ldap.userDnPattern().isBlank()) {
         String dn = ldap.userDnPattern().replace("{0}", escapeDnValue(username.trim()));
-        DirContext context = bind(ldap.url(), dn, password);
+        DirContext context = bind(ldap, dn, password);
         try {
           Attributes attributes = context.getAttributes(dn);
           return Optional.of(identity(normalized, dn, attributes, ldap));
@@ -67,7 +73,7 @@ public class JndiLdapFederationClient implements LdapFederationClient {
         requestedAttributes.add(ldap.departmentAttribute());
       }
       controls.setReturningAttributes(requestedAttributes.toArray(String[]::new));
-      DirContext service = bind(ldap.url(), ldap.bindDn(), ldap.bindPassword());
+      DirContext service = bind(ldap, ldap.bindDn(), ldap.bindPassword());
       try {
         var results = service.search(ldap.baseDn(), filter, controls);
         if (!results.hasMore()) {
@@ -76,7 +82,7 @@ public class JndiLdapFederationClient implements LdapFederationClient {
         SearchResult result = results.next();
         String userDn = result.getNameInNamespace();
         Attributes attributes = result.getAttributes();
-        DirContext user = bind(ldap.url(), userDn, password);
+        DirContext user = bind(ldap, userDn, password);
         try {
           return Optional.of(identity(normalized, userDn, attributes, ldap));
         } finally {
@@ -91,16 +97,54 @@ public class JndiLdapFederationClient implements LdapFederationClient {
     }
   }
 
-  private static DirContext bind(String url, String principal, String credentials) throws NamingException {
-    Hashtable<String, String> environment = new Hashtable<>();
+  private static DirContext bind(Ldap ldap, String principal, String credentials) throws NamingException {
+    Hashtable<String, Object> environment = new Hashtable<>();
     environment.put(Context.INITIAL_CONTEXT_FACTORY, "com.sun.jndi.ldap.LdapCtxFactory");
-    environment.put(Context.PROVIDER_URL, url);
+    environment.put(Context.PROVIDER_URL, ldap.url());
+    environment.put("com.sun.jndi.ldap.connect.timeout", "5000");
+    environment.put("com.sun.jndi.ldap.read.timeout", "5000");
+    if (ldap.useStartTls() && ldap.url().toLowerCase(Locale.ROOT).startsWith("ldap://")) {
+      return bindWithStartTls(environment, principal, credentials);
+    }
     environment.put(Context.SECURITY_AUTHENTICATION, "simple");
     environment.put(Context.SECURITY_PRINCIPAL, principal);
     environment.put(Context.SECURITY_CREDENTIALS, credentials);
-    environment.put("com.sun.jndi.ldap.connect.timeout", "5000");
-    environment.put("com.sun.jndi.ldap.read.timeout", "5000");
     return new InitialDirContext(environment);
+  }
+
+  private static DirContext bindWithStartTls(
+      Hashtable<String, Object> environment, String principal, String credentials)
+      throws NamingException {
+    LdapContext context = new InitialLdapContext(environment, null);
+    try {
+      ExtendedResponse response = context.extendedOperation(new StartTlsRequest());
+      if (!(response instanceof StartTlsResponse startTls)) {
+        throw new NamingException("LDAP server did not return a StartTLS response");
+      }
+      startTls.negotiate();
+      context.addToEnvironment(Context.SECURITY_AUTHENTICATION, "simple");
+      context.addToEnvironment(Context.SECURITY_PRINCIPAL, principal);
+      context.addToEnvironment(Context.SECURITY_CREDENTIALS, credentials);
+      context.reconnect(null);
+      return context;
+    } catch (IOException failure) {
+      closeQuietly(context, failure);
+      NamingException error =
+          new NamingException("LDAP StartTLS negotiation failed: " + failure.getMessage());
+      error.setRootCause(failure);
+      throw error;
+    } catch (NamingException | RuntimeException failure) {
+      closeQuietly(context, failure);
+      throw failure;
+    }
+  }
+
+  private static void closeQuietly(LdapContext context, Exception failure) {
+    try {
+      context.close();
+    } catch (NamingException closeFailure) {
+      failure.addSuppressed(closeFailure);
+    }
   }
 
   private static LdapIdentity identity(String username, String subject, Attributes attributes, Ldap ldap)

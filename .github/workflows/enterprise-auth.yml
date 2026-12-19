@@ -1,0 +1,56 @@
+name: Enterprise Auth
+
+on:
+  pull_request:
+    paths:
+      - 'auth-service/**'
+      - '.github/workflows/enterprise-auth.yml'
+  push:
+    branches:
+      - master
+    paths:
+      - 'auth-service/**'
+      - '.github/workflows/enterprise-auth.yml'
+
+concurrency:
+  group: enterprise-auth-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: auth-service backend tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: auth-service/backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: auth-service/backend/pom.xml
+      - name: Run Maven tests
+        run: mvn -B test
+
+  admin-web:
+    name: admin console build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: auth-service/admin-web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: auth-service/admin-web/package-lock.json
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Build console
+        run: npm run build

@@ -316,8 +316,8 @@
 
   <section class="panel">
     <div class="panel-inner">
-      <h1>登录 DeepSeek Harness</h1>
-      <p class="subtitle">使用组织分配的账号登录，继续访问你的工作空间。</p>
+      <h1 th:text="${admin ? '管理员登录' : '登录 DeepSeek Harness'}">登录 DeepSeek Harness</h1>
+      <p class="subtitle" th:text="${admin ? '管理端使用独立会话，不会影响普通工作区登录。' : '使用组织分配的账号登录，继续访问你的工作空间。'}">使用组织分配的账号登录，继续访问你的工作空间。</p>
 
       <div th:if="${param.error}" class="alert alert-error" role="alert">
         用户名或密码错误，或账号已被禁用。
@@ -326,7 +326,7 @@
         已安全退出登录。
       </div>
 
-      <form th:action="@{/login}" method="post">
+      <form th:if="${passwordFormEnabled}" th:action="${loginAction}" method="post">
         <div class="field">
           <label for="username">用户名</label>
           <input id="username" name="username" autocomplete="username" placeholder="请输入用户名" autofocus required>
@@ -338,8 +338,9 @@
         <button type="submit">登录</button>
       </form>
 
-      <div th:if="${oidcEnabled}" class="oidc-divider">或</div>
+      <div th:if="${oidcEnabled and passwordFormEnabled}" class="oidc-divider">或</div>
       <a th:if="${oidcEnabled}" class="oidc-button" th:href="@{/login/oidc}" th:text="${oidcDisplayName}">企业统一身份登录</a>
+      <p th:if="${!passwordFormEnabled and !oidcEnabled}" class="alert alert-error">本地登录已关闭，请联系管理员配置 LDAP 或企业统一身份登录。</p>
 
       <p class="footer">账号由组织管理员统一分配</p>
     </div>

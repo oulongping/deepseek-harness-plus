@@ -62,6 +62,10 @@ public class AdminPermissionFilter extends OncePerRequestFilter {
       writeError(response, HttpServletResponse.SC_FORBIDDEN, "FORBIDDEN", "账号不存在");
       return;
     }
+    if (user.getStatus() != com.dsh.auth.user.UserStatus.ACTIVE) {
+      writeError(response, HttpServletResponse.SC_FORBIDDEN, "ACCOUNT_DISABLED", "账号已被禁用");
+      return;
+    }
     String permission = requiredPermission(path, request.getMethod());
     if (path.equals("/api/admin/enterprise/config")) {
       boolean read =

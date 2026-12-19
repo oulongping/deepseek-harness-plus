@@ -7,11 +7,23 @@ services:
       POSTGRES_USER: dsh
       POSTGRES_PASSWORD: ${DB_PASSWORD:-dsh}
     ports:
-      - "${DB_PORT:-55432}:5432"
+      - "127.0.0.1:${DB_PORT:-55432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U dsh -d dsh_auth"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 3s
       retries: 20
@@ -24,8 +36,8 @@ services:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
     volumes:
       - minio-data:/data
 
@@ -42,15 +54,30 @@ services:
       AUTH_ADMIN_EMAIL: ${AUTH_ADMIN_EMAIL:-admin@example.com}
       DSH_OIDC_CLIENT_SECRET: ${DSH_OIDC_CLIENT_SECRET:-change-me-dsh-secret}
       DSH_OIDC_REDIRECT_URIS: ${DSH_OIDC_REDIRECT_URIS:-http://localhost:8787/auth/callback}
+      DSH_DESKTOP_OIDC_CLIENT_ID: ${DSH_DESKTOP_OIDC_CLIENT_ID:-dsh-desktop}
+      DSH_DESKTOP_OIDC_REDIRECT_URIS: ${DSH_DESKTOP_OIDC_REDIRECT_URIS:-}
       DSH_OIDC_POST_LOGOUT_REDIRECT_URIS: ${DSH_OIDC_POST_LOGOUT_REDIRECT_URIS:-}
       ADMIN_OIDC_REDIRECT_URIS: ${ADMIN_OIDC_REDIRECT_URIS:-http://localhost:5173/callback,http://localhost:5173/login,http://localhost:5173/}
       ADMIN_CONSOLE_ORIGINS: ${ADMIN_CONSOLE_ORIGINS:-http://localhost:5173}
+      ADMIN_CLIENT_ID: ${ADMIN_CLIENT_ID:-dsh-admin}
+      AUTH_WEBAUTHN_RP_ID: ${AUTH_WEBAUTHN_RP_ID:-}
+      REDIS_HOST: ${REDIS_HOST:-redis}
+      REDIS_PORT: ${REDIS_PORT:-6379}
+      AUTH_LOGIN_ATTEMPT_STORE: ${AUTH_LOGIN_ATTEMPT_STORE:-redis}
       AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
       AUTH_SESSION_TIMEOUT: ${AUTH_SESSION_TIMEOUT:-30d}
       AUTH_REFRESH_TOKEN_TTL: ${AUTH_REFRESH_TOKEN_TTL:-P30D}
       AUTH_LICENSE_FILE: ${AUTH_LICENSE_FILE:-}
       AUTH_LICENSE_PUBLIC_KEY: ${AUTH_LICENSE_PUBLIC_KEY:-}
       AUTH_LICENSE_ENFORCE: ${AUTH_LICENSE_ENFORCE:-false}
+      AUTH_LOCAL_LOGIN_ENABLED: ${AUTH_LOCAL_LOGIN_ENABLED:-true}
+      AUTH_TRUST_FORWARDED_FOR: ${AUTH_TRUST_FORWARDED_FOR:-false}
+      AUTH_LOGIN_MAX_FAILURES: ${AUTH_LOGIN_MAX_FAILURES:-5}
+      AUTH_LOGIN_FAILURE_WINDOW: ${AUTH_LOGIN_FAILURE_WINDOW:-PT15M}
+      AUTH_LOGIN_LOCKOUT: ${AUTH_LOGIN_LOCKOUT:-PT15M}
+      AUTH_CREDENTIAL_ENCRYPTION_KEY: ${AUTH_CREDENTIAL_ENCRYPTION_KEY:-}
+      AUTH_REFRESH_TOKEN_HASH_KEY: ${AUTH_REFRESH_TOKEN_HASH_KEY:-}
+      AUTH_SIGNING_KEY_FILE: ${AUTH_SIGNING_KEY_FILE:-}
       AUTH_OIDC_FEDERATION_ENABLED: ${AUTH_OIDC_FEDERATION_ENABLED:-false}
       AUTH_OIDC_FEDERATION_ISSUER: ${AUTH_OIDC_FEDERATION_ISSUER:-}
       AUTH_OIDC_FEDERATION_CLIENT_ID: ${AUTH_OIDC_FEDERATION_CLIENT_ID:-}
@@ -69,6 +96,7 @@ services:
       AUTH_LDAP_DISPLAY_NAME_ATTRIBUTE: ${AUTH_LDAP_DISPLAY_NAME_ATTRIBUTE:-cn}
       AUTH_LDAP_DEPARTMENT_ATTRIBUTE: ${AUTH_LDAP_DEPARTMENT_ATTRIBUTE:-}
       AUTH_LDAP_PROVISION_USERS: ${AUTH_LDAP_PROVISION_USERS:-true}
+      AUTH_LDAP_USE_STARTTLS: ${AUTH_LDAP_USE_STARTTLS:-false}
       MINIO_ENDPOINT: ${MINIO_ENDPOINT:-http://minio:9000}
       MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-minioadmin}
       MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
@@ -76,9 +104,17 @@ services:
     volumes:
       - ./license.json:/app/license.json:ro
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/actuator/health | grep -q '\"status\":\"UP\"'"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
     depends_on:
       postgres:
+        condition: service_healthy
+      redis:
         condition: service_healthy
       minio:
         condition: service_started
@@ -94,10 +130,16 @@ services:
         VITE_API_BASE_URL: ${AUTH_ISSUER:-http://localhost:8080}
     restart: unless-stopped
     ports:
-      - "5173:80"
+      - "127.0.0.1:5173:80"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/ || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
     depends_on:
       - auth-backend
 
 volumes:
   pgdata:
   minio-data:
+  redis-data:

@@ -1,6 +1,9 @@
 package com.dsh.auth.audit;
 
+import com.dsh.auth.config.AuthProperties;
+import jakarta.servlet.ServletRequest;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequestWrapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.request.RequestAttributes;
@@ -12,14 +15,17 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 public class AuditService {
 
   private final AuditLogRepository repository;
+  private final AuthProperties properties;
 
   /**
    * Creates the audit service.
    *
    * @param repository audit persistence
+   * @param properties deployment settings controlling proxy header trust
    */
-  public AuditService(AuditLogRepository repository) {
+  public AuditService(AuditLogRepository repository, AuthProperties properties) {
     this.repository = repository;
+    this.properties = properties;
   }
 
   /**
@@ -51,17 +57,31 @@ public class AuditService {
     repository.save(entry);
   }
 
-  private static String currentIpAddress() {
+  private String currentIpAddress() {
     RequestAttributes attributes = RequestContextHolder.getRequestAttributes();
     if (!(attributes instanceof ServletRequestAttributes servletAttributes)) {
       return null;
     }
-    HttpServletRequest request = servletAttributes.getRequest();
-    String forwarded = request.getHeader("X-Forwarded-For");
-    if (forwarded != null && !forwarded.isBlank()) {
-      return forwarded.split(",")[0].trim();
+    HttpServletRequest original = unwrap(servletAttributes.getRequest());
+    if (properties.trustForwardedFor()) {
+      String forwarded = original.getHeader("X-Forwarded-For");
+      if (forwarded != null && !forwarded.isBlank()) {
+        return forwarded.split(",")[0].trim();
+      }
     }
-    return request.getRemoteAddr();
+    return original.getRemoteAddr();
+  }
+
+  private static HttpServletRequest unwrap(HttpServletRequest request) {
+    HttpServletRequest current = request;
+    while (current instanceof HttpServletRequestWrapper wrapper) {
+      ServletRequest inner = wrapper.getRequest();
+      if (!(inner instanceof HttpServletRequest http) || inner == current) {
+        break;
+      }
+      current = http;
+    }
+    return current;
   }
 
   private static String truncate(String value, int maxLength) {

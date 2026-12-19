@@ -1,5 +1,6 @@
 package com.dsh.auth.web;
 
+import com.dsh.auth.mfa.MfaVerificationException;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -28,6 +29,23 @@ public class GlobalExceptionHandler {
         .body(
             new ApiError(
                 exception.getCode(), exception.getMessage(), Map.of(), Instant.now()));
+  }
+
+  /**
+   * Handles failed second-factor verification.
+   *
+   * @param exception verification failure
+   * @return bad-request response
+   */
+  @ExceptionHandler(MfaVerificationException.class)
+  public ResponseEntity<ApiError> handleMfaVerification(MfaVerificationException exception) {
+    return ResponseEntity.badRequest()
+        .body(
+            new ApiError(
+                "MFA_VERIFICATION_FAILED",
+                exception.getMessage(),
+                Map.of(),
+                Instant.now()));
   }
 
   /**

@@ -25,7 +25,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Creates the bootstrap administrator and the two trusted OAuth clients on first boot.
+ * Creates the bootstrap administrator and the trusted OAuth clients on first boot.
  *
  * <p>Seeding is idempotent: an existing account or client keeps its current password, secret, and
  * redirect URIs. Change deployment settings before the first start, or update the stored row.
@@ -74,6 +74,7 @@ public class DataInitializer implements ApplicationRunner {
   public void run(ApplicationArguments args) {
     seedAdministrator();
     seedDshClient();
+    seedDesktopClient();
     seedAdminClient();
   }
 
@@ -139,13 +140,49 @@ public class DataInitializer implements ApplicationRunner {
     }
   }
 
-  private void seedAdminClient() {
-    if (clients.findByClientId("dsh-admin") != null) {
+  private void seedDesktopClient() {
+    String clientId = properties.desktopClientId();
+    if (clients.findByClientId(clientId) != null) {
       return;
     }
     RegisteredClient client =
         RegisteredClient.withId(UUID.randomUUID().toString())
-            .clientId("dsh-admin")
+            .clientId(clientId)
+            .clientName("DeepSeek Harness Desktop")
+            .clientAuthenticationMethod(ClientAuthenticationMethod.NONE)
+            .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
+            .authorizationGrantType(AuthorizationGrantType.REFRESH_TOKEN)
+            .redirectUris(uris -> uris.addAll(properties.desktopRedirectUris()))
+            .postLogoutRedirectUris(
+                uris -> uris.addAll(properties.desktopPostLogoutRedirectUris()))
+            .scope(OidcScopes.OPENID)
+            .scope(OidcScopes.PROFILE)
+            .scope(OidcScopes.EMAIL)
+            .clientSettings(
+                ClientSettings.builder()
+                    .requireProofKey(true)
+                    .requireAuthorizationConsent(false)
+                    .build())
+            .tokenSettings(
+                TokenSettings.builder()
+                    .accessTokenTimeToLive(properties.accessTokenTtl())
+                    .refreshTokenTimeToLive(properties.refreshTokenTtl())
+                    .reuseRefreshTokens(false)
+                    .idTokenSignatureAlgorithm(SignatureAlgorithm.RS256)
+                    .build())
+            .build();
+    clients.save(client);
+    log.info("Registered OAuth client '{}'", clientId);
+  }
+
+  private void seedAdminClient() {
+    String clientId = properties.adminClientId();
+    if (clients.findByClientId(clientId) != null) {
+      return;
+    }
+    RegisteredClient client =
+        RegisteredClient.withId(UUID.randomUUID().toString())
+            .clientId(clientId)
             .clientName("DeepSeek Harness Admin Console")
             .clientAuthenticationMethod(ClientAuthenticationMethod.NONE)
             .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
@@ -169,6 +206,6 @@ public class DataInitializer implements ApplicationRunner {
                     .build())
             .build();
     clients.save(client);
-    log.info("Registered OAuth client 'dsh-admin'");
+    log.info("Registered OAuth client '{}'", clientId);
   }
 }

@@ -5,9 +5,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.dsh.auth.config.AuthProperties;
 import com.dsh.auth.config.FederationProperties;
 import com.dsh.auth.config.FederationProperties.Ldap;
 import com.dsh.auth.config.FederationProperties.Oidc;
+import com.dsh.auth.enterprise.LicenseService;
+import com.dsh.auth.security.LoginAttemptService;
 import com.dsh.auth.user.User;
 import com.dsh.auth.user.UserRepository;
 import com.dsh.auth.user.UserStatus;
@@ -47,8 +50,17 @@ class FederationAuthenticationProviderTest {
             new Ldap(
                 true, "ldap://ldap", "dc=example", "(uid={0})", "", "cn=read", "pw", "mail", "cn",
                 "department", true));
+    AuthProperties authProperties = mock(AuthProperties.class);
+    when(authProperties.localLoginEnabled()).thenReturn(true);
     FederationAuthenticationProvider provider =
-        new FederationAuthenticationProvider(users, encoder, ldap, properties);
+        new FederationAuthenticationProvider(
+            users,
+            encoder,
+            ldap,
+            properties,
+            authProperties,
+            mock(LoginAttemptService.class),
+            mock(LicenseService.class));
 
     Authentication local = provider.authenticate(
         UsernamePasswordAuthenticationToken.unauthenticated("Alice", "local-secret"));

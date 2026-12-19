@@ -43,7 +43,11 @@ public record FederationProperties(Oidc oidc, Ldap ldap) {
     }
   }
 
-  /** LDAP or Active Directory federation settings. */
+  /**
+   * LDAP or Active Directory federation settings.
+   *
+   * @param useStartTls whether to negotiate StartTLS on an {@code ldap://} connection
+   */
   public record Ldap(
       boolean enabled,
       String url,
@@ -55,7 +59,36 @@ public record FederationProperties(Oidc oidc, Ldap ldap) {
       String emailAttribute,
       String displayNameAttribute,
       String departmentAttribute,
-      boolean provisionUsers) {
+      boolean provisionUsers,
+      boolean useStartTls) {
+
+    /** Keeps the original component list with StartTLS disabled. */
+    public Ldap(
+        boolean enabled,
+        String url,
+        String baseDn,
+        String userFilter,
+        String userDnPattern,
+        String bindDn,
+        String bindPassword,
+        String emailAttribute,
+        String displayNameAttribute,
+        String departmentAttribute,
+        boolean provisionUsers) {
+      this(
+          enabled,
+          url,
+          baseDn,
+          userFilter,
+          userDnPattern,
+          bindDn,
+          bindPassword,
+          emailAttribute,
+          displayNameAttribute,
+          departmentAttribute,
+          provisionUsers,
+          false);
+    }
 
     /** Normalizes optional values and default attribute mappings. */
     public Ldap {
@@ -73,7 +106,7 @@ public record FederationProperties(Oidc oidc, Ldap ldap) {
 
     /** @return disabled defaults */
     public static Ldap disabled() {
-      return new Ldap(false, "", "", "(uid={0})", "", "", "", "mail", "cn", "", true);
+      return new Ldap(false, "", "", "(uid={0})", "", "", "", "mail", "cn", "", true, false);
     }
   }
 }

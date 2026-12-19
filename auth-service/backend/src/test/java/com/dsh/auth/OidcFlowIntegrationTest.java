@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.dsh.auth.security.Actor;
+import com.dsh.auth.security.RefreshTokenHasher;
 import com.dsh.auth.user.User;
 import com.dsh.auth.user.UserRepository;
 import com.dsh.auth.user.UserStatus;
@@ -35,6 +36,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
@@ -54,6 +56,8 @@ class OidcFlowIntegrationTest {
   @Autowired private ObjectMapper objectMapper;
   @Autowired private UserService userService;
   @Autowired private UserRepository users;
+  @Autowired private JdbcTemplate jdbcTemplate;
+  @Autowired private RefreshTokenHasher refreshTokenHasher;
 
   /** Publishes discovery metadata under the configured issuer. */
   @Test
@@ -332,6 +336,136 @@ class OidcFlowIntegrationTest {
                 .session(session))
         .andExpect(status().is3xxRedirection())
         .andExpect(header().string("Location", org.hamcrest.Matchers.containsString("/login")));
+  }
+
+  @Test
+  void desktopPublicClientHashesRefreshTokensAndDetectsReuse() throws Exception {
+    String username = "desktop-" + UUID.randomUUID().toString().substring(0, 8);
+    createUser(username, "Secret123!", "dsh:instance-desktop", Set.of("USER"), "Desktop User");
+    MockHttpSession session = login(username, "Secret123!");
+    String verifier = randomVerifier();
+    String code =
+        authorize(
+            session,
+            "dsh-desktop",
+            DSH_REDIRECT_URI,
+            "openid profile email",
+            "state-desktop",
+            "nonce-desktop",
+            s256(verifier));
+
+    JsonNode tokens = exchangeCode("dsh-desktop", null, code, DSH_REDIRECT_URI, verifier);
+    String refreshToken = tokens.get("refresh_token").asText();
+    assertThat(refreshToken).isNotBlank();
+
+    String storedHash = refreshTokenHasher.hash(refreshToken);
+    assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM oauth2_authorization WHERE refresh_token_value = ?",
+                Integer.class,
+                storedHash))
+        .isEqualTo(1);
+    assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM oauth2_authorization WHERE refresh_token_value = ?",
+                Integer.class,
+                refreshToken))
+        .isZero();
+    String attributes =
+        jdbcTemplate.queryForObject(
+            "SELECT attributes FROM oauth2_authorization WHERE refresh_token_value = ?",
+            String.class,
+            storedHash);
+    assertThat(attributes).doesNotContain(refreshToken);
+
+    MvcResult rotatedResult = refresh(refreshToken, "dsh-desktop", null);
+    assertThat(rotatedResult.getResponse().getStatus()).isEqualTo(200);
+    String rotated =
+        objectMapper.readTree(rotatedResult.getResponse().getContentAsString())
+            .get("refresh_token")
+            .asText();
+    assertThat(rotated).isNotBlank().isNotEqualTo(refreshToken);
+
+    assertThat(refresh(refreshToken, "dsh-desktop", null).getResponse().getStatus()).isEqualTo(400);
+    assertThat(refresh(rotated, "dsh-desktop", null).getResponse().getStatus()).isEqualTo(400);
+  }
+
+  @Test
+  void migratesLegacyPlaintextRefreshTokenAndDetectsReplay() throws Exception {
+    String username = "legacy-" + UUID.randomUUID().toString().substring(0, 8);
+    createUser(username, "Secret123!", "dsh:instance-legacy", Set.of("USER"), "Legacy User");
+    MockHttpSession session = login(username, "Secret123!");
+    String verifier = randomVerifier();
+    String code =
+        authorize(
+            session,
+            "dsh-desktop",
+            DSH_REDIRECT_URI,
+            "openid profile email",
+            "state-legacy",
+            "nonce-legacy",
+            s256(verifier));
+    JsonNode tokens = exchangeCode("dsh-desktop", null, code, DSH_REDIRECT_URI, verifier);
+    String legacyToken = tokens.get("refresh_token").asText();
+    String legacyHash = refreshTokenHasher.hash(legacyToken);
+
+    jdbcTemplate.update(
+        "UPDATE oauth2_authorization SET refresh_token_value = ? WHERE refresh_token_value = ?",
+        legacyToken,
+        legacyHash);
+
+    MvcResult migrated = refresh(legacyToken, "dsh-desktop", null);
+    assertThat(migrated.getResponse().getStatus()).isEqualTo(200);
+    String rotated =
+        objectMapper
+            .readTree(migrated.getResponse().getContentAsString())
+            .get("refresh_token")
+            .asText();
+    assertThat(rotated).isNotBlank().isNotEqualTo(legacyToken);
+    assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT refresh_token_value FROM oauth2_authorization WHERE refresh_token_value = ?",
+                String.class,
+                refreshTokenHasher.hash(rotated)))
+        .isEqualTo(refreshTokenHasher.hash(rotated));
+    assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM oauth2_refresh_token_history WHERE token_hash = ?",
+                Integer.class,
+                legacyHash))
+        .isEqualTo(1);
+
+    assertThat(refresh(legacyToken, "dsh-desktop", null).getResponse().getStatus()).isEqualTo(400);
+    assertThat(refresh(rotated, "dsh-desktop", null).getResponse().getStatus()).isEqualTo(400);
+  }
+
+  @Test
+  void desktopPublicClientRevokesRefreshTokenByIdentificationOnly() throws Exception {
+    String username = "revoke-" + UUID.randomUUID().toString().substring(0, 8);
+    createUser(username, "Secret123!", "dsh:instance-revoke", Set.of("USER"), "Revoke User");
+    MockHttpSession session = login(username, "Secret123!");
+    String verifier = randomVerifier();
+    String code =
+        authorize(
+            session,
+            "dsh-desktop",
+            DSH_REDIRECT_URI,
+            "openid profile email",
+            "state-revoke",
+            "nonce-revoke",
+            s256(verifier));
+    JsonNode tokens = exchangeCode("dsh-desktop", null, code, DSH_REDIRECT_URI, verifier);
+    String refreshToken = tokens.get("refresh_token").asText();
+
+    mockMvc
+        .perform(
+            post("/oauth2/revoke")
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .param("token", refreshToken)
+                .param("client_id", "dsh-desktop"))
+        .andExpect(status().isOk());
+
+    assertThat(refresh(refreshToken, "dsh-desktop", null).getResponse().getStatus()).isEqualTo(400);
   }
 
   private UserResponse createUser(

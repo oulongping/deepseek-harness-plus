@@ -1,14 +1,19 @@
 package com.dsh.auth.federation;
 
+import com.dsh.auth.config.AuthProperties;
 import com.dsh.auth.config.FederationProperties;
+import com.dsh.auth.enterprise.LicenseService;
+import com.dsh.auth.security.LoginAttemptService;
 import com.dsh.auth.user.User;
 import com.dsh.auth.user.UserRepository;
 import com.dsh.auth.user.UserStatus;
+import com.dsh.auth.web.ApiException;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.security.authentication.AuthenticationProvider;
+import org.springframework.security.authentication.AuthenticationServiceException;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -30,6 +35,9 @@ public class FederationAuthenticationProvider implements AuthenticationProvider 
   private final PasswordEncoder passwordEncoder;
   private final LdapFederationClient ldap;
   private final FederationProperties properties;
+  private final AuthProperties authProperties;
+  private final LoginAttemptService loginAttempts;
+  private final LicenseService licenseService;
 
   /**
    * Creates the provider.
@@ -38,16 +46,25 @@ public class FederationAuthenticationProvider implements AuthenticationProvider 
    * @param passwordEncoder local password encoder
    * @param ldap directory client
    * @param properties federation settings
+   * @param authProperties deployment settings controlling local login and lockout
+   * @param loginAttempts persistent failure limiter
+   * @param licenseService seat check for directory-provisioned accounts
    */
   public FederationAuthenticationProvider(
       UserRepository users,
       PasswordEncoder passwordEncoder,
       LdapFederationClient ldap,
-      FederationProperties properties) {
+      FederationProperties properties,
+      AuthProperties authProperties,
+      LoginAttemptService loginAttempts,
+      LicenseService licenseService) {
     this.users = users;
     this.passwordEncoder = passwordEncoder;
     this.ldap = ldap;
     this.properties = properties;
+    this.authProperties = authProperties;
+    this.loginAttempts = loginAttempts;
+    this.licenseService = licenseService;
   }
 
   @Override
@@ -56,17 +73,25 @@ public class FederationAuthenticationProvider implements AuthenticationProvider 
     String username = authentication.getName();
     String password = authentication.getCredentials() == null ? "" : authentication.getCredentials().toString();
     String normalized = username == null ? "" : username.trim().toLowerCase(Locale.ROOT);
-    Optional<User> local = users.findByUsername(normalized);
-    if (local.isPresent() && passwordEncoder.matches(password, local.get().getPasswordHash())) {
-      return authenticated(local.get(), authentication);
+    loginAttempts.assertNotLocked(normalized);
+    if (authProperties.localLoginEnabled()) {
+      Optional<User> local = users.findByUsername(normalized);
+      if (local.isPresent() && passwordEncoder.matches(password, local.get().getPasswordHash())) {
+        Authentication result = authenticated(local.get(), authentication);
+        loginAttempts.recordSuccess(normalized);
+        return result;
+      }
     }
     if (properties.ldap().enabled()) {
       Optional<LdapIdentity> directory = ldap.authenticate(normalized, password);
       if (directory.isPresent()) {
         User user = mapDirectoryUser(directory.get());
-        return authenticated(user, authentication);
+        Authentication result = authenticated(user, authentication);
+        loginAttempts.recordSuccess(normalized);
+        return result;
       }
     }
+    loginAttempts.recordFailure(normalized);
     throw new BadCredentialsException("用户名或密码错误");
   }
 
@@ -79,6 +104,11 @@ public class FederationAuthenticationProvider implements AuthenticationProvider 
       if (!ldap.provisionUsers()) {
         throw new BadCredentialsException("目录账号尚未在本地开通");
       }
+      try {
+        licenseService.assertSeatAvailable();
+      } catch (ApiException failure) {
+        throw new AuthenticationServiceException(failure.getMessage(), failure);
+      }
       user = new User();
       user.setUsername(identity.username());
       user.setPasswordHash(passwordEncoder.encode(UUID.randomUUID().toString()));
@@ -86,6 +116,7 @@ public class FederationAuthenticationProvider implements AuthenticationProvider 
       user.setEmail(identity.email().isBlank() ? null : identity.email());
       user.setRoles(new java.util.LinkedHashSet<>(Set.of("USER")));
       user.setStatus(UserStatus.ACTIVE);
+      user.setClientAuthorized(true);
       if (!identity.department().isBlank()) {
         user.setDepartment(identity.department());
       }

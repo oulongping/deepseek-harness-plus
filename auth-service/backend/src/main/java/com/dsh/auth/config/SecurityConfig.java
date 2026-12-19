@@ -3,14 +3,25 @@ package com.dsh.auth.config;
 import com.dsh.auth.audit.AuditLogoutHandler;
 import com.dsh.auth.enterprise.AdminPermissionFilter;
 import com.dsh.auth.enterprise.EnterpriseRoleService;
+import com.dsh.auth.mfa.MfaLoginService;
+import com.dsh.auth.mfa.MfaLoginSuccessHandler;
+import com.dsh.auth.mfa.MfaService;
 import com.dsh.auth.security.AccountStatusFilter;
+import com.dsh.auth.security.AdminAwareLoginEntryPoint;
+import com.dsh.auth.security.AdminSessionIsolationFilter;
+import com.dsh.auth.security.JwtAccountStatusFilter;
+import com.dsh.auth.security.PublicRefreshClientAuthenticationConverter;
+import com.dsh.auth.security.PublicRefreshClientAuthenticationProvider;
 import com.dsh.auth.user.UserRepository;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
@@ -23,11 +34,13 @@ import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.DelegatingPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
 import org.springframework.security.oauth2.server.authorization.config.annotation.web.configurers.OAuth2AuthorizationServerConfigurer;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver;
 import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 import org.springframework.security.web.context.SecurityContextHolderFilter;
@@ -101,6 +114,9 @@ public class SecurityConfig {
    * @param http security builder for this chain
    * @param corsConfigurationSource cross-origin rules for browser clients
    * @param accountStatusFilter rejects sessions of disabled or deleted accounts
+   * @param users account persistence for bearer token status checks
+   * @param properties deployment settings naming the admin client
+   * @param registeredClients registered client lookup for public refresh authentication
    * @return authorization-server filter chain
    * @throws Exception when the chain cannot be built
    */
@@ -109,25 +125,90 @@ public class SecurityConfig {
   public SecurityFilterChain authorizationServerSecurityFilterChain(
       HttpSecurity http,
       CorsConfigurationSource corsConfigurationSource,
-      AccountStatusFilter accountStatusFilter)
+      AccountStatusFilter accountStatusFilter,
+      UserRepository users,
+      AuthProperties properties,
+      RegisteredClientRepository registeredClients)
       throws Exception {
     OAuth2AuthorizationServerConfigurer authorizationServer =
         OAuth2AuthorizationServerConfigurer.authorizationServer();
 
     http
         .securityMatcher(authorizationServer.getEndpointsMatcher())
-        .with(authorizationServer, server -> server.oidc(Customizer.withDefaults()))
+        .with(
+            authorizationServer,
+            server -> {
+              server.oidc(Customizer.withDefaults());
+              server.clientAuthentication(
+                  clientAuth ->
+                      clientAuth
+                          .authenticationConverters(
+                              converters ->
+                                  converters.add(
+                                      0, new PublicRefreshClientAuthenticationConverter()))
+                          .authenticationProviders(
+                              providers ->
+                                  providers.add(
+                                      0,
+                                      new PublicRefreshClientAuthenticationProvider(
+                                          registeredClients))));
+            })
         .cors(cors -> cors.configurationSource(corsConfigurationSource))
         .csrf(csrf -> csrf.ignoringRequestMatchers(authorizationServer.getEndpointsMatcher()))
         .authorizeHttpRequests(authorize -> authorize.anyRequest().authenticated())
         .exceptionHandling(
             exceptions ->
                 exceptions.defaultAuthenticationEntryPointFor(
-                    new LoginUrlAuthenticationEntryPoint("/login"),
+                    new AdminAwareLoginEntryPoint(properties.adminClientId()),
                     new MediaTypeRequestMatcher(MediaType.TEXT_HTML)))
         .oauth2ResourceServer(resourceServer -> resourceServer.jwt(Customizer.withDefaults()))
-        .addFilterAfter(accountStatusFilter, SecurityContextHolderFilter.class);
+        .addFilterAfter(accountStatusFilter, SecurityContextHolderFilter.class)
+        .addFilterAfter(new JwtAccountStatusFilter(users), BearerTokenAuthenticationFilter.class);
 
+    return http.build();
+  }
+
+  /**
+   * Guards the isolated admin-console login flow under {@code /admin/**}.
+   *
+   * @param http security builder for this chain
+   * @param accountStatusFilter rejects sessions of disabled or deleted accounts
+   * @param federationAuthenticationProvider local and LDAP password authenticator
+   * @param mfa second-factor state
+   * @param mfaLogin pending-login helper
+   * @return admin login filter chain
+   * @throws Exception when the chain cannot be built
+   */
+  @Bean
+  @Order(2)
+  public SecurityFilterChain adminSecurityFilterChain(
+      HttpSecurity http,
+      AccountStatusFilter accountStatusFilter,
+      AuthenticationProvider federationAuthenticationProvider,
+      MfaService mfa,
+      MfaLoginService mfaLogin)
+      throws Exception {
+    http.securityMatcher("/admin/**")
+        .csrf(
+            csrf ->
+                csrf.ignoringRequestMatchers(
+                    "/admin/login/mfa/webauthn/**", "/api/mfa/**"))
+        .authorizeHttpRequests(
+            authorize ->
+                authorize
+                    .requestMatchers("/admin/login", "/admin/login/**")
+                    .permitAll()
+                    .anyRequest()
+                    .authenticated())
+        .authenticationProvider(federationAuthenticationProvider)
+        .formLogin(
+            form ->
+                form.loginPage("/admin/login")
+                    .loginProcessingUrl("/admin/login")
+                    .permitAll()
+                    .failureUrl("/admin/login?error")
+                    .successHandler(new MfaLoginSuccessHandler(mfa, mfaLogin)))
+        .addFilterAfter(accountStatusFilter, SecurityContextHolderFilter.class);
     return http.build();
   }
 
@@ -139,11 +220,14 @@ public class SecurityConfig {
    * @param accountStatusFilter rejects sessions of disabled or deleted accounts
    * @param auditLogoutHandler records local sign-outs
    * @param jwtAuthenticationConverter maps token scopes and roles to authorities
+   * @param federationAuthenticationProvider local and LDAP password authenticator
+   * @param mfa second-factor state
+   * @param mfaLogin pending-login helper
    * @return application filter chain
    * @throws Exception when the chain cannot be built
    */
   @Bean
-  @Order(2)
+  @Order(3)
   public SecurityFilterChain applicationSecurityFilterChain(
       HttpSecurity http,
       CorsConfigurationSource corsConfigurationSource,
@@ -153,10 +237,19 @@ public class SecurityConfig {
       BearerTokenResolver bearerTokenResolver,
       AuthenticationProvider federationAuthenticationProvider,
       UserRepository users,
-      EnterpriseRoleService roles)
+      EnterpriseRoleService roles,
+      MfaService mfa,
+      MfaLoginService mfaLogin)
       throws Exception {
     http.cors(cors -> cors.configurationSource(corsConfigurationSource))
-        .csrf(csrf -> csrf.ignoringRequestMatchers("/api/admin/**", "/api/enterprise/**", "/scim/**"))
+        .csrf(
+            csrf ->
+                csrf.ignoringRequestMatchers(
+                    "/api/admin/**",
+                    "/api/enterprise/**",
+                    "/api/mfa/**",
+                    "/login/mfa/webauthn/**",
+                    "/scim/**"))
         .authorizeHttpRequests(
             authorize ->
                 authorize
@@ -188,7 +281,8 @@ public class SecurityConfig {
             form ->
                 form.loginPage("/login")
                     .permitAll()
-                    .failureUrl("/login?error"))
+                    .failureUrl("/login?error")
+                    .successHandler(new MfaLoginSuccessHandler(mfa, mfaLogin)))
         .logout(
             logout ->
                 logout
@@ -200,12 +294,31 @@ public class SecurityConfig {
                 resourceServer
                     .bearerTokenResolver(bearerTokenResolver)
                     .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter)))
-        .addFilterAfter(
-            new AdminPermissionFilter(users, roles),
-            org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter.class)
+        .addFilterAfter(new AdminPermissionFilter(users, roles), BearerTokenAuthenticationFilter.class)
+        .addFilterAfter(new JwtAccountStatusFilter(users), AdminPermissionFilter.class)
         .addFilterAfter(accountStatusFilter, SecurityContextHolderFilter.class);
 
     return http.build();
+  }
+
+  /**
+   * Registers the session isolation filter before Spring Session and Spring Security so admin and
+   * ordinary login cookies never cross flows.
+   *
+   * @param properties deployment settings naming the admin client
+   * @param sessionCookieName configured ordinary session cookie name
+   * @return servlet filter registration
+   */
+  @Bean
+  public FilterRegistrationBean<AdminSessionIsolationFilter> adminSessionIsolationFilter(
+      AuthProperties properties,
+      @Value("${server.servlet.session.cookie.name:AUTH_SESSION}") String sessionCookieName) {
+    FilterRegistrationBean<AdminSessionIsolationFilter> registration =
+        new FilterRegistrationBean<>(
+            new AdminSessionIsolationFilter(sessionCookieName, properties));
+    registration.setOrder(Ordered.HIGHEST_PRECEDENCE);
+    registration.addUrlPatterns("/*");
+    return registration;
   }
 
   /**

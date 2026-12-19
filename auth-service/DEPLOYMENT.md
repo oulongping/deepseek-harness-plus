@@ -28,9 +28,10 @@
 
 ```text
 Browser
-  |-- http://localhost:5173   admin-web（静态 SPA，OIDC 公共客户端 dsh-admin）
+  |-- http://localhost:5173   admin-web（静态 SPA，OIDC 公共客户端 dsh-admin，可用 ADMIN_CLIENT_ID 改名）
   |-- http://localhost:8080   auth-service（Spring Authorization Server + PostgreSQL + MinIO）
   |-- http://localhost:3080   DSH Web（enterprise-auth 插件，机密客户端 dsh-web）
+  |-- http://localhost:3090   DSH Desktop（enterprise-auth 插件，公共客户端 dsh-desktop，仅 PKCE）
 ```
 
 必须遵守：
@@ -57,7 +58,7 @@ Browser
 |---|---|
 | `auth-service/backend/` | Spring Authorization Server、登录页、管理 API |
 | `auth-service/admin-web/` | 管理控制台（Vue SPA） |
-| `auth-service/docker-compose.yml` | PostgreSQL、MinIO、backend、admin-web 编排 |
+| `auth-service/docker-compose.yml` | PostgreSQL、Redis、MinIO、backend、admin-web 编排 |
 | `auth-service/.env` | **部署值唯一来源**（Git 忽略）：issuer、客户端、回调、实例绑定、MinIO |
 | `enterprise/tools/render-deployment.ts` | 从 `.env` 生成两个 bundle 的部署行：`pnpm enterprise:deploy` |
 | `apps/web-private-bundle/cordis.patch.yml` | **Web 私有层**：部署行由 `.env` 生成，另有离线产品文档页 |
@@ -81,7 +82,7 @@ Browser
 | Maven | 3.9+ |
 | Node | 24（仓库声明 `^24.22.3 || >=26.13.1`；24.14 可运行但会提示 engine 警告） |
 | pnpm | 11 |
-| Docker | 可运行 PostgreSQL 16、backend、admin-web 容器 |
+| Docker | 可运行 PostgreSQL 16、Redis 7、backend、admin-web 容器 |
 | macOS 打包 | Xcode Command Line Tools；桌面端还需要 Node 24 与网络访问 npm/GitHub/nodejs.org |
 
 macOS 设置 JDK：
@@ -110,7 +111,7 @@ pnpm install
 | 管理端 URL | `http://localhost:5173` | `https://admin.example.com` | 回调与登出地址按此填写 |
 | DSH 实例标识 | `dsh:instance-local` | `dsh:instance-alice` | 每个用户唯一，写入 Host 的 `audience` |
 | 用户 UUID | 管理端「主体标识」 | 同左 | 写入 Host 的 `expectedSubject` |
-| 客户端密钥 | `change-me-dsh-secret` | 随机长密钥 | `dsh-web` 机密客户端 |
+| 客户端密钥 | `change-me-dsh-secret` | 随机长密钥 | `dsh-web` 机密客户端；`dsh-desktop` 公共客户端不使用密钥 |
 | 模型访问 | `DEEPSEEK_API_KEY` | 私有 Gateway token | 不再依赖官方账号 |
 
 <a id="4-配置账号服务"></a>
@@ -135,13 +136,15 @@ cp .env.example .env
 | `AUTH_ISSUER` | `http://localhost:8080` | 必须与浏览器访问地址一致 |
 | `AUTH_ADMIN_USERNAME` / `AUTH_ADMIN_PASSWORD` | `admin` / 自定义 | 首次启动创建；已存在时不会覆盖 |
 | `AUTH_ADMIN_EMAIL` | 自定义 | 管理员邮箱 |
-| `DSH_OIDC_CLIENT_ID` | `dsh-web` | DSH Host 使用的客户端 id |
-| `DSH_OIDC_CLIENT_SECRET` | 与 DSH profile 一致 | `dsh-web` 机密客户端密钥 |
+| `DSH_OIDC_CLIENT_ID` | `dsh-web` | Web Host 使用的机密客户端 id |
+| `DSH_OIDC_CLIENT_SECRET` | 与 Web Host 配置一致 | `dsh-web` 机密客户端密钥 |
+| `DSH_DESKTOP_OIDC_CLIENT_ID` | `dsh-desktop` | 桌面端公共客户端 id，强制 PKCE S256，无 client secret |
+| `DSH_DESKTOP_OIDC_REDIRECT_URIS` | `http://localhost:3090/auth/callback` | 桌面端回调白名单；留空时复用 `DSH_OIDC_REDIRECT_URIS` |
 | `DSH_WEB_URL` / `DSH_DESKTOP_URL` | `http://localhost:3080` / `http://localhost:3090` | 两个 Host 的访问地址，回调由它们派生 |
 | `DSH_INSTANCE` / `DSH_EXPECTED_SUBJECT` | `dsh:instance-local` / 用户主体 UUID | Host 的实例绑定与主体绑定 |
 | `DSH_SHARED_HOST` | `false` | 设为 `true` 时生成 `sharedHost: true`，忽略上面两项绑定，接受该 issuer 验证通过的任何账号 |
 | `DSH_SESSION_MAX_AGE_DAYS` | `30` | Host 企业会话的绝对有效期（天），生成到两个 bundle 的 `cookieMaxAgeDays` |
-| `DSH_OIDC_REDIRECT_URIS` | `http://localhost:3080/auth/callback,http://localhost:3090/auth/callback` | 回调白名单，必须覆盖上面派生的两个回调，逗号分隔 |
+| `DSH_OIDC_REDIRECT_URIS` | `http://localhost:8787/auth/callback,http://localhost:3080/auth/callback,http://localhost:3090/auth/callback` | Web Host 回调白名单；桌面端未单独配置时也复用此列表，逗号分隔 |
 | `DSH_OIDC_POST_LOGOUT_REDIRECT_URIS` | 留空 | DSH 客户端登出后跳回的白名单；留空时按每个回调地址的源根地址注册，例如 `http://localhost:3080/` |
 | `ADMIN_CLIENT_ID` / `ADMIN_CONSOLE_URL` | `dsh-admin` / `http://localhost:5173` | 管理端公共客户端 id 与地址，回调与构建变量由地址派生 |
 | `ADMIN_OIDC_REDIRECT_URIS` | `http://localhost:5173/callback,http://localhost:5173/login,http://localhost:5173/` | 管理端回调与登出 |
@@ -153,8 +156,15 @@ cp .env.example .env
 | `AUTH_SESSION_TIMEOUT` | `30d` | 登录会话有效期与 `AUTH_SESSION` 持久 Cookie 的 max-age；桌面客户端更新重启后保持登录，可按安全要求调整 |
 | `AUTH_REFRESH_TOKEN_TTL` | `P30D` | 刷新令牌有效期；决定客户端离线或休眠多久后仍可自动续期，可按安全要求调整 |
 | `AUTH_LICENSE_FILE` / `AUTH_LICENSE_PUBLIC_KEY` / `AUTH_LICENSE_ENFORCE` | 留空 / 留空 / `false` | Ed25519 签名许可证文件、Base64 SPKI 公钥，以及是否在许可证缺失/无效/过期时拦截客户端与网关并限制席位 |
-| `AUTH_OIDC_FEDERATION_ENABLED` 等 `AUTH_OIDC_FEDERATION_*` | `false` | 可选的外部 OIDC 联邦登录：issuer、client id/secret、scopes、入口名称与首次登录自动开通开关 |
-| `AUTH_LDAP_ENABLED` 等 `AUTH_LDAP_*` | `false` | 可选的 LDAP/AD 登录：URL、base DN、过滤条件或 DN 模板、绑定凭据、属性映射与自动开通开关 |
+| `AUTH_LOCAL_LOGIN_ENABLED` | `true` | 设为 `false` 时隐藏并拒绝本地账号密码登录，只保留 OIDC/LDAP 等企业身份入口 |
+| `AUTH_LOGIN_MAX_FAILURES` / `AUTH_LOGIN_FAILURE_WINDOW` / `AUTH_LOGIN_LOCKOUT` | `5` / `PT15M` / `PT15M` | 同一用户名在窗口内的失败次数阈值、统计窗口与临时锁定时长；Compose 默认用 Redis 共享计数，`AUTH_LOGIN_ATTEMPT_STORE=db` 时写入 `login_attempts` 表 |
+| `REDIS_HOST` / `REDIS_PORT` / `AUTH_LOGIN_ATTEMPT_STORE` | `redis` / `6379` / `redis` | 登录会话（Spring Session）与登录失败计数共享；多实例部署共用同一 Redis 即可，不需要粘性会话。单机无 Redis 调试时可将 `AUTH_LOGIN_ATTEMPT_STORE` 改为 `db`，但 Spring Session 仍要求可连接 Redis |
+| `AUTH_WEBAUTHN_RP_ID` | 留空 | WebAuthn 依赖方 ID；留空取 `AUTH_ISSUER` 主机名。管理端与认证服务跨域名部署时设为公共父域（如 `example.com`），并确保 `ADMIN_CONSOLE_ORIGINS` 覆盖管理端来源 |
+| `AUTH_TRUST_FORWARDED_FOR` | `false` | 仅在可信反向代理覆盖 `X-Forwarded-For` 时设为 `true`；设为 `false` 时忽略请求中的 `X-Forwarded-For`，只记录 TCP 直连来源地址 |
+| `AUTH_CREDENTIAL_ENCRYPTION_KEY` | 留空 | Base64 32 字节 AES-256 密钥（`openssl rand -base64 32`）；配置后供应商 API Key 以 AES-GCM 加密存储，旧明文值仍可读取，重新保存后加密；更换或丢失密钥会导致已加密凭据无法解密 |
+| `AUTH_REFRESH_TOKEN_HASH_KEY` | 留空 | Base64 32 字节 HMAC-SHA-256 密钥（`openssl rand -base64 32`），仅用于哈希存储刷新令牌；留空时由 `AUTH_ISSUER` 与 `DSH_OIDC_CLIENT_SECRET` 派生。多实例必须使用同一密钥；更换会使现有刷新令牌失效 |
+| `AUTH_OIDC_FEDERATION_ENABLED` 等 `AUTH_OIDC_FEDERATION_*` | `false` | 可选的外部 OIDC 联邦登录：issuer、client id/secret、scopes、入口名称与首次登录自动开通开关；自动开通受许可证席位限制，成功/失败写入审计 |
+| `AUTH_LDAP_ENABLED` 等 `AUTH_LDAP_*` | `false` | 可选的 LDAP/AD 登录：URL、base DN、过滤条件或 DN 模板、绑定凭据、属性映射与自动开通开关；`AUTH_LDAP_USE_STARTTLS=true` 时对 `ldap://` 先协商 StartTLS 再绑定，`ldaps://` 直接使用 TLS；服务端证书与主机名会按 JVM 信任库校验 |
 | `AUTH_SIGNING_KEY_FILE` | 可选 | 仅在 `auth_signing_keys` 为空时导入的旧 JWK 文件；导入后数据库为准，可移除该文件与卷 |
 
 `.env` 只供 Compose 做 `${...}` 插值；容器实际收到的变量由 `docker-compose.yml` 的 `auth-backend.environment` 逐项列出。不在 `.env.example` 里的后端变量——`SERVER_PORT`、`DB_URL`、`DB_USERNAME`、`AUTH_ACCESS_TOKEN_TTL`、`AUTH_ADMIN_ACCESS_TOKEN_TTL`、`AUTH_PASSWORD_MIN_LENGTH`——要改时先在 `environment` 里加一行引用。
@@ -176,7 +186,9 @@ cp .env.example .env
 
 ### 4.3 客户端注册只会在首次启动写入
 
-`DataInitializer` 在首次启动时创建 `dsh-web`、`dsh-admin` 和管理员；对应记录已存在时不会覆盖。已有数据库时，修改 `.env` 不会更新已注册客户端。
+`DataInitializer` 在启动时创建缺失的 `dsh-web`、`dsh-desktop`、`${ADMIN_CLIENT_ID:-dsh-admin}` 和管理员；对应记录已存在时不会覆盖。已有数据库升级时会补建缺失的 `dsh-desktop` 行；修改 `ADMIN_CLIENT_ID` 后重启会新建对应管理端客户端行，但不会删除旧的 `dsh-admin` 行。修改其他客户端字段（如回调地址）不会更新已存在的客户端行。
+
+刷新令牌只以 HMAC-SHA-256 摘要（`hmac-sha256:<hex>`）写入 `oauth2_authorization`，轮换时把旧令牌摘要记录到 `oauth2_refresh_token_history`；重放已退役刷新令牌会撤销整个授权及新刷新令牌。历史明文刷新令牌在首次使用时自动迁移为哈希，无需手工改库。`AUTH_REFRESH_TOKEN_HASH_KEY` 在多实例间必须一致；更换密钥会使全部现有刷新令牌失效，需要用户重新登录。
 
 两种处理方式：
 
@@ -196,7 +208,7 @@ WHERE client_id = 'dsh-web';
 
 `post_logout_redirect_uris` 缺失时，客户端登出只会清除 DSH Host 自己的会话，账号服务仍保留浏览器登录态，下一次进入会直接静默重新登录。升级已有部署时必须同时补齐这一列；升级前生成的客户端行不会因重启而被重新写入。
 
-管理端客户端同理，需要时更新 `dsh-admin` 的 `redirect_uris` 与 `post_logout_redirect_uris`；管理端退出后跳回首页，因此两者都必须包含 `${ADMIN_CONSOLE_URL}/`。
+管理端客户端同理，需要时更新 `${ADMIN_CLIENT_ID:-dsh-admin}`（默认 `dsh-admin`）的 `redirect_uris` 与 `post_logout_redirect_uris`；管理端退出后跳回首页，因此两者都必须包含 `${ADMIN_CONSOLE_URL}/`。
 
 已有部署从旧令牌有效期升级时，数据库中的 `oauth2_registered_client.token_settings` 不会随重启更新；需要把 `dsh-web` 与 `dsh-admin` 的刷新令牌有效期改为配置值（例如 30 天）并重新登录一次获取新令牌：
 
@@ -212,7 +224,7 @@ WHERE client_id IN ('dsh-web', 'dsh-admin');
 "
 ```
 
-新安装会直接写入 `.env` 的 `AUTH_REFRESH_TOKEN_TTL`；`DSH_SESSION_MAX_AGE_DAYS` 修改后需要重新执行 `pnpm enterprise:deploy`，并重新打包 Desktop 客户端或重启 DSH Web。
+新安装会直接写入 `.env` 的 `AUTH_REFRESH_TOKEN_TTL`；若修改了 `ADMIN_CLIENT_ID`，请将上面 SQL 中的 `'dsh-admin'` 替换为配置值；`DSH_SESSION_MAX_AGE_DAYS` 修改后需要重新执行 `pnpm enterprise:deploy`，并重新打包 Desktop 客户端或重启 DSH Web。
 
 ### 4.4 创建用户并绑定实例
 
@@ -234,14 +246,14 @@ pnpm enterprise:deploy:check   # 只检查是否过期，用于提交前或 CI
 
 生成器会先校验 `.env` 自身的自洽性，任一不满足就拒绝写入：
 
-- `DSH_WEB_URL`、`DSH_DESKTOP_URL` 派生的回调必须出现在 `DSH_OIDC_REDIRECT_URIS`；
+- `DSH_WEB_URL` 派生的回调必须出现在 `DSH_OIDC_REDIRECT_URIS`；`DSH_DESKTOP_URL` 派生的回调必须出现在 `DSH_DESKTOP_OIDC_REDIRECT_URIS`（该变量留空时校验 `DSH_OIDC_REDIRECT_URIS`）；
 - `${ADMIN_CONSOLE_URL}/callback` 与 `${ADMIN_CONSOLE_URL}/` 必须出现在 `ADMIN_OIDC_REDIRECT_URIS`，其源站必须出现在 `ADMIN_CONSOLE_ORIGINS`；
 - `DSH_EXPECTED_SUBJECT` 必须是管理端显示的账号 UUID；
 - 任一地址是 loopback HTTP 时写入 `allowLoopbackHttp: true`。Desktop 回调 `http://localhost:3090` 始终是 loopback，所以即使在 HTTPS 内网部署下也会写入；但非 loopback 的 `http://` 地址仍会被 Host 拒绝，内网必须用 HTTPS。
 
 `DSH_SHARED_HOST=true` 时两个 bundle 改为生成 `sharedHost: true`，不再要求 `DSH_INSTANCE` 与 `DSH_EXPECTED_SUBJECT`。
 
-标记块包含 `client secret` 与主体标识：改完 `.env` 后不要把手改的生成结果提交到公开仓库。
+Web 标记块包含 `clientSecret` 与主体标识；Desktop 标记块只含 `clientId: dsh-desktop`，不再分发客户端密钥。改完 `.env` 后不要把手改的生成结果提交到公开仓库。
 
 ### 4.6 许可证配置
 
@@ -274,7 +286,7 @@ AUTH_LICENSE_ENFORCE=true
 docker compose up -d auth-backend
 ```
 
-`AUTH_LICENSE_ENFORCE=true` 时，许可证缺失（`UNLICENSED`）、签名无效（`INVALID`）、已过期（`EXPIRED`）会拒绝客户端配置、模型网关调用和新建账号；`OVER_SEATS` / `WARNING` 继续服务并在管理端预警；新账号创建会受 `seats` 上限限制。设为 `false` 时只展示许可证状态，不拦截请求。
+`AUTH_LICENSE_ENFORCE=true` 时，许可证缺失（`UNLICENSED`）、签名无效（`INVALID`）、已过期（`EXPIRED`）会拒绝客户端配置、模型网关调用和新建账号；`OVER_SEATS` / `WARNING` 继续服务并在管理端预警；新建账号以及将禁用账号重新启用（包括 SCIM PUT/PATCH）都会受 `seats` 上限限制。设为 `false` 时只展示许可证状态，不拦截请求。
 
 `license-key.json` 是签发私钥，必须离线保管，不要提交到仓库；`license.json` 与 `license-key.json` 已在 `.gitignore` 中忽略。修改许可证内容（主体、到期日、席位）时用同一个 `license-key.json` 重新签发覆盖 `license.json` 即可，后端每次读取文件，无需重启容器；更换密钥对后还要同步更新 `.env` 的 `AUTH_LICENSE_PUBLIC_KEY` 并重建 backend。
 
@@ -381,9 +393,9 @@ ln -sfn "$REPO/apps/web-private-bundle" \
 | 字段 | 来源 |
 |---|---|
 | `issuer` | `AUTH_ISSUER` |
-| `clientId` | `DSH_OIDC_CLIENT_ID` |
-| `clientSecret` | `DSH_OIDC_CLIENT_SECRET` |
-| `redirectUri` | `${DSH_WEB_URL}/auth/callback`，必须已在白名单内 |
+| `clientId` | Web 为 `DSH_OIDC_CLIENT_ID`；Desktop 为 `DSH_DESKTOP_OIDC_CLIENT_ID`（默认 `dsh-desktop`） |
+| `clientSecret` | 仅 Web 写入 `DSH_OIDC_CLIENT_SECRET`；Desktop 公共客户端不写入 |
+| `redirectUri` | Web 为 `${DSH_WEB_URL}/auth/callback`；Desktop 为 `${DSH_DESKTOP_URL}/auth/callback`，必须已在对应白名单内 |
 | `audience` | `DSH_INSTANCE`（等于用户的 `dsh_instance`） |
 | `expectedSubject` | `DSH_EXPECTED_SUBJECT`（用户的 UUID） |
 | `allowLoopbackHttp` | issuer 与两个回调都是 loopback HTTP 时写入 `true` |
@@ -411,7 +423,7 @@ Desktop 登录配置以这份文件为准：
 
 - `issuer`：登录页地址来源。`http://localhost:8080` 会打开 `http://localhost:8080/login`。
 - `redirectUri`：回调地址与固定端口来源。`http://localhost:3090/auth/callback` 会让 Host 监听 `127.0.0.1:3090`。
-- `clientId` / `clientSecret`：必须与账号服务的 `dsh-web` 客户端一致。
+- `clientId`：固定使用账号服务的桌面公共客户端 `dsh-desktop`（可通过 `DSH_DESKTOP_OIDC_CLIENT_ID` 改名）；公共客户端仅使用 PKCE S256，不配置 `clientSecret`。
 - `cookieName` / `audience` / `expectedSubject`：按部署和登录账号填写。
 - 修改后必须重新打包才会生效。
 
@@ -422,8 +434,7 @@ Desktop 登录配置以这份文件为准：
   name: '@deepseek-ai/dsh-enterprise-auth'
   config:
     issuer: <AUTH_ISSUER>
-    clientId: <DSH_OIDC_CLIENT_ID>
-    clientSecret: <DSH_OIDC_CLIENT_SECRET>
+    clientId: <DSH_DESKTOP_OIDC_CLIENT_ID>
     redirectUri: <DSH_DESKTOP_URL>/auth/callback
     cookieName: dsh_desktop_session
     audience: <DSH_INSTANCE>
@@ -459,7 +470,7 @@ Desktop 壳从 runtime 内的 bundle patch 读取 `redirectUri`，然后：
 
 Desktop 打包是可选阶段；打包前应已完成 4.5 的部署行生成，并确认 profile/插件闭包已准备好（见 6.2）。Desktop 打包会重新构建仓库、打包 dsh 生产依赖闭包、准备 Electron 运行时并执行完整性/冒烟检查；完整参数和签名要求见 [`apps/desktop/packaging/README.md`](../apps/desktop/packaging/README.md)。
 
-Windows 客户端的回调与登出地址和 macOS 相同（`http://localhost:3090/auth/callback`、`http://localhost:3090/`），账号服务必须分别登记到 `DSH_OIDC_REDIRECT_URIS` 与 `DSH_OIDC_POST_LOGOUT_REDIRECT_URIS`；修改 `apps/desktop-private-auth/cordis.patch.yml` 后必须重新打包。
+Windows 客户端的回调与登出地址和 macOS 相同（`http://localhost:3090/auth/callback`、`http://localhost:3090/`），账号服务必须分别登记到桌面端回调白名单（`DSH_DESKTOP_OIDC_REDIRECT_URIS`，留空回退 `DSH_OIDC_REDIRECT_URIS`）与 `DSH_OIDC_POST_LOGOUT_REDIRECT_URIS`；修改 `apps/desktop-private-auth/cordis.patch.yml` 后必须重新打包。
 
 ### 7.1 macOS 本地未签名包
 
@@ -732,16 +743,21 @@ pnpm dsh web --dump-config | grep -E "enterprise-auth|plugin-market|llm-deepseek
 ## 13. 生产化清单
 
 - 使用 HTTPS，并把 `AUTH_COOKIE_SECURE` 设为 `true`；issuer 使用正式域名。
-- 替换 `AUTH_ADMIN_PASSWORD`、`DSH_OIDC_CLIENT_SECRET`、数据库密码；不要把 `.env` 提交到 Git。
+- 替换 `AUTH_ADMIN_PASSWORD`、`DSH_OIDC_CLIENT_SECRET`、数据库密码；生产建议显式配置 `AUTH_REFRESH_TOKEN_HASH_KEY`，使刷新令牌哈希密钥与 `DSH_OIDC_CLIENT_SECRET` 解耦，多实例必须使用同一值；不要把 `.env` 提交到 Git。
+- Compose 默认只把 PostgreSQL、MinIO、backend、admin-web 端口绑定到 `127.0.0.1`；对外提供服务时由同机反向代理终止 TLS 并转发，代理需覆盖 `X-Forwarded-For` 后再把 `AUTH_TRUST_FORWARDED_FOR` 设为 `true`。
+- 配置 `AUTH_CREDENTIAL_ENCRYPTION_KEY` 加密存储的模型供应商密钥，并把该密钥与 `.env` 一起按密级备份；丢失后需在管理台重新录入各供应商 Key。
+- 只使用 SSO 时将 `AUTH_LOCAL_LOGIN_ENABLED=false`，并用 `AUTH_LOGIN_*` 保持登录失败锁定；注意管理端隔离登录页不提供 OIDC 按钮，若关闭本地登录需确保管理员可通过 LDAP 登录或在独立浏览器 profile 中使用普通入口；审计与通知中不要回显密码或令牌。
 - 签名密钥持久化：已存入 PostgreSQL 的 `auth_signing_keys` 表；数据库备份因此包含私钥，必须加密备份并限制数据库访问。生产建议改用 KMS/受管密钥。
-- 刷新令牌目前按原值保存在 `oauth2_authorization`；生产应按凭证级别保护数据库，或自定义 `OAuth2AuthorizationService` 只存哈希。
+- 刷新令牌只以 HMAC-SHA-256 摘要保存在 `oauth2_authorization`；轮换历史保存在 `oauth2_refresh_token_history`，重放旧刷新令牌会撤销整个授权。仍需按凭证级别保护数据库与 `AUTH_REFRESH_TOKEN_HASH_KEY`，避免数据库泄漏后离线暴力枚举低熵令牌。
 - 每个用户一个 DSH Host；确需共享时改用 `DSH_SHARED_HOST=true`，不要手改生成块。
-- 管理端启用独立浏览器 profile 或多因素认证；不要与普通用户共用 issuer 会话。
+- 管理端登录走独立的 `/admin/login` 与 `ADMIN_SESSION` Cookie，与普通用户 `AUTH_SESSION` 完全隔离；同一个浏览器可以同时登录管理员和普通账号而互不覆盖。管理端登录页仅提供本地/LDAP 账号密码入口，企业 OIDC 联邦登录用于普通用户入口。
+- 账号可在管理端通过 `/api/mfa/*` 自助绑定 TOTP（动态口令 + 一次性恢复码）和 WebAuthn 安全密钥（ES256/RS256）；启用后本地密码与 OIDC/LDAP 登录都会先进入 `/login/mfa` 或 `/admin/login/mfa` 完成二次验证。
+- 多实例高可用：各实例共享 PostgreSQL（签名密钥、OAuth 授权、账号）与 Redis（会话、登录限流、WebAuthn 挑战实际落 PostgreSQL 表）；无需会话粘滞。删除 Redis 数据会导致现有浏览器会话失效，但不丢账号、授权记录与已注册 MFA；生产建议为 Redis 开启持久化（Compose 已启用 AOF）并备份 `redis-data` 卷。
 - 反向代理保留 `Host`、`X-Forwarded-*`，并确保 issuer 与 DSH Web 在同一站点下提供。
 - 备份 PostgreSQL；审计记录按合规要求保留。使用 `./scripts/backup.sh` 生成带 SHA-256 与 `PGDMP` 校验的备份，恢复前确认 `RESTORE_CONFIRM=YES ./scripts/restore.sh <dump>`，并定期演练恢复。
 - 监控与日志：`/actuator/prometheus` 仅管理员可访问，指标与日志串联方式见 15.1。
 - 许可证签发、挂载与强制校验按 4.6 配置；签发私钥离线保管，不要提交到仓库。
-- 需要 AD/LDAP 或外部 OIDC 登录时，按 `.env.example` 配置 `AUTH_LDAP_*` 或 `AUTH_OIDC_FEDERATION_*`；登录页会自动显示企业统一身份入口，首次登录可按 `PROVISION_USERS` 自动开通本地账号。
+- 需要 AD/LDAP 或外部 OIDC 登录时，按 `.env.example` 配置 `AUTH_LDAP_*` 或 `AUTH_OIDC_FEDERATION_*`；登录页会自动显示企业统一身份入口，首次登录可按 `PROVISION_USERS` 自动开通本地账号（受许可证席位限制）。LDAP 使用明文端口时应开启 `AUTH_LDAP_USE_STARTTLS=true` 或改用 `ldaps://`。SCIM 开通及重新启用账号同样校验席位，目录禁用/删除账号会立即撤销其刷新令牌与授权。
 - 客户端打包前，把 `@deepseek-ai/dsh-enterprise-auth` 和私有 profile 纳入生产依赖闭包，并在目标机器上验证回调地址与实例绑定。
 
 <a id="14-内网迁移清单"></a>
@@ -755,7 +771,7 @@ pnpm dsh web --dump-config | grep -E "enterprise-auth|plugin-market|llm-deepseek
 | `AUTH_ISSUER` | `https://auth.<内网域名>` | `docker compose up -d --build` |
 | `DSH_WEB_URL` | `https://dsh.<内网域名>` | `pnpm enterprise:deploy` 后重启 DSH Web |
 | `DSH_DESKTOP_URL` | 保持 `http://localhost:3090`：Desktop Host 在每台用户机器上监听 | 生成后重新打包 |
-| `DSH_OIDC_REDIRECT_URIS` | 换成新回调，并保留 `http://localhost:3090/auth/callback` | 首次启动写库；已有库按 4.3 更新 |
+| `DSH_OIDC_REDIRECT_URIS` / `DSH_DESKTOP_OIDC_REDIRECT_URIS` | 换成新回调，并保留 `http://localhost:3090/auth/callback` | 首次启动写库；已有库按 4.3 更新 |
 | `DSH_OIDC_POST_LOGOUT_REDIRECT_URIS` | 同步新地址；留空时按回调源根派生 | 同上 |
 | `ADMIN_CONSOLE_URL` / `ADMIN_CONSOLE_ORIGINS` / `ADMIN_OIDC_REDIRECT_URIS` | `https://admin.<内网域名>` 及其 `/`、`/callback`、`/login` | 重建 `admin-web` 与 backend |
 | `AUTH_COOKIE_SECURE` | `true` | 重建 backend |

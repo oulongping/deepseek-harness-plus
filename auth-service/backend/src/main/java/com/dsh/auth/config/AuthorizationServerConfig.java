@@ -1,5 +1,9 @@
 package com.dsh.auth.config;
 
+import com.dsh.auth.security.HashedRefreshTokenAuthorizationService;
+import com.dsh.auth.security.RefreshTokenHasher;
+import com.dsh.auth.security.RefreshTokenHistoryRepository;
+import com.dsh.auth.security.RotatingRefreshTokenGenerator;
 import com.dsh.auth.signing.AuthSigningKey;
 import com.dsh.auth.signing.AuthSigningKeyRepository;
 import com.nimbusds.jose.jwk.JWKSet;
@@ -34,6 +38,12 @@ import org.springframework.security.oauth2.server.authorization.client.JdbcRegis
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
 import org.springframework.security.oauth2.server.authorization.config.annotation.web.configuration.OAuth2AuthorizationServerConfiguration;
 import org.springframework.security.oauth2.server.authorization.settings.AuthorizationServerSettings;
+import org.springframework.security.oauth2.server.authorization.token.DelegatingOAuth2TokenGenerator;
+import org.springframework.security.oauth2.server.authorization.token.JwtEncodingContext;
+import org.springframework.security.oauth2.server.authorization.token.JwtGenerator;
+import org.springframework.security.oauth2.server.authorization.token.OAuth2AccessTokenGenerator;
+import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenCustomizer;
+import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenGenerator;
 
 /** Wires the OpenID Connect authorization-server persistence and signing keys. */
 @Configuration
@@ -51,16 +61,27 @@ public class AuthorizationServerConfig {
   }
 
   /**
-   * Persists authorization codes, tokens, and refresh-token rotation state.
+   * Persists authorization codes, tokens, and refresh-token rotation state, storing only hashes of
+   * refresh tokens.
    *
    * @param jdbcTemplate configured JDBC access
    * @param clients registered client lookup used when reading authorizations
-   * @return the JDBC-backed authorization service
+   * @param hasher refresh-token digest helper
+   * @param history rotated-token digest persistence
+   * @return the hashing JDBC-backed authorization service
    */
   @Bean
   public OAuth2AuthorizationService authorizationService(
-      JdbcTemplate jdbcTemplate, RegisteredClientRepository clients) {
-    return new JdbcOAuth2AuthorizationService(jdbcTemplate, clients);
+      JdbcTemplate jdbcTemplate,
+      RegisteredClientRepository clients,
+      RefreshTokenHasher hasher,
+      RefreshTokenHistoryRepository history) {
+    return new HashedRefreshTokenAuthorizationService(
+        new JdbcOAuth2AuthorizationService(jdbcTemplate, clients),
+        hasher,
+        history,
+        clients,
+        jdbcTemplate);
   }
 
   /**
@@ -182,5 +203,22 @@ public class AuthorizationServerConfig {
   @Bean
   public JwtEncoder jwtEncoder(JWKSource<SecurityContext> jwkSource) {
     return new NimbusJwtEncoder(jwkSource);
+  }
+
+  /**
+   * Builds the default token generators while replacing refresh-token issuance so public PKCE
+   * clients receive rotating refresh tokens.
+   *
+   * @param jwtEncoder JWT signer for access and ID tokens
+   * @param jwtCustomizer claim customizer adding DSH instance and role claims
+   * @return composite token generator
+   */
+  @Bean
+  public OAuth2TokenGenerator<?> tokenGenerator(
+      JwtEncoder jwtEncoder, OAuth2TokenCustomizer<JwtEncodingContext> jwtCustomizer) {
+    JwtGenerator jwtGenerator = new JwtGenerator(jwtEncoder);
+    jwtGenerator.setJwtCustomizer(jwtCustomizer);
+    return new DelegatingOAuth2TokenGenerator(
+        jwtGenerator, new OAuth2AccessTokenGenerator(), new RotatingRefreshTokenGenerator());
   }
 }

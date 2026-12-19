@@ -43,10 +43,12 @@ type Binding =
 interface Deployment {
   /** Issuer origin, without a trailing slash. */
   readonly issuer: string
-  /** OAuth client id registered for every DSH Host. */
+  /** OAuth client id registered for the confidential Web Host. */
   readonly clientId: string
-  /** Confidential-client secret. */
+  /** Confidential-client secret for the Web Host. */
   readonly clientSecret: string
+  /** OAuth client id registered for the public Desktop client using PKCE. */
+  readonly desktopClientId: string
   /** Account binding of every generated Host. */
   readonly binding: Binding
   /** Web Host callback, derived from `DSH_WEB_URL`. */
@@ -159,6 +161,7 @@ function readDeployment(values: Record<string, string>): Deployment {
     issuer,
     clientId: values.DSH_OIDC_CLIENT_ID,
     clientSecret: values.DSH_OIDC_CLIENT_SECRET,
+    desktopClientId: values.DSH_DESKTOP_OIDC_CLIENT_ID?.trim() || 'dsh-desktop',
     binding: sharedHost ? { sharedHost: true } : bindingOf(values),
     webRedirectUri: `${webUrl}/auth/callback`,
     desktopRedirectUri: `${desktopUrl}/auth/callback`,
@@ -178,9 +181,18 @@ function readDeployment(values: Record<string, string>): Deployment {
  */
 function allowlistProblems(values: Record<string, string>, deployment: Deployment): string[] {
   const declared = entries('DSH_OIDC_REDIRECT_URIS', values.DSH_OIDC_REDIRECT_URIS)
-  const problems = [deployment.webRedirectUri, deployment.desktopRedirectUri]
-    .filter(uri => !declared.includes(uri))
-    .map(uri => `DSH_OIDC_REDIRECT_URIS is missing ${uri}`)
+  const desktopDeclared =
+    (values.DSH_DESKTOP_OIDC_REDIRECT_URIS ?? '').trim() === ''
+      ? declared
+      : entries('DSH_DESKTOP_OIDC_REDIRECT_URIS', values.DSH_DESKTOP_OIDC_REDIRECT_URIS)
+  const problems = [
+    ...(declared.includes(deployment.webRedirectUri)
+      ? []
+      : [`DSH_OIDC_REDIRECT_URIS is missing ${deployment.webRedirectUri}`]),
+    ...(desktopDeclared.includes(deployment.desktopRedirectUri)
+      ? []
+      : [`DESKTOP redirect allowlist is missing ${deployment.desktopRedirectUri}`]),
+  ]
   const consoleOrigin = deployment.adminConsole
   const consoleCallback = `${consoleOrigin}/callback`
   const consoleHome = `${consoleOrigin}/`
@@ -237,8 +249,8 @@ function authRows(deployment: Deployment, kind: TargetKind): string[] {
     "      name: '@deepseek-ai/dsh-enterprise-auth'",
     '      config:',
     `        issuer: ${quote(deployment.issuer)}`,
-    `        clientId: ${quote(deployment.clientId)}`,
-    `        clientSecret: ${quote(deployment.clientSecret)}`,
+    `        clientId: ${quote(kind === 'web' ? deployment.clientId : deployment.desktopClientId)}`,
+    ...(kind === 'web' ? [`        clientSecret: ${quote(deployment.clientSecret)}`] : []),
     `        redirectUri: ${quote(kind === 'web' ? deployment.webRedirectUri : deployment.desktopRedirectUri)}`,
     `        cookieMaxAgeDays: ${String(deployment.sessionMaxAgeDays)}`,
   ]

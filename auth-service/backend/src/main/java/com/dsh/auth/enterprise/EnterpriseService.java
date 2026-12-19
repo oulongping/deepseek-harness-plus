@@ -172,6 +172,7 @@ public class EnterpriseService {
   private final AuditService audit;
   private final ObjectMapper objectMapper;
   private final AuthProperties properties;
+  private final CredentialCipher credentialCipher;
   private final EnterpriseRoleService roleService;
   private final Set<String> quotaAlerts = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
@@ -196,6 +197,7 @@ public class EnterpriseService {
    * @param audit audit writer
    * @param objectMapper JSON mapper
    * @param properties deployment settings
+   * @param credentialCipher optional provider credential encryption
    * @param roleService role and data-scope service
    * @param artifactStorage optional MinIO storage for uploaded plugin packages
    */
@@ -220,6 +222,7 @@ public class EnterpriseService {
       AuditService audit,
       ObjectMapper objectMapper,
       AuthProperties properties,
+      CredentialCipher credentialCipher,
       EnterpriseRoleService roleService,
       ObjectProvider<PluginArtifactStorage> artifactStorage) {
     this.settings = settings;
@@ -242,6 +245,7 @@ public class EnterpriseService {
     this.audit = audit;
     this.objectMapper = objectMapper;
     this.properties = properties;
+    this.credentialCipher = credentialCipher;
     this.roleService = roleService;
     this.storage = artifactStorage.getIfAvailable();
   }
@@ -387,7 +391,9 @@ public class EnterpriseService {
                   provider.id(),
                   credential != null,
                   credential == null ? null : credential.getUpdatedAt(),
-                  credential == null ? null : maskCredential(credential.getApiKey()));
+                  credential == null
+                      ? null
+                      : maskCredential(credentialCipher.decrypt(credential.getApiKey())));
             })
         .toList();
   }
@@ -430,7 +436,7 @@ public class EnterpriseService {
                   created.setProviderId(id);
                   return created;
                 });
-    credential.setApiKey(value);
+    credential.setApiKey(credentialCipher.encrypt(value));
     credential.setUpdatedAt(Instant.now());
     providerCredentials.save(credential);
     audit.record(
@@ -441,7 +447,7 @@ public class EnterpriseService {
         AuditOutcome.SUCCESS,
         "credential=updated");
     return new ProviderCredentialStatus(
-        id, true, credential.getUpdatedAt(), maskCredential(credential.getApiKey()));
+        id, true, credential.getUpdatedAt(), maskCredential(value));
   }
 
   /**
@@ -612,7 +618,11 @@ public class EnterpriseService {
    * @param userId signed-in account UUID
    */
   public void assertClientAuthorized(UUID userId) {
-    if (!requireUser(userId).isClientAuthorized()) {
+    User user = requireUser(userId);
+    if (user.getStatus() != UserStatus.ACTIVE) {
+      throw new ApiException(HttpStatus.FORBIDDEN, "ACCOUNT_DISABLED", "账号已被禁用");
+    }
+    if (!user.isClientAuthorized()) {
       throw new ApiException(
           HttpStatus.FORBIDDEN,
           "CLIENT_UNAUTHORIZED",
@@ -741,7 +751,8 @@ public class EnterpriseService {
                         HttpStatus.SERVICE_UNAVAILABLE,
                         "PROVIDER_CREDENTIAL_MISSING",
                         "供应商未配置密钥"));
-    return new GatewayTarget(provider.endpoint(), credential.getApiKey(), provider.protocol());
+    return new GatewayTarget(
+        provider.endpoint(), credentialCipher.decrypt(credential.getApiKey()), provider.protocol());
   }
 
   /**
