@@ -84,7 +84,9 @@ function git(gitArgs: readonly string[]): string {
  */
 function tryGit(gitArgs: readonly string[]): string | undefined {
   try {
-    return git(gitArgs)
+    return execFileSync('git', gitArgs, {
+      cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim()
   } catch (error) {
     // Probes such as config lookup and ref existence treat a non-zero exit as absence.
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw error
