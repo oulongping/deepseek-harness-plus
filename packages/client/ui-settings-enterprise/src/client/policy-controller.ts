@@ -172,6 +172,10 @@ function isDevice(value: unknown): value is EnterpriseDevice {
 /** @param value - candidate response body. @returns the accepted answer, or undefined when it is not one. */
 function readAnswer(value: unknown): EnterprisePolicyResponse | undefined {
   if (!isRecord(value)) return undefined
+  // Also accept the deployment's standard ApiError body when an upstream 403 reaches the browser.
+  if (value.code === 'CLIENT_UNAUTHORIZED') {
+    return { status: 'unavailable', code: 'CLIENT_UNAUTHORIZED' }
+  }
   if (value.status === 'unavailable') {
     return {
       status: 'unavailable',

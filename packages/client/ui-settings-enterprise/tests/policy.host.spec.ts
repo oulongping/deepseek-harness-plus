@@ -237,6 +237,21 @@ describe('PolicyReader', () => {
     const invalid = new PolicyReader({ issuer: ISSUER, timeoutMs: 1000, fetch: stubFetch('not json').fetch })
     await expect(invalid.read(SESSION)).rejects.toMatchObject({ code: 'INVALID_RESPONSE' })
   })
+
+  it('classifies the deployment CLIENT_UNAUTHORIZED ApiError body', async () => {
+    const denied = new PolicyReader({
+      issuer: ISSUER,
+      timeoutMs: 1000,
+      fetch: stubFetch(
+        { code: 'CLIENT_UNAUTHORIZED', message: '当前账号未获客户端使用授权', fieldErrors: {}, timestamp: '2026-12-19T00:00:00Z' },
+        { status: 403 },
+      ).fetch,
+    })
+    await expect(denied.read(SESSION)).rejects.toMatchObject({
+      code: 'CLIENT_UNAUTHORIZED',
+      message: '当前账号未获客户端使用授权',
+    })
+  })
 })
 
 describe('EnterprisePolicySync', () => {
