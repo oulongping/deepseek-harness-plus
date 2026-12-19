@@ -229,6 +229,7 @@
     "enterprise:deploy": "tsx enterprise/tools/render-deployment.ts",
     "enterprise:deploy:check": "tsx enterprise/tools/render-deployment.ts --check",
     "enterprise:post-merge": "tsx enterprise/tools/post-merge.ts",
+    "enterprise:policy": "tsx enterprise/tools/verify-merge-policy.ts",
     "enterprise:reconcile": "tsx enterprise/tools/reconcile-merge.ts",
     "enterprise:surface": "tsx enterprise/tools/verify-upstream-surface.ts",
     "enterprise:versions": "tsx enterprise/tools/sync-private-versions.ts",

@@ -171,6 +171,7 @@ const testIncludes = [
   'vendor/*/tests/**/*.spec.{ts,tsx}',
   'vendor/im/*/tests/**/*.spec.{ts,tsx}',
   'apps/*/tests/**/*.spec.{ts,tsx}',
+  'enterprise/tools/tests/**/*.spec.ts',
   'scripts/**/*.spec.ts',
   'website/tests/**/*.spec.ts',
 ]

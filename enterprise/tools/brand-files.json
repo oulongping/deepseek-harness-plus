@@ -1,6 +1,13 @@
 {
   "_comment": "Files this distribution renames after an upstream merge. rebrand entries are rewritten mechanically by apply-brand.ts; merge entries contain only branding, so merge-brand.mjs takes upstream's version and reapplies the rules there; review entries also contain the upstream name where this distribution keeps it (install paths, fixture matchers) and need a manual look.",
   "rules": {
+    "skipCommon": [
+      "docs/user/develop/basic/index.zh.md",
+      "docs/user/develop/basic/publish.zh.md",
+      "docs/user/guide/deepseek-chat-import.zh.md",
+      "docs/user/guide/index.zh.md",
+      "docs/user/guide/providers.zh.md"
+    ],
     "common": [
       { "source": "DSH Local Build", "flags": "gu", "replacement": "DeepSeek Harness Plus Local Build" },
       { "source": "DSH 本地构建", "flags": "gu", "replacement": "DeepSeek Harness Plus 本地构建" },
@@ -29,6 +36,21 @@
       "apps/web/vite.config.ts": [
         { "source": "'DSH Local Build'", "flags": "gu", "replacement": "'DeepSeek Harness Plus'" },
         { "source": "<title>DSH Local Build</title>", "flags": "gu", "replacement": "<title>DeepSeek Harness Plus</title>" }
+      ],
+      "docs/user/develop/basic/index.zh.md": [
+        { "source": "README\\.zh\\.md#run", "flags": "gu", "replacement": "README.md#run" }
+      ],
+      "docs/user/develop/basic/publish.zh.md": [
+        { "source": "README\\.zh\\.md#run", "flags": "gu", "replacement": "README.md#run" }
+      ],
+      "docs/user/guide/deepseek-chat-import.zh.md": [
+        { "source": "README\\.zh\\.md#run", "flags": "gu", "replacement": "README.md#run" }
+      ],
+      "docs/user/guide/index.zh.md": [
+        { "source": "README\\.zh\\.md#run", "flags": "gu", "replacement": "README.md#run" }
+      ],
+      "docs/user/guide/providers.zh.md": [
+        { "source": "README\\.zh\\.md#run", "flags": "gu", "replacement": "README.md#run" }
       ]
     }
   },
@@ -107,6 +129,11 @@
     "apps/web/tests/expected/remote-connection/regenerating.expected.md",
     "apps/web/tests/expected/remote-connection/used.expected.md",
     "apps/web/tests/remote-connection.e2e.ts",
+    "docs/user/develop/basic/index.zh.md",
+    "docs/user/develop/basic/publish.zh.md",
+    "docs/user/guide/deepseek-chat-import.zh.md",
+    "docs/user/guide/index.zh.md",
+    "docs/user/guide/providers.zh.md",
     "packages/bundle/sdk-preset/presets/cordis.patch.yml",
     "packages/bundle/web-app/presets/cordis.patch.yml",
     "packages/bundle/web-app/README.md",
@@ -141,6 +168,7 @@
     "packages/client/ui-settings-models/tests/welcome-notice.client.spec.tsx",
     "packages/client/ui-sidebar-documentpreview/src/client/office/locales.ts",
     "packages/client/ui-sidebar/tests/sidebar-root.client.spec.tsx",
+    "packages/client/ui-sidebar/tests/__snapshots__/sidebar-snapshot.client.spec.tsx.snap",
     "scripts/client-build-environment.client.spec.ts",
     "scripts/client-build-environment.ts",
     "scripts/dev-web.spec.ts",
@@ -174,6 +202,11 @@
     "apps/web/tests/desktop-onboarding.e2e.ts",
     "apps/web/tests/document-preview.e2e.ts",
     "apps/web/tests/remote-connection.e2e.ts",
+    "docs/user/develop/basic/index.zh.md",
+    "docs/user/develop/basic/publish.zh.md",
+    "docs/user/guide/deepseek-chat-import.zh.md",
+    "docs/user/guide/index.zh.md",
+    "docs/user/guide/providers.zh.md",
     "packages/bundle/sdk-preset/presets/cordis.patch.yml",
     "packages/bundle/web-app/presets/cordis.patch.yml",
     "packages/bundle/web-app/README.md",
@@ -208,6 +241,7 @@
     "packages/client/ui-settings-models/tests/welcome-notice.client.spec.tsx",
     "packages/client/ui-sidebar-documentpreview/src/client/office/locales.ts",
     "packages/client/ui-sidebar/tests/sidebar-root.client.spec.tsx",
+    "packages/client/ui-sidebar/tests/__snapshots__/sidebar-snapshot.client.spec.tsx.snap",
     "scripts/client-build-environment.client.spec.ts",
     "scripts/client-build-environment.ts",
     "scripts/dev-web.spec.ts"

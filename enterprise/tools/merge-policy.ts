@@ -1,0 +1,684 @@
+/**
+ * Shared merge policy for the private fork: branch naming, protected trees,
+ * brand manifest validation, guarded-patch registration, surface bookkeeping,
+ * and merge-review records.
+ *
+ * Scripts import these declarations so `.gitattributes`, `brand-files.json`,
+ * `post-merge.ts`, and the CI gates agree on one rule set, and unit tests
+ * exercise the pure decisions without touching the repository.
+ */
+
+/** One replacement rule serialized in the brand manifest. */
+export interface BrandRule {
+  /** Regular-expression source. */
+  readonly source: string
+  /** Regular-expression flags. */
+  readonly flags: string
+  /** Replacement text. */
+  readonly replacement: string
+}
+
+/** Recorded upstream files this distribution renames, and the ones a person must review. */
+export interface BrandManifest {
+  /** Branding rules shared by `apply-brand.ts` and `merge-brand.mjs`. */
+  readonly rules: {
+    /** Replacements every listed file receives after its own rules. */
+    readonly common: readonly BrandRule[]
+    /** File-specific rules applied before the common rules. */
+    readonly files: Readonly<Record<string, readonly BrandRule[]>>
+    /** Files whose rules run without the shared rules because the product name stays upstream. */
+    readonly skipCommon?: readonly string[]
+  }
+  /** Files the rules reproduce exactly. */
+  readonly rebrand: readonly string[]
+  /** Files whose fork change is only branding, so `merge=brand` may take upstream's copy. */
+  readonly merge: readonly string[]
+  /** Files that also carry the upstream name where this distribution keeps it. */
+  readonly review: readonly string[]
+}
+
+/**
+ * @param rules - serialized replacement rules.
+ * @param text - file content.
+ * @returns the content with each rule applied in order.
+ */
+export function applyBrandRules(rules: readonly BrandRule[], text: string): string {
+  let result = text
+  for (const rule of rules) result = result.replace(new RegExp(rule.source, rule.flags), rule.replacement)
+  return result
+}
+
+/**
+ * @param manifest - brand manifest supplying the shared and file-specific rules.
+ * @param path - repository-relative file path.
+ * @param text - file content.
+ * @returns the content with every product name this path carries replaced.
+ */
+export function brandText(manifest: BrandManifest, path: string, text: string): string {
+  const shared = manifest.rules.skipCommon?.includes(path) === true ? [] : manifest.rules.common
+  return applyBrandRules([...manifest.rules.files[path] ?? [], ...shared], text)
+}
+
+/** One group of `.gitattributes` `merge=ours` patterns and the command that regenerates them. */
+export interface ProtectedGroup {
+  /** Exact paths or glob patterns recorded with `merge=ours` in `.gitattributes`. */
+  readonly patterns: readonly string[]
+  /** Regeneration command reported when upstream changed a path in the group. */
+  readonly regenerate: string
+}
+
+/**
+ * Trees git keeps through `merge=ours`. Every pattern here must appear in
+ * `.gitattributes` with `merge=ours`, and every `merge=ours` line there must
+ * appear here; `verify-merge-policy` enforces the bijection.
+ */
+export const PROTECTED_GROUPS: readonly ProtectedGroup[] = [
+  {
+    patterns: ['pnpm-lock.yaml'],
+    regenerate: 'pnpm install — absorb the dependency changes upstream shipped',
+  },
+  {
+    patterns: ['snapshots/**'],
+    regenerate: 'pnpm run test:snapshot -u — then review the expectation diff',
+  },
+  {
+    patterns: ['apps/desktop/tests/expected/**'],
+    regenerate: 'pnpm --filter @deepseek-ai/dsh-desktop run test -u — then review the diff',
+  },
+  {
+    patterns: ['apps/web/tests/expected/**'],
+    regenerate: 'regenerate the Web expectations in their owning test — then review the diff',
+  },
+  {
+    patterns: ['*.i18n.yaml'],
+    regenerate: 'pnpm run verify-translation-pairing --write <pair> — after bringing both sides along',
+  },
+  {
+    patterns: [
+      'packages/extensions/cordis-client-runner/src/client/slot-catalog.ts',
+      'packages/extensions/cordis-client-runner/src/client/api-catalog.ts',
+      'packages/extensions/cordis-host-runner/src/api-catalog.ts',
+    ],
+    regenerate: 'pnpm run gen-client-catalog — the --check in CI proves the result is fresh',
+  },
+  {
+    patterns: ['docs/config-catalog.md', 'docs/config-catalog.zh.md'],
+    regenerate: 'pnpm run gen-config-catalog — the pair and its record are generated together',
+  },
+  {
+    patterns: [
+      'docs/capability-seams.md',
+      'docs/capability-seams.zh.md',
+      'docs/agent-lifecycle.md',
+      'docs/agent-lifecycle.zh.md',
+      'docs/tool-execution-pipeline.md',
+      'docs/tool-execution-pipeline.zh.md',
+    ],
+    regenerate: 'pnpm run gen-doc-graphs — then bring the Chinese pair along',
+  },
+  {
+    patterns: [
+      'docs/cordis-api/context.md',
+      'docs/cordis-api/context.zh.md',
+      'docs/cordis-api/events.md',
+      'docs/cordis-api/events.zh.md',
+      'docs/cordis-api/fiber.md',
+      'docs/cordis-api/fiber.zh.md',
+      'docs/cordis-api/registry.md',
+      'docs/cordis-api/registry.zh.md',
+      'docs/cordis-api/service.md',
+      'docs/cordis-api/service.zh.md',
+      'docs/cordis-api/inherited.md',
+    ],
+    regenerate: 'pnpm run gen-cordis-catalog — then bring the Chinese pair along',
+  },
+  {
+    patterns: ['docs/tool-catalog.md', 'docs/tool-catalog.zh.md'],
+    regenerate: 'pnpm run gen-tool-catalog — then bring the Chinese pair along',
+  },
+]
+
+/** Clone-local git configuration entries `.gitattributes` merge drivers resolve through. */
+export const MERGE_DRIVERS = [
+  ['merge.ours.driver', 'true'],
+  ['merge.brand.driver', 'node enterprise/tools/merge-brand.mjs %O %A %B %L %P'],
+] as const
+
+/** One `.gitattributes` line: its pattern and the attributes attached to it. */
+export interface GitAttributeLine {
+  /** The path pattern at the start of the line. */
+  readonly pattern: string
+  /** The attributes that follow the pattern. */
+  readonly attributes: readonly string[]
+}
+
+/**
+ * @param text - `.gitattributes` content.
+ * @returns the non-comment lines with their patterns and attributes.
+ */
+export function parseGitAttributes(text: string): GitAttributeLine[] {
+  const lines: GitAttributeLine[] = []
+  for (const raw of text.split(/\r?\n/u)) {
+    const line = raw.trim()
+    if (line === '' || line.startsWith('#')) continue
+    const [pattern, ...attributes] = line.split(/\s+/u)
+    if (pattern !== undefined && attributes.length > 0) lines.push({ pattern, attributes })
+  }
+  return lines
+}
+
+/**
+ * @param text - `.gitattributes` content.
+ * @param driver - merge driver name after `merge=`.
+ * @returns the patterns assigned that merge driver, in file order.
+ */
+export function mergeDriverPatterns(text: string, driver: string): string[] {
+  return parseGitAttributes(text)
+    .filter(line => line.attributes.includes(`merge=${driver}`))
+    .map(line => line.pattern)
+}
+
+/**
+ * @param pattern - `.gitattributes` pattern used by this repository (exact path, `dir/**`, or `*.suffix`).
+ * @param path - repository-relative path.
+ * @returns whether the pattern covers the path.
+ */
+export function matchesProtectedPattern(pattern: string, path: string): boolean {
+  if (pattern.endsWith('/**')) return path.startsWith(pattern.slice(0, -2))
+  if (pattern.startsWith('*.')) return path.endsWith(pattern.slice(1))
+  return path === pattern
+}
+
+/**
+ * @returns every protected pattern declared by {@link PROTECTED_GROUPS}.
+ */
+export function protectedPatterns(): string[] {
+  return PROTECTED_GROUPS.flatMap(group => [...group.patterns])
+}
+
+/**
+ * @param path - repository-relative path.
+ * @returns the protected group covering the path, or undefined when the path is not protected.
+ */
+export function protectedGroupFor(path: string): ProtectedGroup | undefined {
+  return PROTECTED_GROUPS.find(group => group.patterns.some(pattern => matchesProtectedPattern(pattern, path)))
+}
+
+/**
+ * @param path - repository-relative path.
+ * @returns whether `.gitattributes` keeps this distribution's copy through `merge=ours`.
+ */
+export function isProtectedPath(path: string): boolean {
+  return protectedGroupFor(path) !== undefined
+}
+
+/**
+ * @param manifest - brand manifest to check.
+ * @param gitattributes - `.gitattributes` content.
+ * @returns policy violations for the brand manifest and its `.gitattributes` drivers.
+ */
+export function validateBrandManifest(manifest: BrandManifest, gitattributes: string): string[] {
+  const errors: string[] = []
+  const rebrand = new Set(manifest.rebrand)
+  const merge = new Set(manifest.merge)
+  const review = new Set(manifest.review)
+  const brandPatterns = mergeDriverPatterns(gitattributes, 'brand')
+  const brandPatternSet = new Set(brandPatterns)
+
+  for (const [label, entries] of [['rebrand', manifest.rebrand], ['merge', manifest.merge], ['review', manifest.review]] as const) {
+    const seen = new Set<string>()
+    for (const path of entries) {
+      if (seen.has(path)) errors.push(`duplicate ${label} entry: ${path}`)
+      seen.add(path)
+    }
+  }
+  const skipCommon = manifest.rules.skipCommon ?? []
+  for (const path of skipCommon) {
+    if (!rebrand.has(path)) errors.push(`skipCommon entry is not listed in rebrand: ${path}`)
+    if ((manifest.rules.files[path] ?? []).length === 0) errors.push(`skipCommon entry has no file rules: ${path}`)
+  }
+  if (new Set(skipCommon).size !== skipCommon.length) errors.push('duplicate skipCommon entry')
+  for (const path of manifest.merge) {
+    if (!rebrand.has(path)) errors.push(`merge entry is not listed in rebrand: ${path}`)
+    if (!brandPatternSet.has(path)) errors.push(`.gitattributes is missing "merge=brand" for ${path}`)
+    if (isProtectedPath(path)) errors.push(`merge entry is inside a protected merge=ours tree: ${path}`)
+    if (review.has(path)) errors.push(`merge entry is also listed in review: ${path}`)
+  }
+  for (const pattern of brandPatterns) {
+    if (!merge.has(pattern)) errors.push(`.gitattributes declares "merge=brand" without a manifest entry: ${pattern}`)
+    if (isProtectedPath(pattern)) errors.push(`"merge=brand" is declared inside a protected merge=ours tree: ${pattern}`)
+  }
+  return errors
+}
+
+/**
+ * @param gitattributes - `.gitattributes` content.
+ * @returns policy violations between `merge=ours` declarations and {@link PROTECTED_GROUPS}.
+ */
+export function validateProtectedPolicy(gitattributes: string): string[] {
+  const errors: string[] = []
+  const declared = mergeDriverPatterns(gitattributes, 'ours')
+  const declaredSet = new Set(declared)
+  const expected = protectedPatterns()
+  const expectedSet = new Set(expected)
+  const seen = new Set<string>()
+  for (const pattern of declared) {
+    if (seen.has(pattern)) errors.push(`duplicate merge=ours declaration: ${pattern}`)
+    seen.add(pattern)
+    if (!expectedSet.has(pattern)) errors.push(`merge=ours pattern is not recorded in PROTECTED_GROUPS: ${pattern}`)
+    if (mergeDriverPatterns(gitattributes, 'brand').includes(pattern)) {
+      errors.push(`pattern declares both merge=ours and merge=brand: ${pattern}`)
+    }
+  }
+  for (const pattern of expected) {
+    if (!declaredSet.has(pattern)) errors.push(`protected rule is missing "merge=ours" in .gitattributes: ${pattern}`)
+  }
+  return errors
+}
+
+/**
+ * @param upstreamRef - upstream tag or branch ref being merged.
+ * @returns the enterprise branch name for that ref, or undefined when the ref is not a release ref.
+ */
+export function deriveBranchName(upstreamRef: string): string | undefined {
+  const name = upstreamRef.replace(/^refs\/tags\//u, '').replace(/^refs\/heads\//u, '')
+  const releaseCandidate = /^dsh-v(\d+)\.(\d+)\.(\d+)-rc\.(\d+)$/u.exec(name)
+  if (releaseCandidate !== null) {
+    const [, major, minor, patch, rcNumber] = releaseCandidate
+    // Keep the historical `enterprise-vX.Y.rcN` name for `.0` releases; include the patch
+    // for other releases so `0.3.1-rc.1` cannot collide with `0.3.0-rc.1`.
+    return patch === '0'
+      ? `enterprise-v${major}.${minor}.rc${rcNumber}`
+      : `enterprise-v${major}.${minor}.${patch}.rc${rcNumber}`
+  }
+  const release = /^dsh-v(\d+\.\d+\.\d+)$/u.exec(name)
+  if (release !== null) return `enterprise-v${release[1]}`
+  return undefined
+}
+
+/** Facts about the clone and branch that decide whether a merge may start. */
+export interface BranchStartFacts {
+  /** Branch checked out before the merge starts. */
+  readonly currentBranch: string
+  /** Branch the merge runs on. */
+  readonly targetBranch: string
+  /** Whether `targetBranch` already exists while another branch is checked out. */
+  readonly targetBranchExists: boolean
+  /** Upstream tag or branch ref being merged. */
+  readonly upstreamRef: string
+  /** Whether the upstream commit is already an ancestor of the target branch. */
+  readonly upstreamAlreadyMerged: boolean
+  /** Upstream commit recorded by the fork surface, when a record exists. */
+  readonly recordedUpstreamCommit: string | undefined
+  /** Whether the current branch contains the recorded upstream commit. */
+  readonly headContainsRecordedUpstream: boolean
+  /** Other enterprise branches that strictly descend from the current branch. */
+  readonly newerEnterpriseBranches: readonly string[]
+}
+
+/**
+ * @param facts - branch and clone facts gathered before a merge starts.
+ * @returns user-facing errors that must stop the merge; empty when the start is allowed.
+ */
+export function branchStartErrors(facts: BranchStartFacts): string[] {
+  const errors: string[] = []
+  if (/^(?:refs\/heads\/|upstream\/)?master$/u.test(facts.upstreamRef)) {
+    errors.push('merge an upstream release tag, not master: master carries release-sync merges and unrelated history')
+  }
+  const isEnterpriseBranch = facts.currentBranch === 'enterprise' || facts.currentBranch.startsWith('enterprise-')
+  if (facts.newerEnterpriseBranches.length > 0) {
+    errors.push(
+      `branch ${facts.currentBranch} is behind newer enterprise branch(es): ${facts.newerEnterpriseBranches.join(', ')}; `
+      + 'start from the newest one',
+    )
+  }
+  if (facts.currentBranch === facts.targetBranch) {
+    if (facts.upstreamAlreadyMerged) {
+      errors.push(`${facts.upstreamRef} is already merged into ${facts.targetBranch}`)
+    }
+    return errors
+  }
+  if (!isEnterpriseBranch) {
+    errors.push(`start from an enterprise branch, not ${facts.currentBranch}`)
+  }
+  if (facts.targetBranchExists) {
+    errors.push(`branch ${facts.targetBranch} already exists`)
+  }
+  if (facts.recordedUpstreamCommit !== undefined && !facts.headContainsRecordedUpstream) {
+    errors.push(
+      `branch ${facts.currentBranch} does not contain the recorded upstream base ${facts.recordedUpstreamCommit}; `
+      + 'start from the newest enterprise branch',
+    )
+  }
+  return errors
+}
+
+/** One upstream package whose patched behavior a clean merge can still drop. */
+export interface GuardedPatch {
+  /** Package directory the patch lives in; a merge touching it re-runs the specs. */
+  readonly package: string
+  /** The behavior that disappears when the patch does. */
+  readonly guards: string
+  /** Specs that fail when it does. */
+  readonly specs: readonly string[]
+}
+
+/** Production packages with fork patches and the contract specs that keep them alive. */
+export const GUARDED_PATCHES: readonly GuardedPatch[] = [
+  {
+    package: 'packages/client/ui-settings-models/',
+    guards: 'the deployment policy keeps unlisted and local models off the Models page',
+    specs: [
+      'packages/client/ui-settings-models/tests/components.client.spec.tsx',
+      'packages/client/ui-settings-models/tests/deployment.client.spec.ts',
+    ],
+  },
+  {
+    package: 'packages/client/ui-settings-general/',
+    guards: 'a settings-section row opens its section through the navigation service',
+    specs: [
+      'packages/client/ui-settings-general/tests/settings-root.client.spec.tsx',
+      'packages/client/ui-settings-general/tests/apply.client.spec.ts',
+      'packages/client/ui-settings-general/tests/section-view.client.spec.tsx',
+    ],
+  },
+  {
+    package: 'packages/client/ui-settings/',
+    guards: 'the settings shell exposes navigation and nested-section rendering to private sections',
+    specs: [
+      'packages/client/ui-settings-general/tests/apply.client.spec.ts',
+      'packages/client/ui-settings-general/tests/section-view.client.spec.tsx',
+    ],
+  },
+  {
+    package: 'packages/client/ui-sidebar/',
+    guards: 'the sidebar hands a settings-section row to the settings navigation',
+    specs: ['packages/client/ui-sidebar/tests/panel-list.client.spec.tsx'],
+  },
+  {
+    package: 'packages/client/ui-layout/',
+    guards: 'the center column exposes the main.overlay slot used by private surfaces',
+    specs: ['packages/client/ui-layout/tests/apply.client.spec.ts'],
+  },
+  {
+    package: 'packages/client/ui-primitives/',
+    guards: 'BrandWordmark renders the Plus distribution wordmark',
+    specs: ['packages/client/ui-primitives/tests/icons.client.spec.tsx'],
+  },
+  {
+    package: 'packages/client/remote-connection/',
+    guards: 'Remote connection settings panels receive the Settings owner close action',
+    specs: ['packages/client/remote-connection/tests/apply.client.spec.ts'],
+  },
+  {
+    package: 'packages/host/frontend-static/',
+    guards: 'the bundled documentation is served with its own MIME types',
+    specs: ['packages/host/frontend-static/tests/frontend-static.spec.ts'],
+  },
+  {
+    package: 'apps/desktop/src/',
+    guards: 'desktop sign-in, session recovery, updates, and private bundle wiring stay in place',
+    specs: [
+      'apps/desktop/tests/private-auth.spec.ts',
+      'apps/desktop/tests/project-manager.spec.ts',
+      'apps/desktop/tests/main-startup.spec.ts',
+      'apps/desktop/tests/preload-app.spec.ts',
+      'apps/desktop/tests/command-management.spec.ts',
+      'apps/desktop/tests/private-update-feed.spec.ts',
+      'apps/desktop/tests/update-provider.spec.ts',
+      'apps/desktop/tests/web-document.spec.ts',
+    ],
+  },
+  {
+    package: 'apps/desktop/scripts/',
+    guards: 'desktop packaging resolves the private auth bundle, Plus product name, and admin update feed',
+    specs: [
+      'apps/desktop/tests/installer-packaging.spec.ts',
+      'apps/desktop/tests/package-macos.spec.ts',
+      'apps/desktop/tests/desktop-package-environment.spec.ts',
+      'apps/desktop/tests/private-package-environment.spec.ts',
+      'apps/desktop/tests/private-build-paths.spec.ts',
+      'apps/desktop/tests/retain-desktop-ci.spec.ts',
+    ],
+  },
+  {
+    package: 'apps/desktop/installer/',
+    guards: 'the Windows uninstaller keeps the Plus product identity and private install layout',
+    specs: ['apps/desktop/tests/installer-packaging.spec.ts'],
+  },
+  {
+    package: 'apps/desktop-host/src/',
+    guards: 'the Desktop Host keeps the private auth loopback origin and fixed port',
+    specs: ['apps/desktop-host/tests/private-auth.spec.ts'],
+  },
+  {
+    package: 'packages/client/ui-plugin-manager/',
+    guards: 'the plugin manager omits its own settings section from the config ledger',
+    specs: [
+      'packages/client/ui-plugin-manager/tests/config-ledger.client.spec.ts',
+      'packages/client/ui-plugin-manager/tests/components.client.spec.tsx',
+    ],
+  },
+  {
+    package: 'packages/client/ui-settings-account/',
+    guards: 'the signed-out account menu offers sign-in without opening settings',
+    specs: ['packages/client/ui-settings-account/tests/account.client.spec.tsx'],
+  },
+  {
+    package: 'packages/client/ui-conversation/',
+    guards: 'the composer holds a message until deployment sign-in succeeds',
+    specs: ['packages/client/ui-conversation/tests/assembly-surfaces.client.spec.tsx'],
+  },
+  {
+    package: 'apps/desktop-publisher/',
+    guards: 'desktop installers and update archives carry the Plus prefix and admin feed environment',
+    specs: [
+      'apps/desktop-publisher/tests/desktop-enterprise-feed.spec.ts',
+      'apps/desktop-publisher/tests/desktop-website-installer.spec.ts',
+      'apps/desktop-publisher/tests/publish-website-ci.spec.ts',
+      'apps/desktop-publisher/tests/desktop-auto-update-environment.spec.ts',
+    ],
+  },
+  {
+    package: 'apps/web/scripts/',
+    guards: 'app icon rendering keeps the Plus edition badge in tile artwork and omits it from maskable artwork',
+    specs: ['apps/web/tests/app-icons.spec.ts'],
+  },
+  {
+    package: 'scripts/',
+    guards: 'private packages, distribution branding, and documentation generators keep their fork registrations',
+    specs: [
+      'scripts/check-workspace-constraints.spec.ts',
+      'scripts/clean.spec.ts',
+      'scripts/client-build-environment.client.spec.ts',
+      'scripts/dev-web.spec.ts',
+      'scripts/gen-cordis-catalog-partition.spec.ts',
+      'scripts/gen-doc-graphs.spec.ts',
+      'scripts/project-doc-site.spec.ts',
+      'scripts/translation-pairing.spec.ts',
+    ],
+  },
+]
+
+/** Production packages whose fork change needs no contract spec because a generator owns the file. */
+export const GUARD_EXEMPT_PACKAGES: readonly { readonly package: string, readonly reason: string }[] = [
+  {
+    package: 'packages/extensions/cordis-client-runner/src/',
+    reason: 'the generated client catalog is kept by merge=ours and verified by gen-client-catalog --check',
+  },
+  {
+    package: 'packages/extensions/cordis-host-runner/src/',
+    reason: 'the generated API catalog is kept by merge=ours and verified by gen-cordis-catalog --check',
+  },
+]
+
+/**
+ * @param path - repository-relative path.
+ * @returns the production package key that owns the path, or undefined when the path is not fork-runnable source.
+ */
+export function productionPackageKey(path: string): string | undefined {
+  const parts = path.split('/')
+  if (parts[0] === 'packages' && parts.length >= 4 && parts[3] === 'src') {
+    return `${parts.slice(0, 4).join('/')}/`
+  }
+  if (parts[0] === 'apps' && parts.length >= 3 && ['src', 'scripts', 'installer'].includes(parts[2] ?? '')) {
+    return `${parts.slice(0, 3).join('/')}/`
+  }
+  if (parts[0] === 'scripts' && parts.length >= 2) return 'scripts/'
+  return undefined
+}
+
+/**
+ * @param key - production package key.
+ * @returns whether a contract spec or explicit exemption owns the package.
+ */
+export function packageIsGuarded(key: string): boolean {
+  return GUARDED_PATCHES.some(patch => key.startsWith(patch.package))
+    || GUARD_EXEMPT_PACKAGES.some(entry => key.startsWith(entry.package))
+}
+
+/** Upstream-owned trees whose changes are the fork's merge surface. */
+export const UPSTREAM_TREES = ['packages', 'apps', 'scripts', 'snapshots', 'vendor', 'docs', 'website', 'native', 'python', 'benchmarks'] as const
+
+/**
+ * Private packages that live inside an upstream tree. Every file under one is
+ * this distribution's own, so the surface record keeps the directory instead of its files.
+ */
+export const PRIVATE_ROOTS = [
+  'apps/desktop-private-auth/',
+  'apps/web-private-bundle/',
+  'packages/account/enterprise-auth/',
+  'packages/client/ui-settings-docs/',
+  'packages/client/ui-settings-enterprise/',
+  'packages/client/ui-skills-library/',
+] as const
+
+/**
+ * Trees the fork owns wholesale through `.gitattributes` (`merge=ours`): a merge
+ * keeps this distribution's copy and the generator re-runs, so the record keeps
+ * the directory instead of its files.
+ */
+export const GENERATED_ZONES = [
+  'apps/desktop/tests/expected/',
+  'apps/web/tests/expected/',
+  'packages/extensions/cordis-client-runner/src/client/api-catalog.ts',
+  'packages/extensions/cordis-client-runner/src/client/slot-catalog.ts',
+  'packages/extensions/cordis-host-runner/src/api-catalog.ts',
+  'snapshots/',
+] as const
+
+/**
+ * @param changed - changed upstream paths.
+ * @returns recorded entries that collapse private roots and generated zones to directory or file prefixes.
+ */
+export function surfaceEntriesFor(changed: readonly string[]): string[] {
+  const zones: readonly string[] = [...PRIVATE_ROOTS, ...GENERATED_ZONES]
+  const entries = [
+    ...zones.filter(prefix => changed.some(path => path.startsWith(prefix))),
+    ...changed.filter(path => !zones.some(prefix => path.startsWith(prefix))),
+  ]
+  return [...new Set(entries)].sort()
+}
+
+/**
+ * @param path - repository-relative path.
+ * @param entries - recorded paths and directory prefixes.
+ * @returns whether an entry covers the path.
+ */
+export function surfaceCovers(path: string, entries: readonly string[]): boolean {
+  return entries.some(entry => entry.endsWith('/') ? path.startsWith(entry) : path === entry)
+}
+
+/**
+ * @param changed - upstream paths the fork currently changes.
+ * @param recorded - entries recorded on the surface.
+ * @returns unrecorded changes and recorded entries no longer changed.
+ */
+export function surfaceDrift(
+  changed: readonly string[],
+  recorded: readonly string[],
+): { readonly unrecorded: readonly string[], readonly stale: readonly string[] } {
+  const unrecorded = changed.filter(path => !surfaceCovers(path, recorded))
+  const stale = recorded.filter((entry) => {
+    const prefix = entry.replace(/\/$/u, '')
+    return !changed.some(path => path === prefix || path.startsWith(`${prefix}/`))
+  })
+  return { unrecorded, stale }
+}
+
+/** Committed record that an operator reviewed protected-tree drift for one merge commit. */
+export interface MergeReviewRecord {
+  /** Full merge commit id the review covers. */
+  readonly merge: string
+  /** Upstream ref merged by that commit. */
+  readonly upstream: string
+  /** Commit id the upstream ref resolved to before merging. */
+  readonly upstreamCommit: string
+  /** Protected paths that differed from the upstream parent, sorted. */
+  readonly protectedPaths: readonly string[]
+}
+
+/** Repository-relative directory holding committed merge-review records. */
+export const MERGE_REVIEW_DIRECTORY = 'enterprise/merge-reviews'
+
+/**
+ * @param mergeCommit - full merge commit id.
+ * @returns repository-relative path of its review record.
+ */
+export function mergeReviewPath(mergeCommit: string): string {
+  return `${MERGE_REVIEW_DIRECTORY}/${mergeCommit}.json`
+}
+
+/**
+ * @param record - review record to serialize.
+ * @returns the committed JSON text with one trailing newline.
+ */
+export function serializeMergeReview(record: MergeReviewRecord): string {
+  return `${JSON.stringify(record, null, 2)}\n`
+}
+
+/**
+ * @param text - committed review record content.
+ * @returns the parsed record, or undefined when the JSON does not carry the required fields.
+ */
+export function parseMergeReview(text: string): MergeReviewRecord | undefined {
+  let value: unknown
+  try {
+    value = JSON.parse(text)
+  } catch (error) {
+    // A malformed record is reported as invalid by the caller instead of crashing the gate.
+    if (error instanceof SyntaxError) return undefined
+    throw error
+  }
+  if (typeof value !== 'object' || value === null) return undefined
+  const record = value as Record<string, unknown>
+  if (typeof record.merge !== 'string' || typeof record.upstream !== 'string'
+    || typeof record.upstreamCommit !== 'string' || !Array.isArray(record.protectedPaths)
+    || !record.protectedPaths.every(path => typeof path === 'string')) return undefined
+  return {
+    merge: record.merge,
+    upstream: record.upstream,
+    upstreamCommit: record.upstreamCommit,
+    protectedPaths: record.protectedPaths as string[],
+  }
+}
+
+/**
+ * @param record - parsed review record, when present.
+ * @param expected - merge facts the record must match.
+ * @returns whether the record covers the merge commit and its current protected-path list.
+ */
+export function mergeReviewMatches(
+  record: MergeReviewRecord | undefined,
+  expected: {
+    readonly merge: string
+    readonly upstreamCommit: string
+    readonly protectedPaths: readonly string[]
+  },
+): boolean {
+  if (record === undefined) return false
+  if (record.merge !== expected.merge || record.upstreamCommit !== expected.upstreamCommit) return false
+  const recorded = [...record.protectedPaths].sort()
+  const actual = [...expected.protectedPaths].sort()
+  return recorded.length === actual.length && recorded.every((path, index) => path === actual[index])
+}

@@ -8,8 +8,8 @@
  * change instead of showing it, which is worse than a conflict. This tool turns
  * the silence into a review list and names the regeneration command for each
  * entry. Protected-tree drift keeps the check failing until the operator
- * confirms the review with `--accept-protected`, which records the accepted
- * merge commit in this clone's git directory.
+ * confirms the review with `--accept-protected`, which commits a record under
+ * `enterprise/merge-reviews/` so CI and other clones can audit the review.
  *
  * The report compares the merged result with the upstream parent (`HEAD^2`), not
  * with the pre-merge commit: a path upstream changed and the merge left as
@@ -23,262 +23,53 @@
  * production package the fork changed must carry a guard or an explicit
  * exemption, so an upstream refactor cannot reach an unguarded private patch.
  *
+ * The merge drivers `.gitattributes` names are clone-local git configuration;
+ * a clone without them would resolve protected files with a text merge, so this
+ * report fails until `setup-git.mjs` has configured both.
+ *
  * Reports only. Regeneration stays a deliberate step, because rewriting tracked
  * files from a merge hook would dirty a tree that may still be under resolution.
  *
  * Usage:
- *   pnpm run enterprise:post-merge [--merge <ref>] [--base <ref>] [--accept-protected]
+ *   pnpm run enterprise:post-merge [--merge <ref>] [--base <ref>] [--accept-protected] [--skip-deploy-check]
  *
- * `--merge` names the merge commit to report on (default `HEAD`), so the report
- * can be re-run after the reconciled artifacts land in a follow-up commit.
- * Without `--base` the baseline is that merge's first parent. `ORIG_HEAD` does
- * not serve that purpose: it survives the merge and would report an older one.
- * `--accept-protected` records that the operator reviewed the protected-tree
- * list for that merge commit and regenerated what it names; it is ignored when
- * any other gate fails.
+ * `--merge` names the merge commit to report on. Without it the report uses
+ * `HEAD` when it is a merge commit and otherwise the most recent first-parent
+ * merge, so the report can be re-run after the reconciled artifacts land in a
+ * follow-up commit. Without `--base` the baseline is that merge's first parent;
+ * `ORIG_HEAD` does not serve that purpose: it survives the merge and would
+ * report an older one. `--accept-protected` writes the committed review record
+ * for that merge commit; it is ignored when any other gate fails.
+ * `--skip-deploy-check` omits the deployment-row gate that needs
+ * `auth-service/.env`, for CI clones without deployment secrets.
  */
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
 import { pnpmInvocation } from '../../scripts/pnpm-invocation.ts'
+import {
+  GUARDED_PATCHES,
+  MERGE_DRIVERS,
+  PROTECTED_GROUPS,
+  isProtectedPath,
+  matchesProtectedPattern,
+  mergeReviewMatches,
+  mergeReviewPath,
+  packageIsGuarded,
+  parseMergeReview,
+  productionPackageKey,
+  serializeMergeReview,
+  type MergeReviewRecord,
+} from './merge-policy.ts'
 
 const root = resolve(import.meta.dirname, '../..')
 const TSX = 'node_modules/.bin/tsx'
-
-/** One tree git keeps through `merge=ours`, and what its changes require. */
-interface ProtectedTree {
-  /** @param path - repository-relative path. @returns whether the tree holds it. */
-  readonly holds: (path: string) => boolean
-  /** Regeneration command for a change reported here. */
-  readonly regenerate: string
-}
-
-const PROTECTED_TREES: readonly ProtectedTree[] = [
-  {
-    holds: path => path === 'pnpm-lock.yaml',
-    regenerate: 'pnpm install — absorb the dependency changes upstream shipped',
-  },
-  {
-    holds: path => path.startsWith('snapshots/'),
-    regenerate: 'pnpm run test:snapshot -u — then review the expectation diff',
-  },
-  {
-    holds: path => path.startsWith('apps/desktop/tests/expected/'),
-    regenerate: 'pnpm --filter @deepseek-ai/dsh-desktop run test -u — then review the diff',
-  },
-  {
-    holds: path => path.startsWith('apps/web/tests/expected/'),
-    regenerate: 'regenerate the Web expectations in their owning test — then review the diff',
-  },
-  {
-    holds: path => path.endsWith('.i18n.yaml'),
-    regenerate: 'pnpm run verify-translation-pairing --write <pair> — after bringing both sides along',
-  },
-  {
-    holds: path => path.startsWith('packages/extensions/cordis-client-runner/src/client/')
-      || path === 'packages/extensions/cordis-host-runner/src/api-catalog.ts',
-    regenerate: 'pnpm run gen-client-catalog — the --check in CI proves the result is fresh',
-  },
-  {
-    holds: path => path === 'docs/config-catalog.md' || path === 'docs/config-catalog.zh.md',
-    regenerate: 'pnpm run gen-config-catalog — the pair and its record are generated together',
-  },
-  {
-    holds: path => path === 'docs/capability-seams.md' || path === 'docs/capability-seams.zh.md'
-      || path === 'docs/agent-lifecycle.md' || path === 'docs/agent-lifecycle.zh.md'
-      || path === 'docs/tool-execution-pipeline.md' || path === 'docs/tool-execution-pipeline.zh.md',
-    regenerate: 'pnpm run gen-doc-graphs — then bring the Chinese pair along',
-  },
-  {
-    holds: path => path.startsWith('docs/cordis-api/') && path.endsWith('.md'),
-    regenerate: 'pnpm run gen-cordis-catalog — then bring the Chinese pair along',
-  },
-  {
-    holds: path => path === 'docs/tool-catalog.md' || path === 'docs/tool-catalog.zh.md',
-    regenerate: 'pnpm run gen-tool-catalog — then bring the Chinese pair along',
-  },
-]
-
-/** One upstream package whose patched behavior a clean merge can still drop. */
-interface GuardedPatch {
-  /** Package directory the patch lives in; a merge touching it re-runs the specs. */
-  readonly package: string
-  /** The behavior that disappears when the patch does. */
-  readonly guards: string
-  /** Specs that fail when it does. */
-  readonly specs: readonly string[]
-}
-
-const GUARDED_PATCHES: readonly GuardedPatch[] = [
-  {
-    package: 'packages/client/ui-settings-models/',
-    guards: 'the deployment policy keeps unlisted and local models off the Models page',
-    specs: ['packages/client/ui-settings-models/tests/components.client.spec.tsx'],
-  },
-  {
-    package: 'packages/client/ui-settings-general/',
-    guards: 'a settings-section row opens its section through the navigation service',
-    specs: [
-      'packages/client/ui-settings-general/tests/settings-root.client.spec.tsx',
-      'packages/client/ui-settings-general/tests/apply.client.spec.ts',
-      'packages/client/ui-settings-general/tests/section-view.client.spec.tsx',
-    ],
-  },
-  {
-    package: 'packages/client/ui-settings/',
-    guards: 'the settings shell exposes navigation and nested-section rendering to private sections',
-    specs: [
-      'packages/client/ui-settings-general/tests/apply.client.spec.ts',
-      'packages/client/ui-settings-general/tests/section-view.client.spec.tsx',
-    ],
-  },
-  {
-    package: 'packages/client/ui-sidebar/',
-    guards: 'the sidebar hands a settings-section row to the settings navigation',
-    specs: ['packages/client/ui-sidebar/tests/panel-list.client.spec.tsx'],
-  },
-  {
-    package: 'packages/client/ui-layout/',
-    guards: 'the center column exposes the main.overlay slot used by private surfaces',
-    specs: ['packages/client/ui-layout/tests/apply.client.spec.ts'],
-  },
-  {
-    package: 'packages/client/ui-primitives/',
-    guards: 'BrandWordmark renders the Plus distribution wordmark',
-    specs: ['packages/client/ui-primitives/tests/icons.client.spec.tsx'],
-  },
-  {
-    package: 'packages/client/remote-connection/',
-    guards: 'Remote connection settings panels receive the Settings owner close action',
-    specs: ['packages/client/remote-connection/tests/apply.client.spec.ts'],
-  },
-  {
-    package: 'packages/host/frontend-static/',
-    guards: 'the bundled documentation is served with its own MIME types',
-    specs: ['packages/host/frontend-static/tests/frontend-static.spec.ts'],
-  },
-  {
-    package: 'apps/desktop/src/',
-    guards: 'desktop sign-in, session recovery, updates, and private bundle wiring stay in place',
-    specs: [
-      'apps/desktop/tests/private-auth.spec.ts',
-      'apps/desktop/tests/project-manager.spec.ts',
-      'apps/desktop/tests/main-startup.spec.ts',
-      'apps/desktop/tests/preload-app.spec.ts',
-      'apps/desktop/tests/command-management.spec.ts',
-      'apps/desktop/tests/private-update-feed.spec.ts',
-      'apps/desktop/tests/update-provider.spec.ts',
-      'apps/desktop/tests/web-document.spec.ts',
-    ],
-  },
-  {
-    package: 'apps/desktop/scripts/',
-    guards: 'desktop packaging resolves the private auth bundle, Plus product name, and admin update feed',
-    specs: [
-      'apps/desktop/tests/installer-packaging.spec.ts',
-      'apps/desktop/tests/package-macos.spec.ts',
-      'apps/desktop/tests/desktop-package-environment.spec.ts',
-      'apps/desktop/tests/private-package-environment.spec.ts',
-      'apps/desktop/tests/private-build-paths.spec.ts',
-      'apps/desktop/tests/retain-desktop-ci.spec.ts',
-    ],
-  },
-  {
-    package: 'apps/desktop/installer/',
-    guards: 'the Windows uninstaller keeps the Plus product identity and private install layout',
-    specs: ['apps/desktop/tests/installer-packaging.spec.ts'],
-  },
-  {
-    package: 'apps/desktop-host/src/',
-    guards: 'the Desktop Host keeps the private auth loopback origin and fixed port',
-    specs: ['apps/desktop-host/tests/private-auth.spec.ts'],
-  },
-  {
-    package: 'packages/client/ui-plugin-manager/',
-    guards: 'the plugin manager omits its own settings section from the config ledger',
-    specs: [
-      'packages/client/ui-plugin-manager/tests/config-ledger.client.spec.ts',
-      'packages/client/ui-plugin-manager/tests/components.client.spec.tsx',
-    ],
-  },
-  {
-    package: 'packages/client/ui-settings-account/',
-    guards: 'the signed-out account menu offers sign-in without opening settings',
-    specs: ['packages/client/ui-settings-account/tests/account.client.spec.tsx'],
-  },
-  {
-    package: 'packages/client/ui-conversation/',
-    guards: 'the composer holds a message until deployment sign-in succeeds',
-    specs: ['packages/client/ui-conversation/tests/assembly-surfaces.client.spec.tsx'],
-  },
-  {
-    package: 'apps/desktop-publisher/',
-    guards: 'desktop installers and update archives carry the Plus prefix and admin feed environment',
-    specs: [
-      'apps/desktop-publisher/tests/desktop-enterprise-feed.spec.ts',
-      'apps/desktop-publisher/tests/desktop-website-installer.spec.ts',
-      'apps/desktop-publisher/tests/publish-website-ci.spec.ts',
-      'apps/desktop-publisher/tests/desktop-auto-update-environment.spec.ts',
-    ],
-  },
-  {
-    package: 'scripts/',
-    guards: 'private packages, distribution branding, and documentation generators keep their fork registrations',
-    specs: [
-      'scripts/check-workspace-constraints.spec.ts',
-      'scripts/clean.spec.ts',
-      'scripts/client-build-environment.client.spec.ts',
-      'scripts/dev-web.spec.ts',
-      'scripts/gen-cordis-catalog-partition.spec.ts',
-      'scripts/gen-doc-graphs.spec.ts',
-      'scripts/project-doc-site.spec.ts',
-      'scripts/translation-pairing.spec.ts',
-    ],
-  },
-]
-
-/** Production packages whose fork change needs no contract spec because a generator owns the file. */
-const GUARD_EXEMPT_PACKAGES: readonly { readonly package: string, readonly reason: string }[] = [
-  {
-    package: 'packages/extensions/cordis-client-runner/src/',
-    reason: 'the generated client catalog is kept by merge=ours and verified by gen-client-catalog --check',
-  },
-  {
-    package: 'packages/extensions/cordis-host-runner/src/',
-    reason: 'the generated API catalog is kept by merge=ours and verified by gen-cordis-catalog --check',
-  },
-]
 
 /** Brand-only files whose fork change the merge=brand driver reproduces, so they need no contract spec. */
 const BRAND_MANIFEST = JSON.parse(
   readFileSync(join(import.meta.dirname, 'brand-files.json'), 'utf8'),
 ) as { readonly merge: readonly string[] }
 const BRAND_ONLY_PATHS = new Set(BRAND_MANIFEST.merge)
-
-/**
- * @param path - repository-relative path.
- * @returns the production package key that owns the path, or undefined when the path is not fork-runnable source.
- */
-function productionPackageKey(path: string): string | undefined {
-  const parts = path.split('/')
-  if (parts[0] === 'packages' && parts.length >= 4 && parts[3] === 'src') {
-    return `${parts.slice(0, 4).join('/')}/`
-  }
-  if (parts[0] === 'apps' && parts.length >= 3 && ['src', 'scripts', 'installer'].includes(parts[2] ?? '')) {
-    return `${parts.slice(0, 3).join('/')}/`
-  }
-  if (parts[0] === 'scripts' && parts.length >= 2) return 'scripts/'
-  return undefined
-}
-
-/**
- * @param key - production package key.
- * @returns whether a contract spec or explicit exemption owns the package.
- */
-function packageIsGuarded(key: string): boolean {
-  return GUARDED_PATCHES.some(patch => key.startsWith(patch.package))
-    || GUARD_EXEMPT_PACKAGES.some(entry => key.startsWith(entry.package))
-}
 
 /**
  * @param args - command-line arguments after the script path.
@@ -333,38 +124,61 @@ function gate(script: string, args: readonly string[]): boolean {
   return run(TSX, [script, ...args])
 }
 
+/**
+ * @returns driver configuration errors; empty when this clone has both drivers.
+ */
+function driverConfigErrors(): string[] {
+  return MERGE_DRIVERS
+    .filter(([key, value]) => gitOrEmpty('config', '--local', '--get', key)[0] !== value)
+    .map(([key]) => `merge driver ${key} is not configured; run \`node enterprise/tools/setup-git.mjs\` before merging`)
+}
+
+/**
+ * @param ref - commit-ish named on the command line or defaulted to HEAD.
+ * @returns the ref itself when it is a merge commit, otherwise the latest first-parent merge commit.
+ */
+function resolveMergeRef(ref: string): string | undefined {
+  const [line = ''] = gitOrEmpty('rev-list', '--parents', '-n', '1', ref)
+  if (line.split(' ').length >= 3) return ref
+  return gitOrEmpty('rev-list', '--first-parent', '--merges', '-n', '1', ref)[0]
+}
+
+/**
+ * @param commit - upstream commit id.
+ * @returns its exact `dsh-v*` release tag when one points at it, otherwise the commit id.
+ */
+function upstreamRefFor(commit: string): string {
+  try {
+    return execFileSync('git', ['describe', '--tags', '--exact-match', '--match', 'dsh-v*', commit], {
+      cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim()
+  } catch (error) {
+    // An upstream branch tip without a release tag records its commit id instead.
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw error
+    return commit
+  }
+}
+
 const args = process.argv.slice(2)
 const explicitBase = option(args, '--base')
-const mergeRef = option(args, '--merge') ?? 'HEAD'
+const explicitMerge = option(args, '--merge')
 const acceptProtected = args.includes('--accept-protected')
+const skipDeployCheck = args.includes('--skip-deploy-check')
+const requestedRef = explicitMerge ?? 'HEAD'
+const mergeRef = explicitMerge === undefined ? (resolveMergeRef(requestedRef) ?? requestedRef) : requestedRef
+if (explicitMerge === undefined && mergeRef !== requestedRef) {
+  process.stdout.write(`enterprise:post-merge: HEAD is not a merge commit; reporting on ${mergeRef}\n`)
+}
 
 const [headLine = ''] = gitOrEmpty('rev-list', '--parents', '-n', '1', mergeRef)
 const [, ...parents] = headLine.split(' ')
 
 if (parents.length < 2) {
-  process.stderr.write(`enterprise:post-merge: ${mergeRef} is not a merge commit; run it on the merge commit\n`)
+  process.stderr.write(`enterprise:post-merge: ${mergeRef} is not a merge commit; pass --merge <merge-commit>\n`)
   process.exit(2)
 }
 
 const mergeCommit = gitOrEmpty('rev-parse', mergeRef)[0]
-const [ackPath = '.git/ENTERPRISE_PROTECTED_REVIEW'] = gitOrEmpty(
-  'rev-parse', '--git-path', 'ENTERPRISE_PROTECTED_REVIEW',
-)
-const ackFile = resolve(root, ackPath)
-
-/** @returns the merge commit recorded as reviewed in this clone, if any. */
-function readAcceptedProtected(): string | undefined {
-  try {
-    return readFileSync(ackFile, 'utf8').trim()
-  } catch (error) {
-    // A missing acknowledgement file is the normal state after a new merge.
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-    return undefined
-  }
-}
-
-const acceptedProtected = mergeCommit !== undefined && readAcceptedProtected() === mergeCommit
-
 const preMerge = explicitBase ?? (parents[0] as string)
 const upstream = parents[1] as string
 const [mergeBase] = gitOrEmpty('merge-base', preMerge, upstream)
@@ -385,32 +199,48 @@ process.stdout.write(
   + `${String(differsFromUpstream.size)} path(s) differ from upstream after ${mergeRef}\n`,
 )
 
-/** @param path - repository-relative path. @returns whether a protected tree holds it. */
-function isProtected(path: string): boolean {
-  return PROTECTED_TREES.some(tree => tree.holds(path))
-}
+const driverErrors = driverConfigErrors()
+for (const error of driverErrors) process.stdout.write(`FAIL ${error}\n`)
 
+const protectedPaths: string[] = []
 let reviewRequired = false
-for (const tree of PROTECTED_TREES) {
-  const held = upstreamChanged.filter(path => tree.holds(path) && differsFromUpstream.has(path))
+for (const group of PROTECTED_GROUPS) {
+  const held = upstreamChanged.filter(path => group.patterns.some(pattern => matchesProtectedPattern(pattern, path))
+    && differsFromUpstream.has(path))
   if (held.length === 0) continue
   reviewRequired = true
+  protectedPaths.push(...held)
   process.stdout.write(`\nprotected paths differing from upstream (${String(held.length)}):\n`)
   for (const path of held) process.stdout.write(`  ${path}\n`)
-  process.stdout.write(`  -> ${tree.regenerate}\n`)
+  process.stdout.write(`  -> ${group.regenerate}\n`)
 }
+protectedPaths.sort()
 
 const resolvedLocally = upstreamChanged.filter(path => (
-  forkChanged.has(path) && !isProtected(path) && differsFromUpstream.has(path)
+  forkChanged.has(path) && !isProtectedPath(path) && differsFromUpstream.has(path)
 ))
 if (resolvedLocally.length > 0) {
   process.stdout.write(`\nresolved locally rather than taking upstream (${String(resolvedLocally.length)}):\n`)
   for (const path of resolvedLocally) process.stdout.write(`  ${path}\n`)
 }
 
+const reviewRecordPath = mergeCommit === undefined ? undefined : resolve(root, mergeReviewPath(mergeCommit))
+let reviewRecord: MergeReviewRecord | undefined
+if (reviewRecordPath !== undefined && existsSync(reviewRecordPath)) {
+  reviewRecord = parseMergeReview(readFileSync(reviewRecordPath, 'utf8'))
+  if (reviewRecord === undefined) {
+    process.stdout.write(`\nFAIL review record ${mergeReviewPath(mergeCommit ?? '')} is malformed\n`)
+  }
+}
+const acceptedProtected = mergeCommit !== undefined && mergeReviewMatches(reviewRecord, {
+  merge: mergeCommit,
+  upstreamCommit: upstream,
+  protectedPaths,
+})
+
 if (reviewRequired) {
   if (acceptedProtected) {
-    process.stdout.write(`\nProtected paths were reviewed for ${mergeCommit ?? mergeRef} in this clone.\n`)
+    process.stdout.write(`\nProtected paths were reviewed for ${mergeCommit ?? mergeRef} in ${mergeReviewPath(mergeCommit ?? '')}.\n`)
   } else {
     process.stdout.write('\nReview the list above: regenerate or verify each path against the merged sources.\n')
   }
@@ -431,7 +261,10 @@ const unguardedKeys = [...forkKeys].filter(key => upstreamKeys.has(key) && !pack
 
 const gates = [
   ['brand keeps the upstream name out of shipped strings', 'enterprise/tools/apply-brand.ts', ['--check']],
-  ['deployment rows match auth-service/.env', 'enterprise/tools/render-deployment.ts', ['--check']],
+  ...skipDeployCheck
+    ? []
+    : [['deployment rows match auth-service/.env', 'enterprise/tools/render-deployment.ts', ['--check']] as const],
+  ['merge policy matches .gitattributes and the brand manifest', 'enterprise/tools/verify-merge-policy.ts', []],
   ['package family versions match the root release', 'enterprise/tools/sync-private-versions.ts', ['--check']],
   ['the fork touches no unrecorded upstream path', 'enterprise/tools/verify-upstream-surface.ts', []],
   ['generated client catalog is fresh', 'scripts/gen-client-catalog.ts', ['--check']],
@@ -444,8 +277,12 @@ const gates = [
   ['package README model-experience contract covers private packages', 'scripts/verify-package-readme-model-experience.ts', []],
 ] as const
 
+if (skipDeployCheck) {
+  process.stdout.write('\nskip deployment rows match auth-service/.env (--skip-deploy-check)\n')
+}
+
 process.stdout.write('\n')
-let failed = 0
+let failed = driverErrors.length
 for (const [label, script, scriptArgs] of gates) {
   const passed = gate(script, scriptArgs)
   process.stdout.write(`${passed ? 'ok  ' : 'FAIL'} ${label}\n`)
@@ -473,7 +310,7 @@ for (const key of unguardedKeys) {
 }
 if (unguardedKeys.length > 0) {
   failed++
-  process.stdout.write('  Add a GUARDED_PATCHES contract spec or a GUARD_EXEMPT_PACKAGES reason in enterprise/tools/post-merge.ts.\n')
+  process.stdout.write('  Add a GUARDED_PATCHES contract spec or a GUARD_EXEMPT_PACKAGES reason in enterprise/tools/merge-policy.ts.\n')
 }
 
 const touched = GUARDED_PATCHES.filter(patch => upstreamChanged.some(path => path.startsWith(patch.package)))
@@ -504,8 +341,21 @@ if (reviewRequired && !acceptedProtected && !acceptProtected) {
 }
 
 if (acceptProtected && failed === 0 && mergeCommit !== undefined) {
-  writeFileSync(ackFile, `${mergeCommit}\n`)
-  process.stdout.write(`\nok   protected path review recorded for ${mergeCommit}\n`)
+  if (protectedPaths.length > 0) {
+    if (reviewRecordPath === undefined) throw new Error('enterprise:post-merge: review record path is missing')
+    const upstreamRef = upstreamRefFor(upstream)
+    const record: MergeReviewRecord = {
+      merge: mergeCommit,
+      upstream: upstreamRef,
+      upstreamCommit: upstream,
+      protectedPaths,
+    }
+    mkdirSync(dirname(reviewRecordPath), { recursive: true })
+    writeFileSync(reviewRecordPath, serializeMergeReview(record))
+    process.stdout.write(`\nok   protected path review recorded in ${mergeReviewPath(mergeCommit)}\n`)
+  } else {
+    process.stdout.write('\nok   no protected path differs from upstream; no review record is needed\n')
+  }
 }
 
 process.exitCode = failed === 0 ? 0 : 1

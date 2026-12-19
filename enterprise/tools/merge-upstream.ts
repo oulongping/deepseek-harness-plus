@@ -3,9 +3,11 @@
  *
  * The start phase checks the clean tree, confirms the `merge=ours` and
  * `merge=brand` drivers from `postinstall`, derives the release branch name,
- * records the upstream ref and commit in this clone's git directory, and runs a
- * local `git merge --no-ff`. When conflicts stop the merge, resolve them, stage
- * them, and commit the merge; `--continue` then verifies the merge commit and
+ * refuses a stale enterprise branch or an upstream `master` ref, records the
+ * upstream ref and commit in this clone's git directory, and runs a local
+ * `git merge --no-ff` whose message names the upstream ref. When conflicts stop
+ * the merge, resolve them, stage them, and commit the merge; `--continue` then
+ * verifies the merge commit (or the reconciliation commit on top of it) and
  * runs the same reconciliation as a clean merge.
  *
  * Reconciliation runs `apply-brand`, then `enterprise:reconcile`, which updates
@@ -20,17 +22,21 @@
  *   pnpm run enterprise:merge --continue [--merge <ref>]
  *
  * `<upstream-ref>` is a tag such as `dsh-v0.3.0-rc.5`, or an upstream branch ref
- * with `--branch <name>`. `--merge` names the merge commit to continue on
- * (default `HEAD`).
+ * with `--branch <name>`. `--merge` names the merge commit (or the
+ * reconciliation commit on top of it) to continue on; the default `HEAD`
+ * locates the merge commit when `HEAD` is a reconciliation commit.
  */
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pnpmInvocation } from '../../scripts/pnpm-invocation.ts'
+import {
+  MERGE_DRIVERS,
+  branchStartErrors,
+  deriveBranchName,
+} from './merge-policy.ts'
 
 const root = resolve(import.meta.dirname, '../..')
-const OURS_DRIVER = 'true'
-const BRAND_DRIVER = 'node enterprise/tools/merge-brand.mjs %O %A %B %L %P'
 
 /** Recorded state for a merge waiting on conflict resolution or reconciliation. */
 interface MergeState {
@@ -40,6 +46,12 @@ interface MergeState {
   readonly commit: string
   /** Enterprise branch the merge runs on. */
   readonly branch: string
+}
+
+/** Recorded fork surface read for the branch-start check. */
+interface SurfaceRecord {
+  /** Merged upstream ref and commit, present once a merge recorded them. */
+  readonly upstream?: { readonly ref: string, readonly commit: string }
 }
 
 /**
@@ -117,16 +129,46 @@ function readState(): MergeState | undefined {
 }
 
 /**
- * @param upstreamRef - upstream tag or branch ref being merged.
- * @returns the enterprise branch name for that ref, or undefined when the ref is not a release tag.
+ * @returns the recorded fork surface, or undefined when the record is absent.
  */
-function deriveBranchName(upstreamRef: string): string | undefined {
-  const name = upstreamRef.replace(/^refs\/tags\//u, '').replace(/^refs\/heads\//u, '')
-  const releaseCandidate = /^dsh-v(\d+)\.(\d+)\.\d+-rc\.(\d+)$/u.exec(name)
-  if (releaseCandidate !== null) return `enterprise-v${releaseCandidate[1]}.${releaseCandidate[2]}.rc${releaseCandidate[3]}`
-  const release = /^dsh-v(\d+\.\d+\.\d+)$/u.exec(name)
-  if (release !== null) return `enterprise-v${release[1]}`
-  return undefined
+function readSurface(): SurfaceRecord | undefined {
+  try {
+    return JSON.parse(
+      readFileSync(join(import.meta.dirname, 'upstream-surface.json'), 'utf8'),
+    ) as SurfaceRecord
+  } catch (error) {
+    // A missing record is reported by the branch check as "no recorded base".
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    return undefined
+  }
+}
+
+/**
+ * @param currentBranch - branch currently checked out.
+ * @param targetBranch - branch the merge runs on.
+ * @returns enterprise branches that strictly descend from the current branch.
+ */
+function newerEnterpriseBranches(currentBranch: string, targetBranch: string): string[] {
+  const raw = tryGit([
+    'for-each-ref', '--format=%(refname:short)', 'refs/heads', 'refs/remotes/origin',
+  ]) ?? ''
+  const names = new Set<string>()
+  for (const line of raw.split('\n').filter(Boolean)) {
+    const name = line.replace(/^origin\//u, '')
+    if (name === currentBranch || name === targetBranch) continue
+    if (name !== 'enterprise' && !name.startsWith('enterprise-')) continue
+    names.add(name)
+  }
+  const newer: string[] = []
+  for (const name of names) {
+    const ref = tryGit(['rev-parse', '--verify', `refs/heads/${name}`]) !== undefined
+      ? `refs/heads/${name}`
+      : `refs/remotes/origin/${name}`
+    if (tryGit(['merge-base', '--is-ancestor', 'HEAD', ref]) === undefined) continue
+    if (tryGit(['merge-base', '--is-ancestor', ref, 'HEAD']) !== undefined) continue
+    newer.push(name)
+  }
+  return newer.sort()
 }
 
 /**
@@ -134,11 +176,7 @@ function deriveBranchName(upstreamRef: string): string | undefined {
  * @returns nothing; exits the process with guidance when setup cannot configure them.
  */
 function ensureDrivers(): void {
-  const expected: readonly (readonly [string, string])[] = [
-    ['merge.ours.driver', OURS_DRIVER],
-    ['merge.brand.driver', BRAND_DRIVER],
-  ]
-  const missing = (): readonly string[] => expected
+  const missing = (): readonly string[] => MERGE_DRIVERS
     .filter(([key, value]) => tryGit(['config', '--local', '--get', key]) !== value)
     .map(([key]) => key)
   if (missing().length === 0) return
@@ -152,6 +190,22 @@ function ensureDrivers(): void {
     process.stderr.write(`enterprise:merge: merge driver configuration is still missing: ${remaining.join(', ')}\n`)
     process.exit(1)
   }
+}
+
+/**
+ * @param state - pending merge state.
+ * @param ref - commit-ish to inspect; its merge commit or a reconciliation commit on top of it.
+ * @returns the merge commit whose second parent matches the recorded upstream commit, or undefined.
+ */
+function mergeCommitForState(state: MergeState, ref: string): string | undefined {
+  const [line = ''] = git(['rev-list', '--parents', '-n', '1', ref]).split('\n')
+  const parents = line.split(' ')
+  if (parents.length >= 3 && parents[2] === state.commit) return parents[0]
+  const latestMerge = tryGit(['rev-list', '--first-parent', '--merges', '-n', '1', ref])
+  if (latestMerge === undefined || latestMerge === '') return undefined
+  const [candidateLine = ''] = git(['rev-list', '--parents', '-n', '1', latestMerge]).split('\n')
+  const candidateParents = candidateLine.split(' ')
+  return candidateParents.length >= 3 && candidateParents[2] === state.commit ? latestMerge : undefined
 }
 
 /**
@@ -180,8 +234,7 @@ function startMerge(args: readonly string[]): void {
   }
   const pendingState = readState()
   if (pendingState !== undefined) {
-    const [headLine = ''] = git(['rev-list', '--parents', '-n', '1', 'HEAD']).split('\n')
-    if (headLine.split(' ')[2] === pendingState.commit) {
+    if (mergeCommitForState(pendingState, 'HEAD') !== undefined) {
       process.stderr.write(`enterprise:merge: ${pendingState.ref} is merged but not reconciled; run --continue\n`)
       process.exit(2)
     }
@@ -211,19 +264,31 @@ function startMerge(args: readonly string[]): void {
     process.stderr.write('enterprise:merge: HEAD is detached; switch to the previous enterprise branch first\n')
     process.exit(1)
   }
-  if (currentBranch !== branch) {
-    if (currentBranch !== 'enterprise' && !currentBranch.startsWith('enterprise-')) {
-      process.stderr.write(`enterprise:merge: start from an enterprise branch, not ${currentBranch}\n`)
-      process.exit(1)
-    }
-    if (tryGit(['rev-parse', '--verify', `refs/heads/${branch}`]) !== undefined) {
-      process.stderr.write(`enterprise:merge: branch ${branch} already exists\n`)
-      process.exit(1)
-    }
-    if (run('git', ['switch', '-c', branch]) !== 0) process.exit(1)
-  } else if (tryGit(['merge-base', '--is-ancestor', commit, 'HEAD']) !== undefined) {
-    process.stderr.write(`enterprise:merge: ${upstreamRef} is already merged into ${branch}\n`)
+  const surface = readSurface()
+  const recordedUpstreamCommit = surface?.upstream?.commit
+  const headContainsRecordedUpstream = recordedUpstreamCommit === undefined
+    || tryGit(['merge-base', '--is-ancestor', recordedUpstreamCommit, 'HEAD']) !== undefined
+  const targetBranchExists = currentBranch !== branch
+    && tryGit(['rev-parse', '--verify', `refs/heads/${branch}`]) !== undefined
+  const upstreamAlreadyMerged = currentBranch === branch
+    && tryGit(['merge-base', '--is-ancestor', commit, 'HEAD']) !== undefined
+  const startErrors = branchStartErrors({
+    currentBranch,
+    targetBranch: branch,
+    targetBranchExists,
+    upstreamRef,
+    upstreamAlreadyMerged,
+    recordedUpstreamCommit,
+    headContainsRecordedUpstream,
+    newerEnterpriseBranches: newerEnterpriseBranches(currentBranch, branch),
+  })
+  if (startErrors.length > 0) {
+    for (const error of startErrors) process.stderr.write(`enterprise:merge: ${error}\n`)
     process.exit(1)
+  }
+
+  if (currentBranch !== branch) {
+    if (run('git', ['switch', '-c', branch]) !== 0) process.exit(1)
   }
 
   writeFileSync(
@@ -231,7 +296,7 @@ function startMerge(args: readonly string[]): void {
     `${JSON.stringify({ ref: upstreamRef, commit, branch } satisfies MergeState, null, 2)}\n`,
   )
   process.stdout.write(`enterprise:merge: merging ${upstreamRef} (${commit}) into ${branch}\n`)
-  const status = run('git', ['merge', '--no-ff', commit])
+  const status = run('git', ['merge', '--no-ff', '-m', `Merge upstream ${upstreamRef} into ${branch}`, commit])
   if (status !== 0) {
     const unmerged = (tryGit(['diff', '--name-only', '--diff-filter=U']) ?? '').split('\n').filter(Boolean)
     if (unmerged.length > 0) {
@@ -293,12 +358,11 @@ function continueMerge(args: readonly string[]): void {
     process.stderr.write('enterprise:merge: commit the merge first (without --no-verify), then run --continue\n')
     process.exit(2)
   }
-  const mergeRef = option(args, '--merge') ?? 'HEAD'
-  const [line = ''] = git(['rev-list', '--parents', '-n', '1', mergeRef]).split('\n')
-  const parents = line.split(' ')
-  if (parents.length < 3 || parents[2] !== state.commit) {
+  const requestedRef = option(args, '--merge') ?? 'HEAD'
+  const mergeRef = mergeCommitForState(state, requestedRef)
+  if (mergeRef === undefined) {
     process.stderr.write(
-      `enterprise:merge: ${mergeRef} is not the merge of ${state.ref} (${state.commit}); commit the merge before continuing\n`,
+      `enterprise:merge: no merge of ${state.ref} (${state.commit}) found at ${requestedRef}; commit the merge before continuing\n`,
     )
     process.exit(2)
   }

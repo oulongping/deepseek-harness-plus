@@ -1,0 +1,297 @@
+import { readFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import {
+  GUARDED_PATCHES,
+  MERGE_DRIVERS,
+  branchStartErrors,
+  brandText,
+  deriveBranchName,
+  matchesProtectedPattern,
+  mergeReviewMatches,
+  packageIsGuarded,
+  parseMergeReview,
+  productionPackageKey,
+  serializeMergeReview,
+  surfaceDrift,
+  surfaceEntriesFor,
+  validateBrandManifest,
+  validateProtectedPolicy,
+  type BrandManifest,
+  type MergeReviewRecord,
+} from '../merge-policy.ts'
+
+const root = resolve(import.meta.dirname, '../../..')
+const gitattributes = readFileSync(join(root, '.gitattributes'), 'utf8')
+const manifest = JSON.parse(
+  readFileSync(join(root, 'enterprise/tools/brand-files.json'), 'utf8'),
+) as BrandManifest
+
+/** A manifest with one extra or removed entry for validation tests. */
+function manifestWith(overrides: Partial<BrandManifest>): BrandManifest {
+  return { ...manifest, ...overrides }
+}
+
+describe('deriveBranchName', () => {
+  it('keeps the historical branch name for x.y.0 release candidates', () => {
+    expect(deriveBranchName('dsh-v0.3.0-rc.4')).toBe('enterprise-v0.3.rc4')
+    expect(deriveBranchName('refs/tags/dsh-v0.3.0-rc.5')).toBe('enterprise-v0.3.rc5')
+  })
+
+  it('includes the patch for later release candidates so rc names cannot collide', () => {
+    expect(deriveBranchName('dsh-v0.3.1-rc.1')).toBe('enterprise-v0.3.1.rc1')
+  })
+
+  it('derives final release branches and rejects non-release refs', () => {
+    expect(deriveBranchName('dsh-v0.4.0')).toBe('enterprise-v0.4.0')
+    expect(deriveBranchName('refs/heads/release/dsh-0.3.0')).toBeUndefined()
+    expect(deriveBranchName('upstream/master')).toBeUndefined()
+  })
+})
+
+describe('protected pattern matching', () => {
+  it('matches exact paths, directory globs, and basename suffixes', () => {
+    expect(matchesProtectedPattern('pnpm-lock.yaml', 'pnpm-lock.yaml')).toBe(true)
+    expect(matchesProtectedPattern('snapshots/**', 'snapshots/session/a.jsonl')).toBe(true)
+    expect(matchesProtectedPattern('snapshots/**', 'docs/snapshots/a.jsonl')).toBe(false)
+    expect(matchesProtectedPattern('*.i18n.yaml', 'packages/client/README.i18n.yaml')).toBe(true)
+    expect(matchesProtectedPattern('docs/config-catalog.md', 'docs/config-catalog.zh.md')).toBe(false)
+  })
+})
+
+describe('merge policy validation', () => {
+  it('accepts the repository policy', () => {
+    expect(validateProtectedPolicy(gitattributes)).toEqual([])
+    expect(validateBrandManifest(manifest, gitattributes)).toEqual([])
+  })
+
+  it('configures the same merge drivers setup-git writes', () => {
+    const setup = readFileSync(join(root, 'enterprise/tools/setup-git.mjs'), 'utf8')
+    for (const [key, value] of MERGE_DRIVERS) {
+      expect(setup).toContain(key)
+      expect(setup).toContain(value)
+    }
+  })
+
+  it('rejects a protected rule missing from .gitattributes', () => {
+    const mutated = gitattributes.replace(/^snapshots\/\*\* merge=ours$/mu, '')
+    expect(validateProtectedPolicy(mutated)).toContain('protected rule is missing "merge=ours" in .gitattributes: snapshots/**')
+  })
+
+  it('rejects merge=ours patterns the policy does not record', () => {
+    const mutated = `${gitattributes}\nuntracked/** merge=ours\n`
+    expect(validateProtectedPolicy(mutated)).toContain('merge=ours pattern is not recorded in PROTECTED_GROUPS: untracked/**')
+  })
+
+  it('rejects duplicate and conflicting merge driver declarations', () => {
+    const duplicated = `${gitattributes}\npnpm-lock.yaml merge=ours\npnpm-lock.yaml merge=brand\n`
+    const errors = validateProtectedPolicy(duplicated)
+    expect(errors).toContain('duplicate merge=ours declaration: pnpm-lock.yaml')
+    expect(errors).toContain('pattern declares both merge=ours and merge=brand: pnpm-lock.yaml')
+  })
+
+  it('rejects brand merge entries that are not rebranded or declared in .gitattributes', () => {
+    const entry = manifest.merge[0] as string
+    const mutated = manifestWith({
+      rebrand: manifest.rebrand.filter(path => path !== entry),
+      merge: manifest.merge,
+    })
+    const withoutLine = gitattributes.replace(new RegExp(`^${entry.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')} merge=brand$`, 'mu'), '')
+    const errors = validateBrandManifest(mutated, withoutLine)
+    expect(errors).toContain(`merge entry is not listed in rebrand: ${entry}`)
+    expect(errors).toContain(`.gitattributes is missing "merge=brand" for ${entry}`)
+  })
+
+  it('rejects merge=brand entries the manifest does not record and protected overlap', () => {
+    const extra = `${gitattributes}\napps/example.ts merge=brand\n`
+    expect(validateBrandManifest(manifest, extra)).toContain(
+      '.gitattributes declares "merge=brand" without a manifest entry: apps/example.ts',
+    )
+    const overlap = manifestWith({
+      merge: [...manifest.merge, 'snapshots/web/document-preview/document.expected.md'],
+      rebrand: [...manifest.rebrand, 'snapshots/web/document-preview/document.expected.md'],
+      review: [...manifest.review, 'snapshots/web/document-preview/document.expected.md'],
+    })
+    const errors = validateBrandManifest(overlap, gitattributes)
+    expect(errors).toContain('merge entry is inside a protected merge=ours tree: snapshots/web/document-preview/document.expected.md')
+    expect(errors).toContain('merge entry is also listed in review: snapshots/web/document-preview/document.expected.md')
+  })
+
+  it('rejects duplicate entries', () => {
+    const duplicated = manifestWith({ review: [...manifest.review, manifest.review[0] as string] })
+    expect(validateBrandManifest(duplicated, gitattributes)).toContain(
+      `duplicate review entry: ${manifest.review[0]}`,
+    )
+  })
+})
+
+describe('brand rules', () => {
+  it('applies file-specific rules before the shared name rule and stays idempotent', () => {
+    const path = 'apps/web/index.html'
+    const branded = brandText(manifest, path, '<title>DSH Local Build</title>')
+    expect(branded).toBe('<title>DeepSeek Harness Plus</title>')
+    expect(brandText(manifest, path, branded)).toBe(branded)
+  })
+
+  it('leaves an already branded name unchanged', () => {
+    const path = 'packages/client/locale/src/locales/en.ts'
+    expect(brandText(manifest, path, 'DeepSeek Harness Plus')).toBe('DeepSeek Harness Plus')
+  })
+
+  it('runs only the file rules for skipCommon paths so the upstream product name stays', () => {
+    const path = 'docs/user/guide/index.zh.md'
+    const branded = brandText(manifest, path, 'DeepSeek Harness [run](../../../README.zh.md#run)')
+    expect(branded).toBe('DeepSeek Harness [run](../../../README.md#run)')
+  })
+})
+
+describe('upstream surface helpers', () => {
+  it('collapses private roots and generated zones and keeps other files sorted', () => {
+    expect(surfaceEntriesFor([
+      'packages/client/ui-skills-library/src/index.js',
+      'packages/client/ui-skills-library/README.md',
+      'snapshots/session/a.jsonl',
+      'docs/a.md',
+      'docs/a.md',
+    ])).toEqual([
+      'docs/a.md',
+      'packages/client/ui-skills-library/',
+      'snapshots/',
+    ])
+  })
+
+  it('reports unrecorded changes and stale entries with directory prefixes', () => {
+    const drift = surfaceDrift(
+      ['packages/client/ui-skills-library/src/index.js', 'docs/new.md'],
+      ['packages/client/ui-skills-library/', 'docs/old.md'],
+    )
+    expect(drift.unrecorded).toEqual(['docs/new.md'])
+    expect(drift.stale).toEqual(['docs/old.md'])
+  })
+})
+
+describe('guarded patches', () => {
+  it('maps fork-run source paths to package keys and checks guard coverage', () => {
+    expect(productionPackageKey('packages/client/ui-settings-models/src/client/store.ts')).toBe(
+      'packages/client/ui-settings-models/src/',
+    )
+    expect(productionPackageKey('apps/web/scripts/render-app-icons.ts')).toBe('apps/web/scripts/')
+    expect(productionPackageKey('docs/guide.md')).toBeUndefined()
+    expect(packageIsGuarded('apps/web/scripts/')).toBe(true)
+    expect(packageIsGuarded('packages/client/ui-settings-models/')).toBe(true)
+    expect(packageIsGuarded('packages/client/unknown/')).toBe(false)
+  })
+
+  it('lists only existing contract specs', () => {
+    expect(GUARDED_PATCHES.length).toBeGreaterThan(0)
+    for (const patch of GUARDED_PATCHES) {
+      expect(patch.specs.length, patch.package).toBeGreaterThan(0)
+    }
+  })
+})
+
+describe('branch start validation', () => {
+  const base = {
+    currentBranch: 'enterprise-v0.3.rc4',
+    targetBranch: 'enterprise-v0.3.rc5',
+    targetBranchExists: false,
+    upstreamRef: 'dsh-v0.3.0-rc.5',
+    upstreamAlreadyMerged: false,
+    recordedUpstreamCommit: 'abc123',
+    headContainsRecordedUpstream: true,
+    newerEnterpriseBranches: [],
+  }
+
+  it('accepts a new branch from the newest enterprise branch', () => {
+    expect(branchStartErrors(base)).toEqual([])
+  })
+
+  it('rejects an upstream master ref', () => {
+    expect(branchStartErrors({ ...base, upstreamRef: 'master' })).toContain(
+      'merge an upstream release tag, not master: master carries release-sync merges and unrelated history',
+    )
+    expect(branchStartErrors({ ...base, upstreamRef: 'upstream/master' })).toHaveLength(1)
+  })
+
+  it('rejects a stale enterprise branch or one missing the recorded upstream base', () => {
+    const errors = branchStartErrors({
+      ...base,
+      currentBranch: 'enterprise',
+      newerEnterpriseBranches: ['enterprise-v0.3.rc4'],
+      headContainsRecordedUpstream: false,
+    })
+    expect(errors).toContain(
+      'branch enterprise is behind newer enterprise branch(es): enterprise-v0.3.rc4; start from the newest one',
+    )
+    expect(errors).toContain(
+      'branch enterprise does not contain the recorded upstream base abc123; start from the newest enterprise branch',
+    )
+  })
+
+  it('rejects a non-enterprise start branch and an existing target branch', () => {
+    const errors = branchStartErrors({
+      ...base,
+      currentBranch: 'master',
+      targetBranchExists: true,
+    })
+    expect(errors).toContain('start from an enterprise branch, not master')
+    expect(errors).toContain('branch enterprise-v0.3.rc5 already exists')
+  })
+
+  it('rejects re-merging an upstream ref already merged into the target branch', () => {
+    expect(branchStartErrors({
+      ...base,
+      currentBranch: 'enterprise-v0.3.rc5',
+      targetBranch: 'enterprise-v0.3.rc5',
+      upstreamAlreadyMerged: true,
+    })).toEqual(['dsh-v0.3.0-rc.5 is already merged into enterprise-v0.3.rc5'])
+  })
+})
+
+describe('merge review records', () => {
+  const record: MergeReviewRecord = {
+    merge: 'a'.repeat(40),
+    upstream: 'dsh-v0.3.0-rc.4',
+    upstreamCommit: 'b'.repeat(40),
+    protectedPaths: ['snapshots/a.jsonl', 'pnpm-lock.yaml'],
+  }
+
+  it('round-trips through serialized JSON', () => {
+    const text = serializeMergeReview(record)
+    expect(text.endsWith('\n')).toBe(true)
+    expect(parseMergeReview(text)).toEqual(record)
+  })
+
+  it('rejects malformed or incomplete records', () => {
+    expect(parseMergeReview('{')).toBeUndefined()
+    expect(parseMergeReview('[]')).toBeUndefined()
+    expect(parseMergeReview('{"merge":"a"}')).toBeUndefined()
+    expect(parseMergeReview(JSON.stringify({
+      ...record,
+      protectedPaths: [1],
+    }))).toBeUndefined()
+  })
+
+  it('matches a record against the merge commit, upstream commit, and sorted path list', () => {
+    expect(mergeReviewMatches(record, {
+      merge: record.merge,
+      upstreamCommit: record.upstreamCommit,
+      protectedPaths: ['pnpm-lock.yaml', 'snapshots/a.jsonl'],
+    })).toBe(true)
+    expect(mergeReviewMatches(record, {
+      merge: record.merge,
+      upstreamCommit: record.upstreamCommit,
+      protectedPaths: ['pnpm-lock.yaml'],
+    })).toBe(false)
+    expect(mergeReviewMatches(record, {
+      merge: 'c'.repeat(40),
+      upstreamCommit: record.upstreamCommit,
+      protectedPaths: record.protectedPaths,
+    })).toBe(false)
+    expect(mergeReviewMatches(undefined, {
+      merge: record.merge,
+      upstreamCommit: record.upstreamCommit,
+      protectedPaths: record.protectedPaths,
+    })).toBe(false)
+  })
+})

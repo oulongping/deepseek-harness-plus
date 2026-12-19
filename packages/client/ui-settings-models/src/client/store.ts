@@ -14,7 +14,7 @@ import type {
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { SettingsDescribeFace } from '@deepseek-ai/dsh-client-ui-settings/client'
-import type { DeploymentModelState, DeploymentModelsService } from './deployment.ts'
+import { DeploymentModelsTracker, type DeploymentModelsService } from './deployment.ts'
 import type { SettingsSchemaOperations } from './schema-operations.ts'
 
 /** Row id of the pi-ai adapter, whose `providers` dict holds the pi-ai routes that the page adds and edits. */
@@ -134,54 +134,6 @@ export interface ProviderRow {
   credentialChecks?: Readonly<Record<string, CredentialInfo>>
 }
 
-/** Deployment facts the Models page reads from the deployment policy. */
-interface DeploymentFacts {
-  readonly modelIds: readonly string[]
-  readonly allowCustomModels: boolean
-}
-
-/**
- * @param state - latest deployment policy read, absent when no deployment publishes one.
- * @returns published model ids and whether local models may be added.
- */
-function deploymentFacts(state: DeploymentModelState | undefined): DeploymentFacts {
-  const policy = state?.policy
-  return policy === undefined
-    ? { modelIds: [], allowCustomModels: true }
-    : { modelIds: policy.models.map(model => model.id), allowCustomModels: policy.allowCustomModels }
-}
-
-/** @param left - previous deployment facts. @param right - next deployment facts. @returns whether the page must reload. */
-function factsChanged(left: DeploymentFacts, right: DeploymentFacts): boolean {
-  return left.allowCustomModels !== right.allowCustomModels
-    || left.modelIds.length !== right.modelIds.length
-    || left.modelIds.some((id, index) => id !== right.modelIds[index])
-}
-
-/**
- * Effective model ids of one provider row's profile.
- * @param row - provider row whose settings namespace holds the model array.
- * @param namespaces - resolved settings namespaces from the page snapshot.
- * @param schema - settings schema and path operations.
- * @returns model ids the provider currently serves, in catalog order.
- */
-export function providerModelIds(
-  row: ProviderRow,
-  namespaces: ReadonlyMap<string, SettingsNamespaceView>,
-  schema: SettingsSchemaOperations,
-): readonly string[] {
-  const namespace = namespaces.get(row.entry.settingsNs)
-  if (namespace === undefined) return []
-  const profile = schema.getPath(namespace.value, row.entry.settingsPath)
-  if (typeof profile !== 'object' || profile === null) return []
-  const models = (profile as { models?: unknown }).models
-  if (!Array.isArray(models)) return []
-  return models.flatMap(entry => typeof entry === 'object' && entry !== null
-    && typeof (entry as { id?: unknown }).id === 'string'
-    ? [(entry as { id: string }).id]
-    : [])
-}
-
 /** Page snapshot. */
 export interface ModelsSettingsState {
   status: 'idle' | 'loading' | 'ready' | 'error'
@@ -282,10 +234,8 @@ export class ModelsSettingsStore {
   private generation = 0
   /** Callers follow the current refresh's outcome, including callers whose read was superseded. */
   private readonly pendingLoads = new Set<PromiseWithResolvers<void>>()
-  /** Latest deployment facts; reloads the page when they move. */
-  private deploymentState: DeploymentFacts = { modelIds: [], allowCustomModels: true }
-  /** Detaches the policy subscription, set once the deployment service is reachable. */
-  private deploymentSubscription: (() => void) | undefined
+  /** Follows the optional deployment service and reports policy facts the page renders. */
+  private readonly deploymentTracker: DeploymentModelsTracker
   private disposed = false
 
   /**
@@ -299,8 +249,19 @@ export class ModelsSettingsStore {
     private readonly ctx: ClientContext,
     private readonly schema: SettingsSchemaOperations,
     private readonly describeFace: SettingsDescribeFace,
-    private readonly deployment: () => DeploymentModelsService | undefined = () => undefined,
-  ) {}
+    deployment: () => DeploymentModelsService | undefined = () => undefined,
+  ) {
+    this.deploymentTracker = new DeploymentModelsTracker(
+      deployment,
+      (facts) => {
+        this.store.update((snapshot) => {
+          snapshot.managedModelIds = facts.modelIds
+          snapshot.allowCustomModels = facts.allowCustomModels
+        })
+      },
+      () => { void this.load() },
+    )
+  }
 
   /**
    * Refresh the whole page snapshot: the provider directory and the mirror's
@@ -314,7 +275,7 @@ export class ModelsSettingsStore {
    */
   load(): Promise<void> {
     if (this.disposed) return Promise.resolve()
-    this.bindDeployment()
+    this.deploymentTracker.bind()
     const pending = Promise.withResolvers<void>()
     this.pendingLoads.add(pending)
     const generation = ++this.generation
@@ -325,34 +286,10 @@ export class ModelsSettingsStore {
     return pending.promise
   }
 
-  /**
-   * Follow the deployment policy the first time its service is reachable.
-   * Published model ids and local-model permission change rarely, so only a
-   * moved fact reloads the page instead of every policy refresh tick.
-   */
-  private bindDeployment(): void {
-    const service = this.deployment()
-    if (service === undefined || this.deploymentSubscription !== undefined) return
-    const publish = (state: DeploymentModelState | undefined, reload: boolean): void => {
-      const next = deploymentFacts(state)
-      const changed = factsChanged(this.deploymentState, next)
-      this.deploymentState = next
-      this.store.update((snapshot) => {
-        snapshot.managedModelIds = next.modelIds
-        snapshot.allowCustomModels = next.allowCustomModels
-      })
-      if (reload && changed) void this.load()
-    }
-    publish(service.policy.getSnapshot(), false)
-    this.deploymentSubscription = service.policy.subscribe(() => { publish(service.policy.getSnapshot(), true) })
-    void service.ensure()
-  }
-
   /** Stop following deployment policy changes. */
   dispose(): void {
     this.disposed = true
-    this.deploymentSubscription?.()
-    this.deploymentSubscription = undefined
+    this.deploymentTracker.dispose()
   }
 
   /** Publish one joined answer; stale answers leave the current refresh in charge. */
@@ -420,8 +357,8 @@ export class ModelsSettingsStore {
       s.error = null
       s.credentialError = credentialError
       s.writable = writable
-      s.managedModelIds = this.deploymentState.modelIds
-      s.allowCustomModels = this.deploymentState.allowCustomModels
+      s.managedModelIds = this.deploymentTracker.facts.modelIds
+      s.allowCustomModels = this.deploymentTracker.facts.allowCustomModels
       s.rows = rows.filter(row => row.entry.provider !== 'deepseek-account' || row.accountAvailable === true).map((row) => {
         if (row.entry.provider === 'deepseek-account') return row
         const named = row.apiKeyEnv === undefined ? undefined : credentials[row.apiKeyEnv]

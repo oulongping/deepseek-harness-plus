@@ -29,9 +29,10 @@ const manifest = JSON.parse(readFileSync(resolve(import.meta.dirname, 'brand-fil
  */
 function brand(path, text) {
   let result = text
+  const skipCommon = manifest.rules?.skipCommon?.includes(path) === true
   const rules = [
     ...(manifest.rules?.files?.[path] ?? []),
-    ...(manifest.rules?.common ?? []),
+    ...(skipCommon ? [] : (manifest.rules?.common ?? [])),
   ]
   for (const rule of rules) {
     result = result.replace(new RegExp(rule.source, rule.flags), rule.replacement)

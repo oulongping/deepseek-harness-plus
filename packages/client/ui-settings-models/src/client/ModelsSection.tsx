@@ -31,7 +31,8 @@ import type { LlmNativeAuth, SettingsNamespaceView } from '@deepseek-ai/dsh-api-
 // Type-only: pulls this package's SlotMap merge (the two Models child slots).
 import type {} from './slot-contract.ts'
 import { CustomProviderCard } from './CustomProviderCard.tsx'
-import { deriveKeyRef, PI_AI_ADAPTER_NS, PI_AI_PROFILE_PATH, protocolChoices, providerModelIds, providerUsable, reasoningLevelChoices } from './store.ts'
+import { deriveKeyRef, PI_AI_ADAPTER_NS, PI_AI_PROFILE_PATH, protocolChoices, providerUsable, reasoningLevelChoices } from './store.ts'
+import { managedModelIdsFor } from './deployment.ts'
 import type { ModelsSettingsStore, ProviderRow } from './store.ts'
 import type { ModelsOperations } from './operations.ts'
 import type { SettingsSchemaOperations } from './schema-operations.ts'
@@ -492,7 +493,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
           if (namespace === undefined) return null
           // A row serving any model the deployment publishes is managed by
           // that deployment: its catalog is read-only and the row is a viewer.
-          const lockedIds = providerModelIds(row, state.namespaces, schema).filter(id => managed.has(id))
+          const lockedIds = managedModelIdsFor(row, state.namespaces, schema, managed)
           const builtIn = lockedIds.length > 0
           const error = row.entry.error === undefined
             ? null

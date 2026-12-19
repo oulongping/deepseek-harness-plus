@@ -29,40 +29,14 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import {
+  UPSTREAM_TREES,
+  surfaceDrift,
+  surfaceEntriesFor,
+} from './merge-policy.ts'
 
 const root = resolve(import.meta.dirname, '../..')
 const RECORD = join(import.meta.dirname, 'upstream-surface.json')
-
-/** Upstream-owned trees whose changes are the fork's merge surface. */
-const UPSTREAM_TREES = ['packages', 'apps', 'scripts', 'snapshots', 'vendor', 'docs', 'website', 'native', 'python', 'benchmarks'] as const
-
-/**
- * Private packages that live inside an upstream tree. Every file under one is
- * this distribution's own, so the record keeps the directory instead of its
- * files.
- */
-const PRIVATE_ROOTS = [
-  'apps/desktop-private-auth/',
-  'apps/web-private-bundle/',
-  'packages/account/enterprise-auth/',
-  'packages/client/ui-settings-docs/',
-  'packages/client/ui-settings-enterprise/',
-  'packages/client/ui-skills-library/',
-] as const
-
-/**
- * Trees the fork owns wholesale through `.gitattributes` (`merge=ours`): a merge
- * keeps this distribution's copy and the generator re-runs, so the record keeps
- * the directory instead of its files.
- */
-const GENERATED_ZONES = [
-  'apps/desktop/tests/expected/',
-  'apps/web/tests/expected/',
-  'packages/extensions/cordis-client-runner/src/client/api-catalog.ts',
-  'packages/extensions/cordis-client-runner/src/client/slot-catalog.ts',
-  'packages/extensions/cordis-host-runner/src/api-catalog.ts',
-  'snapshots/',
-] as const
 
 /** Recorded merge surface: a file path, or a directory prefix ending in `/`. */
 interface Surface {
@@ -142,15 +116,6 @@ function rootFilesAt(ref: string): string[] {
 }
 
 /**
- * @param path - repository-relative path.
- * @param entries - recorded paths and directory prefixes.
- * @returns whether an entry covers the path.
- */
-function covered(path: string, entries: readonly string[]): boolean {
-  return entries.some(entry => entry.endsWith('/') ? path.startsWith(entry) : path === entry)
-}
-
-/**
  * @returns the recorded surface, or undefined before the first `--write`.
  */
 function readSurface(): Surface | undefined {
@@ -199,11 +164,7 @@ const changed = cached
     ])]
 
 if (args.includes('--write')) {
-  const zones = [...PRIVATE_ROOTS, ...GENERATED_ZONES]
-  const entries = [
-    ...zones.filter(prefix => changed.some(path => path.startsWith(prefix))),
-    ...changed.filter(path => !zones.some(prefix => path.startsWith(prefix))),
-  ].sort()
+  const entries = surfaceEntriesFor(changed)
   let upstream: Surface['upstream']
   if (upstreamArg !== undefined) {
     upstream = { ref: upstreamArg, commit: resolveCommit(upstreamArg) }
@@ -225,11 +186,7 @@ if (args.includes('--write')) {
 }
 
 const recorded = surface?.entries ?? []
-const unrecorded = changed.filter(path => !covered(path, recorded))
-const stale = recorded.filter((entry) => {
-  const prefix = entry.replace(/\/$/u, '')
-  return !changed.some(path => path === prefix || path.startsWith(`${prefix}/`))
-})
+const { unrecorded, stale } = surfaceDrift(changed, recorded)
 
 for (const path of unrecorded) process.stdout.write(`new upstream change: ${path}\n`)
 for (const entry of stale) process.stdout.write(`no longer changed: ${entry}\n`)

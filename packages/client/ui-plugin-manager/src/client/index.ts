@@ -18,9 +18,6 @@ import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
-// Type-only: the ctx.settingsNavigation Context merge declared by the settings
-// domain base; the section opens through the settings shell.
-import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 // Type-only: the ctx.remoteAccess Context merge.
 import type {} from '@deepseek-ai/dsh-api-remote-access/client'
 // Type-only: the ctx.remote Context merge and the forwarded-event key face.
@@ -38,6 +35,7 @@ import { tabLedgerSource } from './tab-ledger.ts'
 import { PluginManagerController } from './manager-store.ts'
 import { en, ja, es, fr, de, ru, pt, zh, type PluginManagerLocaleKey } from './locales.ts'
 import { createNavigationStore } from './navigation-store.ts'
+import { providePluginNavigation } from './settings-navigation.ts'
 import type {} from './slot-contract.ts'
 
 declare module '@deepseek-ai/cordis' {
@@ -51,27 +49,11 @@ declare module '@deepseek-ai/cordis' {
        */
       bundle(packageName: string): HostObservable<boolean>
     }
-
-    /** Cross-plugin navigation to the Plugins settings section. */
-    pluginNavigation: {
-      /**
-       * Open Settings on the Plugins section at a bundle's details without
-       * changing the current Session. An absent bundle displays the plugin
-       * list after loading.
-       * @param packageName - npm package name of the bundle.
-       */
-      openBundle(packageName: string): void
-      /** Open a registered built-in settings page.
-       * @param id Registration id of the settings item.
-       */
-      openItem(id: string): void
-      /** Open Settings on the Plugins section's main list without changing the current Session. */
-      openList(): void
-    }
   }
 }
 
 export type { PluginManagerPageProps } from './PluginManagerPage.tsx'
+export type { PluginNavigation } from './settings-navigation.ts'
 export type { ConfigLedger, OfficialItem, SettingsSectionItem } from './config-ledger.ts'
 export type { PluginManagerFace } from './manager-store.ts'
 export type { PluginManagerLocaleKey } from './locales.ts'
@@ -169,23 +151,7 @@ export function apply(ctx: ClientContext): void {
           'plugins.detail.section': { kind: 'list', scope: 'root' },
         },
       }, PluginManagerPage)
-      // The section opens through the settings shell, whether the request came
-      // from the sidebar row or another plugin; no shell means no surface to show.
-      const open = (view: Parameters<typeof instance.actions.setView>[0]): void => {
-        ctx.get('settingsNavigation')?.openSection(PANEL_ID)
-        instance.actions.setTab('installed')
-        instance.actions.setView(view)
-      }
-      const openList = (): void => { open({ kind: 'list' }) }
-      const disposeNavigation = ctx.reflect.provide('pluginNavigation', {
-        openList,
-        openItem: (id: string) => {
-          openList()
-          instance.actions.setView({ kind: 'item', id })
-        },
-        openBundle: (packageName: string) => { open({ kind: 'package', name: packageName }) },
-      })
-      yield () => { void disposeNavigation() }
+      yield providePluginNavigation(ctx, PANEL_ID, instance)
     })
     yield ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
       name: 'sidebar.panellist',
