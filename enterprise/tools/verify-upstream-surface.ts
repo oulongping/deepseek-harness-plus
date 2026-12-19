@@ -47,6 +47,7 @@ const PRIVATE_ROOTS = [
   'packages/account/enterprise-auth/',
   'packages/client/ui-settings-docs/',
   'packages/client/ui-settings-enterprise/',
+  'packages/client/ui-skills-library/',
 ] as const
 
 /**

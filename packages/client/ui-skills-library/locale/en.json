@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Skills library",
+    "description": "Manage reusable skills from the DSH sidebar: upload a SKILL.md, a skill folder, or a .zip package; install one skill from a link; or enter a JSON or Git index address to discover and install skills. Enabled skills join the session skill catalog and can be referenced from the chat composer with /skill-name. Skills are stored under $DSH_HOME/skills-library; removed or disabled skills stop loading for new sessions. Indexes and skills come from third parties; add only sources you trust, since skills may contain executable scripts or instructions."
+  }
+}

@@ -1095,6 +1095,9 @@ importers:
       '@deepseek-ai/dsh-client-ui-settings-enterprise':
         specifier: workspace:*
         version: link:../../packages/client/ui-settings-enterprise
+      '@deepseek-ai/dsh-client-ui-skills-library':
+        specifier: workspace:*
+        version: link:../../packages/client/ui-skills-library
       '@deepseek-ai/dsh-enterprise-auth':
         specifier: workspace:*
         version: link:../../packages/account/enterprise-auth
@@ -1316,6 +1319,9 @@ importers:
       '@deepseek-ai/dsh-client-ui-settings-docs':
         specifier: workspace:*
         version: link:../../packages/client/ui-settings-docs
+      '@deepseek-ai/dsh-client-ui-skills-library':
+        specifier: workspace:*
+        version: link:../../packages/client/ui-skills-library
 
   benchmarks:
     devDependencies:
@@ -8429,6 +8435,27 @@ importers:
       react-dom:
         specifier: ^19.3.1
         version: 19.3.1(react@19.3.1)
+
+  packages/client/ui-skills-library:
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@deepseek-ai/dsh-client-locale':
+        specifier: workspace:*
+        version: link:../locale
+      '@deepseek-ai/dsh-client-ui-layout':
+        specifier: workspace:*
+        version: link:../ui-layout
+      '@deepseek-ai/dsh-client-ui-sidebar':
+        specifier: workspace:*
+        version: link:../ui-sidebar
+      '@deepseek-ai/dsh-client-ui-workspace':
+        specifier: workspace:*
+        version: link:../ui-workspace
+      react:
+        specifier: ^19.3.1
+        version: 19.3.1
 
   packages/client/ui-slots:
     devDependencies:

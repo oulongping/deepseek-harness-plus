@@ -226,6 +226,7 @@ public class EnterpriseClientController {
    * @param version package version
    * @param description package description
    * @param detail detail Markdown document shown on the client detail page
+   * @param type catalog entry category; defaults to PLUGIN
    * @return the pending catalog entry
    * @throws IOException when the uploaded package cannot be read
    */
@@ -238,7 +239,8 @@ public class EnterpriseClientController {
       @RequestParam(required = false) String title,
       @RequestParam(required = false) String version,
       @RequestParam(required = false) String description,
-      @RequestParam(required = false) String detail)
+      @RequestParam(required = false) String detail,
+      @RequestParam(required = false) String type)
       throws IOException {
     byte[] content = file.getBytes();
     if (content.length < 2 || (content[0] & 0xff) != 0x1f || (content[1] & 0xff) != 0x8b) {
@@ -252,6 +254,7 @@ public class EnterpriseClientController {
         version,
         description,
         detail,
+        type,
         file.getOriginalFilename(),
         file.getContentType(),
         content);

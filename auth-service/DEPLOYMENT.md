@@ -355,6 +355,8 @@ ln -sfn "$REPO/packages/account/enterprise-auth" \
   "$WEB/node_modules/@deepseek-ai/dsh-enterprise-auth"
 ln -sfn "$REPO/packages/client/ui-settings-enterprise" \
   "$WEB/node_modules/@deepseek-ai/dsh-client-ui-settings-enterprise"
+ln -sfn "$REPO/packages/client/ui-skills-library" \
+  "$WEB/node_modules/@deepseek-ai/dsh-client-ui-skills-library"
 ln -sfn "$REPO/apps/web-private-bundle" \
   "$WEB/node_modules/@deepseek-ai/dsh-web-private-bundle"
 ```
@@ -366,6 +368,7 @@ ln -sfn "$REPO/apps/web-private-bundle" \
   "dependencies": {
     "@deepseek-ai/dsh-enterprise-auth": "link:/path/to/deepseek-harness-plus/packages/account/enterprise-auth",
     "@deepseek-ai/dsh-client-ui-settings-enterprise": "link:/path/to/deepseek-harness-plus/packages/client/ui-settings-enterprise",
+    "@deepseek-ai/dsh-client-ui-skills-library": "link:/path/to/deepseek-harness-plus/packages/client/ui-skills-library",
     "@deepseek-ai/dsh-web-private-bundle": "link:/path/to/deepseek-harness-plus/apps/web-private-bundle"
   },
   "dsh": {

@@ -9,6 +9,7 @@ DeepSeek Harness Plus 是基于 [DeepSeek Harness](https://github.com/deepseek-a
 - **私有化认证与管理服务**：`auth-service/` 提供 OpenID Connect 授权服务器、账号与 DSH 实例绑定、部门/角色/SCIM、审计日志、用量与额度、模型网关、私有插件市场审核和客户端更新发布，配套 Vue 管理控制台。
 - **Host 企业认证插件**：`packages/account/enterprise-auth/` 在 DSH Host 内完成 OIDC 登录、会话保管和 owner Peer 鉴权，并为模型网关写入访问令牌。
 - **企业设置与插件市场**：`packages/client/ui-settings-enterprise/` 在设置页提供账号与设备、企业策略、用量与额度、更新和诊断页面，并在「插件 → 企业市场」按部署策略安装、更新或管理企业插件。
+- **企业技能库**：`packages/client/ui-skills-library/` 在左侧栏新增「技能库」，支持上传、链接安装与索引发现技能，并把已安装技能提交到企业市场审核与分发。
 - **私有化 Web 与 Desktop 组合**：`apps/web-private-bundle/`、`apps/desktop-private-auth/` 通过 `pnpm enterprise:deploy` 从部署配置生成；`apps/desktop/` 提供 Electron 桌面客户端，`apps/desktop-publisher/` 负责客户端版本发布与灰度更新。
 - **企业维护工具**：`enterprise/tools/` 提供部署行生成与检查、发行版品牌重标、上游合并检查和分叉改动检查。
 

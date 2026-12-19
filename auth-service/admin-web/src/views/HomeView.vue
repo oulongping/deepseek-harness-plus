@@ -611,7 +611,7 @@ function pluginTone(plugin: PublicPluginRow): number {
                   <span class="home-plugin-name">{{ plugin.name }}</span>
                   <span class="home-plugin-desc">{{ markdownToText(plugin.description) || '暂无说明' }}</span>
                   <span class="home-plugin-tags">
-                    <span class="home-tag">{{ pluginTypeLabel(plugin.type) }}</span>
+                    <span class="home-tag type-tag" :data-type="plugin.type">{{ pluginTypeLabel(plugin.type) }}</span>
                     <span class="home-tag" :class="{ amber: plugin.distribution === 'REQUIRED' }">
                       {{ distributionLabel(plugin.distribution) }}
                     </span>
@@ -752,7 +752,7 @@ function pluginTone(plugin: PublicPluginRow): number {
           ></div>
           <p v-else class="plugin-detail-empty">该插件暂无详细说明。</p>
           <div class="home-plugin-tags">
-            <span class="home-tag">{{ pluginTypeLabel(selectedPlugin.type) }}</span>
+            <span class="home-tag type-tag" :data-type="selectedPlugin.type">{{ pluginTypeLabel(selectedPlugin.type) }}</span>
             <span class="home-tag" :class="{ amber: selectedPlugin.distribution === 'REQUIRED' }">
               {{ distributionLabel(selectedPlugin.distribution) }}
             </span>
@@ -1946,6 +1946,36 @@ function pluginTone(plugin: PublicPluginRow): number {
 .home-tag.amber {
   background: var(--warn-soft);
   color: var(--warn);
+}
+
+.home-tag.type-tag[data-type='PLUGIN'] {
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+}
+
+.home-tag.type-tag[data-type='MCP'] {
+  background: #f3e8ff;
+  color: #7e22ce;
+}
+
+.home-tag.type-tag[data-type='SKILL'] {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.home-tag.type-tag[data-type='CONNECTOR'] {
+  background: var(--info-soft);
+  color: var(--info);
+}
+
+.home-tag.type-tag[data-type='EXPERT_APP'] {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.home-tag.type-tag[data-type='OTHER'] {
+  background: var(--surface-3);
+  color: var(--ink-2);
 }
 
 .plugin-modal .modal-header {

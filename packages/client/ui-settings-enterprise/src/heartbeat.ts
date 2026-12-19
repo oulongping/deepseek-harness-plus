@@ -60,6 +60,26 @@ export function installedPluginReports(bundles: readonly InstalledPluginBundle[]
   return reports
 }
 
+/**
+ * Combine profile-installed plugins with installed skill package reports.
+ * @param plugins - reports already read from the Host plugin manager.
+ * @param skills - reports supplied by the skills library service.
+ * @returns one report per package name, keeping the first report for a duplicate name.
+ */
+export function mergeInstalledReports(
+  plugins: readonly InstalledPluginReport[],
+  skills: readonly InstalledPluginReport[],
+): InstalledPluginReport[] {
+  const reports = [...plugins]
+  const names = new Set(reports.map(report => report.name))
+  for (const skill of skills) {
+    if (skill.name === '' || names.has(skill.name)) continue
+    names.add(skill.name)
+    reports.push(skill)
+  }
+  return reports
+}
+
 /** Source of the installation id sent with each heartbeat. */
 export interface DeviceIdentitySource {
   /**

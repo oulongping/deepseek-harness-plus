@@ -172,6 +172,7 @@
     { "path": "./packages/client/ui-settings-shell" },
     { "path": "./packages/client/ui-settings-agent-loop" },
     { "path": "./packages/client/ui-settings-enterprise/tsconfig.client.json" },
+    { "path": "./packages/client/ui-skills-library/tsconfig.client.json" },
     { "path": "./packages/computer-use/cua/tsconfig.client.json" },
     { "path": "./packages/experimental/timeline/tsconfig.client.json" },
     { "path": "./packages/client/ui-settings-session-log" },

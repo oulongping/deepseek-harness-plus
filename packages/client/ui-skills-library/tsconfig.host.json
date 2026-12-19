@@ -1,0 +1,14 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "lib/types",
+    "tsBuildInfoFile": "lib/tsconfig.host.tsbuildinfo",
+    "allowJs": true,
+    "checkJs": false
+  },
+  "include": [
+    "src/index.js",
+    "src/host/**/*.js"
+  ]
+}

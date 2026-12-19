@@ -349,6 +349,7 @@
     "packages/client/ui-sidebar/tests/__snapshots__/sidebar-snapshot.client.spec.tsx.snap",
     "packages/client/ui-sidebar/tests/panel-list.client.spec.tsx",
     "packages/client/ui-sidebar/tests/sidebar-root.client.spec.tsx",
+    "packages/client/ui-skills-library/",
     "packages/computer-use/cua-animations/native/windows/Directory.Build.props",
     "packages/computer-use/cua-windows/native/Directory.Build.props",
     "packages/extensions/cordis-client-runner/src/client/slot-catalog.ts",

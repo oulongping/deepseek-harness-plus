@@ -22,6 +22,7 @@ export const ENTERPRISE_PRODUCT_PACKAGES: Readonly<Record<string, {
 }>> = {
   'packages/client/ui-settings-enterprise': { category: 'optional', reason: 'Mounted only by private-deployment bundles that also run enterprise-auth.' },
   'packages/client/ui-settings-docs': { category: 'optional', reason: 'Mounted only by private-deployment bundles that ship the product documentation.' },
+  'packages/client/ui-skills-library': { category: 'optional', reason: 'Mounted only by private-deployment bundles that also run enterprise-auth.' },
   'packages/account/enterprise-auth': { category: 'optional', reason: 'Mounted only by private-deployment bundles that replace the shipped authentication providers.' },
 }
 
@@ -33,6 +34,7 @@ export const ENTERPRISE_SENTENCE_MODEL_EXPERIENCE: Readonly<Record<string, {
   'packages/account/enterprise-auth': { kind: 'none', reason: 'The Host sign-in plugin gates browser and API admission before any model request and registers no model context or tools.' },
   'packages/client/ui-settings-enterprise': { kind: 'none', reason: 'Browser-side enterprise policy page; registers no model surface.' },
   'packages/client/ui-settings-docs': { kind: 'none', reason: 'Browser-side documentation page; registers no model surface.' },
+  'packages/client/ui-skills-library': { kind: 'indirect', reason: 'Registers enabled library skills with the skill provider catalog; the Session catalog and skill tool own model-visible content.' },
 }
 
 /** Catalog allowlist entries contributed by private packages. */

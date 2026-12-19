@@ -21,7 +21,8 @@ import { createPolicyCache } from './policy-cache.ts'
 import { EnterpriseModelRoutes } from './model-routes.ts'
 import { GatewayTokenSync } from './gateway-token.ts'
 import {
-  DeviceIdentity, HeartbeatReporter, hostDeviceEnvironment, installedPluginReports, type DeviceEnvironment,
+  DeviceIdentity, HeartbeatReporter, hostDeviceEnvironment, installedPluginReports, mergeInstalledReports,
+  type DeviceEnvironment, type InstalledPluginReport,
 } from './heartbeat.ts'
 import { EnterprisePluginSync } from './plugin-sync.ts'
 import { PolicyReader } from './policy.ts'
@@ -30,6 +31,11 @@ import type {
   EnterpriseLocalUsage, EnterprisePluginState, EnterprisePolicyResponse, EnterprisePolicySnapshot,
 } from './types.ts'
 import { UsageReporter } from './usage.ts'
+
+/** Optional skills-library Host service reported with the device heartbeat. */
+interface SkillsLibraryService {
+  installedSkills(): readonly InstalledPluginReport[]
+}
 
 export type {
   EnterpriseClientPolicy, EnterpriseCompliance, EnterpriseComplianceIssue, EnterpriseIdentity, EnterpriseLocalUsage,
@@ -200,7 +206,18 @@ export function apply(ctx: Context, config: Config): void {
     policyVersion: () => policies.current()?.policyVersion,
     installedPlugins: async () => {
       const manager = ctx.get('pluginManager')
-      return manager === undefined ? undefined : installedPluginReports(await manager.listBundles())
+      if (manager === undefined) return undefined
+      const plugins = installedPluginReports(await manager.listBundles())
+      const library = ctx.get('skillsLibrary') as SkillsLibraryService | undefined
+      let skills: readonly InstalledPluginReport[] = []
+      if (library !== undefined && typeof library.installedSkills === 'function') {
+        try {
+          skills = library.installedSkills()
+        } catch (error) {
+          ctx.logger.warn('enterprise-policy: reading installed skills failed', error)
+        }
+      }
+      return mergeInstalledReports(plugins, skills)
     },
   })
   const modelCallsAllowed = (): boolean => {

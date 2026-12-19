@@ -61,3 +61,8 @@
 - insert:
     - id: ui-settings-docs
       name: '@deepseek-ai/dsh-client-ui-settings-docs'
+
+# Enterprise skills library: manage installed skills and submit them to the enterprise market.
+- insert:
+    - id: skills-library
+      name: '@deepseek-ai/dsh-client-ui-skills-library'

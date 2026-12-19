@@ -4,7 +4,7 @@ import type { CredentialRecord } from '@deepseek-ai/dsh-credentials'
 import type { EnterpriseSessionView, EnterpriseSessions } from '@deepseek-ai/dsh-enterprise-auth'
 import {
   DeviceIdentity, type DeviceEnvironment, type DeviceRecordStore, HeartbeatReporter, hostDeviceEnvironment,
-  installedPluginReports,
+  installedPluginReports, mergeInstalledReports,
 } from '../src/heartbeat.ts'
 
 const ISSUER = 'https://auth.example.com'
@@ -142,6 +142,22 @@ describe('installedPluginReports', () => {
     ])).toEqual([
       { name: '@local/startup-animation', version: '1.0.2' },
       { name: '@acme/local', version: '' },
+    ])
+  })
+})
+
+describe('mergeInstalledReports', () => {
+  it('adds installed skill packages once and keeps an already reported plugin package', () => {
+    expect(mergeInstalledReports(
+      [{ name: '@acme/demo', version: '1.0.0' }],
+      [
+        { name: '@skills/market-skill', version: '2.1.0' },
+        { name: '@acme/demo', version: '9.9.9' },
+        { name: '', version: '1.0.0' },
+      ],
+    )).toEqual([
+      { name: '@acme/demo', version: '1.0.0' },
+      { name: '@skills/market-skill', version: '2.1.0' },
     ])
   })
 })

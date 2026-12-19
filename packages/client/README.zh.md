@@ -88,6 +88,7 @@ kind: "package-group"
 | [`ui-settings-general/`](ui-settings-general/README.zh.md) | 提供常规设置分区 | — |
 | [`ui-settings-docs/`](ui-settings-docs/README.zh.md) | 提供离线产品文档页面 | — |
 | [`ui-settings-enterprise/`](ui-settings-enterprise/README.zh.md) | 提供私有化部署的账号设备、策略、用量、更新、诊断与插件市场页面 | — |
+| [`ui-skills-library/`](ui-skills-library/README.zh.md) | 管理可复用技能并把已安装技能提交到企业市场 | — |
 | [`ui-settings-account/`](ui-settings-account/README.zh.md) | 账号设置页：DeepSeek 登录、Platform 退出与计费入口 | `ctx.accountUi`, `ctx.accountSignIn` |
 | [`ui-account-notifications/`](ui-account-notifications/README.zh.md) | 在账号菜单上方展示服务端下发的账号通知并刷新本地化内容 | — |
 | [`ui-settings-models/`](ui-settings-models/README.zh.md) | 提供模型提供方配置与 DeepSeek 引导 | — |

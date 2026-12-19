@@ -530,7 +530,7 @@ onMounted(load)
                 </div>
               </td>
               <td>
-                <span class="badge badge-outline">{{ typeLabel(row.entry.type) }}</span>
+                <span class="badge type-tag" :data-type="row.entry.type">{{ typeLabel(row.entry.type) }}</span>
               </td>
               <td class="cell-mono nowrap">
                 {{ row.entry.version }}
@@ -633,7 +633,7 @@ onMounted(load)
               </div>
               <p class="plugin-card-desc">{{ row.entry.description || '暂无说明' }}</p>
               <div class="row-wrap" style="gap: 5px">
-                <span class="tag">{{ typeLabel(row.entry.type) }}</span>
+                <span class="tag type-tag" :data-type="row.entry.type">{{ typeLabel(row.entry.type) }}</span>
                 <span class="tag">v{{ row.entry.version }}</span>
                 <span v-if="row.group.versions.length > 1" class="tag">
                   共 {{ row.group.versions.length }} 个版本
@@ -938,6 +938,42 @@ onMounted(load)
 </template>
 
 <style scoped>
+.type-tag[data-type='PLUGIN'] {
+  background: var(--brand-soft);
+  border-color: var(--brand-line);
+  color: var(--brand-ink);
+}
+
+.type-tag[data-type='MCP'] {
+  background: #f3e8ff;
+  border-color: #dcc8f7;
+  color: #7e22ce;
+}
+
+.type-tag[data-type='SKILL'] {
+  background: var(--ok-soft);
+  border-color: var(--ok-line);
+  color: var(--ok);
+}
+
+.type-tag[data-type='CONNECTOR'] {
+  background: var(--info-soft);
+  border-color: var(--info-line);
+  color: var(--info);
+}
+
+.type-tag[data-type='EXPERT_APP'] {
+  background: var(--warn-soft);
+  border-color: var(--warn-line);
+  color: var(--warn);
+}
+
+.type-tag[data-type='OTHER'] {
+  background: var(--surface-3);
+  border-color: var(--line-2);
+  color: var(--ink-2);
+}
+
 .filter-bar .tab svg {
   width: 13px;
   height: 13px;

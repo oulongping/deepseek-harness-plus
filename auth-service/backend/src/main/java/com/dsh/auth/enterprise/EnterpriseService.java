@@ -3088,6 +3088,7 @@ public class EnterpriseService {
    * @param filename uploaded package filename
    * @param contentType uploaded content type
    * @param content gzipped npm package bytes
+   * @param type catalog entry category; blank defaults to PLUGIN
    * @return the pending catalog entry
    */
   @Transactional
@@ -3098,6 +3099,7 @@ public class EnterpriseService {
       String version,
       String description,
       String detail,
+      String type,
       String filename,
       String contentType,
       byte[] content) {
@@ -3135,6 +3137,7 @@ public class EnterpriseService {
     entry.setSpec(pluginArtifactUrl(pluginId));
     entry.setDescription(trimToNull(description, 1000));
     entry.setDetail(trimToNull(detail, MAX_PLUGIN_DETAIL_CHARS));
+    entry.setType(parseType(type));
     entry.setStatus(PluginStatus.REVIEW);
     entry.setVisibility("ALL");
     entry.setDistribution("OPTIONAL");
@@ -3150,7 +3153,14 @@ public class EnterpriseService {
         "PLUGIN",
         pluginId.toString(),
         AuditOutcome.SUCCESS,
-        "name=" + packageName + ", version=" + packageVersion + ", bytes=" + content.length);
+        "name="
+            + packageName
+            + ", version="
+            + packageVersion
+            + ", type="
+            + entry.getType().name()
+            + ", bytes="
+            + content.length);
     return pluginResponse(entry);
   }
 
