@@ -16,7 +16,7 @@
  * 7. run the post-merge review report and drift gates
  *
  * Usage:
- *   pnpm run enterprise:reconcile [--merge <ref>] [--upstream <ref>]
+ *   pnpm enterprise reconcile [--merge <ref>] [--upstream <ref>]
  *
  * `--merge` names the merge commit the final report checks (default `HEAD`).
  * `--upstream` names the merged upstream ref for the surface record; without it

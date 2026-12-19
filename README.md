@@ -10,7 +10,7 @@ DeepSeek Harness Plus 是基于 [DeepSeek Harness](https://github.com/deepseek-a
 - **Host 企业认证插件**：`packages/account/enterprise-auth/` 在 DSH Host 内完成 OIDC 登录、会话保管和 owner Peer 鉴权，并为模型网关写入访问令牌。
 - **企业设置与插件市场**：`packages/client/ui-settings-enterprise/` 在设置页提供账号与设备、企业策略、用量与额度、更新和诊断页面，并在「插件 → 企业市场」按部署策略安装、更新或管理企业插件。
 - **企业技能库**：`packages/client/ui-skills-library/` 在左侧栏新增「技能库」，支持上传、链接安装与索引发现技能，并把已安装技能提交到企业市场审核与分发。
-- **私有化 Web 与 Desktop 组合**：`apps/web-private-bundle/`、`apps/desktop-private-auth/` 通过 `pnpm enterprise:deploy` 从部署配置生成；`apps/desktop/` 提供 Electron 桌面客户端，`apps/desktop-publisher/` 负责客户端版本发布与灰度更新。
+- **私有化 Web 与 Desktop 组合**：`apps/web-private-bundle/`、`apps/desktop-private-auth/` 通过 `pnpm enterprise deploy` 从部署配置生成；`apps/desktop/` 提供 Electron 桌面客户端，`apps/desktop-publisher/` 负责客户端版本发布与灰度更新。
 - **企业维护工具**：`enterprise/tools/` 提供部署行生成与检查、发行版品牌重标、上游合并检查和分叉改动检查。
 
 相关文档：
@@ -53,12 +53,12 @@ docker compose up --build
 
 ```sh
 pnpm install
-pnpm enterprise:deploy
+pnpm enterprise deploy
 pnpm run build:artifacts
 pnpm run start:web
 ```
 
-`pnpm enterprise:deploy` 从 `auth-service/.env` 生成私有 Web 与 Desktop bundle 的部署行。浏览器访问 `http://localhost:3080/` 完成企业登录；认证服务与 DSH Web 必须使用同一个站点名（例如都使用 `localhost`，不要混用 `127.0.0.1`），否则 OIDC 回调会返回 403。开发态可改用 `pnpm run dev:web` 持续重建浏览器端 bundle。
+`pnpm enterprise deploy` 从 `auth-service/.env` 生成私有 Web 与 Desktop bundle 的部署行。浏览器访问 `http://localhost:3080/` 完成企业登录；认证服务与 DSH Web 必须使用同一个站点名（例如都使用 `localhost`，不要混用 `127.0.0.1`），否则 OIDC 回调会返回 403。开发态可改用 `pnpm run dev:web` 持续重建浏览器端 bundle。
 
 ### 打包 Desktop 客户端
 
@@ -66,7 +66,7 @@ pnpm run start:web
 pnpm run package:desktop:mac:arm64:unsigned
 ```
 
-Windows 使用 `pnpm run package:desktop:win:x64:unsigned`（先执行 `--check`）。打包前需完成 `pnpm enterprise:deploy` 与 `pnpm run build:artifacts`；更新源、签名和版本升级流程见[部署手册](auth-service/DEPLOYMENT.md)与 [Desktop 说明](apps/desktop/README.zh.md)。
+Windows 使用 `pnpm run package:desktop:win:x64:unsigned`（先执行 `--check`）。打包前需完成 `pnpm enterprise deploy` 与 `pnpm run build:artifacts`；更新源、签名和版本升级流程见[部署手册](auth-service/DEPLOYMENT.md)与 [Desktop 说明](apps/desktop/README.zh.md)。
 
 ## 社区与支持
 
@@ -99,7 +99,7 @@ Windows 使用 `pnpm run package:desktop:win:x64:unsigned`（先执行 `--check`
 
 `pnpm run dev:web` 会在一个终端里完成构建、启动，并在源码修改时重建 client bundle；`make help` 列出 Web 与 Desktop 对应的 Make target。完整表格见开发指南的「应用命令」一节。
 
-企业部署相关的生成与校验命令：`pnpm enterprise:deploy` 从 `auth-service/.env` 生成私有 bundle 部署行，`pnpm enterprise:deploy:check` 检查是否过期，`pnpm enterprise:surface` 检查分叉改动记录，`pnpm enterprise:brand` 在上游合并后恢复发行版品牌名称。合并上游 tag 后运行 `pnpm enterprise:reconcile`，依次更新 lockfile、生成目录与文档、双语配对记录、分叉改动记录，并运行 `pnpm enterprise:post-merge` 的复核报告与门禁；`pnpm install` 会自动配置 `merge=ours` 与品牌合并驱动。
+企业部署相关的生成与校验命令：`pnpm enterprise deploy` 从 `auth-service/.env` 生成私有 bundle 部署行，`pnpm enterprise deploy:check` 检查是否过期，`pnpm enterprise surface` 检查分叉改动记录，`pnpm enterprise brand` 在上游合并后恢复发行版品牌名称。合并上游 tag 后运行 `pnpm enterprise reconcile`，依次更新 lockfile、生成目录与文档、双语配对记录、分叉改动记录，并运行 `pnpm enterprise post-merge` 的复核报告与门禁；`pnpm install` 会自动配置 `merge=ours` 与品牌合并驱动。
 
 面向 agent：请遵循 [AGENTS.md](AGENTS.md)。
 

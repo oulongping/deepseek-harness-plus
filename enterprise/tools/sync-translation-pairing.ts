@@ -11,7 +11,7 @@
  * until a person updates the other language.
  *
  * Usage:
- *   pnpm run enterprise:pairing [--merge <ref>]
+ *   pnpm enterprise pairing [--merge <ref>]
  *
  * `--merge` names the merge commit (default `HEAD`, falling back to the latest
  * first-parent merge) used to decide which side of a pair changed.
@@ -163,7 +163,7 @@ for (const source of outOfSync) {
 if (asymmetric.length > 0) {
   process.stderr.write('enterprise:pairing: one-sided translation changes stay unrecorded:\n')
   for (const message of asymmetric) process.stderr.write(`  ${message}\n`)
-  process.stderr.write('Update the other language, then rerun `pnpm enterprise:pairing`.\n')
+  process.stderr.write('Update the other language, then rerun `pnpm enterprise pairing`.\n')
   process.exit(1)
 }
 

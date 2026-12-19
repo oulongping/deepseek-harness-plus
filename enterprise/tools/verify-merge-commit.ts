@@ -5,9 +5,9 @@
  * A GitHub web merge bypasses the clone-local `merge=ours` and `merge=brand`
  * drivers and the local post-merge report. Requiring the second parent to be an
  * exact `dsh-v*` tag or the merge message to name `Merge upstream <ref> into
- * <branch>` catches a merge that did not go through `pnpm enterprise:merge`.
+ * <branch>` catches a merge that did not go through `pnpm enterprise merge`.
  *
- * Usage: pnpm run enterprise:merge-commit
+ * Usage: pnpm enterprise merge-commit
  */
 import { execFileSync } from 'node:child_process'
 import { resolve } from 'node:path'
@@ -62,6 +62,6 @@ if (/^Merge upstream \S+ into \S+$/u.test(subject)) {
 }
 process.stderr.write(
   `enterprise:merge-commit: ${merge} (${subject}) is not an upstream release merge; `
-  + 'merge through `pnpm enterprise:merge` and do not use the GitHub web merge\n',
+  + 'merge through `pnpm enterprise merge` and do not use the GitHub web merge\n',
 )
 process.exit(1)

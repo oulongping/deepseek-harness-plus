@@ -20,6 +20,7 @@ import {
   ZH_BROWSER_LOCALE, experimentalBundleDescription, newEnglishPage, openSettings,
   PLUGIN_TOGGLE_SETTLE_MS, saveFailureShot,
 } from './support.ts'
+import { plusPluginPanel, plusSettingsDialog } from './private-support.ts'
 
 const cuaSupported = process.platform === 'darwin' || process.platform === 'win32'
 const SNAPSHOT_DIR = fileURLToPath(new URL('./expected/plugin-manager', import.meta.url))
@@ -85,7 +86,7 @@ describe('web e2e: plugin manager', () => {
     await translated.waitFor()
     // Language lives in General; return to the preserved Plugins navigation state.
     await translated.getByRole('button', { name: language === 'en' ? 'Plugins' : '插件管理', exact: true }).click()
-    await translated.locator('[data-plugin-panel]').waitFor()
+    await plusPluginPanel(translated).waitFor()
   }
 
   /** Select Plugins in a page's sidebar and return its section inside Settings. */
@@ -97,7 +98,7 @@ describe('web e2e: plugin manager', () => {
     await target.getByRole('navigation', { name: names.nav }).getByRole('button', { name: names.plugins, exact: true }).click()
     const dialog = target.getByRole('dialog', { name: names.settings })
     await dialog.waitFor({ timeout: 10_000 })
-    const panel = dialog.locator('[data-plugin-panel]')
+    const panel = plusPluginPanel(dialog)
     await panel.waitFor({ timeout: 10_000 })
     while (await panel.getByRole('button', { name: /^(返回|Back to plugins)/ }).count() > 0) {
       await panel.getByRole('button', { name: /^(返回|Back to plugins)/ }).first().click()
@@ -1144,7 +1145,7 @@ describe('web e2e: plugin manager', () => {
     for (const [theme, label] of [['light', '浅色'], ['dark', '深色']] as const) {
       await closeSettings()
       await openSettings(page, 'zh')
-      const settings = page.getByRole('dialog', { name: '设置', exact: true })
+      const settings = plusSettingsDialog(page, 'zh')
       await settings.getByRole('button', { name: '通用设置', exact: true }).click()
       await settings.getByRole('button', { name: label, exact: true }).click()
       await expect.poll(() => page.evaluate(() => document.body.hasAttribute('data-ds-dark-theme'))).toBe(theme === 'dark')
@@ -1172,7 +1173,7 @@ describe('web e2e: plugin manager', () => {
     // Leave the shared page in the default theme for the tests after this one.
     await closeSettings()
     await openSettings(page, 'zh')
-    const settings = page.getByRole('dialog', { name: '设置', exact: true })
+    const settings = plusSettingsDialog(page, 'zh')
     await settings.getByRole('button', { name: '通用设置', exact: true }).click()
     await settings.getByRole('button', { name: '浅色', exact: true }).click()
     await expect.poll(() => page.evaluate(() => document.body.hasAttribute('data-ds-dark-theme'))).toBe(false)
@@ -1776,7 +1777,7 @@ describe('web e2e: startup-applied plugin management', () => {
       await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
       await page.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true }).click()
       const settings = page.getByRole('dialog', { name: /^(设置|Settings)$/ })
-      const panel = settings.locator('[data-plugin-panel]')
+      const panel = plusPluginPanel(settings)
       await panel.waitFor()
       const toggle = panel.getByRole('switch', { name: '启用 @fixture/bundle' })
       await toggle.waitFor({ timeout: 20_000 })

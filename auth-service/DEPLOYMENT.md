@@ -60,7 +60,7 @@ Browser
 | `auth-service/admin-web/` | 管理控制台（Vue SPA） |
 | `auth-service/docker-compose.yml` | PostgreSQL、Redis、MinIO、backend、admin-web 编排 |
 | `auth-service/.env` | **部署值唯一来源**（Git 忽略）：issuer、客户端、回调、实例绑定、MinIO |
-| `enterprise/tools/render-deployment.ts` | 从 `.env` 生成两个 bundle 的部署行：`pnpm enterprise:deploy` |
+| `enterprise/tools/render-deployment.ts` | 从 `.env` 生成两个 bundle 的部署行：`pnpm enterprise deploy` |
 | `apps/web-private-bundle/cordis.patch.yml` | **Web 私有层**：部署行由 `.env` 生成，另有离线产品文档页 |
 | `apps/desktop-private-auth/cordis.patch.yml` | **Desktop 私有认证配置**：部署行同样由 `.env` 生成，Cookie 名与 3090 回调固定 |
 | `apps/desktop-private-auth/package.json` | 私有认证 bundle 的清单，依赖 `dsh-enterprise-auth` |
@@ -224,7 +224,7 @@ WHERE client_id IN ('dsh-web', 'dsh-admin');
 "
 ```
 
-新安装会直接写入 `.env` 的 `AUTH_REFRESH_TOKEN_TTL`；若修改了 `ADMIN_CLIENT_ID`，请将上面 SQL 中的 `'dsh-admin'` 替换为配置值；`DSH_SESSION_MAX_AGE_DAYS` 修改后需要重新执行 `pnpm enterprise:deploy`，并重新打包 Desktop 客户端或重启 DSH Web。
+新安装会直接写入 `.env` 的 `AUTH_REFRESH_TOKEN_TTL`；若修改了 `ADMIN_CLIENT_ID`，请将上面 SQL 中的 `'dsh-admin'` 替换为配置值；`DSH_SESSION_MAX_AGE_DAYS` 修改后需要重新执行 `pnpm enterprise deploy`，并重新打包 Desktop 客户端或重启 DSH Web。
 
 ### 4.4 创建用户并绑定实例
 
@@ -240,8 +240,8 @@ WHERE client_id IN ('dsh-web', 'dsh-admin');
 `.env` 是部署值的唯一来源：账号服务由 Compose 直接读取，Web 与 Desktop 两个 bundle 的 YAML 由生成器写入。
 
 ```sh
-pnpm enterprise:deploy         # 改写两个 bundle 的标记块
-pnpm enterprise:deploy:check   # 只检查是否过期，用于提交前或 CI
+pnpm enterprise deploy         # 改写两个 bundle 的标记块
+pnpm enterprise deploy:check   # 只检查是否过期，用于提交前或 CI
 ```
 
 生成器会先校验 `.env` 自身的自洽性，任一不满足就拒绝写入：
@@ -426,7 +426,7 @@ apps/desktop-private-auth/cordis.patch.yml
 
 | 层面 | 路径 | 说明 |
 |---|---|---|
-| 仓库源文件 | `apps/desktop-private-auth/cordis.patch.yml` | 部署行由 `.env` 生成；改 `.env` 后需 `pnpm enterprise:deploy` 并重新打包 |
+| 仓库源文件 | `apps/desktop-private-auth/cordis.patch.yml` | 部署行由 `.env` 生成；改 `.env` 后需 `pnpm enterprise deploy` 并重新打包 |
 | 安装包内 | `<DeepSeek Harness Plus.app>/Contents/Resources/app.asar/dsh/node_modules/@deepseek-ai/dsh-desktop-private-auth/cordis.patch.yml` | 只读，随安装包分发 |
 | 运行时 profile | `~/.dsh/profiles/desktop/package.json` 的 `dsh.profile.bundles` | 启动时自动加入该 bundle；用户无需编辑 |
 
@@ -697,7 +697,7 @@ cd /Users/oulongping/workspace/deepseek-harness-plus
 pnpm run build:check
 
 # 两个 bundle 的部署行是否与 .env 一致
-pnpm enterprise:deploy:check
+pnpm enterprise deploy:check
 
 # 组合后的 profile 是否挂上私有插件与网关路由
 pnpm dsh web --dump-config | grep -E "enterprise-auth|plugin-market|llm-deepseek"
@@ -716,15 +716,15 @@ pnpm dsh web --dump-config | grep -E "enterprise-auth|plugin-market|llm-deepseek
 
 | 改了什么 | 需要做什么 |
 |---|---|
-| `auth-service/.env` | 先 `pnpm enterprise:deploy` 重新生成两个 bundle 的部署行，再 `docker compose up -d --build`（容器重建）；`AUTH_ISSUER` 变化时 admin-web 也必须重建；回调若已入库，需 SQL 更新或重建卷 |
+| `auth-service/.env` | 先 `pnpm enterprise deploy` 重新生成两个 bundle 的部署行，再 `docker compose up -d --build`（容器重建）；`AUTH_ISSUER` 变化时 admin-web 也必须重建；回调若已入库，需 SQL 更新或重建卷 |
 | 许可证 `license.json` | 用同一个 `license-key.json` 重新签发并覆盖文件即可，后端每次读取文件；更换密钥对或改 `.env` 的 `AUTH_LICENSE_*` 需 `docker compose up -d auth-backend`（见 4.6） |
 | `admin-web/src` 或 `VITE_*` | 构建变量由 Compose 从 `.env` 派生；`docker compose build admin-web && docker compose up -d admin-web` |
 | 账号服务 Java 代码 | `mvn package` 或 `docker compose build auth-backend`，然后重启容器 |
-| 两个 bundle 的生成块 | 不要手改；改 `.env` 后重跑 `pnpm enterprise:deploy`，`pnpm enterprise:deploy:check` 会报告过期 |
+| 两个 bundle 的生成块 | 不要手改；改 `.env` 后重跑 `pnpm enterprise deploy`，`pnpm enterprise deploy:check` 会报告过期 |
 | `~/.dsh/profiles/web/cordis.patch.yml` | 运行中的 DSH Web 通常热加载；不生效时重启 `dev:web`/`start:web` |
 | `enterprise-auth` 插件源码 | `pnpm run build:artifacts`（或单独构建该包），重启 DSH Web |
 | Web 浏览器端源码 | `pnpm run build:web`，刷新浏览器 |
-| Desktop 安装包 | 先 `pnpm enterprise:deploy`，再按第 7 节重新执行对应 `package:desktop:*` 命令；profile/插件闭包需在打包前准备好 |
+| Desktop 安装包 | 先 `pnpm enterprise deploy`，再按第 7 节重新执行对应 `package:desktop:*` 命令；profile/插件闭包需在打包前准备好 |
 | 客户端版本号 | 用 `pnpm run release:dsh <x.y.z>` 改写全部清单（不要手改，见 7.4），再 `pnpm run build:artifacts`、重新打包，并在管理端更新通道发布同版本 |
 | 只加构建号（不改产品版本） | 打包命令追加 `-- --build-version <产品版本>.<日期>.<序号>`，见 7.4 |
 
@@ -746,7 +746,7 @@ pnpm dsh web --dump-config | grep -E "enterprise-auth|plugin-market|llm-deepseek
 | PostgreSQL 5432 冲突 | Compose 使用宿主端口 `55432`；如被占用修改 `DB_PORT` |
 | 浏览器 CORS 错误 | 检查 `ADMIN_CONSOLE_ORIGINS` 与实际管理端来源完全一致，并重新创建 backend 容器 |
 | `render-deployment: mismatch:` | `.env` 里派生的回调或管理端源站没写进对应白名单；按提示补全 `DSH_OIDC_REDIRECT_URIS`、`ADMIN_OIDC_REDIRECT_URIS`、`ADMIN_CONSOLE_ORIGINS` |
-| DSH 端仍在用旧的 issuer 或 secret | 生成块过期：`pnpm enterprise:deploy` 后重启 Host；Desktop 需要重新打包 |
+| DSH 端仍在用旧的 issuer 或 secret | 生成块过期：`pnpm enterprise deploy` 后重启 Host；Desktop 需要重新打包 |
 | Desktop 包中没有自建认证 | 当前本地 `link:` 不会进入安装包；需要私有 bundle/profile，并处理 Desktop 固定回调地址 |
 | 打包报 `must bind the same version of @deepseek-ai/dsh` | 根 `package.json` 与 `apps/desktop/package.json` 版本不一致；用 `pnpm run release:dsh <x.y.z>` 对齐，不要只改一处（见 7.4） |
 | 客户端上报的版本和安装包版本不同 | `.dsh-build/client-build-environment.json` 残留旧版本；重新执行 `pnpm run build:artifacts` 后重新打包 |
@@ -787,7 +787,7 @@ pnpm dsh web --dump-config | grep -E "enterprise-auth|plugin-market|llm-deepseek
 | 配置项 | 内网取值 | 生效方式 |
 |---|---|---|
 | `AUTH_ISSUER` | `https://auth.<内网域名>` | `docker compose up -d --build` |
-| `DSH_WEB_URL` | `https://dsh.<内网域名>` | `pnpm enterprise:deploy` 后重启 DSH Web |
+| `DSH_WEB_URL` | `https://dsh.<内网域名>` | `pnpm enterprise deploy` 后重启 DSH Web |
 | `DSH_DESKTOP_URL` | 保持 `http://localhost:3090`：Desktop Host 在每台用户机器上监听 | 生成后重新打包 |
 | `DSH_OIDC_REDIRECT_URIS` / `DSH_DESKTOP_OIDC_REDIRECT_URIS` | 换成新回调，并保留 `http://localhost:3090/auth/callback` | 首次启动写库；已有库按 4.3 更新 |
 | `DSH_OIDC_POST_LOGOUT_REDIRECT_URIS` | 同步新地址；留空时按回调源根派生 | 同上 |
@@ -807,7 +807,7 @@ pnpm dsh web --dump-config | grep -E "enterprise-auth|plugin-market|llm-deepseek
 - **已入库的客户端。** 地址一改，`oauth2_registered_client` 仍是旧回调，按 4.3 更新或重建卷，否则报 `invalid redirect_uri`。
 - **证书与代理。** 反向代理保留 `Host`、`X-Forwarded-*`，否则 issuer 与回调地址对不上。
 
-迁移后按第 10 节验证：`pnpm enterprise:deploy:check`、`docker compose up -d --build`、`/auth/login` 302 到新 issuer。
+迁移后按第 10 节验证：`pnpm enterprise deploy:check`、`docker compose up -d --build`、`/auth/login` 302 到新 issuer。
 
 
 <a id="15-可观测性与备份恢复"></a>

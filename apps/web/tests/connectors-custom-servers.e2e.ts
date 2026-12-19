@@ -11,6 +11,7 @@ import { expect, it, onTestFinished } from 'vitest'
 import { startHttpMcpFixture, type HttpMcpFixture } from '../../../packages/mcp/mcp-client/tests/http-fixture.ts'
 import { launchWebScaffold, type WebScaffold } from './scaffold.ts'
 import { connectFreshWorkspaceZh, ZH_BROWSER_LOCALE } from './support.ts'
+import { plusPluginPanel, plusSettingsDialog } from './private-support.ts'
 
 const BUNDLE = '@deepseek-ai/dsh-client-ui-connectors'
 const ROW = 'mcp-server-fixture'
@@ -39,8 +40,8 @@ it('opens a server\'s page under the Plugins page\'s crumb, adds a remote server
   await page.goto(scaffold.authenticatedUrl)
   await connectFreshWorkspaceZh(page, scaffold.workspaceCwd)
   await page.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true }).click()
-  const settings = page.getByRole('dialog', { name: '设置', exact: true })
-  const panel = settings.locator('[data-plugin-panel]')
+  const settings = plusSettingsDialog(page, 'zh')
+  const panel = plusPluginPanel(settings)
   await panel.getByRole('tab', { name: '连接器', exact: true }).click()
   const section = panel.locator('[data-custom-servers]')
   await section.getByText('还没有自定义服务器。').waitFor()

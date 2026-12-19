@@ -10,6 +10,7 @@ import {
 } from './scaffold.ts'
 import { launchRemoteConnectionFixture } from './remote-connection-fixture.ts'
 import { openSettings, ZH_BROWSER_LOCALE } from './support.ts'
+import { plusSettingsDialog } from './private-support.ts'
 
 const spoofedSourceIp = '198.51.100.42'
 const spoofedSourceHeaders = {
@@ -119,7 +120,7 @@ it('lets a paired mobile browser approve another device and keeps denied or canc
     await owner.waitForFunction(() => '__DSH_BOOT__' in window)
     expect((await owner.context().cookies()).some(cookie => cookie.name.startsWith('dsh-auth-') && cookie.httpOnly)).toBe(true)
     await openSettings(owner, 'zh')
-    const navigation = owner.getByRole('dialog', { name: '设置', exact: true })
+    const navigation = plusSettingsDialog(owner, 'zh')
       .getByRole('button', { name: '远程连接', exact: true })
     await expect.poll(() => navigation.count()).toBe(1)
     await navigation.click()
@@ -201,7 +202,7 @@ it('lets a paired mobile browser approve another device and keeps denied or canc
     await applicant.waitForFunction(() => '__DSH_BOOT__' in window)
 
     await openSettings(applicant, 'zh')
-    await applicant.getByRole('dialog', { name: '设置', exact: true })
+    await plusSettingsDialog(applicant, 'zh')
       .getByRole('button', { name: '远程连接', exact: true }).click()
     const mobileSection = applicant.getByRole('region', { name: '远程连接', exact: true })
     const mobileApprovals = mobileSection.getByRole('region', { name: '配对申请', exact: true })
@@ -353,7 +354,7 @@ it('keeps one Remote connection panel, its QR invitation, and login link while a
     await owner.locator('[data-composer-input][data-placeholder="描述你想要构建的内容, / 调用指令, @ 文件或对话"]')
       .waitFor({ state: 'attached' })
     await openSettings(owner, 'zh')
-    const navigation = owner.getByRole('dialog', { name: '设置', exact: true })
+    const navigation = plusSettingsDialog(owner, 'zh')
       .getByRole('button', { name: '远程连接', exact: true })
     await expect.poll(() => navigation.count()).toBe(1)
     await navigation.click()

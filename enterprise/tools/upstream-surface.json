@@ -131,6 +131,7 @@
     "apps/web/tests/plugin-market-toolbar.e2e.ts",
     "apps/web/tests/plugin-sticky-motion.e2e.ts",
     "apps/web/tests/preview-boot.e2e.ts",
+    "apps/web/tests/private-",
     "apps/web/tests/pwa-manifest.e2e.ts",
     "apps/web/tests/question-composer.e2e.ts",
     "apps/web/tests/read-aloud.e2e.ts",

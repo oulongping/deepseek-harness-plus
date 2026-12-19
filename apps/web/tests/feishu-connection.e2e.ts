@@ -9,6 +9,7 @@ import { chromium } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it, onTestFailed } from 'vitest'
 import { launchWebScaffold, watchConsole, type WebScaffold } from './scaffold.ts'
 import { ZH_BROWSER_LOCALE, saveFailureShot } from './support.ts'
+import { plusPluginPanel, plusSettingsDialog } from './private-support.ts'
 
 const FEISHU_DIR = fileURLToPath(new URL('../../../packages/connector/feishu', import.meta.url))
 const SETUP_URL = 'https://open.feishu.cn/page/cli?e2e=1'
@@ -106,8 +107,8 @@ describe.skipIf(process.platform === 'win32')('web e2e: Feishu plugin connection
   it('reports failed local setup, then links an existing app, signs in, and signs out', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-feishu-connection'))
     await page.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true }).click()
-    const settings = page.getByRole('dialog', { name: '设置', exact: true })
-    const panel = settings.locator('[data-plugin-panel]')
+    const settings = plusSettingsDialog(page, 'zh')
+    const panel = plusPluginPanel(settings)
     await panel.getByRole('button', { name: '查看 飞书', exact: true }).click({ timeout: 20_000 })
     const section = panel.locator('[data-connector-account-key="@deepseek-ai/dsh-feishu"]')
     await expect.poll(() => section.getAttribute('data-connector-account'), { timeout: 20_000 }).toBe('disconnected')

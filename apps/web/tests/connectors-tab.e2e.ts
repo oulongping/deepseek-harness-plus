@@ -10,6 +10,7 @@ import { chromium, type Browser, type Locator } from 'playwright'
 import { expect, it, onTestFinished } from 'vitest'
 import { captureStableAria, compareOrRefreshGolden, launchWebScaffold, webSnapshotMode, type WebScaffold } from './scaffold.ts'
 import { connectFreshWorkspaceZh, ZH_BROWSER_LOCALE } from './support.ts'
+import { plusPluginPanel, plusSettingsDialog } from './private-support.ts'
 
 const BUNDLE = '@deepseek-ai/dsh-client-ui-connectors'
 const FEISHU = '@deepseek-ai/dsh-feishu'
@@ -64,8 +65,8 @@ it('lists the official connectors, opens and switches an installed one, shows a 
   await page.goto(scaffold.authenticatedUrl)
   await connectFreshWorkspaceZh(page, scaffold.workspaceCwd)
   await page.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true }).click()
-  const settings = page.getByRole('dialog', { name: '设置', exact: true })
-  const panel = settings.locator('[data-plugin-panel]')
+  const settings = plusSettingsDialog(page, 'zh')
+  const panel = plusPluginPanel(settings)
   const tab = panel.getByRole('tab', { name: '连接器', exact: true })
   await tab.waitFor()
   // An installed connector keeps its card on Installed.

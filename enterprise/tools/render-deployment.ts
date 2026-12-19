@@ -8,7 +8,7 @@
  * source and this script owns the marked block in each patch file. `--check`
  * reports a stale block without writing, for a gate.
  *
- * Usage: pnpm enterprise:deploy [--check]
+ * Usage: pnpm enterprise deploy [--check]
  */
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -379,6 +379,6 @@ process.stdout.write(
   + `${check ? 'out of date' : 'rendered'} from ${ENV_FILE}\n`,
 )
 if (check && pending.length > 0) {
-  process.stdout.write('render-deployment: run `pnpm enterprise:deploy` and commit the result\n')
+  process.stdout.write('render-deployment: run `pnpm enterprise deploy` and commit the result\n')
   process.exitCode = 1
 }

@@ -8,7 +8,7 @@
  * records, and brand artwork to `enterprise:reconcile` and manual review.
  *
  * Usage:
- *   pnpm run enterprise:protected:refresh [--merge <ref>] [--dry-run]
+ *   pnpm enterprise protected:refresh [--merge <ref>] [--dry-run]
  */
 import { execFileSync, spawnSync } from 'node:child_process'
 import { resolve } from 'node:path'

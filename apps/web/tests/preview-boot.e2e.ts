@@ -55,6 +55,7 @@ import {
   expandOwningTurnProcess, hideSessionPanel, newEnglishPage, REPO_ROOT, saveFailureShot,
   showSessionPanel,
 } from './support.ts'
+import { plusPluginPanel, plusSettingsDialog } from './private-support.ts'
 
 const DIST_ROOT = fileURLToPath(new URL('../dist', import.meta.url))
 /** Where the client looks for the image: the runtime's own name, beside the page. */
@@ -630,9 +631,9 @@ async function requestLazyChunk(page: Page, site: Site, manifest: ImageManifest)
  */
 async function toggleOptionalBundles(page: Page): Promise<void> {
   await page.getByRole('navigation', { name: 'Global panels' }).getByRole('button', { name: 'Plugins', exact: true }).click()
-  const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+  const settings = plusSettingsDialog(page, 'en')
   await settings.waitFor()
-  const panel = settings.locator('[data-plugin-panel]')
+  const panel = plusPluginPanel(settings)
   const cards = panel.locator('[data-plugin-group="extensions"] [data-plugin-package]')
   await cards.first().waitFor({ timeout: 30_000 })
   const listed = await cards.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-plugin-package')))

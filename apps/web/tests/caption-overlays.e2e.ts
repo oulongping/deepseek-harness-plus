@@ -4,6 +4,7 @@ import { chromium } from 'playwright'
 import { expect, it } from 'vitest'
 import { launchWebScaffold, watchConsole } from './scaffold.ts'
 import { openSettings, ZH_BROWSER_LOCALE } from './support.ts'
+import { plusPluginPanel, plusSettingsDialog } from './private-support.ts'
 
 it('keeps settings and expanded plugin dialogs clear of the Windows caption across fullscreen transitions', async () => {
   const scaffold = await launchWebScaffold({
@@ -25,7 +26,7 @@ it('keeps settings and expanded plugin dialogs clear of the Windows caption acro
       await page.locator('[data-sidebar-drawer]').waitFor({ state: 'detached' })
       const reopenSidebar = page.locator('[data-shell-leading]').getByRole('button', { name: '打开侧边栏', exact: true })
       await openSettings(page, 'zh')
-      const settings = page.getByRole('dialog', { name: '设置', exact: true })
+      const settings = plusSettingsDialog(page, 'zh')
       const settingsMask = settings.locator('..').locator(':scope > [aria-hidden="true"]')
       const permissionText = settings.getByText('会话默认权限', { exact: true }).locator('..')
       expect(await permissionText.evaluate(el => getComputedStyle(el).paddingRight)).toBe('48px')
@@ -58,7 +59,7 @@ it('keeps settings and expanded plugin dialogs clear of the Windows caption acro
       if (await page.locator('[data-sidebar-drawer][data-sidebar-collapsed]').count() > 0) await reopenSidebar.click()
       await page.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true }).click()
       await settings.waitFor()
-      const pluginPanel = settings.locator('[data-plugin-panel]')
+      const pluginPanel = plusPluginPanel(settings)
       await pluginPanel.getByRole('button', { name: '添加插件', exact: true }).click()
       const plugin = page.getByRole('dialog', { name: '添加插件', exact: true })
       await plugin.getByRole('button', { name: '插件安装引导和示例', exact: true }).click()

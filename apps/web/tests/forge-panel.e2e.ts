@@ -22,6 +22,7 @@ import {
   connectFreshWorkspaceZh, dismissSessionPanel, hideSessionPanel, saveFailureShot, sessionPanelToggle, showSessionPanel,
   writeComposerDraft, ZH_BROWSER_LOCALE,
 } from './support.ts'
+import { plusPluginPanel, plusSettingsDialog } from './private-support.ts'
 
 declare global {
   interface Window {
@@ -1513,9 +1514,9 @@ it.skipIf(MODE === 'record')('adds a host on the GitLab row of the Plugins page,
   const merge = 'https://gitlab.example.test/group/app/-/merge_requests/3'
   expect(scaffold.ctx.forge.changeRequestFromUrl(merge)).toBeUndefined()
   await page.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true }).click()
-  const settings = page.getByRole('dialog', { name: '设置', exact: true })
+  const settings = plusSettingsDialog(page, 'zh')
   await settings.waitFor()
-  await settings.locator('[data-plugin-panel]').getByText('变更请求与工作树', { exact: true }).first().click()
+  await plusPluginPanel(settings).getByText('变更请求与工作树', { exact: true }).first().click()
   await settings.getByRole('button', { name: '配置 GitLab 变更请求', exact: true }).click()
   const hosts = page.getByRole('list', { name: '主机', exact: true })
   await hosts.locator('[data-forge-host="gitlab.com"]').waitFor()
@@ -1557,9 +1558,9 @@ it.skipIf(MODE === 'record')('lists a host the GitLab CLI is signed in to on the
     repository: { forge: 'gitlab', host: 'gitlab.example.test', owner: 'group', name: 'app' }, number: 3,
   })
   await page.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true }).click()
-  const settings = page.getByRole('dialog', { name: '设置', exact: true })
+  const settings = plusSettingsDialog(page, 'zh')
   await settings.waitFor()
-  await settings.locator('[data-plugin-panel]').getByText('变更请求与工作树', { exact: true }).first().click()
+  await plusPluginPanel(settings).getByText('变更请求与工作树', { exact: true }).first().click()
   await settings.getByRole('button', { name: '配置 GitLab 变更请求', exact: true }).click()
   const hosts = page.getByRole('list', { name: '主机', exact: true })
   const signedIn = hosts.locator('[data-forge-host="gitlab.example.test"]')

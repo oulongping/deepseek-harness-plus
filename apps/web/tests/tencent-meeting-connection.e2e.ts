@@ -9,6 +9,7 @@ import { chromium } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it, onTestFailed } from 'vitest'
 import { launchWebScaffold, watchConsole, type WebScaffold } from './scaffold.ts'
 import { ZH_BROWSER_LOCALE, saveFailureShot } from './support.ts'
+import { plusPluginPanel, plusSettingsDialog } from './private-support.ts'
 
 const TENCENT_MEETING_DIR = fileURLToPath(new URL('../../../packages/connector/tencent-meeting', import.meta.url))
 const AUTH_PAGE = 'https://meeting.tencent.com/marketplace/tencentmeeting-cli-auth.html'
@@ -96,8 +97,8 @@ describe.skipIf(process.platform === 'win32')('web e2e: Tencent Meeting plugin a
   it('reports a failed sign-in without its output, signs in, and signs out after confirmation', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-tencent-meeting-connection'))
     await page.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true }).click()
-    const settings = page.getByRole('dialog', { name: '设置', exact: true })
-    const panel = settings.locator('[data-plugin-panel]')
+    const settings = plusSettingsDialog(page, 'zh')
+    const panel = plusPluginPanel(settings)
     await panel.getByRole('button', { name: '查看 腾讯会议', exact: true }).click({ timeout: 20_000 })
     const section = panel.locator('[data-connector-account-key="@deepseek-ai/dsh-tencent-meeting"]')
     await expect.poll(() => section.getAttribute('data-connector-account'), { timeout: 20_000 }).toBe('disconnected')

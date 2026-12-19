@@ -4,6 +4,7 @@ import { chromium, type Browser, type Page } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it, onTestFailed } from 'vitest'
 import { launchWebScaffold, watchConsole, type WebScaffold, type WebConsoleTripwire } from './scaffold.ts'
 import { newEnglishPage, saveFailureShot } from './support.ts'
+import { plusSettingsDialog } from './private-support.ts'
 
 describe('default navigation entry customization', () => {
   let scaffold: WebScaffold | undefined
@@ -48,7 +49,7 @@ describe('default navigation entry customization', () => {
       expect(await tasks.getAttribute('aria-current')).toBe('page')
       await menu.getByRole('menuitem', { name: 'Browse other plugins', exact: true }).click()
       await menu.waitFor({ state: 'detached' })
-      const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+      const settings = plusSettingsDialog(page, 'en')
       const plugins = settings.getByRole('button', { name: 'Plugins', exact: true })
       await settings.getByRole('heading', { name: 'Plugins', exact: true }).waitFor()
       expect(await plugins.getAttribute('aria-current')).toBe('true')

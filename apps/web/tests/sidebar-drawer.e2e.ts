@@ -5,6 +5,7 @@ import type { Locator } from 'playwright'
 import { chromium } from 'playwright'
 import { expect, it } from 'vitest'
 import { compareOrRefreshGolden, launchWebScaffold, seedSession, watchConsole, webSnapshotMode } from './scaffold.ts'
+import { plusPluginPanel, plusSettingsDialog } from './private-support.ts'
 
 /** A returning rail uses its compact layout without wide-content or icon-entry animations. */
 async function assertCompactRail(sidebar: Locator): Promise<void> {
@@ -355,9 +356,9 @@ it('overlays the conversation and closes after navigation without losing its sid
       await menu.waitFor({ state: 'hidden' })
       await expect.poll(() => selectedRow.getByLabel('Pinned', { exact: true }).count()).toBe(0)
       await drawer.getByRole('button', { name: 'Plugins', exact: true }).tap()
-      const pluginSettings = page.getByRole('dialog', { name: 'Settings', exact: true })
+      const pluginSettings = plusSettingsDialog(page, 'en')
       await pluginSettings.waitFor()
-      const pluginPanel = pluginSettings.locator('[data-plugin-panel]')
+      const pluginPanel = plusPluginPanel(pluginSettings)
       await pluginPanel.waitFor()
       const settingsContent = pluginSettings.locator('[class*="_options"]')
       for (const width of [390, 767, 768]) {
@@ -463,7 +464,7 @@ it('overlays the conversation and closes after navigation without losing its sid
       await searchWithKeyboard.fill('retained search')
       await drawer.getByRole('button', { name: 'Account menu', exact: true }).tap()
       await page.getByRole('menuitem', { name: 'Settings', exact: true }).tap()
-      const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+      const settings = plusSettingsDialog(page, 'en')
       await settings.waitFor()
       const settingsBox = (await settings.boundingBox())!
       expect(settingsBox.x).toBeGreaterThanOrEqual(0)

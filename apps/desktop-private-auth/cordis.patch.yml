@@ -5,7 +5,7 @@
 # this file.
 #
 # Deployment rows between the markers below are generated from
-# `auth-service/.env`: edit that file and run `pnpm enterprise:deploy` before
+# `auth-service/.env`: edit that file and run `pnpm enterprise deploy` before
 # packaging. The redirect URI origin also fixes the Desktop Host port the shell
 # listens on (3090 here).
 #

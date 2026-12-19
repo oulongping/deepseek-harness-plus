@@ -31,6 +31,7 @@ import {
   collectWindowSurface, connectFreshWorkspace, expandOwningTurnProcess, newEnglishPage, openSettings,
   saveFailureShot, type CollectedWindowSurface,
 } from './support.ts'
+import { plusPluginPanel, plusSettingsDialog } from './private-support.ts'
 
 /** A point the coverage table claims something about. */
 interface CoverageProbe {
@@ -58,13 +59,13 @@ const EMPTY: Rect = { x: 0, y: 0, width: 0, height: 0 }
 
 /** Open Plugins through Settings, whose section navigation remains stable in either sidebar state. */
 async function openPluginsSettings(page: Page): Promise<Locator> {
-  const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+  const settings = plusSettingsDialog(page, 'en')
   if (await settings.count() === 0 || !await settings.isVisible()) {
     await openSettings(page, 'en')
     await settings.waitFor()
   }
   await settings.getByRole('button', { name: 'Plugins', exact: true }).click()
-  const panel = settings.locator('[data-plugin-panel]')
+  const panel = plusPluginPanel(settings)
   await panel.waitFor()
   return panel
 }
@@ -72,7 +73,7 @@ async function openPluginsSettings(page: Page): Promise<Locator> {
 /** Change sidebar state outside the modal, then reopen the same Plugins Settings section. */
 async function toggleSidebarOutsideSettings(page: Page, name: 'Collapse sidebar' | 'Open sidebar'): Promise<Locator> {
   await page.keyboard.press('Escape')
-  await page.getByRole('dialog', { name: 'Settings', exact: true }).waitFor({ state: 'hidden' })
+  await plusSettingsDialog(page, 'en').waitFor({ state: 'hidden' })
   const expanded = await page.getByRole('button', { name: 'Collapse sidebar', exact: true }).first().isVisible().catch(() => false)
   if ((name === 'Open sidebar') !== expanded) {
     const platform = await page.locator('html').getAttribute('data-platform')

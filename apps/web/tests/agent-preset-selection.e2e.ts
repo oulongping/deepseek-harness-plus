@@ -31,6 +31,7 @@ import { openSettings,
   COMPOSER_PRESET_NOTICE_DISMISSED_KEY, connectFreshWorkspace, newEnglishPage, saveFailureShot, writeComposerDraft,
 } from './support.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { plusSettingsDialog } from './private-support.ts'
 
 const SNAPSHOT_DIR = fileURLToPath(new URL('./expected/agent-preset-selection', import.meta.url))
 const HERO_EXPECTED = join(SNAPSHOT_DIR, 'hero.expected.md')
@@ -725,7 +726,7 @@ it.each([false, true])('starts Creator from Plugins with Coding Tools=%s without
     await page.getByText('Creator fixture completed without a model call.', { exact: true }).waitFor()
     // New Session returns to the Standard blank and its unsent draft. The
     // Creator flow leaves Plugins open inside Settings, which owns a modal mask.
-    const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+    const settings = plusSettingsDialog(page, 'en')
     await page.keyboard.press('Escape')
     await expect.poll(() => settings.count(), { timeout: 5_000 }).toBe(0)
     const newSession = page.getByRole('button', { name: 'New session', exact: true }).filter({ hasText: 'New Session' })

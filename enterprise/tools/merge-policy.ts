@@ -656,6 +656,7 @@ export const PRIVATE_ZONES = [
   'apps/desktop/src/private-',
   'apps/desktop/tests/private-',
   'apps/desktop-host/tests/private-',
+  'apps/web/tests/private-',
 ] as const
 
 /**

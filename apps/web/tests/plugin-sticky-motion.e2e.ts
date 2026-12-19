@@ -2,14 +2,15 @@ import { fileURLToPath } from 'node:url'
 import { chromium, type Locator, type Page } from 'playwright'
 import { expect, it } from 'vitest'
 import { compareOrRefreshGolden, launchWebScaffold, watchConsole, webSnapshotMode } from './scaffold.ts'
+import { plusPluginPanel, plusSettingsDialog } from './private-support.ts'
 
 const EXPECTED = fileURLToPath(new URL('./expected/plugin-manager/header-natural-motion.expected.md', import.meta.url))
 
 /** Open Plugins in Settings and return its section. */
 async function openPlugins(page: Page): Promise<Locator> {
   await page.getByRole('navigation', { name: 'Global panels' }).getByRole('button', { name: 'Plugins', exact: true }).click()
-  const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
-  const panel = settings.locator('[data-plugin-panel]')
+  const settings = plusSettingsDialog(page, 'en')
+  const panel = plusPluginPanel(settings)
   await panel.waitFor()
   return panel
 }

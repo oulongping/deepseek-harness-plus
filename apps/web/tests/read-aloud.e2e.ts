@@ -15,6 +15,7 @@ import {
   webSnapshotMode, type WebScaffold,
 } from './scaffold.ts'
 import { newEnglishPage, saveFailureShot } from './support.ts'
+import { plusPluginPanel, plusSettingsDialog } from './private-support.ts'
 
 const OVERLAY_TEMPLATE = fileURLToPath(new URL('./fixtures/read-aloud/cordis.patch.yml', import.meta.url))
 const BUNDLE = fileURLToPath(new URL('../../../packages/experimental/read-aloud-bundle', import.meta.url))
@@ -201,9 +202,9 @@ describe.skipIf(MODE === 'record')('web e2e: paced read-aloud of a settled reply
   it('states how reading is billed and links the speech synthesis guide in the bundle details', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-read-aloud-details'))
     await page.getByRole('button', { name: 'Plugins', exact: true }).click()
-    const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+    const settings = plusSettingsDialog(page, 'en')
     await settings.waitFor()
-    const panel = settings.locator('[data-plugin-panel]')
+    const panel = plusPluginPanel(settings)
     const card = panel.locator('[data-plugin-package="@deepseek-ai/dsh-read-aloud-bundle"]')
     await card.getByRole('button').first().click()
     const guide = panel.getByRole('link', { name: 'Speech synthesis guide', exact: true })
@@ -220,8 +221,8 @@ describe.skipIf(MODE === 'record')('web e2e: paced read-aloud of a settled reply
   it('plays a sample of the saved voice, saves another voice on the Host, and reads the reply in it', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-read-aloud-voice'))
     // The bundle details of the previous case are still open.
-    const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
-    const panel = settings.locator('[data-plugin-panel]')
+    const settings = plusSettingsDialog(page, 'en')
+    const panel = plusPluginPanel(settings)
     const voice = panel.getByRole('combobox', { name: 'Voice', exact: true })
     await voice.waitFor({ timeout: 15_000 })
     expect(await voice.inputValue()).toBe('stella')

@@ -37,10 +37,9 @@ import { installDesktopFileDrag } from './file-drag.ts'
 import { installDesktopDirectoryPicker } from './directory-picker.ts'
 import { installMicrophonePermissions } from './microphone-permissions.ts'
 import {
-  readDesktopPrivateAuth, privateAuthCookieHeader, validatePrivateAuthSession, waitForPrivateAuthSession,
-  shouldFallbackPrivateAuthSession, signOutDesktopPrivateAuth, desktopPrivateAuthBundlePatch,
+  readDesktopPrivateAuth, privateAuthCookieHeader, waitForPrivateAuthSession, desktopPrivateAuthBundlePatch,
 } from './private-auth.ts'
-import { openDesktopPrivateAuthWindow } from './private-auth-window.ts'
+import { DesktopPrivateAuthController } from './private-auth-controller.ts'
 import { DesktopBackendController } from './backend-controller.ts'
 import { DESKTOP_IPC, SCHEME, assertDesktopSender, type DesktopUpdateState } from './ipc.ts'
 import { readDeviceInfo } from './device-info.ts'
@@ -893,7 +892,7 @@ async function main(): Promise<void> {
         return Promise.resolve(new Response(null, { status: 503 }))
       }
       return forwardWebRequest(request, hostUrl, hostCookie).then((response) => {
-        if (response.status === 401) void recoverPrivateAuth()
+        if (response.status === 401) void privateAuthController?.recover()
         return response
       })
     }
@@ -956,12 +955,12 @@ async function main(): Promise<void> {
     urls: ['ws://127.0.0.1/*', 'wss://127.0.0.1/*', 'ws://localhost/*', 'wss://localhost/*'],
   }, (details, callback) => {
     callback({})
-    if (details.statusCode === 401 && isOwnedHostSocket(details)) void recoverPrivateAuth()
+    if (details.statusCode === 401 && isOwnedHostSocket(details)) void privateAuthController?.recover()
   })
   session.defaultSession.webRequest.onErrorOccurred({
     urls: ['ws://127.0.0.1/*', 'wss://127.0.0.1/*', 'ws://localhost/*', 'wss://localhost/*'],
   }, (details) => {
-    if (isOwnedHostSocket(details)) void recoverPrivateAuth()
+    if (isOwnedHostSocket(details)) void privateAuthController?.recover()
   })
 
   const assertMainApplication = (event: IpcMainInvokeEvent): BrowserWindow => {
@@ -1564,122 +1563,41 @@ async function main(): Promise<void> {
     }
   }
   let openingWelcome: Promise<void> | undefined
-  const notifyPrivateAuthSettled = (signedIn: boolean): void => {
-    if (mainWindow === undefined || mainWindow.isDestroyed()) return
-    mainWindow.webContents.send(DESKTOP_IPC.privateAuthSettled, signedIn)
-  }
-  const notifyPrivateAuthSignedOut = (): void => {
-    if (mainWindow === undefined || mainWindow.isDestroyed()) return
-    mainWindow.webContents.send(DESKTOP_IPC.privateAuthSignedOut)
-  }
-  const privateWorkspaceActive = (): boolean => enteredWorkspace && !quitting && !recovery.active
-  let privateAuthRecovery: Promise<void> | undefined
-  const recoverPrivateAuth = (): Promise<void> => {
-    if (privateAuth === undefined || desktopCookie === undefined || hostCookie === undefined
-      || hostCookie === desktopCookie || !privateWorkspaceActive()) return Promise.resolve()
-    const currentCookie = hostCookie
-    privateAuthRecovery ??= (async () => {
-      if (!await shouldFallbackPrivateAuthSession(privateAuth.origin, currentCookie, desktopCookie)) return
-      if (!privateWorkspaceActive() || hostCookie !== currentCookie) return
-      hostCookie = desktopCookie
-      notifyPrivateAuthSignedOut()
-      await showPrivateAuth()
-    })().catch((error: unknown) => {
-      console.error('desktop private auth: session recovery failed', error)
-    }).finally(() => {
-      privateAuthRecovery = undefined
-    })
-    return privateAuthRecovery
-  }
-  const restorePrivateAuthWorkspace = async (): Promise<void> => {
-    if (privateAuth === undefined || desktopCookie === undefined || !privateWorkspaceActive()) return
-    const cookies = await session.defaultSession.cookies.get({ url: privateAuth.origin })
-    const enterpriseCookie = privateAuthCookieHeader(cookies)
-    const liveEnterprise = enterpriseCookie !== undefined
-      && await validatePrivateAuthSession(privateAuth.origin, enterpriseCookie)
-    if (!privateWorkspaceActive()) return
-    const nextCookie = liveEnterprise ? enterpriseCookie : desktopCookie
-    if (nextCookie === hostCookie) return
-    hostCookie = nextCookie
-    // The existing document holds streams admitted by the previous credential.
-    navigation = undefined
-    await enterWorkspace()
-  }
-  const showPrivateAuth = (): Promise<void> => {
-    if (quitting || privateAuth === undefined) return Promise.resolve()
-    if (welcomeWindow !== undefined && !welcomeWindow.isDestroyed()) {
-      welcomeWindow.show()
-      welcomeWindow.focus()
-      return Promise.resolve()
-    }
-    openingWelcome ??= Promise.resolve().then(() => {
-      const window = openDesktopPrivateAuthWindow({
-        auth: privateAuth,
-        title: locale.messages.welcomeTitle,
-        isQuitting,
-        isWorkspaceOpen: () => enteredWorkspace,
-        onSessionAccepted: async (cookie, settledWindow) => {
-          hostCookie = cookie
-          if (enteredWorkspace) {
-            // The open workspace keeps its document: the replacement credential admits new
-            // requests, and the composer resumes the message its sign-in gate held.
-            notifyPrivateAuthSettled(true)
-            if (!settledWindow.isDestroyed()) settledWindow.close()
-            if (!isQuitting()) {
-              mainWindow?.show()
-              mainWindow?.focus()
-            }
-            return
-          }
-          // The document loaded before sign-in cannot reconnect; navigate again with the session Cookie.
-          navigation = undefined
-          await enterWorkspace()
-        },
-        onClosedWithoutSession: () => { notifyPrivateAuthSettled(false) },
-      })
-      welcomeWindow = window
-      window.once('closed', () => {
-        if (welcomeWindow === window) welcomeWindow = undefined
-        if (quitting || recovery.active) return
-        if (enteredWorkspace) {
-          void restorePrivateAuthWorkspace().catch((error: unknown) => { console.error(error) })
-          return
-        }
-        if (process.platform === 'darwin') mainWindow?.destroy()
-        else app.quit()
-      })
-      if (!enteredWorkspace) mainWindow?.hide()
-    }).finally(() => { openingWelcome = undefined })
-    return openingWelcome
-  }
+  const privateAuthController = privateAuth === undefined ? undefined : new DesktopPrivateAuthController({
+    auth: privateAuth,
+    getMainWindow: () => mainWindow,
+    getWelcomeWindow: () => welcomeWindow,
+    setWelcomeWindow: (window) => { welcomeWindow = window },
+    isQuitting,
+    isRecoveryActive: () => recovery.active,
+    isEnteredWorkspace: () => enteredWorkspace,
+    getHostUrl: () => hostUrl,
+    getHostCookie: () => hostCookie,
+    setHostCookie: (cookie) => { hostCookie = cookie },
+    getDesktopCookie: () => desktopCookie,
+    resetNavigation: () => { navigation = undefined },
+    enterWorkspace,
+    welcomeTitle: () => locale.messages.welcomeTitle,
+    destroyMainWindow: () => { mainWindow?.destroy() },
+    quit: () => { app.quit() },
+  })
   ipcMain.handle(DESKTOP_IPC.privateAuthSignIn, async (event) => {
     assertMainApplication(event)
-    if (privateAuth === undefined) return false
+    if (privateAuthController === undefined) return false
     // An explicit sign-in from the workspace keeps its Desktop admission so cancelling
     // OIDC returns to the chat instead of quitting or leaving the document disconnected.
-    await showPrivateAuth()
+    await privateAuthController.show()
     return true
   })
   ipcMain.handle(DESKTOP_IPC.privateAuthSignOut, async (event) => {
     assertMainApplication(event)
-    if (privateAuth === undefined) return false
-    await signOutDesktopPrivateAuth({
-      auth: privateAuth,
-      hostUrl,
-      hostCookie,
-      send: (input, init) => fetch(input, init),
-      sendInSession: (input, init) => session.defaultSession.fetch(input, init),
-      cookiesFor: origin => session.defaultSession.cookies.get({ url: origin }),
-      removeCookie: (origin, name) => session.defaultSession.cookies.remove(origin, name),
-      warn: (message, error) => { console.warn(message, error) },
-    })
-    hostCookie = desktopCookie
-    notifyPrivateAuthSignedOut()
+    if (privateAuthController === undefined) return false
+    await privateAuthController.signOut()
     return true
   })
   const showWelcome = (): Promise<void> => {
     if (quitting) return Promise.resolve()
-    if (privateAuth !== undefined) return showPrivateAuth()
+    if (privateAuthController !== undefined) return privateAuthController.show()
     if (welcomeWindow !== undefined && !welcomeWindow.isDestroyed()) {
       if (!welcomeWindow.isVisible()) void track('auth_page_view', {})
       welcomeWindow.show()

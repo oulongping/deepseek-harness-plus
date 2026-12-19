@@ -16,6 +16,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { stepToolNames } from '@deepseek-ai/dsh-tool-testkit'
 import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
+import { plusPluginPanel } from './private-support.ts'
 
 /** Tools an Agent's next step can call, directly or from programs. */
 async function reachable(scaffold: WebScaffold, agent: Agent): Promise<string[]> {
@@ -59,7 +60,7 @@ it.skipIf(process.platform !== 'darwin').each([
     await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
     await connectFreshWorkspaceZh(page, scaffold.workspaceCwd)
     await page.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true }).click()
-    const plugins = page.locator('[data-plugin-panel]')
+    const plugins = plusPluginPanel(page)
     const card = plugins.locator('[data-plugin-group="basic"] [data-plugin-item="ui-cua"]')
     await card.waitFor()
     let toggle = card.getByRole('switch', { name: '启用自动电脑操作', exact: true })
@@ -161,7 +162,7 @@ it.skipIf(process.platform !== 'darwin').each([
     await guidance.getByText(/请确保目标应用允许自动化操作，并注意操作风险/).waitFor()
     expect(await guidance.textContent()).not.toContain('helperPath')
     expect(await detail.textContent()).not.toContain('PTC')
-    toggle = page.locator('[data-plugin-panel]').getByRole('switch', { name: '启用自动电脑操作', exact: true })
+    toggle = plusPluginPanel(page).getByRole('switch', { name: '启用自动电脑操作', exact: true })
     const panel = page.locator('[data-cua-settings]')
     await expect.poll(() => panel.getAttribute('aria-busy')).toBe('false')
     for (const title of ['新会话默认模式', 'PTC 执行方式']) {

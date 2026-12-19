@@ -8,6 +8,7 @@ import { chromium, type Locator, type Page, type Route } from 'playwright'
 import { expect, it } from 'vitest'
 import { launchWebScaffold, captureStableAria, compareOrRefreshGolden, webSnapshotMode, watchConsole, type WebScaffold } from './scaffold.ts'
 import { ZH_BROWSER_LOCALE } from './support.ts'
+import { plusPluginPanel, plusSettingsDialog } from './private-support.ts'
 
 const INSTALL_DIALOG = '[role="dialog"]:has([data-install-phase], input[aria-label="包名或地址"])'
 
@@ -112,8 +113,8 @@ it('cancels installation, retries and highlights the enabled plugin at 40% alpha
       await page.waitForSelector('[class*="frame"]')
       if (await page.getByRole('dialog', { name: '设置' }).count() > 0) await page.keyboard.press('Escape')
       await page.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true }).click()
-      const settings = page.getByRole('dialog', { name: '设置', exact: true })
-      const panel = settings.locator('[data-plugin-panel]')
+      const settings = plusSettingsDialog(page, 'zh')
+      const panel = plusPluginPanel(settings)
       await panel.getByRole('button', { name: '添加插件', exact: true }).click()
       // The dialog is named after its current screen and opens above Settings.
       const dialog = page.locator(INSTALL_DIALOG)

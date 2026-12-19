@@ -31,7 +31,7 @@
  * files from a merge hook would dirty a tree that may still be under resolution.
  *
  * Usage:
- *   pnpm run enterprise:post-merge [--merge <ref>] [--base <ref>] [--accept-protected] [--skip-deploy-check]
+ *   pnpm enterprise post-merge [--merge <ref>] [--base <ref>] [--accept-protected] [--skip-deploy-check]
  *
  * `--merge` names the merge commit to report on. Without it the report uses
  * `HEAD` when it is a merge commit and otherwise the most recent first-parent

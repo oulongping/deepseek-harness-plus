@@ -6,6 +6,7 @@ import { chromium, type Browser } from 'playwright'
 import { expect, it, onTestFailed, onTestFinished } from 'vitest'
 import { acknowledgeReloadConnectionLoss, captureStableAria, compareOrRefreshGolden, launchWebScaffold, watchConsole, webSnapshotMode, type WebScaffold } from './scaffold.ts'
 import { saveFailureShot } from './support.ts'
+import { plusPluginPanel } from './private-support.ts'
 
 const languages = [
   ['es', 'es-MX', 'Menú de cuenta', 'Configuración', 'Complementos', 'Idioma', 'Español'],
@@ -30,7 +31,7 @@ it.each(languages)('selects %s from the browser, localizes metadata and persists
   await page.goto(scaffold.authenticatedUrl)
   await expect.poll(() => page.evaluate(() => document.documentElement.lang)).toBe(id)
   await page.getByRole('button', { name: plugins, exact: true }).click()
-  const panel = page.locator('[data-plugin-panel]')
+  const panel = plusPluginPanel(page)
   const metadata = JSON.parse(await readFile(new URL(`../../../packages/experimental/auto-review/locale/${id}.json`, import.meta.url), 'utf8')) as { meta: { title: string; description: string } }
   await panel.getByText(metadata.meta.title, { exact: true }).waitFor()
   await panel.getByText(metadata.meta.description, { exact: true }).waitFor()

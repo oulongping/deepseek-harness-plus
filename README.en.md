@@ -10,7 +10,7 @@ DeepSeek Harness Plus is an enterprise private-deployment distribution of [DeepS
 - **Host enterprise auth plugin**: `packages/account/enterprise-auth/` completes OIDC sign-in inside the DSH Host, keeps sessions Host-side behind owner Peer authorization, and writes the access token for the model gateway.
 - **Enterprise settings and plugin market**: `packages/client/ui-settings-enterprise/` adds Account and device, Enterprise policy, Usage and allowance, Updates, and Diagnostics settings pages, and installs, updates, or manages enterprise plugins under Plugins → Enterprise market according to deployment policy.
 - **Enterprise skills library**: `packages/client/ui-skills-library/` adds a Skills library panel to the left Sidebar for uploading, link and index installation, and submits installed skills to the enterprise market for review and distribution.
-- **Private Web and Desktop composition**: `apps/web-private-bundle/` and `apps/desktop-private-auth/` are generated from deployment configuration by `pnpm enterprise:deploy`; `apps/desktop/` provides the Electron desktop client, and `apps/desktop-publisher/` publishes client releases and staged rollouts.
+- **Private Web and Desktop composition**: `apps/web-private-bundle/` and `apps/desktop-private-auth/` are generated from deployment configuration by `pnpm enterprise deploy`; `apps/desktop/` provides the Electron desktop client, and `apps/desktop-publisher/` publishes client releases and staged rollouts.
 - **Enterprise maintenance tooling**: `enterprise/tools/` generates and checks deployment rows, reapplies distribution branding, and reports upstream merge and fork-surface drift.
 
 Documentation:
@@ -53,12 +53,12 @@ The authentication service listens on `http://localhost:8080` and the management
 
 ```sh
 pnpm install
-pnpm enterprise:deploy
+pnpm enterprise deploy
 pnpm run build:artifacts
 pnpm run start:web
 ```
 
-`pnpm enterprise:deploy` generates the deployment rows of the private Web and Desktop bundles from `auth-service/.env`. Open `http://localhost:3080/` in a browser to complete enterprise sign-in; the authentication service and DSH Web must share one site name (for example, both use `localhost` and do not mix in `127.0.0.1`), or the OIDC callback returns 403. During development, `pnpm run dev:web` rebuilds browser bundles as source changes.
+`pnpm enterprise deploy` generates the deployment rows of the private Web and Desktop bundles from `auth-service/.env`. Open `http://localhost:3080/` in a browser to complete enterprise sign-in; the authentication service and DSH Web must share one site name (for example, both use `localhost` and do not mix in `127.0.0.1`), or the OIDC callback returns 403. During development, `pnpm run dev:web` rebuilds browser bundles as source changes.
 
 ### Package the desktop client
 
@@ -66,7 +66,7 @@ pnpm run start:web
 pnpm run package:desktop:mac:arm64:unsigned
 ```
 
-On Windows use `pnpm run package:desktop:win:x64:unsigned` (run `--check` first). Packaging requires `pnpm enterprise:deploy` and `pnpm run build:artifacts` first; update feeds, signing, and version upgrades are covered in the [deployment guide](auth-service/DEPLOYMENT.md) and the [Desktop reference](apps/desktop/README.md).
+On Windows use `pnpm run package:desktop:win:x64:unsigned` (run `--check` first). Packaging requires `pnpm enterprise deploy` and `pnpm run build:artifacts` first; update feeds, signing, and version upgrades are covered in the [deployment guide](auth-service/DEPLOYMENT.md) and the [Desktop reference](apps/desktop/README.md).
 
 ## Community and support
 
@@ -84,7 +84,7 @@ Start with the [development guide](docs/development.md) and [architecture docume
 
 `pnpm run dev:web` builds, serves, and rebuilds client bundles on source edits in one terminal, and `make help` lists the matching Make targets for Web and Desktop; the guide's application commands section owns the full table.
 
-Enterprise deployment commands: `pnpm enterprise:deploy` generates private bundle deployment rows from `auth-service/.env`, `pnpm enterprise:deploy:check` reports stale rows, `pnpm enterprise:surface` checks the recorded fork surface, and `pnpm enterprise:brand` restores distribution branding after an upstream merge. After merging an upstream tag, `pnpm enterprise:reconcile` refreshes the lockfile, generated catalogs and documents, bilingual pairing records, and the fork surface record, then runs the `pnpm enterprise:post-merge` review report and drift gates; `pnpm install` configures the `merge=ours` and brand merge drivers automatically.
+Enterprise deployment commands: `pnpm enterprise deploy` generates private bundle deployment rows from `auth-service/.env`, `pnpm enterprise deploy:check` reports stale rows, `pnpm enterprise surface` checks the recorded fork surface, and `pnpm enterprise brand` restores distribution branding after an upstream merge. After merging an upstream tag, `pnpm enterprise reconcile` refreshes the lockfile, generated catalogs and documents, bilingual pairing records, and the fork surface record, then runs the `pnpm enterprise post-merge` review report and drift gates; `pnpm install` configures the `merge=ours` and brand merge drivers automatically.
 
 For agents, follow [AGENTS.md](AGENTS.md).
 

@@ -18,8 +18,8 @@
  * `--continue`.
  *
  * Usage:
- *   pnpm run enterprise:merge <upstream-ref> [--branch <name>] [--dry-run]
- *   pnpm run enterprise:merge --continue [--merge <ref>]
+ *   pnpm enterprise merge <upstream-ref> [--branch <name>] [--dry-run]
+ *   pnpm enterprise merge --continue [--merge <ref>]
  *
  * `--dry-run` validates the branch and ref, then uses `git merge-tree` to
  * report predicted conflicts, protected paths, and guarded packages without
@@ -283,7 +283,7 @@ function startMerge(args: readonly string[]): void {
     break
   }
   if (upstreamRef === undefined) {
-    process.stderr.write('usage: pnpm run enterprise:merge <upstream-ref> [--branch <name>]\n')
+    process.stderr.write('usage: pnpm enterprise merge <upstream-ref> [--branch <name>]\n')
     process.exit(2)
   }
   if (existsSync(resolve(root, git(['rev-parse', '--git-path', 'MERGE_HEAD'])))) {
@@ -372,7 +372,7 @@ function startMerge(args: readonly string[]): void {
     if (unmerged.length > 0) {
       process.stderr.write('\nenterprise:merge: conflicts in:\n')
       for (const path of unmerged) process.stderr.write(`  ${path}\n`)
-      process.stderr.write('\nResolve them, run `git add`, commit the merge, then run `pnpm enterprise:merge --continue`.\n')
+      process.stderr.write('\nResolve them, run `git add`, commit the merge, then run `pnpm enterprise merge --continue`.\n')
     } else if (existsSync(resolve(root, git(['rev-parse', '--git-path', 'MERGE_HEAD'])))) {
       process.stderr.write('\nenterprise:merge: the merge is prepared but not committed; fix the reported hook or conflict, commit, then run --continue.\n')
     } else {
@@ -399,7 +399,7 @@ function finalize(state: MergeState, mergeRef: string): void {
   if (run(reconcile.command, reconcile.args) !== 0) {
     process.stderr.write(
       '\nenterprise:merge: reconciliation stopped. Regenerate and review what the report names,\n'
-      + 'record the review with `pnpm enterprise:post-merge --accept-protected`, then run `pnpm enterprise:merge --continue`.\n',
+      + 'record the review with `pnpm enterprise post-merge --accept-protected`, then run `pnpm enterprise merge --continue`.\n',
     )
     process.exit(1)
   }
@@ -416,7 +416,7 @@ function finalize(state: MergeState, mergeRef: string): void {
 function continueMerge(args: readonly string[]): void {
   const state = readState()
   if (state === undefined) {
-    process.stderr.write('enterprise:merge: no pending merge state; start with `pnpm enterprise:merge <upstream-ref>`\n')
+    process.stderr.write('enterprise:merge: no pending merge state; start with `pnpm enterprise merge <upstream-ref>`\n')
     process.exit(2)
   }
   const unmerged = (tryGit(['diff', '--name-only', '--diff-filter=U']) ?? '').split('\n').filter(Boolean)

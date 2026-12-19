@@ -113,7 +113,7 @@ npm run dev
     inferenceCredential: DSH_LLM_TOKEN
 ```
 
-`redirectUri` 必须出现在后端 `DSH_OIDC_REDIRECT_URIS` 中；`clientSecret` 必须与 `DSH_OIDC_CLIENT_SECRET` 一致。桌面端改用公共客户端 `dsh-desktop`，使用 PKCE S256 且不配置 `clientSecret`；其回调必须出现在 `DSH_DESKTOP_OIDC_REDIRECT_URIS`（留空时复用 `DSH_OIDC_REDIRECT_URIS`）。一个用户一个 Host，实例标识与主体标识共同阻止令牌跨用户、跨实例使用。私有化的 Web 与 Desktop bundle 用 `pnpm enterprise:deploy` 从 `.env` 生成这些字段，不再手写。
+`redirectUri` 必须出现在后端 `DSH_OIDC_REDIRECT_URIS` 中；`clientSecret` 必须与 `DSH_OIDC_CLIENT_SECRET` 一致。桌面端改用公共客户端 `dsh-desktop`，使用 PKCE S256 且不配置 `clientSecret`；其回调必须出现在 `DSH_DESKTOP_OIDC_REDIRECT_URIS`（留空时复用 `DSH_OIDC_REDIRECT_URIS`）。一个用户一个 Host，实例标识与主体标识共同阻止令牌跨用户、跨实例使用。私有化的 Web 与 Desktop bundle 用 `pnpm enterprise deploy` 从 `.env` 生成这些字段，不再手写。
 
 ## 管理 API
 

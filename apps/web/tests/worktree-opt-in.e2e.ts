@@ -14,6 +14,7 @@ import { chromium } from 'playwright'
 import { expect, it, onTestFailed, onTestFinished } from 'vitest'
 import { launchWebScaffold, watchConsole } from './scaffold.ts'
 import { connectFreshWorkspace, newEnglishPage, PLUGIN_TOGGLE_SETTLE_MS, saveFailureShot } from './support.ts'
+import { plusPluginPanel, plusSettingsDialog } from './private-support.ts'
 
 const BUNDLE = '@deepseek-ai/dsh-experimental-forge-bundle'
 const STANDALONE = '@deepseek-ai/dsh-experimental-tool-worktree'
@@ -67,9 +68,9 @@ it('persists the unified review and worktree switch and retains checkouts after 
   }
   const openPlugins = async () => {
     await page.getByRole('navigation', { name: 'Global panels' }).getByRole('button', { name: 'Plugins', exact: true }).click()
-    const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+    const settings = plusSettingsDialog(page, 'en')
     await settings.waitFor()
-    const panel = settings.locator('[data-plugin-panel]')
+    const panel = plusPluginPanel(settings)
     await panel.getByRole('heading', { name: 'Plugins', exact: true }).waitFor()
     await panel.getByRole('button', { name: 'More', exact: true }).click()
     return panel

@@ -8,6 +8,7 @@ import { chromium } from 'playwright'
 import { expect, it } from 'vitest'
 import { launchWebScaffold, captureStableAria, compareOrRefreshGolden, webSnapshotMode, watchConsole, type WebScaffold } from './scaffold.ts'
 import { ZH_BROWSER_LOCALE } from './support.ts'
+import { plusPluginPanel } from './private-support.ts'
 
 const INSTALL_DIALOG = '[role="dialog"]:has([data-install-phase], input[aria-label="包名或地址"])'
 
@@ -50,7 +51,7 @@ it('offers approval for blocked install scripts and installs once they are allow
       await page.waitForSelector('[class*="frame"]')
       if (await page.getByRole('dialog', { name: '设置' }).count() > 0) await page.keyboard.press('Escape')
       await page.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true }).click()
-      const panel = page.locator('[data-plugin-panel]')
+      const panel = plusPluginPanel(page)
       await panel.getByRole('button', { name: '添加插件', exact: true }).click()
       const dialog = page.locator(INSTALL_DIALOG)
       await dialog.getByRole('textbox').fill('native-package')

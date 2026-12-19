@@ -113,7 +113,7 @@ For other addresses, change `auth-service/.env` only: the callback allowlists, a
     inferenceCredential: DSH_LLM_TOKEN
 ```
 
-`redirectUri` must appear in the backend's `DSH_OIDC_REDIRECT_URIS`, and `clientSecret` must equal `DSH_OIDC_CLIENT_SECRET`. The Desktop app instead uses the public client `dsh-desktop` with PKCE S256 and omits `clientSecret`; its callback must appear in `DSH_DESKTOP_OIDC_REDIRECT_URIS` (falling back to `DSH_OIDC_REDIRECT_URIS` when blank). One user has one Host; the instance identifier and the subject together prevent a token from crossing users or instances. The private Web and Desktop bundles generate these fields from `.env` with `pnpm enterprise:deploy` instead of carrying them by hand.
+`redirectUri` must appear in the backend's `DSH_OIDC_REDIRECT_URIS`, and `clientSecret` must equal `DSH_OIDC_CLIENT_SECRET`. The Desktop app instead uses the public client `dsh-desktop` with PKCE S256 and omits `clientSecret`; its callback must appear in `DSH_DESKTOP_OIDC_REDIRECT_URIS` (falling back to `DSH_OIDC_REDIRECT_URIS` when blank). One user has one Host; the instance identifier and the subject together prevent a token from crossing users or instances. The private Web and Desktop bundles generate these fields from `.env` with `pnpm enterprise deploy` instead of carrying them by hand.
 
 ## Management API
 

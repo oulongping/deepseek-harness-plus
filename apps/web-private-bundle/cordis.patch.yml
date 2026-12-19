@@ -5,8 +5,8 @@
 # `package.json`, so the public Web bundle stays as upstream ships it.
 #
 # Deployment rows between the markers below are generated from
-# `auth-service/.env`: edit that file and run `pnpm enterprise:deploy`.
-# `pnpm enterprise:deploy:check` reports a block that no longer matches it.
+# `auth-service/.env`: edit that file and run `pnpm enterprise deploy`.
+# `pnpm enterprise deploy:check` reports a block that no longer matches it.
 #
 # BEGIN generated deployment rows
 - id: authentication-token

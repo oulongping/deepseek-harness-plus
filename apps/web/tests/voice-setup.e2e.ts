@@ -4,6 +4,7 @@ import { chromium, type Browser } from 'playwright'
 import { expect, it, onTestFinished } from 'vitest'
 import { captureStableAria, compareOrRefreshGolden, launchWebScaffold, watchConsole, webSnapshotMode, type WebScaffold } from './scaffold.ts'
 import { newEnglishPage } from './support.ts'
+import { plusPluginPanel, plusSettingsDialog } from './private-support.ts'
 
 const bundle = fileURLToPath(new URL('../../../packages/experimental/voice-input-bundle', import.meta.url))
 const expected = fileURLToPath(new URL('./expected/voice-setup.expected.md', import.meta.url))
@@ -20,9 +21,9 @@ it('offers sign-in or local setup when a signed-out user enables the voice plugi
   const page = await newEnglishPage(browser), tripwire = watchConsole(page)
   await page.goto(scaffold.authenticatedUrl)
   await page.getByRole('button', { name: 'Plugins', exact: true }).click()
-  const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+  const settings = plusSettingsDialog(page, 'en')
   await settings.waitFor()
-  const panel = settings.locator('[data-plugin-panel]')
+  const panel = plusPluginPanel(settings)
   await panel.getByRole('button', { name: 'More', exact: true }).click()
   const card = panel.locator('[data-plugin-package="@deepseek-ai/dsh-experimental-voice-input-bundle"]')
   const toggle = card.getByRole('switch', { name: 'Enable Voice input', exact: true })

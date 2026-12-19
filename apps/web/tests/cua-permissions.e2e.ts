@@ -12,6 +12,7 @@ import { expect, it, onTestFailed, onTestFinished, vi } from 'vitest'
 import { captureStableAria, compareOrRefreshGolden, launchWebScaffold, webSnapshotMode, watchConsole, type WebScaffold } from './scaffold.ts'
 import { connectFreshWorkspace, newEnglishPage, PLUGIN_TOGGLE_SETTLE_MS, saveFailureShot } from './support.ts'
 import { installNativeFixture, startFixtureHost } from '../../../packages/computer-use/cua-macos/tests/native-fixture.ts'
+import { plusPluginPanel, plusSettingsDialog } from './private-support.ts'
 
 const expected = fileURLToPath(new URL('./expected/cua-permissions/missing.expected.md', import.meta.url))
 
@@ -186,8 +187,8 @@ it.skipIf(process.platform !== 'darwin')('keeps system requests pending until fr
   expect((await grant).results).toMatchObject([{ result: { isError: false } }])
   await approval.waitFor({ state: 'hidden' })
   await page.getByRole('navigation', { name: 'Global panels' }).getByRole('button', { name: 'Plugins', exact: true }).click()
-  const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
-  const plugins = settings.locator('[data-plugin-panel]')
+  const settings = plusSettingsDialog(page, 'en')
+  const plugins = plusPluginPanel(settings)
   const card = plugins.locator('[data-plugin-item="ui-cua"]')
   expect(await card.getByRole('button', { name: /Accessibility permission|Screen Recording permission/ }).count()).toBe(0)
   await page.setViewportSize({ width: 1680, height: 600 })
@@ -421,8 +422,8 @@ it.skipIf(process.platform !== 'darwin' && process.platform !== 'win32')('shows 
   const page = await newEnglishPage(browser)
   await page.goto(scaffold.authenticatedUrl)
   await page.getByRole('navigation', { name: 'Global panels' }).getByRole('button', { name: 'Plugins', exact: true }).click()
-  const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
-  const plugins = settings.locator('[data-plugin-panel]')
+  const settings = plusSettingsDialog(page, 'en')
+  const plugins = plusPluginPanel(settings)
   await plugins.getByRole('button', { name: 'View Computer use', exact: true }).click()
   const panel = plugins.locator('[data-cua-settings]')
   const guidance = panel.locator('[data-cua-guidance]')

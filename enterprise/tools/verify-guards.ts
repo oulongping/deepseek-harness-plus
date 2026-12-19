@@ -7,7 +7,7 @@
  * running. A registered spec that disappeared from the tree fails instead of
  * letting Vitest exit zero with no selected file.
  *
- * Usage: pnpm run enterprise:guards
+ * Usage: pnpm enterprise guards
  */
 import { spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'

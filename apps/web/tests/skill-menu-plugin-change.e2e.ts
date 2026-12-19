@@ -10,6 +10,7 @@ import { chromium, type Browser, type Locator, type Page } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it, onTestFailed } from 'vitest'
 import { launchWebScaffold, watchConsole, type WebScaffold } from './scaffold.ts'
 import { connectFreshWorkspace, newEnglishPage, PLUGIN_TOGGLE_SETTLE_MS, saveFailureShot, writeComposerDraft } from './support.ts'
+import { plusPluginPanel, plusSettingsDialog } from './private-support.ts'
 
 const BUNDLE_DIR = fileURLToPath(new URL('../../../packages/experimental/badge-skill-bundle', import.meta.url))
 const BUNDLE = '@deepseek-ai/dsh-experimental-badge-skill-bundle'
@@ -46,9 +47,9 @@ describe('web e2e: the slash menu follows plugin switches', () => {
     await connectFreshWorkspace(page, scaffold.workspaceCwd)
     await plugins.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
     await plugins.getByRole('navigation', { name: 'Global panels' }).getByRole('button', { name: 'Plugins', exact: true }).click()
-    const settings = plugins.getByRole('dialog', { name: 'Settings', exact: true })
+    const settings = plusSettingsDialog(plugins, 'en')
     await settings.waitFor()
-    const panel = settings.locator('[data-plugin-panel]')
+    const panel = plusPluginPanel(settings)
     await panel.getByRole('button', { name: 'More', exact: true }).click()
     toggle = panel.locator(`[data-plugin-package="${BUNDLE}"]`).getByRole('switch')
     await toggle.waitFor({ timeout: 10_000 })

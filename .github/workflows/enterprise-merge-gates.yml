@@ -41,19 +41,19 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
       - name: Check distribution branding
-        run: pnpm run enterprise:brand -- --check
+        run: pnpm enterprise brand --check
       - name: Check merge policy and merge drivers
-        run: pnpm run enterprise:policy
+        run: pnpm enterprise policy
       - name: Check package family versions
-        run: pnpm run enterprise:versions -- --check
+        run: pnpm enterprise versions --check
       - name: Check upstream surface record
-        run: pnpm run enterprise:surface
+        run: pnpm enterprise surface
       - name: Check deployment rows when an environment file is present
         run: |
           if [ -f auth-service/.env ]; then
-            pnpm run enterprise:deploy:check
+            pnpm enterprise deploy:check
           else
-            echo "auth-service/.env is absent; enterprise:deploy:check requires deployment secrets"
+            echo "auth-service/.env is absent; pnpm enterprise deploy --check requires deployment secrets"
           fi
       - name: Check generated artifacts and bilingual pairing
         run: |
@@ -70,16 +70,16 @@ jobs:
       - name: Check enterprise merge tools
         run: pnpm exec vitest run enterprise/tools/tests
       - name: Run all guarded patch contract specs
-        run: pnpm run enterprise:guards
+        run: pnpm enterprise guards
       - name: Check the latest merge went through the local upstream workflow
-        run: pnpm run enterprise:merge-commit
+        run: pnpm enterprise merge-commit
       - name: Typecheck
         run: pnpm run typecheck
       - name: Check merge review record and guarded patches
         run: |
           merge=$(git rev-list --first-parent --merges -n 1 HEAD)
           if [ -n "$merge" ]; then
-            pnpm run enterprise:post-merge --merge "$merge" --skip-deploy-check
+            pnpm enterprise post-merge --merge "$merge" --skip-deploy-check
           else
             echo "no first-parent merge commit on this branch; skipping the post-merge report"
           fi

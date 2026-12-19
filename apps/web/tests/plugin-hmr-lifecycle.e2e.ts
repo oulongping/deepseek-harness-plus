@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { ChangeResult } from '@deepseek-ai/dsh-plugin-manager'
 import { launchWebScaffold, watchConsole, type WebScaffold } from './scaffold.ts'
 import { PLUGIN_TOGGLE_SETTLE_MS, ZH_BROWSER_LOCALE } from './support.ts'
+import { plusPluginPanel } from './private-support.ts'
 
 const NAME = 'e2e-hmr-addon'
 
@@ -77,7 +78,7 @@ export function apply(ctx) {
   async function openPanel(): Promise<Locator> {
     const settings = page.getByRole('dialog', { name: '设置' })
     if (await settings.count() > 0 && !await settings.isVisible()) await settings.waitFor({ state: 'visible' })
-    const panel = page.locator('[data-plugin-panel]')
+    const panel = plusPluginPanel(page)
     const list = panel.getByRole('heading', { name: '插件', exact: true })
     if (await panel.count() === 0) {
       await page.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true }).click()
@@ -242,7 +243,7 @@ describe('web e2e: plugin installation without HMR', () => {
       await page.waitForSelector('[class*="frame"]')
       if (await page.getByRole('dialog', { name: '设置' }).count() > 0) await page.keyboard.press('Escape')
       await page.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true }).click()
-      const panel = page.locator('[data-plugin-panel]')
+      const panel = plusPluginPanel(page)
       await panel.getByRole('button', { name: '添加插件', exact: true }).click()
       const dialog = page.getByRole('dialog', { name: '添加插件', exact: true })
       await dialog.getByRole('textbox', { name: '包名或地址' }).fill(`file:${dir}`)
