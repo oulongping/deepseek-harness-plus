@@ -63,17 +63,25 @@ function fixture(state: Omit<EnterprisePolicyState, 'pluginStates' | 'localUsage
   return { props, openSettings, ensure }
 }
 
-it('shows the organization, allowance, and update, and opens the enterprise section', () => {
+it('starts collapsed, expands to show the allowance, and opens the enterprise section', () => {
   const { props, openSettings, ensure } = fixture({
     status: 'ready', policy, compliance: undefined, failed: false, refreshing: false,
   })
   render(<EnterpriseStatusNotice {...props} />)
   expect(screen.getByText('Nebula · Enterprise')).toBeTruthy()
   expect(screen.getByText('0.2.4 available')).toBeTruthy()
-  expect(screen.getByText(/250 \/ .*tokens this month/)).toBeTruthy()
+  expect(screen.queryByText(/250 \/ .*tokens this month/)).toBeNull()
+  expect(screen.queryByRole('button', { name: en.viewUsage })).toBeNull()
   expect(ensure).toHaveBeenCalledOnce()
-  fireEvent.click(screen.getByRole('button'))
+  const toggle = screen.getByRole('button', { name: /Nebula/ })
+  expect(toggle.getAttribute('aria-expanded')).toBe('false')
+  fireEvent.click(toggle)
+  expect(toggle.getAttribute('aria-expanded')).toBe('true')
+  expect(screen.getByText(/250 \/ .*tokens this month/)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: en.viewUsage }))
   expect(openSettings).toHaveBeenCalledExactlyOnceWith('enterprise-usage')
+  fireEvent.click(toggle)
+  expect(screen.queryByText(/250 \/ .*tokens this month/)).toBeNull()
 })
 
 it('renders nothing before a policy snapshot exists', () => {

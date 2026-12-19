@@ -228,21 +228,18 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
-/* The sidebar's compact enterprise summary: organization, update hint,
-   monthly token share, and the Settings shortcut. */
+/* The sidebar's compact enterprise summary: organization and update hint,
+   expanding to the monthly token share and the Settings shortcut. */
 .statusNotice {
   display: flex;
   flex-direction: column;
-  gap: 5px;
   width: 100%;
-  padding: 8px 10px;
   border: 0.5px solid var(--dsw-alias-settings-card-stroke);
   border-radius: var(--dsw-radius-xl);
   background: var(--dsw-alias-settings-card-fill);
   color: var(--dsw-alias-label-primary);
   font: inherit;
   text-align: left;
-  cursor: pointer;
 }
 
 @media (hover: hover) {
@@ -251,26 +248,47 @@
   }
 }
 
-.statusTop {
+.statusToggle {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
-  font-size: 12px;
-  line-height: 18px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
 .statusOrg {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: 12px;
+  line-height: 18px;
 }
 
 .statusUpdate {
   flex: none;
   color: var(--dsw-alias-state-business-primary);
   font-size: 11px;
+}
+
+.statusChevron {
+  flex: none;
+  display: inline-flex;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.statusBody {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 0 10px 8px;
 }
 
 .statusTrack {
@@ -301,6 +319,21 @@
   font-size: 11px;
   line-height: 16px;
   color: var(--dsw-alias-label-tertiary);
+}
+
+.statusLink {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .statusLink:hover {
+    color: var(--dsw-alias-label-primary);
+  }
 }
 
 .releaseNotes {
