@@ -263,6 +263,11 @@ public class SecurityConfig {
                     .requestMatchers(HttpMethod.OPTIONS, "/**")
                     .permitAll()
                     .requestMatchers(
+                        HttpMethod.GET,
+                        "/api/enterprise/plugins",
+                        "/api/enterprise/updates/packages")
+                    .permitAll()
+                    .requestMatchers(
                         "/login",
                         "/login/**",
                         "/error",

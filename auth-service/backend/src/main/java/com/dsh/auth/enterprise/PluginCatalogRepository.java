@@ -33,4 +33,12 @@ public interface PluginCatalogRepository extends JpaRepository<PluginCatalogEntr
    */
   Optional<PluginCatalogEntry> findFirstByNameAndVersionAndStatus(
       String name, String version, PluginStatus status);
+
+  /**
+   * Lists entries one account submitted, newest first.
+   *
+   * @param submittedBy account name recorded on submission
+   * @return matching entries
+   */
+  List<PluginCatalogEntry> findBySubmittedByOrderBySubmittedAtDesc(String submittedBy);
 }

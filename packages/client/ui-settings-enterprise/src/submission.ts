@@ -9,6 +9,7 @@ import { readFile, readdir } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
+import type { PluginSubmissionRecord } from './types.ts'
 
 /** Largest package this Host packs and uploads. */
 export const MAX_SUBMISSION_BYTES = 20 * 1024 * 1024
@@ -82,6 +83,16 @@ export interface SubmissionMetadata {
   readonly description: string
   /** Detail Markdown document the client detail page shows, empty when absent. */
   readonly detail: string
+}
+
+/** Construction options of {@link listPluginSubmissions}. */
+export interface SubmissionListOptions {
+  /** Signed-in deployment session authorizing the read. */
+  readonly session: SubmissionSession
+  /** Deployment issuer without a trailing slash. */
+  readonly issuer: string
+  /** Fetch implementation; tests replace it. */
+  readonly fetch: (input: URL, init: RequestInit) => Promise<Response>
 }
 
 /** What the management console reports after accepting a submission. */
@@ -396,6 +407,48 @@ export async function packPluginDirectory(directory: string): Promise<Buffer> {
   }
   blocks.push(Buffer.alloc(1024))
   return gzipSync(Buffer.concat(blocks))
+}
+
+/**
+ * Read the plugin submissions the signed-in account sent to the management console.
+ * @param options - signed-in session, deployment issuer, and fetch.
+ * @returns submissions newest first, with malformed rows dropped.
+ */
+export async function listPluginSubmissions(
+  options: SubmissionListOptions,
+): Promise<readonly PluginSubmissionRecord[]> {
+  let response: Response
+  try {
+    response = await options.fetch(new URL('/api/enterprise/plugin-submissions', options.issuer), {
+      method: 'GET',
+      headers: { authorization: `Bearer ${options.session.accessToken}`, accept: 'application/json' },
+    })
+  } catch (error) {
+    throw new PluginSubmissionError('rejected', `无法连接管理控制台：${String(error)}`)
+  }
+  const body: unknown = await response.json().catch(() => undefined)
+  if (!response.ok) {
+    throw new PluginSubmissionError('rejected', wireMessage(body) ?? `读取提交状态失败（${String(response.status)}）`)
+  }
+  if (!Array.isArray(body)) {
+    throw new PluginSubmissionError('invalid-response', '管理控制台返回了无效结果')
+  }
+  return body.flatMap((row): PluginSubmissionRecord[] => {
+    if (!isRecord(row)) return []
+    const name = typeof row.name === 'string' ? row.name : ''
+    const version = typeof row.version === 'string' ? row.version : ''
+    const status = typeof row.status === 'string' ? row.status : ''
+    if (name === '' || version === '' || status === '') return []
+    return [{
+      id: typeof row.id === 'string' ? row.id : `${name}@${version}`,
+      name,
+      version,
+      title: typeof row.title === 'string' ? row.title : name,
+      status,
+      submittedAt: typeof row.submittedAt === 'string' ? row.submittedAt : null,
+      updatedAt: typeof row.updatedAt === 'string' ? row.updatedAt : null,
+    }]
+  })
 }
 
 /**

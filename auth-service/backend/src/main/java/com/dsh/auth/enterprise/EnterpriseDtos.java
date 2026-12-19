@@ -291,6 +291,7 @@ public final class EnterpriseDtos {
       String tags,
       String visibility,
       String distribution,
+      String type,
       String status,
       int installs,
       Instant createdAt,
@@ -298,6 +299,32 @@ public final class EnterpriseDtos {
       String submittedBy,
       Instant submittedAt,
       Long artifactSize) {}
+
+  /** One plugin package submission recorded for the signed-in account. */
+  public record PluginSubmissionRow(
+      UUID id,
+      String name,
+      String version,
+      String title,
+      String status,
+      Instant submittedAt,
+      Instant updatedAt) {}
+
+  /** One approved plugin package listed on the public homepage. */
+  public record PublicPluginRow(
+      UUID id,
+      String name,
+      String title,
+      String version,
+      String description,
+      String detail,
+      String icon,
+      String tags,
+      String visibility,
+      String distribution,
+      String type,
+      int installs,
+      Instant updatedAt) {}
 
   /** One uploaded plugin package's bytes and download metadata. */
   public record PluginArtifactContent(
@@ -316,6 +343,7 @@ public final class EnterpriseDtos {
       String tags,
       String visibility,
       String distribution,
+      String type,
       String status) {}
 
   /** Organization assignment request. */
@@ -546,6 +574,18 @@ public final class EnterpriseDtos {
       long size,
       String sha512,
       String uploadedBy,
+      Instant uploadedAt,
+      String downloadUrl) {}
+
+  /** One uploaded desktop installer listed on the public homepage. */
+  public record PublicDesktopUpdatePackageRow(
+      UUID id,
+      String channel,
+      String version,
+      String target,
+      String filename,
+      long size,
+      String sha512,
       Instant uploadedAt,
       String downloadUrl) {}
 

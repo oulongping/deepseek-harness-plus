@@ -55,7 +55,7 @@ export type PluginManagerPageProps =
   & PropsRenderSlots<
     | 'plugins.item' | 'plugins.item.control' | 'plugins.bundle.config' | 'plugins.row.config' | 'plugins.bundle.activation'
     | 'plugins.add.actions' | 'plugins.tab'
-    | 'plugins.detail.actions' | 'plugins.detail.badge' | 'plugins.detail.section'
+    | 'plugins.detail.actions' | 'plugins.card.badge' | 'plugins.detail.badge' | 'plugins.detail.section'
   >
   & InjectFace<PluginManagerFace & PluginHeaderLayoutFace>
   & InjectFace<ClientSyncFace>
@@ -591,7 +591,7 @@ function updateAvailable(pkg: PackageView): boolean {
  * One package as a card that opens its page: its name, its one-liner, its tags, its bundle switch, and why the Host
  * skipped it or does not support its platform.
  */
-function PackageCard({ pkg, t, resolveText, busy, highlighted, newer, onOpen, onSetEnabled }: {
+function PackageCard({ pkg, t, resolveText, busy, highlighted, newer, onOpen, onSetEnabled, renderSlot }: {
   readonly pkg: PackageView
   /** The newer registry version a version check offers. */
   readonly newer: string | undefined
@@ -601,9 +601,11 @@ function PackageCard({ pkg, t, resolveText, busy, highlighted, newer, onOpen, on
   readonly highlighted: boolean
   readonly onOpen: (pkg: PackageView) => void
   readonly onSetEnabled: (pkg: PackageView, enabled: boolean) => void
+  readonly renderSlot: RenderConfig
 }): ReactNode {
   const { title, description, beta } = packageText(pkg, resolveText)
   const status = packageStatus(pkg)
+  const subject: PluginsSubject = { kind: 'bundle', pkg: packageRef(pkg) }
   const open = useCallback((): void => { onOpen(pkg) }, [onOpen, pkg])
   const setEnabled = useCallback((enabled: boolean): void => { onSetEnabled(pkg, enabled) }, [onSetEnabled, pkg])
   return (
@@ -624,6 +626,7 @@ function PackageCard({ pkg, t, resolveText, busy, highlighted, newer, onOpen, on
             <StatusTag status={status} t={t} />
             {pkg.availability === 'missing' ? <Tag className={css.statusTag}>{t(pkg.installed ? 'statusMissingFiles' : 'statusNotInstalled')}</Tag> : null}
             {updateAvailable(pkg) || newer !== undefined ? <Tag className={css.statusTag} tone="info">{t('statusUpdateAvailable')}</Tag> : null}
+            {renderSlot('plugins.card.badge', { subject })}
           </>
         )}
         description={description}
@@ -1781,6 +1784,7 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
       newer={versionUpdate(state.versions[pkg.name])}
       onOpen={openPackage}
       onSetEnabled={setPackageEnabled}
+      renderSlot={renderSlot}
     />
   )
   const rowIcons = new Map(state.packages.flatMap(pkg =>

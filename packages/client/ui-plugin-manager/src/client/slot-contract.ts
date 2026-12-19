@@ -197,6 +197,10 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
      */
     'plugins.detail.actions': { kind: 'list'; scope: 'root'; owner: PluginDetailProps }
     /**
+     * Tags beside a bundle card's status tags, rendered with the card's bundle subject.
+     */
+    'plugins.card.badge': { kind: 'list'; scope: 'root'; owner: PluginDetailProps }
+    /**
      * Tags beside a detail page's title, after the version, beta, and problem
      * tags the page draws itself, rendered with the page's subject.
      */

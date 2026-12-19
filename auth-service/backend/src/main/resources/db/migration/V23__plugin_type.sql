@@ -1,0 +1,1 @@
+ALTER TABLE plugin_catalog ADD COLUMN plugin_type VARCHAR(30) NOT NULL DEFAULT 'PLUGIN';

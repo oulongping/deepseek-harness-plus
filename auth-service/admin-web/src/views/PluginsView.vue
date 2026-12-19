@@ -31,6 +31,7 @@ const formOpen = ref(false)
 const settingsOpen = ref(false)
 const form = ref<PluginInput>(emptyForm())
 const tab = ref<PluginTab>('ALL')
+const typeFilter = ref('ALL')
 const route = useRoute()
 const query = ref(typeof route.query.q === 'string' ? route.query.q : '')
 
@@ -153,11 +154,31 @@ const counts = computed(() => ({
   DISABLED: pluginGroups.value.filter((group) => group.status === 'DISABLED').length,
 }))
 
+const pluginTypes = [
+  { value: 'PLUGIN', label: '插件' },
+  { value: 'MCP', label: 'MCP' },
+  { value: 'SKILL', label: 'Skill' },
+  { value: 'CONNECTOR', label: '连接器' },
+  { value: 'EXPERT_APP', label: '专家应用' },
+  { value: 'OTHER', label: '其他' },
+]
+
+/** @param type - entry type code. @returns its display label. */
+function typeLabel(type: string): string {
+  return pluginTypes.find((item) => item.value === type)?.label ?? type
+}
+
 const filteredGroups = computed(() => {
-  const base =
+  const statusBase =
     tab.value === 'ALL'
       ? pluginGroups.value
       : pluginGroups.value.filter((group) => group.status === tab.value)
+  const base =
+    typeFilter.value === 'ALL'
+      ? statusBase
+      : statusBase.filter((group) =>
+          group.versions.some((entry) => entry.type === typeFilter.value),
+        )
   const needle = query.value.trim().toLowerCase()
   if (needle === '') return base
   return base.filter((group) =>
@@ -198,6 +219,7 @@ function emptyForm(): PluginInput {
     tags: '',
     visibility: 'ALL',
     distribution: 'OPTIONAL',
+    type: 'PLUGIN',
     status: 'REVIEW',
   }
 }
@@ -233,6 +255,7 @@ function entryInput(entry: PluginEntry, status: PluginEntry['status'] = entry.st
     tags: entry.tags ?? '',
     visibility: entry.visibility,
     distribution: entry.distribution,
+    type: entry.type,
     status,
   }
 }
@@ -293,6 +316,7 @@ function startEdit(entry: PluginEntry): void {
     tags: entry.tags ?? '',
     visibility: entry.visibility,
     distribution: entry.distribution,
+    type: entry.type,
     status: entry.status,
   }
   formOpen.value = true
@@ -434,6 +458,12 @@ onMounted(load)
           <svg class="i"><use href="#i-search" /></svg>
           <input v-model="query" class="input" placeholder="搜索插件名称或标识" aria-label="搜索插件" />
         </div>
+        <select v-model="typeFilter" class="select plugin-type-filter" aria-label="按类型筛选">
+          <option value="ALL">全部类型</option>
+          <option v-for="item in pluginTypes" :key="item.value" :value="item.value">
+            {{ item.label }}
+          </option>
+        </select>
         <div class="seg spacer" role="group" aria-label="切换插件显示方式">
           <button
             type="button"
@@ -461,6 +491,7 @@ onMounted(load)
           <thead>
             <tr>
               <th>插件</th>
+              <th>类型</th>
               <th>版本</th>
               <th>状态</th>
               <th>分发</th>
@@ -473,12 +504,12 @@ onMounted(load)
           </thead>
           <tbody>
             <tr v-if="loading && plugins.length === 0">
-              <td colspan="9">
+              <td colspan="10">
                 <div class="loading-row"><span class="spinner" aria-hidden="true"></span>加载中…</div>
               </td>
             </tr>
             <tr v-else-if="filteredRows.length === 0">
-              <td colspan="9">
+              <td colspan="10">
                 <div class="empty">
                   <span class="empty-icon">
                     <svg viewBox="0 0 24 24"><use href="#i-box" /></svg>
@@ -497,6 +528,9 @@ onMounted(load)
                     客户端提交 · {{ row.entry.submittedBy }} · {{ relativeTime(row.entry.submittedAt ?? row.entry.createdAt) }}
                   </span>
                 </div>
+              </td>
+              <td>
+                <span class="badge badge-outline">{{ typeLabel(row.entry.type) }}</span>
               </td>
               <td class="cell-mono nowrap">
                 {{ row.entry.version }}
@@ -599,6 +633,7 @@ onMounted(load)
               </div>
               <p class="plugin-card-desc">{{ row.entry.description || '暂无说明' }}</p>
               <div class="row-wrap" style="gap: 5px">
+                <span class="tag">{{ typeLabel(row.entry.type) }}</span>
                 <span class="tag">v{{ row.entry.version }}</span>
                 <span v-if="row.group.versions.length > 1" class="tag">
                   共 {{ row.group.versions.length }} 个版本
@@ -661,7 +696,7 @@ onMounted(load)
                 <span class="badge" :class="statusClass(editingEntry.status)">{{ statusLabel(editingEntry.status) }}</span>
               </div>
               <div class="profile-sub truncate">
-                {{ editingEntry.name }} · v{{ editingEntry.version }}<template v-if="editingEntry.submittedBy"> · 客户端提交</template>
+                {{ editingEntry.name }} · {{ typeLabel(editingEntry.type) }} · v{{ editingEntry.version }}<template v-if="editingEntry.submittedBy"> · 客户端提交</template>
               </div>
             </div>
           </div>
@@ -749,6 +784,14 @@ onMounted(load)
           <section class="drawer-section">
             <div class="sec-title">市场信息</div>
             <div class="form-grid">
+              <div class="field">
+                <label class="field-label" for="plugin-type">类型</label>
+                <select id="plugin-type" v-model="form.type" class="select">
+                  <option v-for="item in pluginTypes" :key="item.value" :value="item.value">
+                    {{ item.label }}
+                  </option>
+                </select>
+              </div>
               <div class="field">
                 <label class="field-label" for="plugin-distribution">分发级别</label>
                 <select id="plugin-distribution" v-model="form.distribution" class="select">

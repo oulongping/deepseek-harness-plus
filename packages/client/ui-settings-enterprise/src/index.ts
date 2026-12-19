@@ -25,7 +25,7 @@ import {
 } from './heartbeat.ts'
 import { EnterprisePluginSync } from './plugin-sync.ts'
 import { PolicyReader } from './policy.ts'
-import { PluginSubmissionError, submitInstalledPlugin } from './submission.ts'
+import { PluginSubmissionError, listPluginSubmissions, submitInstalledPlugin } from './submission.ts'
 import type {
   EnterpriseLocalUsage, EnterprisePluginState, EnterprisePolicyResponse, EnterprisePolicySnapshot,
 } from './types.ts'
@@ -71,6 +71,8 @@ export const inject = ['enterpriseSessions', 'webServer', 'credentials']
 const POLICY_PATH = '/api/enterprise/policy'
 /** Browser route accepting one installed plugin package for administrator review. */
 const SUBMISSION_PATH = '/api/enterprise/plugin-submissions'
+/** Browser route listing the signed-in account's plugin submissions. */
+const SUBMISSION_STATUS_PATH = '/api/enterprise/plugin-submissions/status'
 /** Browser route uploading one sanitized diagnostics report to the deployment. */
 const DIAGNOSTICS_PATH = '/api/enterprise/diagnostics'
 
@@ -392,6 +394,32 @@ export function apply(ctx: Context, config: Config): void {
       }
     },
   }), `enterprise-policy: ${SUBMISSION_PATH}`)
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: SUBMISSION_STATUS_PATH,
+    auth: 'required',
+    resource: async () => {
+      const session = ctx.enterpriseSessions.latest()
+      if (session === undefined) {
+        return json({ error: 'signed out', code: 'signed-out' }, 401)
+      }
+      try {
+        const rows = await listPluginSubmissions({
+          session: { accessToken: session.accessToken },
+          issuer: ctx.enterpriseSessions.issuer,
+          fetch: (input, init) => fetch(input, init),
+        })
+        return json(rows, 200)
+      } catch (error) {
+        const message = error instanceof Error ? error.message : '读取提交状态失败'
+        if (!(error instanceof PluginSubmissionError)) {
+          ctx.logger.warn('enterprise-policy: reading plugin submissions failed', error)
+          return json({ error: '读取提交状态失败' }, 500)
+        }
+        return json({ error: message, code: error.code }, 502)
+      }
+    },
+  }), `enterprise-policy: ${SUBMISSION_STATUS_PATH}`)
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
     path: DIAGNOSTICS_PATH,

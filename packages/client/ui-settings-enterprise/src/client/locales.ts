@@ -173,6 +173,16 @@ export const en = {
   submitSucceeded: 'Submitted for review',
   submitFailed: 'Submission failed',
   submitFailedStatus: 'Submission failed ({status})',
+  submitBadgeReview: 'Submitted · In review',
+  submitBadgeApproved: 'Published',
+  submitBadgeRejected: 'Rejected',
+  submitBadgeDisabled: 'Withdrawn',
+  submitBadgeOther: 'Submitted',
+  submitBadgeVersion: 'v{version} submitted',
+  submitVersionLockedReview: 'This version is already under review',
+  submitVersionLockedApproved: 'This version is already published',
+  submitAgain: 'Resubmit to enterprise market',
+  submitPrevious: 'Previously submitted v{version} · {status}',
 }
 
 /** Chinese copy. */
@@ -350,6 +360,16 @@ export const zh: Record<keyof typeof en, string> = {
   submitSucceeded: '已提交，等待管理员审核',
   submitFailed: '提交失败',
   submitFailedStatus: '提交失败（{status}）',
+  submitBadgeReview: '已提交 · 审核中',
+  submitBadgeApproved: '已上架',
+  submitBadgeRejected: '已驳回',
+  submitBadgeDisabled: '已下架',
+  submitBadgeOther: '已提交',
+  submitBadgeVersion: 'v{version} 已提交',
+  submitVersionLockedReview: '该版本已提交，正在审核中',
+  submitVersionLockedApproved: '该版本已上架到企业市场',
+  submitAgain: '重新提交到企业市场',
+  submitPrevious: '已提交 v{version} · {status}',
 }
 
 /** Japanese copy, checked against the English keys. */
@@ -527,6 +547,16 @@ export const ja = {
   submitSucceeded: 'レビュー待ちで提出済み',
   submitFailed: '提出に失敗しました',
   submitFailedStatus: '提出に失敗しました（{status}）',
+  submitBadgeReview: '提出済み · 審査中',
+  submitBadgeApproved: '公開済み',
+  submitBadgeRejected: '却下済み',
+  submitBadgeDisabled: '非公開',
+  submitBadgeOther: '提出済み',
+  submitBadgeVersion: 'v{version} は提出済み',
+  submitVersionLockedReview: 'このバージョンは審査中です',
+  submitVersionLockedApproved: 'このバージョンは公開済みです',
+  submitAgain: 'エンタープライズマーケットに再提出',
+  submitPrevious: 'v{version} を提出済み · {status}',
 } satisfies Record<keyof typeof en, string>
 
 /** Spanish copy, checked against the English keys. */
@@ -704,6 +734,16 @@ export const es = {
   submitSucceeded: 'Enviado para revisión',
   submitFailed: 'Error al enviar',
   submitFailedStatus: 'Error al enviar ({status})',
+  submitBadgeReview: 'Enviado · En revisión',
+  submitBadgeApproved: 'Publicado',
+  submitBadgeRejected: 'Rechazado',
+  submitBadgeDisabled: 'Retirado',
+  submitBadgeOther: 'Enviado',
+  submitBadgeVersion: 'v{version} enviado',
+  submitVersionLockedReview: 'Esta versión ya está en revisión',
+  submitVersionLockedApproved: 'Esta versión ya está publicada',
+  submitAgain: 'Volver a enviar al mercado empresarial',
+  submitPrevious: 'Enviado anteriormente v{version} · {status}',
 } satisfies Record<keyof typeof en, string>
 
 /** French copy, checked against the English keys. */
@@ -881,6 +921,16 @@ export const fr = {
   submitSucceeded: 'Envoyé pour révision',
   submitFailed: 'Échec de l’envoi',
   submitFailedStatus: 'Échec de l’envoi ({status})',
+  submitBadgeReview: 'Envoyé · En révision',
+  submitBadgeApproved: 'Publié',
+  submitBadgeRejected: 'Refusé',
+  submitBadgeDisabled: 'Retiré',
+  submitBadgeOther: 'Envoyé',
+  submitBadgeVersion: 'v{version} envoyé',
+  submitVersionLockedReview: 'Cette version est déjà en révision',
+  submitVersionLockedApproved: 'Cette version est déjà publiée',
+  submitAgain: 'Renvoyer au marché d’entreprise',
+  submitPrevious: 'Déjà envoyé v{version} · {status}',
 } satisfies Record<keyof typeof en, string>
 
 /** German copy, checked against the English keys. */
@@ -1058,6 +1108,16 @@ export const de = {
   submitSucceeded: 'Zur Prüfung gesendet',
   submitFailed: 'Senden fehlgeschlagen',
   submitFailedStatus: 'Senden fehlgeschlagen ({status})',
+  submitBadgeReview: 'Eingereicht · In Prüfung',
+  submitBadgeApproved: 'Veröffentlicht',
+  submitBadgeRejected: 'Abgelehnt',
+  submitBadgeDisabled: 'Zurückgezogen',
+  submitBadgeOther: 'Eingereicht',
+  submitBadgeVersion: 'v{version} eingereicht',
+  submitVersionLockedReview: 'Diese Version wird bereits geprüft',
+  submitVersionLockedApproved: 'Diese Version ist bereits veröffentlicht',
+  submitAgain: 'Erneut an den Unternehmensmarkt senden',
+  submitPrevious: 'Zuvor eingereicht v{version} · {status}',
 } satisfies Record<keyof typeof en, string>
 
 /** Russian copy, checked against the English keys. */
@@ -1235,6 +1295,16 @@ export const ru = {
   submitSucceeded: 'Отправлено на проверку',
   submitFailed: 'Не удалось отправить',
   submitFailedStatus: 'Не удалось отправить ({status})',
+  submitBadgeReview: 'Отправлено · На проверке',
+  submitBadgeApproved: 'Опубликовано',
+  submitBadgeRejected: 'Отклонено',
+  submitBadgeDisabled: 'Снято',
+  submitBadgeOther: 'Отправлено',
+  submitBadgeVersion: 'v{version} отправлено',
+  submitVersionLockedReview: 'Эта версия уже на проверке',
+  submitVersionLockedApproved: 'Эта версия уже опубликована',
+  submitAgain: 'Отправить на корпоративный маркет повторно',
+  submitPrevious: 'Ранее отправлено v{version} · {status}',
 } satisfies Record<keyof typeof en, string>
 
 /** Portuguese copy, checked against the English keys. */
@@ -1412,6 +1482,16 @@ export const pt = {
   submitSucceeded: 'Enviado para revisão',
   submitFailed: 'Falha ao enviar',
   submitFailedStatus: 'Falha ao enviar ({status})',
+  submitBadgeReview: 'Enviado · Em revisão',
+  submitBadgeApproved: 'Publicado',
+  submitBadgeRejected: 'Rejeitado',
+  submitBadgeDisabled: 'Retirado',
+  submitBadgeOther: 'Enviado',
+  submitBadgeVersion: 'v{version} enviado',
+  submitVersionLockedReview: 'Esta versão já está em revisão',
+  submitVersionLockedApproved: 'Esta versão já está publicada',
+  submitAgain: 'Reenviar ao mercado empresarial',
+  submitPrevious: 'Enviado anteriormente v{version} · {status}',
 } satisfies Record<keyof typeof en, string>
 
 /** Keys of the enterprise settings dictionary. */

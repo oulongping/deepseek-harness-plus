@@ -55,6 +55,10 @@ public class PluginCatalogEntry {
   @Column(nullable = false, length = 20)
   private String distribution = "OPTIONAL";
 
+  @Enumerated(EnumType.STRING)
+  @Column(name = "plugin_type", nullable = false, length = 30)
+  private PluginType type = PluginType.PLUGIN;
+
   @Column(name = "created_at", nullable = false, updatable = false)
   private Instant createdAt;
 
@@ -302,6 +306,24 @@ public class PluginCatalogEntry {
    */
   public void setDistribution(String distribution) {
     this.distribution = distribution;
+  }
+
+  /**
+   * Returns the marketplace entry category.
+   *
+   * @return entry type
+   */
+  public PluginType getType() {
+    return type;
+  }
+
+  /**
+   * Sets the marketplace entry category.
+   *
+   * @param type entry type
+   */
+  public void setType(PluginType type) {
+    this.type = type;
   }
 
   /**

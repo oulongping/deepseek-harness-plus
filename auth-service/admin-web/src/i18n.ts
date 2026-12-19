@@ -62,6 +62,10 @@ export const english: Record<string, string> = {
   '认证服务正常': 'Authentication service healthy',
   '修改密码': 'Change password',
   '退出登录': 'Sign out',
+  '当前账号没有管理权限': 'This account has no admin access',
+  '该账号可以正常使用 DeepSeek Harness 客户端，但不能访问企业管理控制台。如需管理权限，请联系组织管理员。':
+    'This account can use the DeepSeek Harness client, but it cannot access the enterprise admin console. Contact your organization administrator for admin access.',
+  '当前登录账号：': 'Signed in as: ',
   '修改后所有会话将失效，需要使用新密码重新登录。':
     'All sessions will be invalidated and you must sign in again with the new password.',
   '关闭': 'Close',

@@ -5,6 +5,7 @@ import com.dsh.auth.audit.AuditOutcome;
 import com.dsh.auth.audit.AuditService;
 import com.dsh.auth.config.AuthProperties;
 import com.dsh.auth.enterprise.EnterpriseRoleRepository;
+import com.dsh.auth.enterprise.EnterpriseRoleService;
 import com.dsh.auth.enterprise.EnterpriseService;
 import com.dsh.auth.enterprise.LicenseService;
 import com.dsh.auth.security.Actor;
@@ -41,6 +42,7 @@ public class UserService {
   private final AuthorizationRevocationService revocations;
   private final AuditService audit;
   private final EnterpriseRoleRepository roleDefinitions;
+  private final EnterpriseRoleService roleService;
   private final LicenseService licenseService;
   private final EnterpriseService enterprise;
 
@@ -53,6 +55,7 @@ public class UserService {
    * @param revocations authorization revocation
    * @param audit audit writer
    * @param roleDefinitions administrator-defined role names
+   * @param roleService role permission lookup
    * @param licenseService signed license and seat enforcement
    * @param enterprise enterprise policy for password rules
    */
@@ -63,6 +66,7 @@ public class UserService {
       AuthorizationRevocationService revocations,
       AuditService audit,
       EnterpriseRoleRepository roleDefinitions,
+      EnterpriseRoleService roleService,
       LicenseService licenseService,
       EnterpriseService enterprise) {
     this.users = users;
@@ -71,6 +75,7 @@ public class UserService {
     this.revocations = revocations;
     this.audit = audit;
     this.roleDefinitions = roleDefinitions;
+    this.roleService = roleService;
     this.licenseService = licenseService;
     this.enterprise = enterprise;
   }
@@ -361,6 +366,7 @@ public class UserService {
         user.getDisplayName(),
         user.getEmail(),
         new TreeSet<>(user.getRoles()),
+        new TreeSet<>(roleService.permissionsFor(user.getRoles())),
         user.getDshInstance());
   }
 

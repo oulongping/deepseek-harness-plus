@@ -312,3 +312,21 @@ export type EnterprisePolicyResponse =
   }
   /** No policy is available; `reason` names the classified failure for operators. */
   | { readonly status: 'unavailable'; readonly reason?: string; readonly code?: 'CLIENT_UNAUTHORIZED' }
+
+/** One plugin package submission the deployment recorded for the signed-in account. */
+export interface PluginSubmissionRecord {
+  /** Catalog entry identifier. */
+  readonly id: string
+  /** Package name. */
+  readonly name: string
+  /** Submitted package version. */
+  readonly version: string
+  /** Display title recorded at submission. */
+  readonly title: string
+  /** Publication state, such as `REVIEW`, `APPROVED`, or `REJECTED`. */
+  readonly status: string
+  /** Submission time, when the deployment reports one. */
+  readonly submittedAt: string | null
+  /** Last catalog update time, when the deployment reports one. */
+  readonly updatedAt: string | null
+}

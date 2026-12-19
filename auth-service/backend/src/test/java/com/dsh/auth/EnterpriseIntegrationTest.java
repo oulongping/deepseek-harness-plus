@@ -19,6 +19,7 @@ import com.dsh.auth.enterprise.ClientDevice;
 import com.dsh.auth.enterprise.ClientDeviceRepository;
 import com.dsh.auth.enterprise.ClientPluginInstall;
 import com.dsh.auth.enterprise.ClientPluginInstallRepository;
+import com.dsh.auth.enterprise.DesktopUpdatePackageRepository;
 import com.dsh.auth.account.AccountActionTokenRepository;
 import com.dsh.auth.enterprise.ClientDiagnosticRepository;
 import com.dsh.auth.enterprise.PersonalAccessTokenRepository;
@@ -84,6 +85,7 @@ class EnterpriseIntegrationTest {
   @Autowired private UserQuotaRepository quotas;
   @Autowired private ClientDeviceRepository devices;
   @Autowired private ClientPluginInstallRepository pluginInstalls;
+  @Autowired private DesktopUpdatePackageRepository desktopPackages;
   @Autowired private ClientDiagnosticRepository diagnostics;
   @Autowired private PersonalAccessTokenRepository accessTokens;
   @Autowired private AccountActionTokenRepository actionTokens;
@@ -104,6 +106,7 @@ class EnterpriseIntegrationTest {
     accessTokens.deleteAll();
     actionTokens.deleteAll();
     pluginInstalls.deleteAll();
+    desktopPackages.deleteAll();
     devices.deleteAll();
     orgTeams.deleteAll();
     orgDepartments.deleteAll();
@@ -198,6 +201,101 @@ class EnterpriseIntegrationTest {
         .andExpect(jsonPath("$.plugins[0].distribution").value("OPTIONAL"))
         .andExpect(jsonPath("$.plugins[0].visibility").value("ALL"))
         .andExpect(jsonPath("$.plugins[0].versions[0].version").value("1.0.0"));
+  }
+
+  /** Lists approved plugins and uploaded installers on the unauthenticated homepage endpoints. */
+  @Test
+  void listsApprovedPluginsAndInstallersPublicly() throws Exception {
+    mockMvc
+        .perform(
+            post("/api/admin/enterprise/plugins")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    objectMapper.writeValueAsString(
+                        Map.of(
+                            "name", "@acme/kb",
+                            "title", "企业知识库",
+                            "version", "1.0.0",
+                            "spec", "@acme/kb@1.0.0",
+                            "description", "知识库检索",
+                            "detail", "## 使用说明\n\n连接企业知识库。",
+                            "tags", "知识库,检索",
+                            "type", "MCP",
+                            "status", "APPROVED"))))
+        .andExpect(status().isCreated());
+    mockMvc
+        .perform(
+            post("/api/admin/enterprise/plugins")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    objectMapper.writeValueAsString(
+                        Map.of(
+                            "name", "@acme/bad-type",
+                            "title", "无效类型",
+                            "version", "1.0.0",
+                            "spec", "@acme/bad-type@1.0.0",
+                            "type", "UNKNOWN",
+                            "status", "APPROVED"))))
+        .andExpect(status().isBadRequest());
+    mockMvc
+        .perform(
+            post("/api/admin/enterprise/plugins")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    objectMapper.writeValueAsString(
+                        Map.of(
+                            "name", "@acme/pending",
+                            "title", "待审核插件",
+                            "version", "1.0.0",
+                            "spec", "@acme/pending@1.0.0",
+                            "status", "REVIEW"))))
+        .andExpect(status().isCreated());
+
+    mockMvc
+        .perform(get("/api/enterprise/plugins"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.length()").value(1))
+        .andExpect(jsonPath("$[0].name").value("@acme/kb"))
+        .andExpect(jsonPath("$[0].title").value("企业知识库"))
+        .andExpect(jsonPath("$[0].detail").value("## 使用说明\n\n连接企业知识库。"))
+        .andExpect(jsonPath("$[0].tags").value("知识库,检索"))
+        .andExpect(jsonPath("$[0].type").value("MCP"));
+
+    byte[] installer = "installer-bytes".getBytes(StandardCharsets.UTF_8);
+    mockMvc
+        .perform(
+            multipart("/api/admin/enterprise/updates/packages")
+                .file(
+                    new MockMultipartFile(
+                        "file", "DSH-Setup-0.3.0.exe", "application/octet-stream", installer))
+                .param("channel", "stable")
+                .param("version", "0.3.0")
+                .param("target", "win-x64")
+                .with(admin()))
+        .andExpect(status().isCreated());
+
+    String response =
+        mockMvc
+            .perform(get("/api/enterprise/updates/packages"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.length()").value(1))
+            .andExpect(jsonPath("$[0].channel").value("stable"))
+            .andExpect(jsonPath("$[0].version").value("0.3.0"))
+            .andExpect(jsonPath("$[0].target").value("win-x64"))
+            .andExpect(jsonPath("$[0].filename").value("DSH-Setup-0.3.0.exe"))
+            .andExpect(jsonPath("$[0].size").value(installer.length))
+            .andExpect(jsonPath("$[0].uploadedBy").doesNotExist())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    String downloadUrl = objectMapper.readTree(response).get(0).get("downloadUrl").asText();
+    mockMvc
+        .perform(get(downloadUrl))
+        .andExpect(status().isOk())
+        .andExpect(content().bytes(installer));
   }
 
   /** Accepts one client-built package, hides it until approval, then serves it to clients. */

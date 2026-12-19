@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { afterEach, expect, it, vi } from 'vitest'
 import {
-  MAX_SUBMISSION_BYTES, PluginSubmissionError, packPluginDirectory, readSubmissionMetadata,
+  MAX_SUBMISSION_BYTES, PluginSubmissionError, listPluginSubmissions, packPluginDirectory, readSubmissionMetadata,
   resolveSubmissionPackageDir, submitInstalledPlugin, type SubmissionBundle, type SubmissionBundleManager,
   type SubmissionOptions, type SubmissionProfile,
 } from '../src/submission.ts'
@@ -333,4 +333,27 @@ it('reports a rejected upload with the console message', async () => {
   await expect(submitInstalledPlugin('@acme/demo', malformed))
     .rejects.toMatchObject({ code: 'invalid-response' })
   expect(new PluginSubmissionError('rejected', 'x').code).toBe('rejected')
+})
+
+it('lists the signed-in account plugin submissions and drops malformed rows', async () => {
+  const fetch = vi.fn(async (_input: URL, _init: RequestInit) => new Response(JSON.stringify([
+    {
+      id: 'entry-1', name: '@acme/demo', version: '1.2.0', title: 'Demo', status: 'REVIEW',
+      submittedAt: '2026-01-01T00:00:00Z', updatedAt: null,
+    },
+    { name: 42 },
+  ]), { status: 200 }))
+  const rows = await listPluginSubmissions({
+    session: { accessToken: 'token-1' }, issuer: 'https://auth.example.com', fetch,
+  })
+  expect(rows).toEqual([{
+    id: 'entry-1', name: '@acme/demo', version: '1.2.0', title: 'Demo', status: 'REVIEW',
+    submittedAt: '2026-01-01T00:00:00Z', updatedAt: null,
+  }])
+  const request = fetch.mock.calls[0]!
+  expect(request[0].href).toBe('https://auth.example.com/api/enterprise/plugin-submissions')
+  expect(request[1]).toMatchObject({
+    method: 'GET',
+    headers: { authorization: 'Bearer token-1', accept: 'application/json' },
+  })
 })

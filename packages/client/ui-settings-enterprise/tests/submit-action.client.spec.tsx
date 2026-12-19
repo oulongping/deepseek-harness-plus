@@ -3,8 +3,11 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { ComponentProps } from 'react'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+import { bindSnapshotSelector } from '@deepseek-ai/dsh-client-test-runtime'
 import { EnterpriseSubmitAction } from '../src/client/EnterpriseSubmitAction.tsx'
 import { en } from '../src/client/locales.ts'
+import type { EnterpriseSubmissionState } from '../src/client/submission-store.ts'
 import type { PluginPackageRef, PluginsSubject } from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 
 afterEach(cleanup)
@@ -19,13 +22,24 @@ const bundle: PluginPackageRef = {
   rows: [],
 }
 
-/** @param pkg - bundle facts. @param submit - injected command. @returns rendered props. */
-function props(pkg: PluginPackageRef, submit = vi.fn(async () => {})) {
-  const t = (key: keyof typeof en): string => en[key]
+/** @param pkg - bundle facts. @param submit - injected command. @param rows - account submissions. @returns rendered props. */
+function props(
+  pkg: PluginPackageRef,
+  submit = vi.fn(async () => {}),
+  rows: EnterpriseSubmissionState['rows'] = [],
+) {
+  const store = createSnapshotStore<EnterpriseSubmissionState>({ status: 'ready', rows })
+  const t = (key: keyof typeof en, params?: Record<string, string>): string => {
+    let value = en[key]
+    for (const [name, replacement] of Object.entries(params ?? {})) value = value.replace(`{${name}}`, replacement)
+    return value
+  }
   return {
     subject: { kind: 'bundle', pkg } as PluginsSubject,
     submit,
     t,
+    useSubmissions: bindSnapshotSelector(store),
+    ensureSubmissions: vi.fn(),
   } as ComponentProps<typeof EnterpriseSubmitAction>
 }
 
@@ -83,7 +97,44 @@ it('renders nothing for a row subject', () => {
     subject: { kind: 'row', pkg: bundle, row: { rowId: 'main', moduleName: 'demo', enabled: true } },
     submit: vi.fn(),
     t,
+    useSubmissions: bindSnapshotSelector(createSnapshotStore<EnterpriseSubmissionState>({ status: 'ready', rows: [] })),
+    ensureSubmissions: vi.fn(),
   } as ComponentProps<typeof EnterpriseSubmitAction>
   const { container } = render(<EnterpriseSubmitAction {...rowProps} />)
   expect(container.firstChild).toBeNull()
+})
+
+it('marks a version already under review and hides the submit button', () => {
+  const submission = {
+    id: 'sub-1', name: '@acme/demo', version: '1.2.0', title: 'Demo',
+    status: 'REVIEW', submittedAt: null, updatedAt: null,
+  }
+  render(<EnterpriseSubmitAction {...props(bundle, vi.fn(async () => {}), [submission])} />)
+  expect(screen.getByText(en.submitBadgeReview)).toBeTruthy()
+  expect(screen.getByText(en.submitVersionLockedReview)).toBeTruthy()
+  expect(screen.queryByRole('button', { name: en.submitToMarket })).toBeNull()
+})
+
+it('marks a version already published and hides the submit button', () => {
+  const submission = {
+    id: 'sub-1', name: '@acme/demo', version: '1.2.0', title: 'Demo',
+    status: 'APPROVED', submittedAt: null, updatedAt: null,
+  }
+  render(<EnterpriseSubmitAction {...props(bundle, vi.fn(async () => {}), [submission])} />)
+  expect(screen.getByText(en.submitBadgeApproved)).toBeTruthy()
+  expect(screen.getByText(en.submitVersionLockedApproved)).toBeTruthy()
+  expect(screen.queryByRole('button', { name: en.submitToMarket })).toBeNull()
+})
+
+it('offers a resubmit for a rejected version and notes an older submitted version', () => {
+  const rejected = {
+    id: 'sub-1', name: '@acme/demo', version: '1.2.0', title: 'Demo',
+    status: 'REJECTED', submittedAt: null, updatedAt: null,
+  }
+  const { rerender } = render(<EnterpriseSubmitAction {...props(bundle, vi.fn(async () => {}), [rejected])} />)
+  expect(screen.getByRole('button', { name: en.submitAgain })).toBeTruthy()
+  const older = { ...rejected, version: '1.0.0', status: 'REVIEW' }
+  rerender(<EnterpriseSubmitAction {...props(bundle, vi.fn(async () => {}), [older])} />)
+  expect(screen.getByText('Previously submitted v1.0.0 · Submitted · In review')).toBeTruthy()
+  expect(screen.getByRole('button', { name: en.submitToMarket })).toBeTruthy()
 })

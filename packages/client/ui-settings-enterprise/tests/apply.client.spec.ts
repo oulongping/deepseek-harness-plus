@@ -33,6 +33,8 @@ it('registers the five enterprise sections, their icons, and the market tab, and
         'settings.section.icon': { kind: 'list', scope: 'root', inline: true },
         'plugins.tab': { kind: 'list', scope: 'root' },
         'plugins.detail.actions': { kind: 'list', scope: 'root' },
+        'plugins.card.badge': { kind: 'list', scope: 'root' },
+        'plugins.detail.badge': { kind: 'list', scope: 'root' },
       },
     } as never, () => null)
     const fiber = ctx.plugin({ inject, apply })
@@ -64,6 +66,8 @@ it('registers the five enterprise sections, their icons, and the market tab, and
     expect(listBundles).toHaveBeenCalledWith({})
     expect(face.hooks.bundles.getSnapshot().status).toBe('ready')
     expect(slots.entries('plugins.detail.actions').some(entry => entry.options.id === 'enterprise-submit')).toBe(true)
+    expect(slots.entries('plugins.card.badge').some(entry => entry.options.id === 'enterprise-submission-badge')).toBe(true)
+    expect(slots.entries('plugins.detail.badge').some(entry => entry.options.id === 'enterprise-submission-badge')).toBe(true)
     const sectionFace = sections[0]!.inject!()
     const signOut = operation(sectionFace, 'signOut')
     const signIn = operation(sectionFace, 'signIn')
@@ -90,6 +94,8 @@ it('registers the five enterprise sections, their icons, and the market tab, and
     expect(slots.entries('settings.section.icon')).toHaveLength(0)
     expect(slots.entries('plugins.tab')).toHaveLength(0)
     expect(slots.entries('plugins.detail.actions')).toHaveLength(0)
+    expect(slots.entries('plugins.card.badge')).toHaveLength(0)
+    expect(slots.entries('plugins.detail.badge')).toHaveLength(0)
   } finally {
     vi.unstubAllGlobals()
     await ctx.fiber.dispose()
@@ -151,6 +157,8 @@ it('delegates reauthentication to the Desktop private-auth bridge', async () => 
         'settings.section.icon': { kind: 'list', scope: 'root', inline: true },
         'plugins.tab': { kind: 'list', scope: 'root' },
         'plugins.detail.actions': { kind: 'list', scope: 'root' },
+        'plugins.card.badge': { kind: 'list', scope: 'root' },
+        'plugins.detail.badge': { kind: 'list', scope: 'root' },
       },
     } as never, () => null)
     const fiber = ctx.plugin({ inject, apply })

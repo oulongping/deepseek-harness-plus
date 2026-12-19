@@ -24,6 +24,10 @@ import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import { ComplianceBanner, type ComplianceBannerInjected } from './ComplianceBanner.tsx'
 import { EnterpriseAccountMenu, type EnterpriseAccountMenuInjected } from './EnterpriseAccountMenu.tsx'
 import { EnterpriseSubmitAction, type EnterpriseSubmitInjected } from './EnterpriseSubmitAction.tsx'
+import { EnterpriseSubmissionBadge } from './EnterpriseSubmissionBadge.tsx'
+import type { EnterpriseSubmissionInjected } from './submission-injected.ts'
+import { EnterpriseSubmissionController } from './submission-store.ts'
+import type { PluginSubmissionRecord } from '../types.ts'
 import {
   AccountDeviceIcon, DiagnosticsIcon, EnterpriseIcon, UpdateIcon, UsageIcon,
 } from './EnterpriseIcon.tsx'
@@ -258,14 +262,41 @@ export function apply(ctx: Context): void {
     return answer.value
   })
   ctx.effect(() => () => { market.dispose() }, 'ui-settings-enterprise: market reads')
+  const submissions = new EnterpriseSubmissionController(async () => {
+    const url = new URL('api/enterprise/plugin-submissions/status', document.baseURI)
+    const response = await fetch(url, {
+      cache: 'no-store',
+      credentials: 'same-origin',
+      headers: { accept: 'application/json' },
+    })
+    if (!response.ok) {
+      await response.body?.cancel()
+      throw new Error(`ui-settings-enterprise: submission status read failed with HTTP ${String(response.status)}`)
+    }
+    return await response.json() as readonly PluginSubmissionRecord[]
+  })
+  ctx.effect(() => () => { submissions.dispose() }, 'ui-settings-enterprise: submission reads')
+  const refreshSubmissions = (): void => {
+    if (submissions.state.getSnapshot().status !== 'idle') void submissions.refresh()
+  }
   ctx.effect(() => {
-    const changed = ctx.remote.$on('plugin-manager/changed', () => { void market.refresh() })
-    const reset = ctx.on('connection/reset', () => { void market.refresh() })
+    const changed = ctx.remote.$on('plugin-manager/changed', () => {
+      void market.refresh()
+      refreshSubmissions()
+    })
+    const reset = ctx.on('connection/reset', () => {
+      void market.refresh()
+      refreshSubmissions()
+    })
     return () => {
       changed()
       reset()
     }
   }, 'ui-settings-enterprise: market invalidations')
+  const submissionFace: EnterpriseSubmissionInjected = {
+    hooks: { submissions: submissions.state },
+    ensureSubmissions: () => { submissions.ensure() },
+  }
   const ensureMarket = async (): Promise<void> => {
     const state = controller.state.getSnapshot()
     if (state.policy === undefined && !state.refreshing) await loadPolicy(false)
@@ -287,11 +318,24 @@ export function apply(ctx: Context): void {
       refresh: refreshMarket,
     }),
   }, EnterpriseMarketTab))
+  ctx.slots.inject('plugins.card.badge', () => ctx.slots.register({
+    name: 'plugins.card.badge',
+    id: 'enterprise-submission-badge',
+    locale: NS,
+    inject: (): EnterpriseSubmissionInjected => submissionFace,
+  }, EnterpriseSubmissionBadge))
+  ctx.slots.inject('plugins.detail.badge', () => ctx.slots.register({
+    name: 'plugins.detail.badge',
+    id: 'enterprise-submission-badge',
+    locale: NS,
+    inject: (): EnterpriseSubmissionInjected => submissionFace,
+  }, EnterpriseSubmissionBadge))
   ctx.slots.inject('plugins.detail.actions', () => ctx.slots.register({
     name: 'plugins.detail.actions',
     id: 'enterprise-submit',
     locale: NS,
     inject: (): EnterpriseSubmitInjected => ({
+      ...submissionFace,
       submit: async (packageName) => {
         const url = new URL('api/enterprise/plugin-submissions', document.baseURI)
         url.searchParams.set('name', packageName)
@@ -302,6 +346,7 @@ export function apply(ctx: Context): void {
         })
         if (response.ok) {
           await response.body?.cancel()
+          await submissions.refresh()
           return
         }
         const body: unknown = await response.json().catch(() => undefined)

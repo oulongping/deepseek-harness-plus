@@ -11,6 +11,7 @@ import java.util.UUID;
  * @param displayName display name
  * @param email email address
  * @param roles assigned roles
+ * @param permissions administration permissions granted by the assigned roles
  * @param dshInstance bound DSH instance identifier
  */
 public record MeResponse(
@@ -19,4 +20,5 @@ public record MeResponse(
     String displayName,
     String email,
     Set<String> roles,
+    Set<String> permissions,
     String dshInstance) {}

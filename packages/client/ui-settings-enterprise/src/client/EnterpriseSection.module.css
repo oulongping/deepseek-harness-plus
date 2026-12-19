@@ -244,7 +244,7 @@
 
 @media (hover: hover) {
   .statusNotice:hover {
-    background: var(--dsw-alias-interactive-bg-hover);
+    background: linear-gradient(var(--dsw-alias-interactive-bg-hover), var(--dsw-alias-interactive-bg-hover)), var(--dsw-alias-settings-card-fill);
   }
 }
 

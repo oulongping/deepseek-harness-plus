@@ -45,6 +45,9 @@ import com.dsh.auth.enterprise.EnterpriseDtos.OverviewResponse;
 import com.dsh.auth.enterprise.EnterpriseDtos.PluginArtifactContent;
 import com.dsh.auth.enterprise.EnterpriseDtos.PluginRequest;
 import com.dsh.auth.enterprise.EnterpriseDtos.PluginResponse;
+import com.dsh.auth.enterprise.EnterpriseDtos.PluginSubmissionRow;
+import com.dsh.auth.enterprise.EnterpriseDtos.PublicDesktopUpdatePackageRow;
+import com.dsh.auth.enterprise.EnterpriseDtos.PublicPluginRow;
 import com.dsh.auth.enterprise.EnterpriseDtos.ProviderCredentialStatus;
 import com.dsh.auth.enterprise.EnterpriseDtos.ProviderHealth;
 import com.dsh.auth.enterprise.EnterpriseDtos.QuotaLedgerResponse;
@@ -1082,6 +1085,29 @@ public class EnterpriseService {
   public List<DesktopUpdatePackageRow> desktopUpdatePackages() {
     return desktopPackages.findAllByOrderByUploadedAtDesc().stream()
         .map(EnterpriseService::desktopPackageRow)
+        .toList();
+  }
+
+  /**
+   * Lists uploaded desktop installers for the public homepage without uploader identity.
+   *
+   * @return installer rows newest first
+   */
+  @Transactional(readOnly = true)
+  public List<PublicDesktopUpdatePackageRow> publicDesktopUpdatePackages() {
+    return desktopPackages.findAllByOrderByUploadedAtDesc().stream()
+        .map(
+            pkg ->
+                new PublicDesktopUpdatePackageRow(
+                    pkg.getId(),
+                    pkg.getChannel(),
+                    pkg.getVersion(),
+                    pkg.getTarget(),
+                    pkg.getFilename(),
+                    pkg.getSize(),
+                    pkg.getSha512(),
+                    pkg.getUploadedAt(),
+                    "/api/enterprise/updates/packages/" + pkg.getId() + "/download"))
         .toList();
   }
 
@@ -2918,6 +2944,38 @@ public class EnterpriseService {
   }
 
   /**
+   * Lists approved plugins grouped by package name for the public homepage.
+   *
+   * @return one row per package carrying its newest approved version
+   */
+  @Transactional(readOnly = true)
+  public List<PublicPluginRow> publicPlugins() {
+    Map<String, Integer> installCounts = pluginInstallCounts();
+    Map<String, PluginCatalogEntry> latestByName = new LinkedHashMap<>();
+    for (PluginCatalogEntry entry : plugins.findByStatusOrderByCreatedAtDesc(PluginStatus.APPROVED)) {
+      latestByName.putIfAbsent(entry.getName(), entry);
+    }
+    return latestByName.values().stream()
+        .map(
+            entry ->
+                new PublicPluginRow(
+                    entry.getId(),
+                    entry.getName(),
+                    entry.getTitle(),
+                    entry.getVersion(),
+                    entry.getDescription(),
+                    entry.getDetail(),
+                    entry.getIcon(),
+                    entry.getTags(),
+                    entry.getVisibility(),
+                    entry.getDistribution(),
+                    entry.getType().name(),
+                    installCounts.getOrDefault(entry.getName(), 0),
+                    entry.getUpdatedAt()))
+        .toList();
+  }
+
+  /**
    * Creates a catalog entry.
    *
    * @param actor administrator performing the change
@@ -2994,6 +3052,28 @@ public class EnterpriseService {
         id.toString(),
         AuditOutcome.SUCCESS,
         "name=" + entry.getName() + ", version=" + entry.getVersion());
+  }
+
+  /**
+   * Lists the plugin packages one signed-in account submitted, newest first.
+   *
+   * @param actor account name recorded on submission
+   * @return submissions and their review status
+   */
+  @Transactional(readOnly = true)
+  public List<PluginSubmissionRow> pluginSubmissions(String actor) {
+    return plugins.findBySubmittedByOrderBySubmittedAtDesc(actor).stream()
+        .map(
+            entry ->
+                new PluginSubmissionRow(
+                    entry.getId(),
+                    entry.getName(),
+                    entry.getVersion(),
+                    entry.getTitle(),
+                    entry.getStatus().name(),
+                    entry.getSubmittedAt(),
+                    entry.getUpdatedAt()))
+        .toList();
   }
 
   /**
@@ -4313,6 +4393,7 @@ public class EnterpriseService {
     entry.setTags(blankToNull(request.tags()));
     entry.setVisibility(normalizedVisibility(request.visibility()));
     entry.setDistribution(normalizedDistribution(request.distribution()));
+    entry.setType(parseType(request.type()));
     entry.setStatus(parseStatus(request.status()));
   }
 
@@ -4334,6 +4415,17 @@ public class EnterpriseService {
       default ->
           throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PLUGIN_DISTRIBUTION", "插件分发级别无效");
     };
+  }
+
+  private static PluginType parseType(String value) {
+    if (value == null || value.isBlank()) {
+      return PluginType.PLUGIN;
+    }
+    try {
+      return PluginType.valueOf(value.trim().toUpperCase(Locale.ROOT));
+    } catch (IllegalArgumentException failure) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PLUGIN_TYPE", "插件类型无效");
+    }
   }
 
   private static PluginStatus parseStatus(String value) {
@@ -4365,6 +4457,7 @@ public class EnterpriseService {
         entry.getTags(),
         entry.getVisibility(),
         entry.getDistribution(),
+        entry.getType().name(),
         entry.getStatus().name(),
         installCounts.getOrDefault(entry.getName(), 0),
         entry.getCreatedAt(),

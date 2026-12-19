@@ -1,6 +1,15 @@
 <script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import DesktopDemo from '../components/DesktopDemo.vue'
+import { markdownToText, renderMarkdown } from '../markdown'
+import {
+  desktopUpdateDownloadUrl,
+  fetchPublicDesktopUpdatePackages,
+  fetchPublicPlugins,
+  type PublicDesktopUpdatePackageRow,
+  type PublicPluginRow,
+} from '../api'
 
 const features = [
   {
@@ -43,6 +52,224 @@ const features = [
 
 const chartBars = [42, 58, 48, 70, 62, 84, 76]
 const year = new Date().getFullYear()
+
+interface PlatformGroup {
+  target: string
+  versions: PublicDesktopUpdatePackageRow[]
+}
+
+const packages = ref<PublicDesktopUpdatePackageRow[]>([])
+const packagesLoading = ref(true)
+const packagesError = ref('')
+const selectedTarget = ref('')
+const currentPlatform = ref('')
+const plugins = ref<PublicPluginRow[]>([])
+const pluginsLoading = ref(true)
+const pluginsError = ref('')
+const pluginPageSize = 9
+const visiblePluginCount = ref(pluginPageSize)
+const selectedPlugin = ref<PublicPluginRow | null>(null)
+const failedIcons = ref<string[]>([])
+
+const visiblePlugins = computed<PublicPluginRow[]>(() =>
+  plugins.value.slice(0, visiblePluginCount.value),
+)
+
+const pluginsScrollable = computed<boolean>(() => plugins.value.length > pluginPageSize)
+const hasMorePlugins = computed<boolean>(() => visiblePluginCount.value < plugins.value.length)
+
+function onPluginScroll(event: Event): void {
+  const container = event.target
+  if (!(container instanceof HTMLElement) || !hasMorePlugins.value) return
+  if (container.scrollTop + container.clientHeight >= container.scrollHeight - 80) {
+    visiblePluginCount.value = Math.min(
+      visiblePluginCount.value + pluginPageSize,
+      plugins.value.length,
+    )
+  }
+}
+
+const platformGroups = computed<PlatformGroup[]>(() => {
+  const byTarget = new Map<string, PublicDesktopUpdatePackageRow[]>()
+  for (const pkg of packages.value) {
+    const versions = byTarget.get(pkg.target)
+    if (versions) versions.push(pkg)
+    else byTarget.set(pkg.target, [pkg])
+  }
+  return [...byTarget.entries()].map(([target, versions]) => ({
+    target,
+    versions: [...versions].sort(
+      (left, right) => new Date(right.uploadedAt).getTime() - new Date(left.uploadedAt).getTime(),
+    ),
+  }))
+})
+
+const selectedPlatformGroup = computed<PlatformGroup | null>(
+  () => platformGroups.value.find((group) => group.target === selectedTarget.value) ?? null,
+)
+
+const currentTarget = computed<string>(() => {
+  const platform = currentPlatform.value
+  if (!platform) return ''
+  const matches = platformGroups.value.filter((group) => group.target.startsWith(platform))
+  if (matches.length === 0) return ''
+  if (platform === 'mac') {
+    return (matches.find((group) => group.target === 'mac-arm64') ?? matches[0]!).target
+  }
+  return matches[0]!.target
+})
+
+function isCurrentTarget(target: string): boolean {
+  return currentTarget.value === target
+}
+
+function detectPlatform(): string {
+  const agent = navigator.userAgent.toLowerCase()
+  if (agent.includes('windows')) return 'win'
+  if (agent.includes('macintosh') || agent.includes('mac os')) return 'mac'
+  if (agent.includes('linux')) return 'linux'
+  return ''
+}
+
+async function loadPackages(): Promise<void> {
+  packagesLoading.value = true
+  packagesError.value = ''
+  try {
+    packages.value = await fetchPublicDesktopUpdatePackages()
+  } catch (failure) {
+    packagesError.value = failure instanceof Error ? failure.message : String(failure)
+  } finally {
+    packagesLoading.value = false
+  }
+}
+
+async function loadPlugins(): Promise<void> {
+  pluginsLoading.value = true
+  pluginsError.value = ''
+  visiblePluginCount.value = pluginPageSize
+  try {
+    plugins.value = await fetchPublicPlugins()
+  } catch (failure) {
+    pluginsError.value = failure instanceof Error ? failure.message : String(failure)
+  } finally {
+    pluginsLoading.value = false
+  }
+}
+
+onMounted(() => {
+  currentPlatform.value = detectPlatform()
+  void loadPackages()
+  void loadPlugins()
+})
+
+function targetLabel(target: string): string {
+  if (target === 'win-x64') return 'Windows · x64'
+  if (target === 'mac-arm64') return 'macOS · arm64'
+  if (target === 'mac-x64') return 'macOS · x64'
+  if (target === 'linux-x64') return 'Linux · x64'
+  return target
+}
+
+function targetPlatformName(target: string): string {
+  if (target.startsWith('win')) return 'Windows'
+  if (target.startsWith('mac')) return 'macOS'
+  if (target.startsWith('linux')) return 'Linux'
+  return target
+}
+
+function targetArchLabel(target: string): string {
+  if (target === 'mac-arm64') return 'Apple 芯片 · arm64'
+  if (target === 'mac-x64') return 'Intel 芯片 · x64'
+  if (target === 'win-x64' || target === 'linux-x64') return 'x64'
+  return target
+}
+
+function targetIcon(target: string): string {
+  if (target.startsWith('win')) return 'windows'
+  if (target.startsWith('mac')) return 'apple'
+  if (target.startsWith('linux')) return 'linux'
+  return 'monitor'
+}
+
+function channelLabel(channel: string): string {
+  const value = channel.trim().toLowerCase()
+  if (value === 'stable') return '稳定版'
+  if (value === 'beta') return '测试版'
+  return channel || '稳定版'
+}
+
+function formatSize(size: number): string {
+  if (size < 1024) return `${size} B`
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`
+  if (size < 1024 * 1024 * 1024) return `${(size / 1024 / 1024).toFixed(1)} MB`
+  return `${(size / 1024 / 1024 / 1024).toFixed(2)} GB`
+}
+
+function formatDay(value: string): string {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return '—'
+  return new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short' }).format(date)
+}
+
+function distributionLabel(distribution: string): string {
+  if (distribution === 'REQUIRED') return '必装'
+  if (distribution === 'RECOMMENDED') return '推荐'
+  return '可选'
+}
+
+function pluginTypeLabel(type: string): string {
+  const labels: Record<string, string> = {
+    PLUGIN: '插件',
+    MCP: 'MCP',
+    SKILL: 'Skill',
+    CONNECTOR: '连接器',
+    EXPERT_APP: '专家应用',
+    OTHER: '其他',
+  }
+  return labels[type] ?? type
+}
+
+function pluginTags(plugin: PublicPluginRow): string[] {
+  return (plugin.tags ?? '')
+    .split(/[,，]/)
+    .map((tag) => tag.trim())
+    .filter(Boolean)
+}
+
+function pluginIconUrl(plugin: PublicPluginRow): string {
+  const value = plugin.icon?.trim() ?? ''
+  return /^https?:\/\//i.test(value) && !failedIcons.value.includes(value) ? value : ''
+}
+
+function failIcon(plugin: PublicPluginRow): void {
+  const value = plugin.icon?.trim() ?? ''
+  if (value && !failedIcons.value.includes(value)) {
+    failedIcons.value = [...failedIcons.value, value]
+  }
+}
+
+function pluginIconText(plugin: PublicPluginRow): string {
+  const icon = plugin.icon?.trim() ?? ''
+  if (icon && !/^https?:\/\//i.test(icon)) return icon.slice(0, 3).toUpperCase()
+  const title = (plugin.title || plugin.name.split('/').pop() || plugin.name).trim()
+  const words = title.split(/[\s._-]+/).filter(Boolean)
+  if (words.length > 1) {
+    return words
+      .slice(0, 2)
+      .map((word) => word[0])
+      .join('')
+      .toUpperCase()
+  }
+  return Array.from(title).slice(0, 2).join('').toUpperCase()
+}
+
+function pluginTone(plugin: PublicPluginRow): number {
+  let hash = 0
+  for (const character of plugin.name) {
+    hash = (hash * 31 + (character.codePointAt(0) ?? 0)) % 6
+  }
+  return hash
+}
 </script>
 
 <template>
@@ -86,6 +313,32 @@ const year = new Date().getFullYear()
       <symbol id="hl-play" viewBox="0 0 24 24">
         <path d="M8 5.5l11 6.5-11 6.5z" />
       </symbol>
+      <symbol id="hl-apple" viewBox="0 0 24 24">
+        <path
+          fill="currentColor"
+          stroke="none"
+          d="M16.7 12.6c0-2.2 1.8-3.3 1.9-3.4-1-1.5-2.6-1.7-3.2-1.7-1.4-.1-2.7.8-3.4.8-.7 0-1.8-.8-3-.8-1.5 0-2.9.9-3.7 2.3-1.6 2.7-.4 6.8 1.1 9 .7 1.1 1.6 2.3 2.8 2.3 1.1 0 1.5-.7 2.9-.7 1.3 0 1.7.7 2.9.7 1.2 0 2-1.1 2.7-2.2.8-1.2 1.2-2.4 1.2-2.5-.1 0-2.3-.9-2.3-3.5z"
+        />
+        <path
+          fill="currentColor"
+          stroke="none"
+          d="M14.6 5.9c.6-.7 1-1.7.9-2.7-.9 0-2 .6-2.6 1.3-.6.7-1.1 1.7-.9 2.7 1 .1 2-.6 2.6-1.3z"
+        />
+      </symbol>
+      <symbol id="hl-windows" viewBox="0 0 24 24">
+        <path
+          fill="currentColor"
+          stroke="none"
+          d="M3 5.4l7.6-1.1v7.3H3V5.4zm8.8-1.3L21 2.8v8.8h-9.2V4.1zM3 12.8h7.6V20L3 18.9v-6.1zm8.8 0H21v8.8l-9.2-1.3v-7.5z"
+        />
+      </symbol>
+      <symbol id="hl-linux" viewBox="0 0 24 24">
+        <path
+          fill="currentColor"
+          stroke="none"
+          d="M12 2.8c-2 0-3.4 1.6-3.4 3.6 0 1 .3 1.8.8 2.5-1.5.9-2.5 2.8-3 5-.4 1.9-1.4 2.6-1.4 3.9 0 1.1.9 1.6 2 1.4 1.2-.2 2.1-.8 3-.8h4c.9 0 1.8.6 3 .8 1.1.2 2-.3 2-1.4 0-1.3-1-2-1.4-3.9-.5-2.2-1.5-4.1-3-5 .5-.7.8-1.5.8-2.5 0-2-1.4-3.6-3.4-3.6z"
+        />
+      </symbol>
     </svg>
 
     <header class="home-header">
@@ -100,6 +353,8 @@ const year = new Date().getFullYear()
 
         <nav class="home-nav" aria-label="页面导航">
           <a href="#demo">产品演示</a>
+          <a href="#downloads">安装包下载</a>
+          <a href="#plugins">企业插件</a>
           <a href="#capabilities">核心能力</a>
           <a href="#workflow">工作方式</a>
         </nav>
@@ -128,6 +383,10 @@ const year = new Date().getFullYear()
                 登录管理控制台
                 <svg aria-hidden="true"><use href="#hl-arrow" /></svg>
               </RouterLink>
+              <a href="#downloads" class="hero-more">
+                下载安装包
+                <svg aria-hidden="true"><use href="#hl-arrow-down" /></svg>
+              </a>
               <a href="#demo" class="hero-more">
                 观看产品演示
                 <svg class="hero-play-icon" aria-hidden="true"><use href="#hl-play" /></svg>
@@ -240,6 +499,135 @@ const year = new Date().getFullYear()
         </div>
       </section>
 
+      <section id="downloads" class="home-section">
+        <div class="home-shell">
+          <div class="section-head">
+            <span class="section-kicker">安装包下载</span>
+            <h2>下载桌面端安装包</h2>
+            <p>选择适合你设备的平台安装包，已自动标记当前设备；安装后使用企业账号统一登录并自动获取策略与插件。</p>
+          </div>
+          <div v-if="packagesLoading" class="home-state" role="status">
+            <span class="home-spinner" aria-hidden="true"></span>
+            正在获取安装包…
+          </div>
+          <div v-else-if="packagesError" class="home-state home-state-error" role="alert">
+            <span>{{ packagesError }}</span>
+            <button type="button" class="home-retry" @click="loadPackages">重试</button>
+          </div>
+          <div v-else-if="packages.length === 0" class="home-state">
+            暂未发布安装包，请联系组织管理员。
+          </div>
+          <div v-else class="download-grid">
+            <article
+              v-for="group in platformGroups"
+              :key="group.target"
+              class="download-tile"
+              :class="{ current: isCurrentTarget(group.target) }"
+            >
+              <span v-if="isCurrentTarget(group.target)" class="download-current">当前设备</span>
+              <a
+                class="download-tile-main"
+                :href="desktopUpdateDownloadUrl(group.versions[0]!.downloadUrl)"
+                :download="group.versions[0]!.filename"
+                :aria-label="`下载 ${targetLabel(group.target)} v${group.versions[0]!.version}`"
+              >
+                <span class="download-platform-icon" aria-hidden="true">
+                  <svg><use :href="`#hl-${targetIcon(group.target)}`" /></svg>
+                </span>
+                <span class="download-tile-idle">
+                  <strong>{{ targetPlatformName(group.target) }}</strong>
+                  <small>{{ targetArchLabel(group.target) }}</small>
+                </span>
+                <span class="download-tile-hover">
+                  <span class="download-hover-icon" aria-hidden="true">
+                    <svg><use href="#hl-arrow-down" /></svg>
+                  </span>
+                  <strong>下载 v{{ group.versions[0]!.version }}</strong>
+                  <small>{{ formatSize(group.versions[0]!.size) }} · {{ formatDay(group.versions[0]!.uploadedAt) }}</small>
+                </span>
+              </a>
+              <div class="download-tile-foot">
+                <span>{{ channelLabel(group.versions[0]!.channel) }} · {{ formatSize(group.versions[0]!.size) }}</span>
+                <button
+                  v-if="group.versions.length > 1"
+                  type="button"
+                  class="download-more"
+                  @click="selectedTarget = group.target"
+                >
+                  更多版本（{{ group.versions.length }}）
+                </button>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section id="plugins" class="home-section">
+        <div class="home-shell">
+          <div class="section-head">
+            <span class="section-kicker">企业插件</span>
+            <h2>已上架的插件</h2>
+            <p>管理员审核通过的企业插件，向下滚动可继续加载，点击卡片可查看详细介绍。</p>
+          </div>
+          <div v-if="pluginsLoading" class="home-state" role="status">
+            <span class="home-spinner" aria-hidden="true"></span>
+            正在获取插件…
+          </div>
+          <div v-else-if="pluginsError" class="home-state home-state-error" role="alert">
+            <span>{{ pluginsError }}</span>
+            <button type="button" class="home-retry" @click="loadPlugins">重试</button>
+          </div>
+          <div v-else-if="plugins.length === 0" class="home-state">
+            暂未上架插件，管理员可在控制台插件市场中发布。
+          </div>
+          <div
+            v-else
+            class="home-plugin-scroll"
+            :class="{ scrollable: pluginsScrollable }"
+            @scroll.passive="onPluginScroll"
+          >
+            <div class="home-plugin-grid">
+              <button
+                v-for="plugin in visiblePlugins"
+                :key="plugin.id"
+                type="button"
+                class="home-plugin-card"
+                @click="selectedPlugin = plugin"
+              >
+              <span class="home-plugin-icon" :class="`tone-${pluginTone(plugin)}`" aria-hidden="true">
+                <img
+                  v-if="pluginIconUrl(plugin)"
+                  :src="pluginIconUrl(plugin)"
+                  alt=""
+                  @error="failIcon(plugin)"
+                />
+                <template v-else>{{ pluginIconText(plugin) }}</template>
+              </span>
+                <span class="home-plugin-body">
+                  <span class="home-plugin-head">
+                    <strong>{{ plugin.title || plugin.name }}</strong>
+                    <span class="home-plugin-version">v{{ plugin.version }}</span>
+                  </span>
+                  <span class="home-plugin-name">{{ plugin.name }}</span>
+                  <span class="home-plugin-desc">{{ markdownToText(plugin.description) || '暂无说明' }}</span>
+                  <span class="home-plugin-tags">
+                    <span class="home-tag">{{ pluginTypeLabel(plugin.type) }}</span>
+                    <span class="home-tag" :class="{ amber: plugin.distribution === 'REQUIRED' }">
+                      {{ distributionLabel(plugin.distribution) }}
+                    </span>
+                    <span v-for="tag in pluginTags(plugin)" :key="tag" class="home-tag">{{ tag }}</span>
+                  </span>
+                </span>
+              </button>
+            </div>
+            <div v-if="hasMorePlugins" class="home-plugin-more">向下滚动加载更多…</div>
+            <div v-else-if="pluginsScrollable" class="home-plugin-more">
+              已显示全部 {{ plugins.length }} 个插件
+            </div>
+          </div>
+        </div>
+      </section>
+
       <section id="capabilities" class="home-section">
         <div class="home-shell">
           <div class="section-head">
@@ -322,6 +710,112 @@ const year = new Date().getFullYear()
       </section>
     </main>
 
+    <div v-if="selectedPlugin" class="modal-backdrop" @click.self="selectedPlugin = null">
+      <div
+        class="modal modal-lg plugin-modal"
+        role="dialog"
+        aria-modal="true"
+        :aria-label="selectedPlugin.title || selectedPlugin.name"
+      >
+        <header class="modal-header">
+          <div class="plugin-modal-head">
+            <span
+              class="home-plugin-icon"
+              :class="`tone-${pluginTone(selectedPlugin)}`"
+              aria-hidden="true"
+            >
+              <img
+                v-if="pluginIconUrl(selectedPlugin)"
+                :src="pluginIconUrl(selectedPlugin)"
+                alt=""
+                @error="failIcon(selectedPlugin)"
+              />
+              <template v-else>{{ pluginIconText(selectedPlugin) }}</template>
+            </span>
+            <div>
+              <h2>{{ selectedPlugin.title || selectedPlugin.name }}</h2>
+              <p class="modal-subtitle">{{ selectedPlugin.name }} · v{{ selectedPlugin.version }}</p>
+            </div>
+          </div>
+          <button type="button" class="modal-close" aria-label="关闭" @click="selectedPlugin = null">×</button>
+        </header>
+        <div class="modal-body">
+          <div
+            v-if="selectedPlugin.description"
+            class="plugin-modal-desc"
+            v-html="renderMarkdown(selectedPlugin.description)"
+          ></div>
+          <div
+            v-if="selectedPlugin.detail"
+            class="plugin-detail-doc"
+            v-html="renderMarkdown(selectedPlugin.detail)"
+          ></div>
+          <p v-else class="plugin-detail-empty">该插件暂无详细说明。</p>
+          <div class="home-plugin-tags">
+            <span class="home-tag">{{ pluginTypeLabel(selectedPlugin.type) }}</span>
+            <span class="home-tag" :class="{ amber: selectedPlugin.distribution === 'REQUIRED' }">
+              {{ distributionLabel(selectedPlugin.distribution) }}
+            </span>
+            <span class="home-tag">{{ selectedPlugin.visibility === 'ALL' ? '全部组织' : selectedPlugin.visibility }}</span>
+            <span v-for="tag in pluginTags(selectedPlugin)" :key="tag" class="home-tag">{{ tag }}</span>
+          </div>
+        </div>
+        <footer class="modal-footer">
+          <span class="plugin-modal-meta">
+            已安装 {{ selectedPlugin.installs }} 台 · 更新于 {{ formatDay(selectedPlugin.updatedAt) }}
+          </span>
+          <button type="button" class="home-retry" @click="selectedPlugin = null">关闭</button>
+        </footer>
+      </div>
+    </div>
+
+    <div v-if="selectedPlatformGroup" class="modal-backdrop" @click.self="selectedTarget = ''">
+      <div
+        class="modal modal-lg package-modal"
+        role="dialog"
+        aria-modal="true"
+        :aria-label="`${targetLabel(selectedPlatformGroup.target)} 全部版本`"
+      >
+        <header class="modal-header">
+          <div>
+            <h2>{{ targetLabel(selectedPlatformGroup.target) }} 全部版本</h2>
+            <p class="modal-subtitle">
+              共 {{ selectedPlatformGroup.versions.length }} 个安装包，按上传时间从新到旧排列。
+            </p>
+          </div>
+          <button type="button" class="modal-close" aria-label="关闭" @click="selectedTarget = ''">×</button>
+        </header>
+        <div class="modal-body">
+          <ul class="package-version-list">
+            <li v-for="pkg in selectedPlatformGroup.versions" :key="pkg.id" class="package-version-row">
+              <div class="package-version-copy">
+                <div class="download-head">
+                  <strong>v{{ pkg.version }}</strong>
+                  <span class="download-version">{{ channelLabel(pkg.channel) }}</span>
+                </div>
+                <p class="download-file" :title="pkg.filename">{{ pkg.filename }}</p>
+                <div class="download-meta">
+                  <span>{{ formatSize(pkg.size) }}</span>
+                  <span>{{ formatDay(pkg.uploadedAt) }}</span>
+                </div>
+              </div>
+              <a
+                class="download-button"
+                :href="desktopUpdateDownloadUrl(pkg.downloadUrl)"
+                :download="pkg.filename"
+              >
+                下载
+                <svg aria-hidden="true"><use href="#hl-arrow-down" /></svg>
+              </a>
+            </li>
+          </ul>
+        </div>
+        <footer class="modal-footer">
+          <button type="button" class="home-retry" @click="selectedTarget = ''">关闭</button>
+        </footer>
+      </div>
+    </div>
+
     <footer class="home-footer">
       <div class="home-shell footer-inner">
         <span class="footer-brand">
@@ -356,6 +850,8 @@ const year = new Date().getFullYear()
 }
 
 #demo,
+#downloads,
+#plugins,
 #capabilities,
 #workflow {
   scroll-margin-top: 88px;
@@ -953,6 +1449,691 @@ const year = new Date().getFullYear()
   line-height: 1.75;
 }
 
+.home-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 96px;
+  padding: 24px;
+  border: 1px dashed var(--line-2);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 13.5px;
+}
+
+.home-state-error {
+  border-color: var(--bad-line);
+  background: var(--bad-soft);
+  color: var(--bad);
+}
+
+.home-spinner {
+  width: 15px;
+  height: 15px;
+  border: 2px solid var(--line-3);
+  border-top-color: var(--brand);
+  border-radius: 50%;
+  animation: home-spin 0.8s linear infinite;
+}
+
+@keyframes home-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.home-retry {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.14s ease, color 0.14s ease;
+}
+
+.home-retry:hover {
+  border-color: var(--brand-line);
+  color: var(--brand-ink);
+}
+
+.download-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.download-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  transition: border-color 0.14s ease, box-shadow 0.14s ease, transform 0.14s ease;
+}
+
+.download-tile:hover {
+  border-color: var(--brand-line);
+  transform: translateY(-2px);
+}
+
+.download-tile.current {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 1px var(--brand), var(--shadow-sm);
+}
+
+.download-current {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: var(--r-pill);
+  background: var(--brand);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.download-tile-main {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 142px;
+  padding: 24px 16px 18px;
+  border-radius: 16px 16px 0 0;
+  color: var(--ink);
+  text-decoration: none;
+  overflow: hidden;
+}
+
+.download-platform-icon {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+}
+
+.download-platform-icon svg {
+  width: 28px;
+  height: 28px;
+  fill: currentColor;
+  stroke: none;
+}
+
+.download-tile-idle {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  text-align: center;
+}
+
+.download-tile-idle strong {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.download-tile-idle small {
+  color: var(--ink-3);
+  font-size: 11.5px;
+}
+
+.download-tile-hover {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 16px;
+  background: var(--brand);
+  color: #fff;
+  text-align: center;
+  opacity: 0;
+  transition: opacity 0.14s ease;
+}
+
+.download-tile-main:hover .download-tile-hover,
+.download-tile-main:focus-visible .download-tile-hover {
+  opacity: 1;
+}
+
+.download-hover-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.download-hover-icon svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.download-tile-hover strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.download-tile-hover small {
+  font-size: 11px;
+  opacity: 0.85;
+}
+
+.download-tile-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--line);
+  color: var(--ink-3);
+  font-size: 11.5px;
+}
+
+.download-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.download-head h3 {
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+.download-version {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--r-pill);
+  background: var(--surface-3);
+  color: var(--ink-2);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.download-file {
+  margin-top: 4px;
+  overflow: hidden;
+  color: var(--ink-3);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.download-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin-top: 8px;
+  color: var(--ink-3);
+  font-size: 11.5px;
+}
+
+.download-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  height: 38px;
+  padding: 0 14px;
+  border: 1px solid var(--brand);
+  border-radius: 10px;
+  background: var(--brand);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: 0 6px 14px -8px rgba(77, 107, 254, 0.7);
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.14s ease;
+}
+
+.download-button svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.download-button:hover {
+  background: var(--brand-hover);
+  border-color: var(--brand-hover);
+  transform: translateY(-1px);
+}
+
+.download-more {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--brand-ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.download-more:hover {
+  text-decoration: underline;
+}
+
+.package-version-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.package-version-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+
+.package-version-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.package-version-copy strong {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.home-plugin-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.home-plugin-scroll.scrollable {
+  max-height: 680px;
+  padding-right: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.home-plugin-more {
+  display: flex;
+  justify-content: center;
+  margin-top: 18px;
+  color: var(--ink-3);
+  font-size: 12px;
+}
+
+.home-plugin-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+}
+
+.home-plugin-card:hover {
+  border-color: var(--brand-line);
+  box-shadow: var(--shadow-md);
+  transform: translateY(-2px);
+}
+
+.home-plugin-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 38px;
+  height: 38px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: #e8edff;
+  color: #3146c9;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.home-plugin-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.home-plugin-icon.tone-1 {
+  background: #e6f6ef;
+  color: #0b7a54;
+}
+
+.home-plugin-icon.tone-2 {
+  background: #fdf1df;
+  color: #a16000;
+}
+
+.home-plugin-icon.tone-3 {
+  background: #fdeaf1;
+  color: #b33068;
+}
+
+.home-plugin-icon.tone-4 {
+  background: #f0ebfe;
+  color: #6733c7;
+}
+
+.home-plugin-icon.tone-5 {
+  background: #e4f5fa;
+  color: #0b6f8a;
+}
+
+.home-plugin-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.home-plugin-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.home-plugin-head strong {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-plugin-version {
+  flex: 0 0 auto;
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.home-plugin-name {
+  overflow: hidden;
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-plugin-desc {
+  display: -webkit-box;
+  min-height: 36px;
+  margin-top: 2px;
+  overflow: hidden;
+  color: var(--ink-2);
+  font-size: 12.5px;
+  line-height: 1.6;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.home-plugin-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 4px;
+}
+
+.home-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 21px;
+  padding: 0 7px;
+  border-radius: 6px;
+  background: var(--surface-3);
+  color: var(--ink-2);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.home-tag.amber {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.plugin-modal .modal-header {
+  align-items: center;
+}
+
+.plugin-modal-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.plugin-modal-head > div {
+  min-width: 0;
+}
+
+.plugin-modal-head h2 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plugin-modal-desc {
+  color: var(--ink-2);
+  font-size: 13.5px;
+  line-height: 1.75;
+  word-break: break-word;
+}
+
+.plugin-detail-doc {
+  max-height: 46vh;
+  padding: 14px 16px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 1.7;
+  word-break: break-word;
+}
+
+.plugin-modal-desc > :first-child,
+.plugin-detail-doc > :first-child {
+  margin-top: 0;
+}
+
+.plugin-modal-desc > :last-child,
+.plugin-detail-doc > :last-child {
+  margin-bottom: 0;
+}
+
+.plugin-modal-desc p,
+.plugin-detail-doc p {
+  margin: 0 0 10px;
+}
+
+.plugin-modal-desc h1,
+.plugin-detail-doc h1,
+.plugin-modal-desc h2,
+.plugin-detail-doc h2,
+.plugin-modal-desc h3,
+.plugin-detail-doc h3,
+.plugin-modal-desc h4,
+.plugin-detail-doc h4 {
+  margin: 16px 0 8px;
+  color: var(--ink);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.plugin-modal-desc h1,
+.plugin-detail-doc h1 {
+  font-size: 18px;
+}
+
+.plugin-modal-desc h2,
+.plugin-detail-doc h2 {
+  font-size: 16px;
+}
+
+.plugin-modal-desc h3,
+.plugin-detail-doc h3 {
+  font-size: 14.5px;
+}
+
+.plugin-modal-desc h4,
+.plugin-detail-doc h4 {
+  font-size: 13.5px;
+}
+
+.plugin-modal-desc ul,
+.plugin-detail-doc ul,
+.plugin-modal-desc ol,
+.plugin-detail-doc ol {
+  margin: 0 0 10px;
+  padding-left: 20px;
+}
+
+.plugin-modal-desc li,
+.plugin-detail-doc li {
+  margin: 4px 0;
+}
+
+.plugin-modal-desc a,
+.plugin-detail-doc a {
+  color: var(--brand-ink);
+  text-decoration: underline;
+}
+
+.plugin-modal-desc code,
+.plugin-detail-doc code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--surface-3);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.plugin-modal-desc pre,
+.plugin-detail-doc pre {
+  margin: 0 0 10px;
+  padding: 12px 14px;
+  overflow-x: auto;
+  border-radius: 10px;
+  background: var(--surface-3);
+}
+
+.plugin-modal-desc pre code,
+.plugin-detail-doc pre code {
+  padding: 0;
+  background: transparent;
+}
+
+.plugin-modal-desc blockquote,
+.plugin-detail-doc blockquote {
+  margin: 0 0 10px;
+  padding: 6px 12px;
+  border-left: 3px solid var(--brand-line);
+  color: var(--ink-3);
+}
+
+.plugin-modal-desc table,
+.plugin-detail-doc table {
+  width: 100%;
+  margin: 0 0 10px;
+  border-collapse: collapse;
+}
+
+.plugin-modal-desc th,
+.plugin-detail-doc th,
+.plugin-modal-desc td,
+.plugin-detail-doc td {
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  text-align: left;
+}
+
+.plugin-modal-desc th,
+.plugin-detail-doc th {
+  background: var(--surface-3);
+}
+
+.plugin-modal-desc img,
+.plugin-detail-doc img {
+  max-width: 100%;
+  border-radius: 8px;
+}
+
+.plugin-modal-desc hr,
+.plugin-detail-doc hr {
+  margin: 14px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+.plugin-detail-empty {
+  color: var(--ink-3);
+  font-size: 13px;
+}
+
+.plugin-modal-meta {
+  margin-right: auto;
+  color: var(--ink-3);
+  font-size: 12px;
+}
+
 .feature-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1288,6 +2469,14 @@ const year = new Date().getFullYear()
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .download-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .home-plugin-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .workflow-panel {
     grid-template-columns: minmax(0, 1fr);
     gap: 36px;
@@ -1323,6 +2512,26 @@ const year = new Date().getFullYear()
   .feature-card {
     min-height: 0;
     padding: 22px;
+  }
+
+  .home-plugin-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .download-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .download-tile-main {
+    min-height: 118px;
+  }
+
+  .download-button {
+    width: 100%;
+  }
+
+  .package-version-row {
+    flex-wrap: wrap;
   }
 
   .workflow-section {
@@ -1392,14 +2601,21 @@ const year = new Date().getFullYear()
   .hero-more,
   .feature-card,
   .workflow-link,
-  .cta-button {
+  .cta-button,
+  .download-button,
+  .download-tile,
+  .download-tile-hover,
+  .home-plugin-card {
     transition: none;
   }
 
   .header-login:hover,
   .hero-login:hover,
   .feature-card:hover,
-  .cta-button:hover {
+  .cta-button:hover,
+  .download-button:hover,
+  .download-tile:hover,
+  .home-plugin-card:hover {
     transform: none;
   }
 }

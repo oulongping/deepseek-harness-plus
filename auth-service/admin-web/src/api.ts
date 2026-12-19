@@ -25,6 +25,7 @@ export interface Me {
   displayName: string
   email: string | null
   roles: string[]
+  permissions: string[]
   dshInstance: string | null
 }
 
@@ -789,6 +790,7 @@ export interface PluginEntry {
   tags: string | null
   visibility: string
   distribution: string
+  type: string
   status: 'APPROVED' | 'REVIEW' | 'REJECTED' | 'DISABLED'
   installs: number
   createdAt: string
@@ -809,6 +811,7 @@ export interface PluginInput {
   tags: string
   visibility: string
   distribution: string
+  type: string
   status: string
 }
 
@@ -1102,6 +1105,71 @@ export function updateOrgQuota(department: string, input: OrgQuotaInput): Promis
     method: 'PUT',
     body: JSON.stringify(input),
   })
+}
+
+export interface PublicPluginRow {
+  id: string
+  name: string
+  title: string
+  version: string
+  description: string | null
+  detail: string | null
+  icon: string | null
+  tags: string | null
+  visibility: string
+  distribution: string
+  type: string
+  installs: number
+  updatedAt: string
+}
+
+export interface PublicDesktopUpdatePackageRow {
+  id: string
+  channel: string
+  version: string
+  target: string
+  filename: string
+  size: number
+  sha512: string
+  uploadedAt: string
+  downloadUrl: string
+}
+
+async function publicRequest<T>(path: string): Promise<T> {
+  const response = await fetch(`${API_BASE}${path}`)
+  if (!response.ok) {
+    let message = `请求失败（HTTP ${response.status}）`
+    try {
+      const failure = (await response.json()) as { message?: string }
+      if (failure.message) message = failure.message
+    } catch {
+      // Error bodies are optional; keep the status-only message.
+    }
+    throw new Error(message)
+  }
+  const text = await response.text()
+  if (text === '') {
+    return undefined as T
+  }
+  return JSON.parse(text) as T
+}
+
+/**
+ * Lists approved enterprise plugins for the public homepage.
+ *
+ * @returns one row per approved plugin package
+ */
+export function fetchPublicPlugins(): Promise<PublicPluginRow[]> {
+  return publicRequest<PublicPluginRow[]>('/api/enterprise/plugins')
+}
+
+/**
+ * Lists uploaded desktop installers for the public homepage.
+ *
+ * @returns installer rows newest first
+ */
+export function fetchPublicDesktopUpdatePackages(): Promise<PublicDesktopUpdatePackageRow[]> {
+  return publicRequest<PublicDesktopUpdatePackageRow[]>('/api/enterprise/updates/packages')
 }
 
 export function fetchPlugins(): Promise<PluginEntry[]> {

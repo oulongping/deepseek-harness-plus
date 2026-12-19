@@ -13,6 +13,9 @@ import com.dsh.auth.enterprise.EnterpriseDtos.LocalUsageRowRequest;
 import com.dsh.auth.enterprise.EnterpriseDtos.ClientUsageSummary;
 import com.dsh.auth.enterprise.EnterpriseDtos.PluginArtifactContent;
 import com.dsh.auth.enterprise.EnterpriseDtos.PluginResponse;
+import com.dsh.auth.enterprise.EnterpriseDtos.PluginSubmissionRow;
+import com.dsh.auth.enterprise.EnterpriseDtos.PublicDesktopUpdatePackageRow;
+import com.dsh.auth.enterprise.EnterpriseDtos.PublicPluginRow;
 import com.dsh.auth.enterprise.EnterpriseDtos.UsageReportRequest;
 import com.dsh.auth.security.Actor;
 import com.dsh.auth.web.ApiException;
@@ -203,6 +206,17 @@ public class EnterpriseClientController {
   }
 
   /**
+   * Lists the plugin packages the signed-in account submitted to the enterprise market.
+   *
+   * @param authentication validated bearer token
+   * @return submissions and their review status, newest first
+   */
+  @GetMapping("/plugin-submissions")
+  public List<PluginSubmissionRow> pluginSubmissions(JwtAuthenticationToken authentication) {
+    return enterprise.pluginSubmissions(Actor.from(authentication).name());
+  }
+
+  /**
    * Accepts one plugin package a signed-in DSH client built or imported locally.
    *
    * @param authentication validated bearer token
@@ -279,6 +293,26 @@ public class EnterpriseClientController {
         .contentType(MediaType.parseMediaType("text/yaml;charset=UTF-8"))
         .header(HttpHeaders.CACHE_CONTROL, "no-store")
         .body(yaml);
+  }
+
+  /**
+   * Lists approved enterprise plugins for the public homepage.
+   *
+   * @return one row per approved plugin package
+   */
+  @GetMapping("/plugins")
+  public List<PublicPluginRow> publicPlugins() {
+    return enterprise.publicPlugins();
+  }
+
+  /**
+   * Lists uploaded desktop installers for the public homepage.
+   *
+   * @return installer rows newest first
+   */
+  @GetMapping("/updates/packages")
+  public List<PublicDesktopUpdatePackageRow> desktopUpdatePackages() {
+    return enterprise.publicDesktopUpdatePackages();
   }
 
   /**

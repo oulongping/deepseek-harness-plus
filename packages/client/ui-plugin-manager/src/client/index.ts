@@ -164,6 +164,7 @@ export function apply(ctx: ClientContext): void {
           'plugins.bundle.config': { kind: 'keyed', scope: 'root' },
           'plugins.row.config': { kind: 'keyed', scope: 'root' },
           'plugins.detail.actions': { kind: 'list', scope: 'root' },
+          'plugins.card.badge': { kind: 'list', scope: 'root' },
           'plugins.detail.badge': { kind: 'list', scope: 'root' },
           'plugins.detail.section': { kind: 'list', scope: 'root' },
         },

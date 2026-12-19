@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import AppLayout from './components/AppLayout.vue'
+import { fetchMe } from './api'
 import { getAccessToken } from './oidc'
 import AuditView from './views/AuditView.vue'
 import AuthorizationView from './views/AuthorizationView.vue'
@@ -11,6 +12,7 @@ import HomeView from './views/HomeView.vue'
 import InstancesView from './views/InstancesView.vue'
 import LoginView from './views/LoginView.vue'
 import ModelsView from './views/ModelsView.vue'
+import NoAccessView from './views/NoAccessView.vue'
 import OrgView from './views/OrgView.vue'
 import OverviewView from './views/OverviewView.vue'
 import PluginsView from './views/PluginsView.vue'
@@ -29,6 +31,7 @@ const router = createRouter({
     { path: '/', component: HomeView },
     { path: '/login', component: LoginView },
     { path: '/callback', component: CallbackView },
+    { path: '/no-access', component: NoAccessView },
     {
       path: '/',
       component: AppLayout,
@@ -58,6 +61,20 @@ const router = createRouter({
   ],
 })
 
+let adminAccessPromise: Promise<boolean> | null = null
+
+async function hasAdminAccess(): Promise<boolean> {
+  if (!adminAccessPromise) {
+    adminAccessPromise = fetchMe()
+      .then((me) => me.roles.includes('ADMIN') || me.permissions.length > 0)
+      .catch((failure) => {
+        adminAccessPromise = null
+        throw failure
+      })
+  }
+  return adminAccessPromise
+}
+
 router.beforeEach(async (to) => {
   if (to.path === '/' || to.path === '/login' || to.path === '/callback') {
     return true
@@ -66,7 +83,17 @@ router.beforeEach(async (to) => {
   if (!token) {
     return { path: '/login', query: { returnTo: to.fullPath } }
   }
-  return true
+  let allowed = true
+  try {
+    allowed = await hasAdminAccess()
+  } catch {
+    // Expired sessions are redirected by the API client; other failures fall through to the
+    // console, whose views report their own loading errors.
+  }
+  if (to.path === '/no-access') {
+    return allowed ? { path: '/overview' } : true
+  }
+  return allowed ? true : { path: '/no-access' }
 })
 
 export default router
