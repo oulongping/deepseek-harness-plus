@@ -741,11 +741,12 @@ const h = React.createElement
 
     /**
      * Read per-skill install and call totals from the Host's enterprise policy snapshot.
+     * @param {boolean} [refresh] - ask the Host to re-read the deployment policy first
      * @returns map of skill name to counts, or null when enterprise policy is unavailable
      */
-    async function fetchSkillStats() {
+    async function fetchSkillStats(refresh) {
       try {
-        const response = await fetch(API_BASE + 'api/enterprise/policy', {
+        const response = await fetch(API_BASE + 'api/enterprise/policy' + (refresh ? '?refresh=1' : ''), {
           credentials: 'same-origin',
           cache: 'no-store',
           headers: { accept: 'application/json' },
@@ -1616,10 +1617,22 @@ const h = React.createElement
           return undefined
         }
         let active = true
-        void fetchSkillStats().then((stats) => {
-          if (active && stats) setSkillStats(stats)
-        })
-        return () => { active = false }
+        const refresh = () => {
+          void fetchSkillStats(true).then((stats) => {
+            if (active && stats) setSkillStats(stats)
+          })
+        }
+        const onVisible = () => {
+          if (document.visibilityState === 'visible') refresh()
+        }
+        refresh()
+        const timer = setInterval(refresh, 20_000)
+        document.addEventListener('visibilitychange', onVisible)
+        return () => {
+          active = false
+          clearInterval(timer)
+          document.removeEventListener('visibilitychange', onVisible)
+        }
       }, [enterprise.available, enterprise.signedIn])
 
       function selectSource(sourceId) {
