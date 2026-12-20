@@ -21,9 +21,10 @@ import { createPolicyCache } from './policy-cache.ts'
 import { EnterpriseModelRoutes } from './model-routes.ts'
 import { GatewayTokenSync } from './gateway-token.ts'
 import {
-  DeviceIdentity, HeartbeatReporter, hostDeviceEnvironment, installedPluginReports, mergeInstalledReports,
+  DeviceIdentity, HeartbeatReporter, collectInstalledReports, hostDeviceEnvironment,
   type DeviceEnvironment, type InstalledPluginReport,
 } from './heartbeat.ts'
+import { PluginUsageReporter, skillInvocationName, skillToolName } from './plugin-usage.ts'
 import { EnterprisePluginSync } from './plugin-sync.ts'
 import { PolicyReader } from './policy.ts'
 import { PluginSubmissionError, listPluginSubmissions, submitInstalledPlugin } from './submission.ts'
@@ -195,6 +196,18 @@ export function apply(ctx: Context, config: Config): void {
       return pinned !== undefined && pinned !== '' ? pinned : policies.current()?.distributionPublicKey
     },
   })
+  // Skills are reported even when the Host has no plugin manager, so library skills keep
+  // counting toward the deployment's install totals.
+  const readInstalledReports = (): Promise<readonly InstalledPluginReport[] | undefined> => {
+    const manager = ctx.get('pluginManager')
+    const library = ctx.get('skillsLibrary') as SkillsLibraryService | undefined
+    const skills = library !== undefined && typeof library.installedSkills === 'function' ? library : undefined
+    return collectInstalledReports({
+      ...(manager === undefined ? {} : { manager }),
+      ...(skills === undefined ? {} : { skills }),
+      logger: ctx.logger,
+    })
+  }
   const heartbeat = new HeartbeatReporter({
     sessions: ctx.enterpriseSessions,
     issuer: ctx.enterpriseSessions.issuer,
@@ -204,22 +217,22 @@ export function apply(ctx: Context, config: Config): void {
     identity,
     environment,
     policyVersion: () => policies.current()?.policyVersion,
-    installedPlugins: async () => {
-      const manager = ctx.get('pluginManager')
-      if (manager === undefined) return undefined
-      const plugins = installedPluginReports(await manager.listBundles())
-      const library = ctx.get('skillsLibrary') as SkillsLibraryService | undefined
-      let skills: readonly InstalledPluginReport[] = []
-      if (library !== undefined && typeof library.installedSkills === 'function') {
-        try {
-          skills = library.installedSkills()
-        } catch (error) {
-          ctx.logger.warn('enterprise-policy: reading installed skills failed', error)
-        }
-      }
-      return mergeInstalledReports(plugins, skills)
+    installedPlugins: () => readInstalledReports(),
+  })
+  const callUsage = new PluginUsageReporter({
+    sessions: ctx.enterpriseSessions,
+    issuer: ctx.enterpriseSessions.issuer,
+    timeoutMs: config.requestTimeoutMs,
+    fetch: (input, init) => fetch(input, init),
+    logger: ctx.logger,
+    readDeviceId: () => identity.id(),
+    ...(credentials === undefined ? {} : { store: credentials }),
+    reportablePackages: async () => {
+      const reports = await readInstalledReports()
+      return reports === undefined ? undefined : new Set(reports.map(report => report.name))
     },
   })
+  void callUsage.ready()
   const modelCallsAllowed = (): boolean => {
     const snapshot = policies.current()
     if (snapshot === undefined) return true
@@ -305,6 +318,7 @@ export function apply(ctx: Context, config: Config): void {
     await syncModelRoutes()
     await heartbeat.flush()
     await usage.flushLocal(telemetryEnabled())
+    await callUsage.flush(telemetryEnabled())
   }
   // The latest request header names the model each settled assistant message billed.
   const models = new Map<string, string>()
@@ -320,9 +334,26 @@ export function apply(ctx: Context, config: Config): void {
       }
       return
     }
-    if (event.type === 'turn/end') void usage.flush(telemetryEnabled())
+    if (event.type === 'user/message') {
+      const skill = skillInvocationName(event.data.source)
+      if (skill !== undefined) callUsage.record(`@skills/${skill}`)
+      return
+    }
+    if (event.type === 'turn/end') {
+      void usage.flush(telemetryEnabled())
+      void callUsage.flush(telemetryEnabled())
+    }
   })
   ctx.on('session/disposed', (session) => { models.delete(String(session.id)) })
+  ctx.on('tools/result', (exec, result) => {
+    if (exec.name === 'skill' && !result.isError) {
+      const skill = skillToolName(exec.arguments)
+      if (skill !== undefined) callUsage.record(`@skills/${skill}`)
+    }
+    const owner = ctx.get('tools')?.ownerOf(exec.definition)
+    if (owner !== undefined) callUsage.record(owner)
+    return undefined
+  }, { global: true })
   void restoreCachedPolicy()
   ctx.on('agent/created', () => {
     refreshToolMasks()
@@ -337,10 +368,12 @@ export function apply(ctx: Context, config: Config): void {
   ctx.effect(() => () => { gatewayToken.dispose() }, 'enterprise-policy: gateway token')
   ctx.effect(() => () => { modelRoutes.dispose() }, 'enterprise-policy: model routes')
   ctx.effect(() => () => { void usage.flushWrites() }, 'enterprise-policy: local usage history')
+  ctx.effect(() => () => { void callUsage.flushWrites() }, 'enterprise-policy: plugin call usage')
   ctx.effect(() => {
     const timer = setInterval(() => {
       void syncPresence()
       void usage.flush(telemetryEnabled())
+      void callUsage.flush(telemetryEnabled())
     }, config.pollIntervalMs)
     return () => { clearInterval(timer) }
   }, 'enterprise-policy: refresh timer')

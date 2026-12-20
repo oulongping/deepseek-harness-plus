@@ -37,6 +37,29 @@ declare module '@deepseek-ai/cordis' {
   }
 }
 
+/** The fiber members {@link registrationOwner} reads: the Loader's entry and the parent chain ending at the root fiber. */
+interface EntryFiber {
+  readonly entry?: { readonly options: { readonly name: string } } | undefined
+  readonly parent: { readonly fiber: EntryFiber }
+}
+
+/**
+ * Name the Loader entry that owns a registering Context.
+ * @param ctx - context that called `tools.register()`.
+ * @returns the entry module name without a trailing `/client` face, or undefined outside a Loader entry.
+ */
+function registrationOwner(ctx: Context): string | undefined {
+  let fiber = ctx.fiber as EntryFiber
+  for (;;) {
+    if (fiber.entry !== undefined) {
+      return fiber.entry.options.name.replace(/^((?:@[^/]+\/)?[^@/]+)\/client$/, '$1')
+    }
+    const parent = fiber.parent.fiber
+    if (parent === fiber) return undefined
+    fiber = parent
+  }
+}
+
 /** One restriction compiled at registration for repeated lookup. */
 interface CompiledToolRestriction {
   readonly allow?: ReadonlySet<string>
@@ -134,6 +157,8 @@ export class ToolsService extends Service implements ToolRegistry {
   private readonly includedRoots = new WeakSet<ToolRegistry>()
   /** Registered tools with guidance by section name; their registrations render the shared section. */
   private readonly guidanceTools = new Map<string, ToolDefinition[]>()
+  /** Loader entry module that registered each definition, for call attribution outside the tool service. */
+  private readonly owners = new WeakMap<ToolDefinition, string>()
   /** The registrations each scope sees, which every selected root includes. */
   private readonly registrations: ToolSource = {
     get: (name, scope) => this.registered(name, scope),
@@ -167,6 +192,8 @@ export class ToolsService extends Service implements ToolRegistry {
    */
   register(tool: ToolDefinition): () => void {
     assertToolDefinition(tool)
+    const owner = registrationOwner(this.ctx)
+    if (owner !== undefined) this.owners.set(tool, owner)
     this.read(() => {
       const offered = findToolCandidate(undefined, this.ownLayer()?.includes.values() ?? [], tool.name, undefined)
       // A different definition already offered here makes the name ambiguous, which resolving reports.
@@ -195,6 +222,24 @@ export class ToolsService extends Service implements ToolRegistry {
         text: context => this.guidanceText(tools, guidance, context),
       })
     }.bind(this), 'tools.register()')
+  }
+
+  /**
+   * Name the Loader entry that registered a tool, so a deployment can attribute tool calls to
+   * the package that provides the tool.
+   * @param definition - a registered definition, or one that derives from it through `origin`.
+   * @returns the registering Loader entry's module name (the package name for profile bundles), or undefined when no Loader entry owns it.
+   */
+  ownerOf(definition: ToolDefinition | undefined): string | undefined {
+    let current = definition
+    const seen = new Set<ToolDefinition>()
+    while (current !== undefined && !seen.has(current)) {
+      const owner = this.owners.get(current)
+      if (owner !== undefined) return owner
+      seen.add(current)
+      current = current.origin
+    }
+    return undefined
   }
 
   /**

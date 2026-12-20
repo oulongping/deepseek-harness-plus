@@ -17,6 +17,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.dsh.auth.enterprise.ClientDevice;
 import com.dsh.auth.enterprise.ClientDeviceRepository;
+import com.dsh.auth.enterprise.ClientPluginCallRepository;
 import com.dsh.auth.enterprise.ClientPluginInstall;
 import com.dsh.auth.enterprise.ClientPluginInstallRepository;
 import com.dsh.auth.enterprise.DesktopUpdatePackageRepository;
@@ -85,6 +86,7 @@ class EnterpriseIntegrationTest {
   @Autowired private UserQuotaRepository quotas;
   @Autowired private ClientDeviceRepository devices;
   @Autowired private ClientPluginInstallRepository pluginInstalls;
+  @Autowired private ClientPluginCallRepository pluginCalls;
   @Autowired private DesktopUpdatePackageRepository desktopPackages;
   @Autowired private ClientDiagnosticRepository diagnostics;
   @Autowired private PersonalAccessTokenRepository accessTokens;
@@ -106,6 +108,7 @@ class EnterpriseIntegrationTest {
     accessTokens.deleteAll();
     actionTokens.deleteAll();
     pluginInstalls.deleteAll();
+    pluginCalls.deleteAll();
     desktopPackages.deleteAll();
     devices.deleteAll();
     orgTeams.deleteAll();
@@ -521,6 +524,140 @@ class EnterpriseIntegrationTest {
     assertThat(pluginInstalls.findAll())
         .extracting(ClientPluginInstall::getPluginName, ClientPluginInstall::getPluginVersion)
         .containsExactly(org.assertj.core.groups.Tuple.tuple("@acme/kb", "1.0.2"));
+  }
+
+  /** Counts skill installs reported with the heartbeat and accumulates plugin and skill calls. */
+  @Test
+  void countsSkillInstallsAndPluginCalls() throws Exception {
+    for (Map<String, String> entry : List.of(
+        Map.of(
+            "name", "@acme/kb",
+            "title", "企业知识库",
+            "version", "1.0.0",
+            "spec", "@acme/kb@1.0.0",
+            "status", "APPROVED"),
+        Map.of(
+            "name", "@skills/alpha",
+            "title", "Alpha",
+            "version", "1.0.0",
+            "spec", "@skills/alpha@1.0.0",
+            "status", "APPROVED",
+            "type", "SKILL"))) {
+      mockMvc
+          .perform(
+              post("/api/admin/enterprise/plugins")
+                  .with(admin())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(objectMapper.writeValueAsString(entry)))
+          .andExpect(status().isCreated());
+    }
+
+    reportInstalledPlugins(
+        "device-a",
+        List.of(
+            Map.of("name", "@acme/kb", "version", "1.0.0"),
+            Map.of("name", "@skills/alpha", "version", "1.0.0")));
+    String today = LocalDate.now(ZoneOffset.UTC).toString();
+    String old = LocalDate.now(ZoneOffset.UTC).minusDays(40).toString();
+    String future = LocalDate.now(ZoneOffset.UTC).plusDays(1).toString();
+    mockMvc
+        .perform(
+            post("/api/enterprise/plugin-usage")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    objectMapper.writeValueAsString(
+                        List.of(
+                            Map.of(
+                                "deviceId", "device-a",
+                                "pluginName", "@acme/kb",
+                                "usageDate", today,
+                                "calls", 3),
+                            Map.of(
+                                "deviceId", "device-a",
+                                "pluginName", "@skills/alpha",
+                                "usageDate", today,
+                                "calls", 2),
+                            Map.of(
+                                "deviceId", "device-a",
+                                "pluginName", "@acme/kb",
+                                "usageDate", old,
+                                "calls", 9),
+                            Map.of(
+                                "deviceId", "device-a",
+                                "pluginName", "@acme/kb",
+                                "usageDate", future,
+                                "calls", 1)))))
+        .andExpect(status().isNoContent());
+
+    JsonNode adminRows =
+        objectMapper
+            .readTree(
+                mockMvc
+                    .perform(get("/api/admin/enterprise/plugins").with(admin()))
+                    .andExpect(status().isOk())
+                    .andReturn()
+                    .getResponse()
+                    .getContentAsString());
+    JsonNode kb = pluginNamed(adminRows, "@acme/kb");
+    assertThat(kb.path("installs").asInt()).isEqualTo(1);
+    assertThat(kb.path("calls").asLong()).isEqualTo(3L);
+    JsonNode skill = pluginNamed(adminRows, "@skills/alpha");
+    assertThat(skill.path("installs").asInt()).isEqualTo(1);
+    assertThat(skill.path("calls").asLong()).isEqualTo(2L);
+
+    JsonNode clientRows =
+        objectMapper
+            .readTree(
+                mockMvc
+                    .perform(get("/api/enterprise/config").with(admin()))
+                    .andExpect(status().isOk())
+                    .andReturn()
+                    .getResponse()
+                    .getContentAsString())
+            .get("plugins");
+    JsonNode clientSkill = pluginNamed(clientRows, "@skills/alpha");
+    assertThat(clientSkill.path("installs").asInt()).isEqualTo(1);
+    assertThat(clientSkill.path("calls").asLong()).isEqualTo(2L);
+
+    // Re-reporting replaces the day's cumulative total for the installation.
+    mockMvc
+        .perform(
+            post("/api/enterprise/plugin-usage")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    objectMapper.writeValueAsString(
+                        List.of(
+                            Map.of(
+                                "deviceId", "device-a",
+                                "pluginName", "@acme/kb",
+                                "usageDate", today,
+                                "calls", 5)))))
+        .andExpect(status().isNoContent());
+    mockMvc
+        .perform(get("/api/admin/enterprise/plugins").with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.length()").value(2));
+    JsonNode updated =
+        pluginNamed(
+            objectMapper.readTree(
+                mockMvc
+                    .perform(get("/api/admin/enterprise/plugins").with(admin()))
+                    .andReturn()
+                    .getResponse()
+                    .getContentAsString()),
+            "@acme/kb");
+    assertThat(updated.path("calls").asLong()).isEqualTo(5L);
+  }
+
+  private static JsonNode pluginNamed(JsonNode rows, String name) {
+    for (JsonNode row : rows) {
+      if (name.equals(row.path("name").asText())) {
+        return row;
+      }
+    }
+    throw new AssertionError("plugin row not found: " + name);
   }
 
   private void reportInstalledPlugins(String deviceId, List<Map<String, String>> plugins)

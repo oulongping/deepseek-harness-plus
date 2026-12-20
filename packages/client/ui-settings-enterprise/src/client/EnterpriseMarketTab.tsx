@@ -10,6 +10,7 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { EnterprisePlugin, EnterprisePluginDistribution } from '../types.ts'
+import { countText } from './presentation.ts'
 import type { EnterpriseMarketState } from './market-store.ts'
 import type { EnterprisePolicyState } from './policy-controller.ts'
 import css from './EnterpriseMarketTab.module.css'
@@ -158,6 +159,10 @@ export function EnterpriseMarketTab(props: EnterpriseMarketTabProps): ReactNode 
                     </div>
                     <span className={css.version}>{plugin.version === '' ? plugin.name : `${plugin.name} · ${plugin.version}`}</span>
                     {plugin.description !== '' ? <p className={css.description}>{plugin.description}</p> : null}
+                    <span className={css.stats}>
+                      <span>{t('marketInstalls', { count: countText(plugin.installs) })}</span>
+                      <span>{t('marketCalls', { count: countText(plugin.calls) })}</span>
+                    </span>
                   </div>
                 </div>
                 <div className={css.cardFoot}>

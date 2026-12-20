@@ -793,6 +793,7 @@ export interface PluginEntry {
   type: string
   status: 'APPROVED' | 'REVIEW' | 'REJECTED' | 'DISABLED'
   installs: number
+  calls: number
   createdAt: string
   updatedAt: string
   submittedBy: string | null
@@ -1120,6 +1121,7 @@ export interface PublicPluginRow {
   distribution: string
   type: string
   installs: number
+  calls: number
   updatedAt: string
 }
 

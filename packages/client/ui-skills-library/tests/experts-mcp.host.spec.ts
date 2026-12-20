@@ -1,0 +1,348 @@
+/** Expert preset registration and MCP helper behavior for the skills library. */
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, expect, it } from 'vitest'
+import {
+  ExpertRuntime, ExpertStore, buildExpertPlugins,
+  type ExpertBasePlugin, type ExpertRecord,
+} from '../src/host/experts.js'
+import {
+  mcpListState, normalizeDraft, publicMcpCatalog, saveMcpServer, toggleMcpServer,
+} from '../src/host/mcp.js'
+
+const roots: string[] = []
+
+afterEach(async () => {
+  for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true })
+})
+
+async function tempDir(): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-skills-experts-'))
+  roots.push(dir)
+  return dir
+}
+
+const basePlugins: ExpertBasePlugin[] = [
+  { id: 'persona', name: '@deepseek-ai/dsh-persona', config: { prefix: 'Base agent.', complete: true } },
+  { id: 'tool-fs', name: '@deepseek-ai/dsh-tool-fs' },
+  { id: 'tool-skill', name: '@deepseek-ai/dsh-tool-skill' },
+]
+
+function fakeServices() {
+  const definitions = new Map<string, { id: string; name?: string; plugins: ExpertBasePlugin[] }>()
+  const presets = {
+    async list() {
+      return [...definitions.values()].map(item => ({ id: item.id }))
+    },
+    async register(definition: { id: string; name?: string; plugins: ExpertBasePlugin[] }) {
+      definitions.set(definition.id, definition)
+      return async () => { definitions.delete(definition.id) }
+    },
+  }
+  const configEditor = {
+    configuration() {
+      return [{
+        entry: {
+          options: {
+            name: '@deepseek-ai/dsh-agent-preset',
+            config: { id: 'standard', plugins: basePlugins },
+          },
+        },
+        inherited: {},
+        override: {},
+        inserted: false,
+      }]
+    },
+  }
+  return {
+    definitions,
+    ctx: {
+      get(name: string) {
+        if (name === 'agentPresets') return presets
+        if (name === 'configEditor') return configEditor
+        return undefined
+      },
+    },
+  }
+}
+
+it('clones the standard plugins and replaces only the persona prompt', () => {
+  const plugins = buildExpertPlugins(basePlugins, '你是一名代码评审专家。{{model}}')
+  expect(plugins).toHaveLength(basePlugins.length)
+  const persona = plugins.find(item => item.name === '@deepseek-ai/dsh-persona')
+  const prefix = String(persona?.config?.prefix)
+  expect(prefix).toContain('你是一名代码评审专家。{ {model}}')
+  expect(prefix).toContain('{{model}}')
+  expect(prefix).toContain('DeepSeek Harness')
+  expect(prefix).not.toContain('Base agent.')
+  expect(persona?.config?.complete).toBeUndefined()
+  expect(basePlugins[0]?.config?.prefix).toBe('Base agent.')
+  expect(plugins.find(item => item.name === '@deepseek-ai/dsh-tool-fs')).toBeDefined()
+})
+
+it('persists installed experts beside the skill library state', async () => {
+  const dir = await tempDir()
+  const store = new ExpertStore(dir)
+  const record: ExpertRecord = {
+    id: 'custom-one',
+    presetId: 'skills-expert-custom-one',
+    source: 'custom',
+    catalogId: '',
+    title: 'Custom One',
+    description: '',
+    prompt: 'You are custom.',
+    category: '开发工具',
+    icon: 'user',
+    tint: 'brand',
+    featured: false,
+    installedAt: new Date().toISOString(),
+  }
+  store.add(record)
+  const reloaded = new ExpertStore(dir)
+  expect(reloaded.list()).toHaveLength(1)
+  expect(reloaded.find('custom-one')?.title).toBe('Custom One')
+  expect(reloaded.remove('custom-one')).toBe(true)
+  expect(new ExpertStore(dir).list()).toHaveLength(0)
+})
+
+it('registers catalog and custom experts as Agent presets', async () => {
+  const dir = await tempDir()
+  const { ctx, definitions } = fakeServices()
+  const runtime = new ExpertRuntime(ctx, new ExpertStore(dir))
+  const initial = await runtime.listView()
+  expect(initial.available).toBe(true)
+  expect(initial.experts.length).toBeGreaterThan(0)
+  expect(initial.experts.every(item => !item.installed)).toBe(true)
+
+  await runtime.installCatalog('code-reviewer')
+  expect(definitions.has('skills-expert-code-reviewer')).toBe(true)
+  expect(definitions.get('skills-expert-code-reviewer')?.plugins).toHaveLength(basePlugins.length)
+  const installed = await runtime.listView()
+  expect(installed.installedCount).toBe(1)
+  expect(installed.experts.find(item => item.id === 'code-reviewer')?.installed).toBe(true)
+
+  await runtime.addCustom({
+    title: 'Test Expert',
+    description: 'For tests',
+    prompt: 'You are a test expert.',
+    category: '开发工具',
+  })
+  expect(definitions.has('skills-expert-test-expert')).toBe(true)
+  const withCustom = await runtime.listView()
+  expect(withCustom.experts.find(item => item.source === 'custom')?.title).toBe('Test Expert')
+
+  await runtime.remove('code-reviewer')
+  expect(definitions.has('skills-expert-code-reviewer')).toBe(false)
+  await runtime.dispose()
+  expect(definitions.has('skills-expert-test-expert')).toBe(false)
+})
+
+it('reports experts unavailable without the Agent preset services', async () => {
+  const dir = await tempDir()
+  const runtime = new ExpertRuntime({ get: () => undefined }, new ExpertStore(dir))
+  const view = await runtime.listView()
+  expect(view.available).toBe(false)
+  expect(view.experts.length).toBeGreaterThan(0)
+})
+
+it('has unique valid MCP template names', () => {
+  const catalog = publicMcpCatalog()
+  expect(new Set(catalog.map(item => item.id)).size).toBe(catalog.length)
+  for (const item of catalog) {
+    expect(item.name).toMatch(/^[A-Za-z0-9_-]{1,32}$/)
+    expect(item.title.length).toBeGreaterThan(0)
+  }
+})
+
+it('normalizes MCP drafts for the Connectors service', () => {
+  const stdio = normalizeDraft({
+    name: ' local ',
+    transport: 'stdio',
+    command: 'npx',
+    args: ['-y', 'pkg', ''],
+    env: [{ key: ' TOKEN ', value: ' secret ' }, { key: '', value: 'x' }],
+    url: 'https://ignored.example/mcp',
+    headers: [{ key: 'X-Test', value: '1' }],
+    auth: 'token',
+    token: 'ignored',
+  })
+  expect(stdio).toMatchObject({
+    name: 'local',
+    transport: 'stdio',
+    command: 'npx',
+    args: ['-y', 'pkg'],
+    env: [{ key: 'TOKEN', value: ' secret ', secret: true }],
+    url: '',
+    headers: [],
+    auth: 'none',
+    token: '',
+  })
+
+  const http = normalizeDraft({
+    name: 'remote',
+    transport: 'streamable-http',
+    url: ' https://example.com/mcp ',
+    headers: [{ key: 'Authorization', value: 'Bearer x' }],
+    auth: 'token',
+    token: ' tok ',
+    command: 'ignored',
+    env: [{ key: 'A', value: 'b' }],
+  })
+  expect(http).toMatchObject({
+    transport: 'streamable-http',
+    url: 'https://example.com/mcp',
+    headers: [{ key: 'Authorization', value: 'Bearer x', secret: true }],
+    auth: 'token',
+    token: ' tok ',
+    command: '',
+    env: [],
+  })
+})
+
+it('maps custom MCP rows and requires confirmation for local commands', async () => {
+  const calls: Array<{ draft: ReturnType<typeof normalizeDraft>; revision: string }> = []
+  const toggles: Array<{ id: string; enabled: boolean; revision: string }> = []
+  const connectors = {
+    async* watchServers(_signal: AbortSignal) {
+      yield {
+        available: true,
+        revision: 'rev-1',
+        servers: [
+          {
+            id: 'mcp-server-test',
+            name: 'test',
+            state: 'on',
+            inherited: false,
+            raw: { transport: 'stdio', command: 'npx', args: ['-y', 'pkg'] },
+          },
+          {
+            id: 'mcp-server-broken',
+            name: 'broken',
+            state: 'failed',
+            error: 'boom',
+            inherited: true,
+            raw: { transport: 'streamable-http', url: 'https://example.com/mcp' },
+          },
+        ],
+      }
+    },
+    async saveServer(draft: ReturnType<typeof normalizeDraft>, revision: string) {
+      calls.push({ draft, revision })
+    },
+    async setServerEnabled(id: string, enabled: boolean, revision: string) {
+      toggles.push({ id, enabled, revision })
+    },
+  }
+  const ctx = {
+    get(name: string) {
+      return name === 'connectors' ? connectors : undefined
+    },
+  }
+
+  const unavailable = await mcpListState({ get: () => undefined })
+  expect(unavailable.available).toBe(false)
+  expect(unavailable.catalog.length).toBeGreaterThan(0)
+
+  const state = await mcpListState(ctx)
+  expect(state.available).toBe(true)
+  expect(state.revision).toBe('rev-1')
+  expect(state.servers).toHaveLength(2)
+  expect(state.servers[0]).toMatchObject({
+    id: 'mcp-server-test',
+    name: 'test',
+    transport: 'stdio',
+    target: 'npx -y pkg',
+    state: 'on',
+    error: '',
+  })
+  expect(state.servers[1]).toMatchObject({
+    transport: 'streamable-http',
+    target: 'https://example.com/mcp',
+    state: 'failed',
+    error: 'boom',
+    inherited: true,
+  })
+
+  await expect(saveMcpServer(ctx, {
+    revision: 'rev-1',
+    draft: { transport: 'stdio', name: 'local', command: 'npx', args: ['-y', 'pkg'] },
+    localConfirmed: false,
+  })).rejects.toThrow('本地命令')
+
+  await saveMcpServer(ctx, {
+    revision: 'rev-1',
+    draft: {
+      transport: 'stdio',
+      name: 'local',
+      command: 'npx',
+      args: ['-y', 'pkg'],
+      env: [{ key: 'TOKEN', value: 'value' }],
+    },
+    localConfirmed: true,
+  })
+  expect(calls).toHaveLength(1)
+  expect(calls[0]?.revision).toBe('rev-1')
+  expect(calls[0]?.draft).toMatchObject({
+    transport: 'stdio',
+    name: 'local',
+    command: 'npx',
+    env: [{ key: 'TOKEN', value: 'value', secret: true }],
+  })
+
+  await expect(toggleMcpServer(ctx, {
+    id: 'mcp-server-test',
+    enabled: true,
+    revision: 'rev-1',
+  })).rejects.toThrow('本地命令')
+  await toggleMcpServer(ctx, {
+    id: 'mcp-server-test',
+    enabled: true,
+    revision: 'rev-1',
+    localConfirmed: true,
+  })
+  expect(toggles).toEqual([{ id: 'mcp-server-test', enabled: true, revision: 'rev-1' }])
+})
+
+it('registers a discovered expert and persists its source identity', async () => {
+  const dir = await tempDir()
+  const { ctx, definitions } = fakeServices()
+  const store = new ExpertStore(dir)
+  const runtime = new ExpertRuntime(ctx, store)
+  const source = { id: 'src-team', title: '团队专家目录', display: 'example.com/experts.json' }
+  const entry = {
+    entryId: 'team-reviewer',
+    title: '团队评审专家',
+    description: '检查团队改动的正确性与风险。',
+    prompt: '你是一名团队评审专家，按严重程度列出问题。',
+    category: '开发工具',
+    icon: 'shield-check',
+    tint: 'success',
+  }
+
+  expect(runtime.isDiscoveredInstalled(source.id, entry.entryId)).toBe(false)
+  await runtime.installDiscovered(source, entry)
+  expect(runtime.isDiscoveredInstalled(source.id, entry.entryId)).toBe(true)
+  expect(definitions.has('skills-expert-discovered-team-reviewer')).toBe(true)
+
+  const view = await runtime.listView()
+  expect(view.experts.find(item => item.id === 'discovered-team-reviewer')).toMatchObject({
+    source: 'discovered',
+    sourceLabel: '团队专家目录',
+    installed: true,
+    presetId: 'skills-expert-discovered-team-reviewer',
+  })
+
+  const saved = new ExpertStore(dir).list().find(item => item.id === 'discovered-team-reviewer')
+  expect(saved).toMatchObject({
+    source: 'discovered',
+    sourceLabel: '团队专家目录',
+    discoverySourceId: 'src-team',
+    discoveryEntryId: 'team-reviewer',
+  })
+
+  await expect(runtime.installDiscovered(source, entry)).rejects.toThrow('这个专家已经添加过了')
+  await runtime.remove('discovered-team-reviewer')
+  expect(runtime.isDiscoveredInstalled(source.id, entry.entryId)).toBe(false)
+  expect(definitions.has('skills-expert-discovered-team-reviewer')).toBe(false)
+})

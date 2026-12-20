@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Skills library",
-    "description": "Manage reusable skills from the DSH sidebar: upload a SKILL.md, a skill folder, or a .zip package; install one skill from a link; or enter a JSON or Git index address to discover and install skills. Enabled skills join the session skill catalog and can be referenced from the chat composer with /skill-name. Skills are stored under $DSH_HOME/skills-library; removed or disabled skills stop loading for new sessions. Indexes and skills come from third parties; add only sources you trust, since skills may contain executable scripts or instructions."
+    "title": "Experts.Skills.MCP",
+    "description": "Manage skills, experts, and MCP from the DSH sidebar: upload a SKILL.md, a skill folder, or a .zip package; install skills from links or JSON / Git indexes; discover experts from JSON / Git indexes, add them as Agent presets, and chat under them; discover MCP server templates from JSON / Git indexes and manage the profile's MCP server rows on the MCP tab. Enabled skills can be referenced from the chat composer with /skill-name. Skills, experts, and discovery sources are stored under $DSH_HOME/skills-library; MCP rows keep the Connectors and MCP manager rules. Indexes, skills, and expert personas come from third parties; add only sources you trust."
   }
 }

@@ -32,6 +32,15 @@ export function updateAvailable(update: EnterpriseUpdate | null, installed: stri
 }
 
 /**
+ * Exact display of a reported install or call count.
+ * @param value - reported count, absent in snapshots cached by an older client.
+ * @returns the non-negative integer text.
+ */
+export function countText(value: number | undefined): string {
+  return String(Math.max(0, Math.trunc(value ?? 0)))
+}
+
+/**
  * Compact display of token counts and other large integers.
  * @param value - non-negative count.
  * @returns the locale-formatted count.

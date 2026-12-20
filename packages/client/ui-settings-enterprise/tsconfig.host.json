@@ -14,6 +14,7 @@
     "src/heartbeat.ts",
     "src/model-routes.ts",
     "src/plugin-sync.ts",
+    "src/plugin-usage.ts",
     "src/policy-cache.ts",
     "src/policy.ts",
     "src/submission.ts",

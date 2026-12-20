@@ -762,7 +762,7 @@ function pluginTone(plugin: PublicPluginRow): number {
         </div>
         <footer class="modal-footer">
           <span class="plugin-modal-meta">
-            已安装 {{ selectedPlugin.installs }} 台 · 更新于 {{ formatDay(selectedPlugin.updatedAt) }}
+            已安装 {{ selectedPlugin.installs }} 台 · 调用 {{ selectedPlugin.calls }} 次 · 更新于 {{ formatDay(selectedPlugin.updatedAt) }}
           </span>
           <button type="button" class="home-retry" @click="selectedPlugin = null">关闭</button>
         </footer>

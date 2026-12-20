@@ -43,6 +43,7 @@ import com.dsh.auth.enterprise.EnterpriseDtos.OrgUnit;
 import com.dsh.auth.enterprise.EnterpriseDtos.OrgUpdateRequest;
 import com.dsh.auth.enterprise.EnterpriseDtos.OverviewResponse;
 import com.dsh.auth.enterprise.EnterpriseDtos.PluginArtifactContent;
+import com.dsh.auth.enterprise.EnterpriseDtos.PluginCallUsageRowRequest;
 import com.dsh.auth.enterprise.EnterpriseDtos.PluginRequest;
 import com.dsh.auth.enterprise.EnterpriseDtos.PluginResponse;
 import com.dsh.auth.enterprise.EnterpriseDtos.PluginSubmissionRow;
@@ -176,6 +177,7 @@ public class EnterpriseService {
   private final CustomModelUsageRepository localUsage;
   private final ClientDeviceRepository devices;
   private final ClientPluginInstallRepository pluginInstalls;
+  private final ClientPluginCallRepository pluginCalls;
   private final ClientDiagnosticRepository diagnostics;
   private final UserRepository users;
   private final AuditLogRepository auditLog;
@@ -203,6 +205,7 @@ public class EnterpriseService {
    * @param localUsage client-recorded local usage persistence
    * @param devices client-device persistence
    * @param pluginInstalls reported client plugin installations
+   * @param pluginCalls reported plugin and skill call counts
    * @param diagnostics client-diagnostics persistence
    * @param users account persistence
    * @param auditLog audit persistence
@@ -230,6 +233,7 @@ public class EnterpriseService {
       CustomModelUsageRepository localUsage,
       ClientDeviceRepository devices,
       ClientPluginInstallRepository pluginInstalls,
+      ClientPluginCallRepository pluginCalls,
       ClientDiagnosticRepository diagnostics,
       UserRepository users,
       AuditLogRepository auditLog,
@@ -255,6 +259,7 @@ public class EnterpriseService {
     this.localUsage = localUsage;
     this.devices = devices;
     this.pluginInstalls = pluginInstalls;
+    this.pluginCalls = pluginCalls;
     this.diagnostics = diagnostics;
     this.users = users;
     this.auditLog = auditLog;
@@ -1924,6 +1929,7 @@ public class EnterpriseService {
     }
     devices.delete(device);
     pluginInstalls.deleteAll(pluginInstalls.findByUserIdAndDeviceId(userId, deviceId));
+    pluginCalls.deleteByUserIdAndDeviceId(userId, deviceId);
     audit.record(
         actor,
         AuditAction.CLIENT_DEVICE_DELETED,
@@ -1958,6 +1964,7 @@ public class EnterpriseService {
     devices.deleteAll(stale);
     for (ClientDevice device : stale) {
       pluginInstalls.deleteAll(pluginInstalls.findByUserIdAndDeviceId(device.getUserId(), device.getDeviceId()));
+      pluginCalls.deleteByUserIdAndDeviceId(device.getUserId(), device.getDeviceId());
     }
     if (!stale.isEmpty()) {
       audit.record(
@@ -2060,6 +2067,19 @@ public class EnterpriseService {
     Map<String, Integer> counts = new HashMap<>();
     for (Map.Entry<String, Set<String>> entry : devicesByPlugin.entrySet()) {
       counts.put(entry.getKey(), entry.getValue().size());
+    }
+    return counts;
+  }
+
+  /**
+   * Sums reported calls per plugin or skill package name across installations and days.
+   *
+   * @return total calls keyed by package name
+   */
+  private Map<String, Long> pluginCallCounts() {
+    Map<String, Long> counts = new HashMap<>();
+    for (ClientPluginCall row : pluginCalls.findAll()) {
+      counts.merge(row.getPluginName(), row.getCalls(), Long::sum);
     }
     return counts;
   }
@@ -2938,8 +2958,9 @@ public class EnterpriseService {
   @Transactional(readOnly = true)
   public List<PluginResponse> plugins() {
     Map<String, Integer> installCounts = pluginInstallCounts();
+    Map<String, Long> callCounts = pluginCallCounts();
     return plugins.findAllByOrderByCreatedAtDesc().stream()
-        .map(entry -> pluginResponse(entry, installCounts))
+        .map(entry -> pluginResponse(entry, installCounts, callCounts))
         .toList();
   }
 
@@ -2951,6 +2972,7 @@ public class EnterpriseService {
   @Transactional(readOnly = true)
   public List<PublicPluginRow> publicPlugins() {
     Map<String, Integer> installCounts = pluginInstallCounts();
+    Map<String, Long> callCounts = pluginCallCounts();
     Map<String, PluginCatalogEntry> latestByName = new LinkedHashMap<>();
     for (PluginCatalogEntry entry : plugins.findByStatusOrderByCreatedAtDesc(PluginStatus.APPROVED)) {
       latestByName.putIfAbsent(entry.getName(), entry);
@@ -2971,6 +2993,7 @@ public class EnterpriseService {
                     entry.getDistribution(),
                     entry.getType().name(),
                     installCounts.getOrDefault(entry.getName(), 0),
+                    callCounts.getOrDefault(entry.getName(), 0L),
                     entry.getUpdatedAt()))
         .toList();
   }
@@ -4001,6 +4024,8 @@ public class EnterpriseService {
    */
   private List<EnterpriseDtos.ClientPlugin> clientPlugins(
       EnterpriseConfig policy, String department) {
+    Map<String, Integer> installCounts = pluginInstallCounts();
+    Map<String, Long> callCounts = pluginCallCounts();
     return plugins.findByStatusOrderByCreatedAtDesc(PluginStatus.APPROVED).stream()
         .filter(plugin -> pluginVisible(plugin.getVisibility(), department))
         .collect(
@@ -4021,7 +4046,9 @@ public class EnterpriseService {
                   pluginSpec(plugin),
                   plugin.getDistribution(),
                   artifact == null ? "" : artifact.getSha256(),
-                  artifact == null ? "" : distributionSigner.signBase64(artifactContent(artifact)));
+                  artifact == null ? "" : distributionSigner.signBase64(artifactContent(artifact)),
+                  installCounts.getOrDefault(plugin.getName(), 0),
+                  callCounts.getOrDefault(plugin.getName(), 0L));
             })
         .toList();
   }
@@ -4180,6 +4207,50 @@ public class EnterpriseService {
 
   private static boolean isCatalogModel(EnterpriseConfig policy, String modelId) {
     return policy.models().stream().anyMatch(model -> model.id().equalsIgnoreCase(modelId));
+  }
+
+  /**
+   * Replaces the cumulative per-day call counts one installation observed for plugin and skill
+   * packages. Rows older than the 31-day retention window or dated in the future are ignored.
+   *
+   * @param userId reporting account UUID
+   * @param rows cumulative call counts per device, package, and day
+   */
+  @Transactional
+  public void reportPluginCalls(UUID userId, List<PluginCallUsageRowRequest> rows) {
+    requireUser(userId);
+    LocalDate today = LocalDate.now(ZoneOffset.UTC);
+    LocalDate earliest = today.minusDays(30);
+    Instant now = Instant.now();
+    for (PluginCallUsageRowRequest row : rows.stream().limit(500).toList()) {
+      String deviceId = row.deviceId() == null ? "" : row.deviceId().trim();
+      String pluginName = row.pluginName() == null ? "" : row.pluginName().trim();
+      LocalDate date = row.usageDate();
+      if (deviceId.isEmpty()
+          || deviceId.length() > 200
+          || pluginName.isEmpty()
+          || pluginName.length() > 200
+          || date == null
+          || date.isAfter(today)
+          || date.isBefore(earliest)) {
+        continue;
+      }
+      ClientPluginCall record =
+          pluginCalls
+              .findByUserIdAndDeviceIdAndPluginNameAndUsageDate(userId, deviceId, pluginName, date)
+              .orElseGet(
+                  () -> {
+                    ClientPluginCall created = new ClientPluginCall();
+                    created.setUserId(userId);
+                    created.setDeviceId(deviceId);
+                    created.setPluginName(pluginName);
+                    created.setUsageDate(date);
+                    return created;
+                  });
+      record.setCalls(Math.max(0, row.calls()));
+      record.setReportedAt(now);
+      pluginCalls.save(record);
+    }
   }
 
   /**
@@ -4450,10 +4521,11 @@ public class EnterpriseService {
   }
 
   private PluginResponse pluginResponse(PluginCatalogEntry entry) {
-    return pluginResponse(entry, pluginInstallCounts());
+    return pluginResponse(entry, pluginInstallCounts(), pluginCallCounts());
   }
 
-  private PluginResponse pluginResponse(PluginCatalogEntry entry, Map<String, Integer> installCounts) {
+  private PluginResponse pluginResponse(
+      PluginCatalogEntry entry, Map<String, Integer> installCounts, Map<String, Long> callCounts) {
     return new PluginResponse(
         entry.getId(),
         entry.getName(),
@@ -4470,6 +4542,7 @@ public class EnterpriseService {
         entry.getType().name(),
         entry.getStatus().name(),
         installCounts.getOrDefault(entry.getName(), 0),
+        callCounts.getOrDefault(entry.getName(), 0L),
         entry.getCreatedAt(),
         entry.getUpdatedAt(),
         entry.getSubmittedBy(),

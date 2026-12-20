@@ -9,6 +9,9 @@ import { createSkillProvider } from './host/provider.js'
 import { HttpError } from './host/net.js'
 import { localizeError, localizeResult } from './host/errors.js'
 import { submitSkill, listSkillSubmissions, installedSkillReports } from './host/submission.js'
+import { ExpertStore, ExpertRuntime } from './host/experts.js'
+import { mcpListState, saveMcpServer, removeMcpServer, toggleMcpServer, probeMcpServer } from './host/mcp.js'
+import { CatalogSourceStore, fetchCatalogIndex, publicExpertDiscoveryEntry } from './host/catalog-discovery.js'
 
 export const name = 'skillsLibrary'
 export const inject = ['webServer', 'skills']
@@ -49,7 +52,19 @@ function stringField(value) {
 }
 
 export function apply(ctx) {
-  const store = new SkillStore(defaultDataDir())
+  const dataDir = defaultDataDir()
+  const store = new SkillStore(dataDir)
+  const expertStore = new ExpertStore(dataDir)
+  const expertSourceStore = new CatalogSourceStore(dataDir, 'experts')
+  const mcpSourceStore = new CatalogSourceStore(dataDir, 'mcp')
+  const expertRuntime = new ExpertRuntime(ctx, expertStore)
+  ctx.effect(() => () => expertRuntime.dispose(), 'skills-library: experts')
+  void expertRuntime.ensureInitialized().catch(() => { /* retried by the experts API */ })
+  if (typeof ctx.inject === 'function') {
+    ctx.inject(['agentPresets', 'configEditor'], () => {
+      void expertRuntime.ensureInitialized().catch(() => { /* the experts API reports failures */ })
+    })
+  }
   ctx.provide('skillsLibrary', {
     installedSkills: () => installedSkillReports(store),
   })
@@ -110,6 +125,88 @@ export function apply(ctx) {
   function syncSkills(source, data) {
     if (!data) return []
     return data.skills.map((entry) => publicDiscoverSkill(entry, store.getSkill(entry.name)))
+  }
+
+  function publicCatalogSources(sourceStore) {
+    return sourceStore.list().map(publicSource)
+  }
+
+  function requireCatalogSource(sourceStore, body) {
+    const id = stringField(body && (body.id || body.sourceId))
+    const source = id ? sourceStore.find(id) : undefined
+    if (!source) throw new HttpError(404, '找不到这个发现源')
+    return source
+  }
+
+  async function refreshCatalogSource(sourceStore, source, namespace, refresh) {
+    try {
+      const data = await fetchCatalogIndex(source, namespace, { refresh: Boolean(refresh) })
+      const patch = { error: '' }
+      if (data.title) patch.title = data.title
+      if (data.description) patch.description = data.description
+      const updated = sourceStore.update(source.id, patch) || source
+      return { source: updated, data, error: '' }
+    } catch (err) {
+      const message = err && err.message ? err.message : String(err)
+      const updated = sourceStore.update(source.id, { error: message }) || source
+      return { source: updated, data: null, error: message }
+    }
+  }
+
+  function catalogDiscoveryEntries(namespace, sourceId, data) {
+    if (!data) return []
+    if (namespace === 'experts') {
+      return data.entries.map((entry) => ({
+        ...publicExpertDiscoveryEntry(entry),
+        installed: expertRuntime.isDiscoveredInstalled(sourceId, entry.entryId),
+      }))
+    }
+    return data.entries
+  }
+
+  async function addCatalogSource(sourceStore, namespace, body) {
+    let norm
+    try {
+      norm = normalizeSourceInput(body.url, body.path, body.ref)
+    } catch (err) {
+      throw new HttpError(400, err && err.message ? err.message : '地址无效')
+    }
+    const key = sourceDuplicateKey(norm)
+    if (sourceStore.list().some((source) => sourceDuplicateKey(source) === key)) {
+      throw new HttpError(409, '已经添加过这个发现源')
+    }
+    const source = createSourceRecord(norm)
+    sourceStore.add(source)
+    const result = await refreshCatalogSource(sourceStore, source, namespace, false)
+    return {
+      ok: true,
+      sources: publicCatalogSources(sourceStore),
+      sourceId: source.id,
+      source: publicSource(result.source),
+      entries: catalogDiscoveryEntries(namespace, source.id, result.data),
+      skipped: result.data ? result.data.skipped : 0,
+      error: result.error || undefined,
+    }
+  }
+
+  async function discoverCatalogSource(sourceStore, namespace, body) {
+    const source = requireCatalogSource(sourceStore, body)
+    const result = await refreshCatalogSource(sourceStore, source, namespace, body && body.refresh === true)
+    return {
+      ok: true,
+      sources: publicCatalogSources(sourceStore),
+      sourceId: source.id,
+      source: publicSource(result.source),
+      entries: catalogDiscoveryEntries(namespace, source.id, result.data),
+      skipped: result.data ? result.data.skipped : 0,
+      error: result.error || undefined,
+    }
+  }
+
+  function removeCatalogSource(sourceStore, body) {
+    const id = stringField(body && body.id)
+    if (!sourceStore.remove(id)) throw new HttpError(404, '找不到这个发现源')
+    return { ok: true, sources: publicCatalogSources(sourceStore) }
   }
 
   const handlers = {
@@ -231,6 +328,98 @@ export function apply(ctx) {
         throw new HttpError(400, err && err.message ? err.message : '安装失败')
       }
     },
+
+    async expertsList() {
+      return { ok: true, ...(await expertRuntime.listView()) }
+    },
+
+    async installExpert(body) {
+      await expertRuntime.installCatalog(stringField(body.id))
+      return { ok: true, ...(await expertRuntime.listView()) }
+    },
+
+    async addExpert(body) {
+      await expertRuntime.addCustom({
+        title: stringField(body.title),
+        description: stringField(body.description),
+        prompt: stringField(body.prompt),
+        category: stringField(body.category),
+      })
+      return { ok: true, ...(await expertRuntime.listView()) }
+    },
+
+    async removeExpert(body) {
+      await expertRuntime.remove(stringField(body.id))
+      return { ok: true, ...(await expertRuntime.listView()) }
+    },
+
+    async mcpList() {
+      return { ok: true, ...(await mcpListState(ctx)) }
+    },
+
+    async mcpSave(body) {
+      return { ok: true, ...(await saveMcpServer(ctx, body)) }
+    },
+
+    async mcpRemove(body) {
+      return { ok: true, ...(await removeMcpServer(ctx, body)) }
+    },
+
+    async mcpToggle(body) {
+      return { ok: true, ...(await toggleMcpServer(ctx, body)) }
+    },
+
+    async mcpProbe(body) {
+      return { ok: true, ...(await probeMcpServer(ctx, body)) }
+    },
+
+    async expertSources() {
+      return { ok: true, sources: publicCatalogSources(expertSourceStore) }
+    },
+
+    async addExpertSource(body) {
+      return addCatalogSource(expertSourceStore, 'experts', body)
+    },
+
+    async removeExpertSource(body) {
+      return removeCatalogSource(expertSourceStore, body)
+    },
+
+    async discoverExperts(body) {
+      return discoverCatalogSource(expertSourceStore, 'experts', body)
+    },
+
+    async installDiscoverExpert(body) {
+      const source = requireCatalogSource(expertSourceStore, body)
+      const result = await refreshCatalogSource(expertSourceStore, source, 'experts', false)
+      if (!result.data) throw new HttpError(502, result.error || '无法读取索引')
+      const entryId = stringField(body && body.entryId)
+      const entry = result.data.entries.find((item) => item.entryId === entryId)
+      if (!entry) throw new HttpError(404, '专家索引中没有找到这个专家')
+      try {
+        await expertRuntime.installDiscovered(result.source, entry)
+      } catch (err) {
+        if (err instanceof HttpError) throw err
+        throw new HttpError(400, err && err.message ? err.message : '安装失败')
+      }
+      return { ok: true, ...(await expertRuntime.listView()) }
+    },
+
+    async mcpSources() {
+      return { ok: true, sources: publicCatalogSources(mcpSourceStore) }
+    },
+
+    async addMcpSource(body) {
+      return addCatalogSource(mcpSourceStore, 'mcp', body)
+    },
+
+    async removeMcpSource(body) {
+      return removeCatalogSource(mcpSourceStore, body)
+    },
+
+    async discoverMcp(body) {
+      return discoverCatalogSource(mcpSourceStore, 'mcp', body)
+    },
   }
 
   const routes = [
@@ -246,6 +435,24 @@ export function apply(ctx) {
     ['sources/remove', 'POST', 'removeSource'],
     ['discover', 'POST', 'discover'],
     ['install-discover', 'POST', 'installDiscover'],
+    ['experts/list', 'GET', 'expertsList'],
+    ['experts/install', 'POST', 'installExpert'],
+    ['experts/add', 'POST', 'addExpert'],
+    ['experts/remove', 'POST', 'removeExpert'],
+    ['mcp/list', 'GET', 'mcpList'],
+    ['mcp/save', 'POST', 'mcpSave'],
+    ['mcp/remove', 'POST', 'mcpRemove'],
+    ['mcp/toggle', 'POST', 'mcpToggle'],
+    ['mcp/probe', 'POST', 'mcpProbe'],
+    ['experts/sources', 'GET', 'expertSources'],
+    ['experts/sources/add', 'POST', 'addExpertSource'],
+    ['experts/sources/remove', 'POST', 'removeExpertSource'],
+    ['experts/discover', 'POST', 'discoverExperts'],
+    ['experts/discover/install', 'POST', 'installDiscoverExpert'],
+    ['mcp/sources', 'GET', 'mcpSources'],
+    ['mcp/sources/add', 'POST', 'addMcpSource'],
+    ['mcp/sources/remove', 'POST', 'removeMcpSource'],
+    ['mcp/discover', 'POST', 'discoverMcp'],
   ]
 
   for (const [route, method, handlerKey] of routes) {

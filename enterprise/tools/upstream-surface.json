@@ -241,6 +241,8 @@
     "packages/client/ui-skills-library/",
     "packages/computer-use/cua-animations/native/windows/Directory.Build.props",
     "packages/computer-use/cua-windows/native/Directory.Build.props",
+    "packages/core/tools/src/index.ts",
+    "packages/core/tools/tests/owner.spec.ts",
     "packages/host/frontend-static/src/index.ts",
     "packages/host/frontend-static/tests/frontend-static.spec.ts",
     "packages/preset/agent-preset/skills/dsh-doc/references/packages.md",
@@ -269,6 +271,8 @@
     "packages/client/ui-settings/src/client/contract/slots.ts": "Carries the settings.section registration the enterprise section contributes to.",
     "packages/client/ui-settings/src/client/index.ts": "Declares the settingsNavigation service a sidebar row uses to open a settings section it does not own.",
     "packages/client/ui-sidebar/src/client/index.ts": "selectPanel hands a row whose id names a settings section to settingsNavigation.openSection instead of the layout selection path.",
+    "packages/core/tools/src/index.ts": "Records the Loader entry that registered each tool so the enterprise client can attribute calls to the providing plugin package.",
+    "packages/core/tools/tests/owner.spec.ts": "Covers the tool owner lookup the enterprise call accounting depends on.",
     "packages/host/frontend-static/src/index.ts": "Serves the bundled product documentation, which needs its own MIME types and a read hook over the dist tree."
   }
 }

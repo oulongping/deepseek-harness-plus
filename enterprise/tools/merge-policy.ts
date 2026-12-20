@@ -516,6 +516,11 @@ export const GUARDED_PATCHES: readonly GuardedPatch[] = [
     specs: ['packages/client/remote-connection/tests/apply.client.spec.ts'],
   },
   {
+    package: 'packages/core/tools/',
+    guards: 'the tool service names the Loader entry that registered each tool so deployments attribute calls to packages',
+    specs: ['packages/core/tools/tests/owner.spec.ts'],
+  },
+  {
     package: 'packages/host/frontend-static/',
     guards: 'the bundled documentation is served with its own MIME types',
     specs: ['packages/host/frontend-static/tests/frontend-static.spec.ts'],

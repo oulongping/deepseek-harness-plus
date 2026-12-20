@@ -12,6 +12,7 @@ import com.dsh.auth.enterprise.EnterpriseDtos.HeartbeatResponse;
 import com.dsh.auth.enterprise.EnterpriseDtos.LocalUsageRowRequest;
 import com.dsh.auth.enterprise.EnterpriseDtos.ClientUsageSummary;
 import com.dsh.auth.enterprise.EnterpriseDtos.PluginArtifactContent;
+import com.dsh.auth.enterprise.EnterpriseDtos.PluginCallUsageRowRequest;
 import com.dsh.auth.enterprise.EnterpriseDtos.PluginResponse;
 import com.dsh.auth.enterprise.EnterpriseDtos.PluginSubmissionRow;
 import com.dsh.auth.enterprise.EnterpriseDtos.PublicDesktopUpdatePackageRow;
@@ -169,6 +170,19 @@ public class EnterpriseClientController {
   public void reportLocalUsage(
       JwtAuthenticationToken authentication, @RequestBody List<LocalUsageRowRequest> rows) {
     enterprise.reportLocalUsage(Actor.from(authentication).id(), rows);
+  }
+
+  /**
+   * Records the cumulative per-day calls one installation observed for plugin and skill packages.
+   *
+   * @param authentication validated bearer token
+   * @param rows cumulative call counts per device, package, and day
+   */
+  @PostMapping("/plugin-usage")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void reportPluginCalls(
+      JwtAuthenticationToken authentication, @RequestBody List<PluginCallUsageRowRequest> rows) {
+    enterprise.reportPluginCalls(Actor.from(authentication).id(), rows);
   }
 
   /**

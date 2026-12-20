@@ -396,6 +396,13 @@
   line-height: 18px;
 }
 
+.pluginStats {
+  flex-basis: 100%;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
 .pluginState {
   flex: none;
   color: var(--dsw-alias-label-secondary);

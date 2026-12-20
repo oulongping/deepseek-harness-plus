@@ -14,9 +14,8 @@ import type {
   EnterprisePluginState, EnterprisePolicySnapshot, EnterpriseUsageDay,
 } from '../types.ts'
 import {
-  formatCompliance, formatCount, formatCost, formatPlatforms, formatQuotaAlert, formatTimestamp, updateAvailable,
-  updateInstalled,
-  usagePercent,
+  countText, formatCompliance, formatCount, formatCost, formatPlatforms, formatQuotaAlert, formatTimestamp,
+  updateAvailable, updateInstalled, usagePercent,
 } from './presentation.ts'
 import type { EnterpriseLocaleKey } from './locales.ts'
 import css from './EnterpriseSection.module.css'
@@ -476,6 +475,11 @@ function PluginRow({ plugin, state, t }: {
         {plugin.distribution === 'REQUIRED' && <span className={css.badge}>{t('pluginLocked')}</span>}
         {plugin.version !== '' && <span className={css.modelProvider}>{plugin.version}</span>}
         {plugin.description !== '' && <p className={css.pluginDescription}>{plugin.description}</p>}
+        <span className={css.pluginStats}>
+          {t('marketInstalls', { count: countText(plugin.installs) })}
+          {' · '}
+          {t('marketCalls', { count: countText(plugin.calls) })}
+        </span>
       </div>
       <span className={css.pluginState}>{stateLabel}</span>
     </div>

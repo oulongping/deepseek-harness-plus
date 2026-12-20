@@ -145,9 +145,9 @@ it('reports a failed sign-out attempt', async () => {
 
 it('renders built-in models, client policy, plugins, and the private market', () => {
   const plugins = [
-    { name: '@acme/guard', title: '数据导出守卫', description: '阻断敏感外发', version: '0.9.1', spec: '@acme/guard@0.9.1', distribution: 'REQUIRED' as const },
-    { name: '@acme/kb', title: '企业知识库', description: '', version: '0.8.6', spec: '@acme/kb@0.8.6', distribution: 'RECOMMENDED' as const },
-    { name: '@acme/fs', title: '飞书连接器', description: '', version: '1.1.0', spec: '@acme/fs@1.1.0', distribution: 'OPTIONAL' as const },
+    { name: '@acme/guard', title: '数据导出守卫', description: '阻断敏感外发', version: '0.9.1', spec: '@acme/guard@0.9.1', distribution: 'REQUIRED' as const, installs: 1, calls: 0 },
+    { name: '@acme/kb', title: '企业知识库', description: '', version: '0.8.6', spec: '@acme/kb@0.8.6', distribution: 'RECOMMENDED' as const, installs: 1, calls: 0 },
+    { name: '@acme/fs', title: '飞书连接器', description: '', version: '1.1.0', spec: '@acme/fs@1.1.0', distribution: 'OPTIONAL' as const, installs: 0, calls: 0 },
   ]
   const { props } = fixture({
     status: 'ready', policy: { ...policy, plugins }, compliance, failed: false, refreshing: false,

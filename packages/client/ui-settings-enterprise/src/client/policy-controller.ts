@@ -63,6 +63,8 @@ function isPlugin(value: unknown): boolean {
     && typeof value.version === 'string'
     && typeof value.spec === 'string'
     && (value.distribution === 'REQUIRED' || value.distribution === 'RECOMMENDED' || value.distribution === 'OPTIONAL')
+    && (value.installs === undefined || typeof value.installs === 'number')
+    && (value.calls === undefined || typeof value.calls === 'number')
 }
 
 /** @param value - candidate release. @returns whether the record carries the fields the history renders. */

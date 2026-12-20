@@ -6,10 +6,12 @@ import type { EnterprisePlugin } from '../src/types.ts'
 import { EnterprisePluginSync, type EnterprisePluginBundle, type EnterprisePluginManager } from '../src/plugin-sync.ts'
 
 const REQUIRED: EnterprisePlugin = {
-  name: '@acme/guard', title: 'Guard', description: '', version: '0.9.1', spec: '@acme/guard@0.9.1', distribution: 'REQUIRED',
+  name: '@acme/guard', title: 'Guard', description: '', version: '0.9.1', spec: '@acme/guard@0.9.1',
+  distribution: 'REQUIRED', installs: 0, calls: 0,
 }
 const OPTIONAL: EnterprisePlugin = {
-  name: '@acme/kb', title: 'KB', description: '', version: '1.0.0', spec: '@acme/kb@1.0.0', distribution: 'OPTIONAL',
+  name: '@acme/kb', title: 'KB', description: '', version: '1.0.0', spec: '@acme/kb@1.0.0',
+  distribution: 'OPTIONAL', installs: 0, calls: 0,
 }
 
 /** @param key - generated Ed25519 public key. @returns Base64 SPKI encoding pinned by the deployment. */

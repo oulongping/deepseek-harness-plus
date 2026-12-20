@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest'
 import type { CredentialRecord } from '@deepseek-ai/dsh-credentials'
 import type { EnterpriseSessionView, EnterpriseSessions } from '@deepseek-ai/dsh-enterprise-auth'
 import {
-  DeviceIdentity, type DeviceEnvironment, type DeviceRecordStore, HeartbeatReporter, hostDeviceEnvironment,
-  installedPluginReports, mergeInstalledReports,
+  DeviceIdentity, type DeviceEnvironment, type DeviceRecordStore, HeartbeatReporter, collectInstalledReports,
+  hostDeviceEnvironment, installedPluginReports, mergeInstalledReports,
 } from '../src/heartbeat.ts'
 
 const ISSUER = 'https://auth.example.com'
@@ -159,6 +159,42 @@ describe('mergeInstalledReports', () => {
       { name: '@acme/demo', version: '1.0.0' },
       { name: '@skills/market-skill', version: '2.1.0' },
     ])
+  })
+})
+
+describe('collectInstalledReports', () => {
+  const logger = { warn: () => {} }
+
+  it('reports library skills even when the Host has no plugin manager', async () => {
+    expect(await collectInstalledReports({
+      skills: { installedSkills: () => [{ name: '@skills/alpha', version: '1.0.0' }] },
+      logger,
+    })).toEqual([{ name: '@skills/alpha', version: '1.0.0' }])
+  })
+
+  it('merges manager bundles with skills and omits the field when a source fails or none exists', async () => {
+    const manager = {
+      listBundles: async () => [
+        { name: '@acme/kb', installed: true, availability: 'profile' as const, version: '1.2.0' },
+        { name: 'shipped', installed: true, availability: 'installation' as const },
+      ],
+    }
+    expect(await collectInstalledReports({
+      manager,
+      skills: { installedSkills: () => [{ name: '@skills/alpha', version: '1.0.0' }] },
+      logger,
+    })).toEqual([
+      { name: '@acme/kb', version: '1.2.0' },
+      { name: '@skills/alpha', version: '1.0.0' },
+    ])
+    expect(await collectInstalledReports({ logger })).toBeUndefined()
+    const warnings: string[] = []
+    expect(await collectInstalledReports({
+      manager: { listBundles: async () => { throw new Error('manager down') } },
+      skills: { installedSkills: () => [{ name: '@skills/alpha', version: '1.0.0' }] },
+      logger: { warn: (message) => { warnings.push(message) } },
+    })).toBeUndefined()
+    expect(warnings).toEqual(['enterprise-policy: Reading installed plugins failed'])
   })
 })
 

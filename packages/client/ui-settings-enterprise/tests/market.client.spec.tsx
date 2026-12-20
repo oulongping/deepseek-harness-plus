@@ -18,11 +18,11 @@ afterEach(() => {
 
 const required: EnterprisePlugin = {
   name: 'dsh-plugin-a', title: 'Alpha', description: 'Alpha plugin', version: '1.2.0',
-  spec: 'dsh-plugin-a@1.2.0', distribution: 'REQUIRED',
+  spec: 'dsh-plugin-a@1.2.0', distribution: 'REQUIRED', installs: 6, calls: 120,
 }
 const optional: EnterprisePlugin = {
   name: 'dsh-plugin-b', title: 'Beta', description: '', version: '2.0.0',
-  spec: 'dsh-plugin-b@2.0.0', distribution: 'OPTIONAL',
+  spec: 'dsh-plugin-b@2.0.0', distribution: 'OPTIONAL', installs: 2, calls: 0,
 }
 
 const policy: EnterprisePolicySnapshot = {
@@ -102,6 +102,10 @@ it('renders each approved plugin with its distribution and installs a missing on
   expect(screen.getByText(en.pluginOptional)).toBeTruthy()
   expect(screen.getByText(en.pluginLocked)).toBeTruthy()
   expect(screen.getByText(en.marketAvailable)).toBeTruthy()
+  expect(screen.getByText('6 installs')).toBeTruthy()
+  expect(screen.getByText('120 calls')).toBeTruthy()
+  expect(screen.getByText('2 installs')).toBeTruthy()
+  expect(screen.getByText('0 calls')).toBeTruthy()
   expect(props.ensure).toHaveBeenCalledOnce()
   fireEvent.click(screen.getByRole('button', { name: en.marketInstall }))
   expect(actions.install).toHaveBeenCalledWith({ spec: 'dsh-plugin-b@2.0.0', title: 'Beta', version: '2.0.0' })

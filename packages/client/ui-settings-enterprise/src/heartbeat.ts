@@ -80,6 +80,50 @@ export function mergeInstalledReports(
   return reports
 }
 
+/** Installed plugin and skill sources read for heartbeats and call reporting. */
+export interface InstalledReportSources {
+  /** Host plugin manager; absent when the profile does not mount one. */
+  readonly manager?: { listBundles(): Promise<readonly InstalledPluginBundle[]> }
+  /** Skills-library service; absent when the profile does not mount one. */
+  readonly skills?: { installedSkills(): readonly InstalledPluginReport[] }
+  /** Host logger receiving one warning per unreadable source. */
+  readonly logger: { warn(message: string, error?: unknown): void }
+}
+
+/**
+ * Read the merged plugin and skill reports. Skills reporting does not depend on
+ * the plugin manager; any unreadable source omits the field so the deployment
+ * keeps the installation's previous list.
+ * @param sources - plugin manager, skills library, and logger.
+ * @returns merged profile and skill install reports, or undefined when a source failed or none exists.
+ */
+export async function collectInstalledReports(
+  sources: InstalledReportSources,
+): Promise<readonly InstalledPluginReport[] | undefined> {
+  const { manager, skills, logger } = sources
+  let plugins: readonly InstalledPluginReport[] = []
+  let skillReports: readonly InstalledPluginReport[] = []
+  let readFailed = false
+  if (manager !== undefined) {
+    try {
+      plugins = installedPluginReports(await manager.listBundles())
+    } catch (error) {
+      readFailed = true
+      logger.warn('enterprise-policy: Reading installed plugins failed', error)
+    }
+  }
+  if (skills !== undefined) {
+    try {
+      skillReports = skills.installedSkills()
+    } catch (error) {
+      readFailed = true
+      logger.warn('enterprise-policy: reading installed skills failed', error)
+    }
+  }
+  if (readFailed || (manager === undefined && skills === undefined)) return undefined
+  return mergeInstalledReports(plugins, skillReports)
+}
+
 /** Source of the installation id sent with each heartbeat. */
 export interface DeviceIdentitySource {
   /**

@@ -294,6 +294,7 @@ public final class EnterpriseDtos {
       String type,
       String status,
       int installs,
+      long calls,
       Instant createdAt,
       Instant updatedAt,
       String submittedBy,
@@ -324,6 +325,7 @@ public final class EnterpriseDtos {
       String distribution,
       String type,
       int installs,
+      long calls,
       Instant updatedAt) {}
 
   /** One uploaded plugin package's bytes and download metadata. */
@@ -407,7 +409,9 @@ public final class EnterpriseDtos {
       String spec,
       String distribution,
       String sha256,
-      String signature) {}
+      String signature,
+      int installs,
+      long calls) {}
 
   /** One published release as the signed-in client's update history shows it. */
   public record ClientRelease(
@@ -532,6 +536,10 @@ public final class EnterpriseDtos {
   /** One locally recorded usage row the client reports for reconciliation. */
   public record LocalUsageRowRequest(
       String deviceId, LocalDate usageDate, String model, long tokens, int requests) {}
+
+  /** One cumulative per-day call count for a plugin or skill package on one installation. */
+  public record PluginCallUsageRowRequest(
+      String deviceId, String pluginName, LocalDate usageDate, long calls) {}
 
   /** One reconciliation row comparing local and reported usage. */
   public record ReconciliationRow(
