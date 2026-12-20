@@ -651,6 +651,105 @@ class EnterpriseIntegrationTest {
     assertThat(updated.path("calls").asLong()).isEqualTo(5L);
   }
 
+  /** Counts approved artifact downloads per package across versions and ignores review downloads. */
+  @Test
+  void countsPluginDownloadsAcrossVersions() throws Exception {
+    byte[] tgz = gzip("{\"name\":\"@acme/dl\"}".getBytes(StandardCharsets.UTF_8));
+    String first = createPluginWithArtifact("@acme/dl", "1.0.0", tgz);
+    String second = createPluginWithArtifact("@acme/dl", "1.1.0", tgz);
+
+    mockMvc
+        .perform(get("/api/admin/enterprise/plugins/{id}/artifact", first).with(admin()))
+        .andExpect(status().isOk());
+    mockMvc
+        .perform(get("/api/admin/enterprise/plugins").with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].downloads").value(0))
+        .andExpect(jsonPath("$[1].downloads").value(0));
+
+    mockMvc.perform(get("/api/enterprise/plugin-artifacts/{id}", first)).andExpect(status().isOk());
+    mockMvc.perform(get("/api/enterprise/plugin-artifacts/{id}", first)).andExpect(status().isOk());
+    mockMvc
+        .perform(get("/api/enterprise/plugin-artifacts/{id}", second))
+        .andExpect(status().isOk());
+
+    JsonNode adminRows =
+        objectMapper.readTree(
+            mockMvc
+                .perform(get("/api/admin/enterprise/plugins").with(admin()))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString());
+    for (JsonNode row : adminRows) {
+      assertThat(row.path("downloads").asLong()).isEqualTo(3L);
+    }
+    mockMvc
+        .perform(get("/api/enterprise/plugins"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].downloads").value(3));
+    JsonNode clientPlugins =
+        objectMapper
+            .readTree(
+                mockMvc
+                    .perform(get("/api/enterprise/config").with(admin()))
+                    .andExpect(status().isOk())
+                    .andReturn()
+                    .getResponse()
+                    .getContentAsString())
+            .get("plugins");
+    assertThat(pluginNamed(clientPlugins, "@acme/dl").path("downloads").asLong()).isEqualTo(3L);
+  }
+
+  private String createPluginWithArtifact(String name, String version, byte[] tgz) throws Exception {
+    String response =
+        mockMvc
+            .perform(
+                post("/api/admin/enterprise/plugins")
+                    .with(admin())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(
+                        objectMapper.writeValueAsString(
+                            Map.of(
+                                "name", name,
+                                "title", "下载插件",
+                                "version", version,
+                                "spec", name + "@" + version,
+                                "status", "APPROVED"))))
+            .andExpect(status().isCreated())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    String id = objectMapper.readTree(response).get("id").asText();
+    mockMvc
+        .perform(
+            multipart("/api/admin/enterprise/plugins/{id}/artifact", id)
+                .file(
+                    new MockMultipartFile(
+                        "file",
+                        name.substring(1).replace('/', '-') + "-" + version + ".tgz",
+                        "application/gzip",
+                        tgz))
+                .with(admin()))
+        .andExpect(status().isOk());
+    mockMvc
+        .perform(
+            put("/api/admin/enterprise/plugins/{id}", id)
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    objectMapper.writeValueAsString(
+                        Map.of(
+                            "name", name,
+                            "title", "下载插件",
+                            "version", version,
+                            "spec", name + "@" + version,
+                            "status", "APPROVED"))))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.status").value("APPROVED"));
+    return id;
+  }
+
   private static JsonNode pluginNamed(JsonNode rows, String name) {
     for (JsonNode row : rows) {
       if (name.equals(row.path("name").asText())) {

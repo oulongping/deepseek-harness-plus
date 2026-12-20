@@ -64,6 +64,7 @@ function isPlugin(value: unknown): boolean {
     && typeof value.spec === 'string'
     && (value.distribution === 'REQUIRED' || value.distribution === 'RECOMMENDED' || value.distribution === 'OPTIONAL')
     && (value.installs === undefined || typeof value.installs === 'number')
+    && (value.downloads === undefined || typeof value.downloads === 'number')
     && (value.calls === undefined || typeof value.calls === 'number')
 }
 

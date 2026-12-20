@@ -478,6 +478,8 @@ function PluginRow({ plugin, state, t }: {
         <span className={css.pluginStats}>
           {t('marketInstalls', { count: countText(plugin.installs) })}
           {' · '}
+          {t('marketDownloads', { count: countText(plugin.downloads) })}
+          {' · '}
           {t('marketCalls', { count: countText(plugin.calls) })}
         </span>
       </div>

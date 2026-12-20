@@ -42,7 +42,7 @@ The **MCP** tab lists the profile's MCP server rows (the same rows the Plugins â
 
 When the deployment mounts `enterprise-auth` and the user is signed in, the detail actions submit an installed skill to the enterprise market. The Host packs the skill directory as a plugin bundle named `@skills/<skill-name>` and uploads it through the existing plugin-submission endpoint with type `SKILL`. The list rows and detail title show its review state; a version under review or already published hides the submit button, and a rejected version offers resubmission. After administrator approval, other clients install the plugin package from **Plugins â†’ Enterprise market**, and its skill provider serves the skill in their catalog.
 
-Every installed skill is reported with the device heartbeat as its `@skills/<skill-name>` package, so the management console's plugin market records skill installations with the same device-based count as installed plugins. When the deployment policy is readable, the Skills list row and detail header also show each skill's installed-device count and call total from the Host's enterprise policy snapshot.
+Every installed skill is reported with the device heartbeat as its `@skills/<skill-name>` package, so the management console's plugin market records skill installations with the same device-based count as installed plugins. When the deployment policy is readable, the Skills list row and detail header also show each skill's installed-device count, download total, and call total from the Host's enterprise policy snapshot.
 
 -----
 

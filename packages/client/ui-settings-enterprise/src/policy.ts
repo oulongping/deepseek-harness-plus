@@ -95,6 +95,7 @@ function plugins(value: unknown): EnterprisePlugin[] {
       spec,
       distribution: distribution(entry.distribution),
       installs: count(entry.installs) ?? 0,
+      downloads: count(entry.downloads) ?? 0,
       calls: count(entry.calls) ?? 0,
       ...(sha256 === '' ? {} : { sha256 }),
       ...(signature === '' ? {} : { signature }),

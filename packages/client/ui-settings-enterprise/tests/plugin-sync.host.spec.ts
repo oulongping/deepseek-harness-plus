@@ -7,11 +7,11 @@ import { EnterprisePluginSync, type EnterprisePluginBundle, type EnterprisePlugi
 
 const REQUIRED: EnterprisePlugin = {
   name: '@acme/guard', title: 'Guard', description: '', version: '0.9.1', spec: '@acme/guard@0.9.1',
-  distribution: 'REQUIRED', installs: 0, calls: 0,
+  distribution: 'REQUIRED', installs: 0, downloads: 0, calls: 0,
 }
 const OPTIONAL: EnterprisePlugin = {
   name: '@acme/kb', title: 'KB', description: '', version: '1.0.0', spec: '@acme/kb@1.0.0',
-  distribution: 'OPTIONAL', installs: 0, calls: 0,
+  distribution: 'OPTIONAL', installs: 0, downloads: 0, calls: 0,
 }
 
 /** @param key - generated Ed25519 public key. @returns Base64 SPKI encoding pinned by the deployment. */

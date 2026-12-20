@@ -161,6 +161,7 @@ export function EnterpriseMarketTab(props: EnterpriseMarketTabProps): ReactNode 
                     {plugin.description !== '' ? <p className={css.description}>{plugin.description}</p> : null}
                     <span className={css.stats}>
                       <span>{t('marketInstalls', { count: countText(plugin.installs) })}</span>
+                      <span>{t('marketDownloads', { count: countText(plugin.downloads) })}</span>
                       <span>{t('marketCalls', { count: countText(plugin.calls) })}</span>
                     </span>
                   </div>

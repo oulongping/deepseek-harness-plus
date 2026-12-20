@@ -498,6 +498,7 @@ onMounted(load)
               <th>可见范围</th>
               <th>标签</th>
               <th class="num">安装数</th>
+              <th class="num">下载次数</th>
               <th class="num">调用次数</th>
               <th>更新时间</th>
               <th class="num">操作</th>
@@ -505,12 +506,12 @@ onMounted(load)
           </thead>
           <tbody>
             <tr v-if="loading && plugins.length === 0">
-              <td colspan="11">
+              <td colspan="12">
                 <div class="loading-row"><span class="spinner" aria-hidden="true"></span>加载中…</div>
               </td>
             </tr>
             <tr v-else-if="filteredRows.length === 0">
-              <td colspan="11">
+              <td colspan="12">
                 <div class="empty">
                   <span class="empty-icon">
                     <svg viewBox="0 0 24 24"><use href="#i-box" /></svg>
@@ -553,6 +554,7 @@ onMounted(load)
               <td class="cell-muted">{{ row.entry.visibility === 'ALL' ? '全部组织' : row.entry.visibility }}</td>
               <td class="cell-muted">{{ row.entry.tags || '—' }}</td>
               <td class="num">{{ row.entry.installs }}</td>
+              <td class="num">{{ row.entry.downloads }}</td>
               <td class="num">{{ row.entry.calls }}</td>
               <td class="cell-muted nowrap">{{ formatDate(row.entry.updatedAt) }}</td>
               <td>
@@ -654,7 +656,7 @@ onMounted(load)
                   <span>{{ row.entry.submittedBy }} · {{ relativeTime(row.entry.submittedAt ?? row.entry.createdAt) }}提交</span>
                 </template>
                 <template v-else>
-                  <span>已安装 {{ row.entry.installs }} 台 · 调用 {{ row.entry.calls }} 次</span>
+                  <span>已安装 {{ row.entry.installs }} 台 · 下载 {{ row.entry.downloads }} 次 · 调用 {{ row.entry.calls }} 次</span>
                   <span>{{ row.entry.status === 'REVIEW' ? '提交于' : '更新于' }} {{ relativeTime(row.entry.updatedAt) }}</span>
                 </template>
               </div>

@@ -61,6 +61,8 @@ export interface EnterprisePlugin {
   readonly distribution: EnterprisePluginDistribution
   /** Distinct installations reporting this package. */
   readonly installs: number
+  /** Artifact downloads recorded across this package's published versions. */
+  readonly downloads: number
   /** Tool calls and skill loads recorded for this package. */
   readonly calls: number
   /** SHA-256 hex digest of the uploaded package, when the deployment publishes one. */

@@ -71,6 +71,9 @@ public class PluginCatalogEntry {
   @Column(name = "submitted_at")
   private Instant submittedAt;
 
+  @Column(nullable = false)
+  private long downloads;
+
   /** Creates an empty entry for JPA. */
   public PluginCatalogEntry() {}
 
@@ -378,6 +381,24 @@ public class PluginCatalogEntry {
    */
   public void setSubmittedAt(Instant submittedAt) {
     this.submittedAt = submittedAt;
+  }
+
+  /**
+   * Returns how many times this version's artifact was downloaded.
+   *
+   * @return download count
+   */
+  public long getDownloads() {
+    return downloads;
+  }
+
+  /**
+   * Sets the displayed download count.
+   *
+   * @param downloads download count
+   */
+  public void setDownloads(long downloads) {
+    this.downloads = downloads;
   }
 
   @PrePersist

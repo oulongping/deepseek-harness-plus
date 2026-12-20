@@ -210,7 +210,7 @@ npm run dev
 
 `system.mfaRequired` 要求所有账号在密码登录完成前先绑定动态口令；未绑定任何二次验证方式的账号会被引导到强制绑定页，已绑定 TOTP 或 WebAuthn 的账号继续走原有验证流程。账号可通过 `/api/account/password` 自助修改密码，校验当前密码后撤销其全部持久化会话。
 
-私有市场索引只包含已批准插件，并携带每个版本的可见范围与分发级别；客户端配置携带 `REQUIRED`、`RECOMMENDED` 或 `OPTIONAL` 的已批准插件。它还会返回 `toolPolicy`（按匹配部门工具范围、再按 `ALL` 解析出的允许与禁止工具名）和 `deviceRevoked`，Host 据此限制 agent 工具，并在安装不合规或被撤销时清除网关凭据。心跳携带 `deviceId`、可选的设备名、平台、架构、应用版本、客户端已应用的策略版本，以及可选的 `installedPlugins` 包名与版本列表，后者会替换该安装上报的 profile 已安装插件；目录条目的 `installs` 按上报其包名的去重安装数统计，未携带该字段的心跳不会改变已保存的列表。已登录客户端还会把按日累计的调用次数上报到 `/api/enterprise/plugin-usage`：插件包注册的工具每次调用，以及 `@skills/*` 包的每次技能加载。目录条目的 `calls` 汇总上报的次数，管理端插件行与 `/api/enterprise/config` 的插件都返回 `installs` 与 `calls`。最后心跳在五分钟以内的设备在控制台显示为在线，确认版本与当前策略不同时显示待同步，并显示版本与平台是否符合当前客户端策略。
+私有市场索引只包含已批准插件，并携带每个版本的可见范围与分发级别；客户端配置携带 `REQUIRED`、`RECOMMENDED` 或 `OPTIONAL` 的已批准插件。它还会返回 `toolPolicy`（按匹配部门工具范围、再按 `ALL` 解析出的允许与禁止工具名）和 `deviceRevoked`，Host 据此限制 agent 工具，并在安装不合规或被撤销时清除网关凭据。心跳携带 `deviceId`、可选的设备名、平台、架构、应用版本、客户端已应用的策略版本，以及可选的 `installedPlugins` 包名与版本列表，后者会替换该安装上报的 profile 已安装插件；目录条目的 `installs` 按上报其包名的去重安装数统计，未携带该字段的心跳不会改变已保存的列表。已登录客户端还会把按日累计的调用次数上报到 `/api/enterprise/plugin-usage`：插件包注册的工具每次调用，以及 `@skills/*` 包的每次技能加载。目录条目的 `calls` 汇总上报的次数。下载已批准插件包会增加对应版本的 `downloads`，目录条目的 `downloads` 汇总其包名下所有版本；管理端插件行、公开插件行与 `/api/enterprise/config` 的插件都返回 `installs`、`downloads` 与 `calls`。最后心跳在五分钟以内的设备在控制台显示为在线，确认版本与当前策略不同时显示待同步，并显示版本与平台是否符合当前客户端策略。
 
 目录模型的用量由模型网关解析三种协议的上游 JSON/SSE 用量字段后权威计量——Anthropic 的 `input_tokens`/`output_tokens`、OpenAI Chat 的 `prompt_tokens`/`completion_tokens`、OpenAI Responses 的 `input_tokens`/`output_tokens`（含 `response.usage` 与 `response.completed` SSE 事件）；OpenAI Chat 流式请求会自动补充 `stream_options.include_usage=true`，客户端请求路径必须与供应商协议匹配（`/v1/messages`、`/v1/chat/completions` 或 `/v1/responses`）。用量以 `gateway` 来源入库；Host 上报同目录模型会被忽略以避免重复计数，非目录模型/自定义模型仍通过 `/api/enterprise/usage` 上报。客户端配置还会返回 `accountUsage`（今日、本月、按模型、按日汇总）和部署的 Ed25519 `distributionPublicKey`。更新 feed 追加 `dshSignature` 行供客户端用该公钥校验，插件包响应携带 `X-DSH-Sha256` / `X-DSH-Signature` 响应头（并在客户端策略中提供 `sha256` / `signature`），固定公钥的客户端在安装必需插件前会校验。
 
@@ -258,7 +258,7 @@ npm run dev
 - 登出使用 issuer 的 RP-Initiated Logout；未配置 `end_session_endpoint` 时只清理本地令牌。
 - 审计记录包括登录成功/失败、登出、账号增删改、禁用/启用、重置密码、撤销会话、企业配置变更、插件提交与插件包上传、额度调整和 CSV 导出，不记录密码或令牌。
 - 每日保留任务会删除超过 `auditRetentionDays` 的审计记录和超过 `usageRetentionDays` 的用量明细；两项均在“系统设置”中配置。
-- 企业配置保存在 `enterprise_settings`，插件目录、上传插件包的元数据、用量、客户端设备、自定义角色与本地对账记录分别保存在 `plugin_catalog`、`plugin_artifacts`、`usage_daily`、`client_devices`、`enterprise_roles`、`custom_model_usage`；客户端上报的已安装插件、插件与技能调用次数、客户端诊断与个人访问令牌保存在 `client_plugin_installs`、`client_plugin_calls`、`client_diagnostics` 与 `personal_access_tokens`。Flyway 迁移 `V2__enterprise_console.sql` 至 `V24__client_plugin_calls.sql` 负责这些表、设备撤销列、刷新令牌历史、已安装插件上报、目录详情文档与插件调用次数。旧的用户、实例和审计数据不受影响。
+- 企业配置保存在 `enterprise_settings`，插件目录、上传插件包的元数据、用量、客户端设备、自定义角色与本地对账记录分别保存在 `plugin_catalog`、`plugin_artifacts`、`usage_daily`、`client_devices`、`enterprise_roles`、`custom_model_usage`；客户端上报的已安装插件、插件与技能调用次数、客户端诊断与个人访问令牌保存在 `client_plugin_installs`、`client_plugin_calls`、`client_diagnostics` 与 `personal_access_tokens`。Flyway 迁移 `V2__enterprise_console.sql` 至 `V25__plugin_downloads.sql` 负责这些表、设备撤销列、刷新令牌历史、已安装插件上报、目录详情文档、插件调用次数与插件包下载次数。旧的用户、实例和审计数据不受影响。
 - SCIM Bearer 令牌只保存 SHA-256 哈希，轮换时仅显示一次。自定义角色保存在 `enterprise_roles`；管理过滤器按请求读取角色与权限，因此角色和权限变更无需重新签发令牌。
 - 私有市场索引端点不要求令牌，只发布已审核插件；如果网络不可信，应在反向代理层限制访问来源。
 - 配置 `MINIO_ENDPOINT` 时，客户端提交的插件包保存在 MinIO；未配置时其 base64 内容仍保存在 `plugin_artifacts`。公开插件包地址只提供已批准条目；待审核上传只能通过需要认证的管理端地址下载。插件包地址使用配置的 issuer，客户端必须能访问该主机。

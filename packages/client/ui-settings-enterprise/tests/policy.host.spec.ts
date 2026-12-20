@@ -159,11 +159,11 @@ describe('parseClientConfig', () => {
       plugins: [
         {
           name: '@acme/guard', title: '数据导出守卫', description: '阻断敏感外发', version: '0.9.1',
-          spec: '@acme/guard@0.9.1', distribution: 'REQUIRED', installs: 0, calls: 0,
+          spec: '@acme/guard@0.9.1', distribution: 'REQUIRED', installs: 0, downloads: 0, calls: 0,
         },
         {
           name: '@acme/kb', title: '@acme/kb', description: '', version: '1.0.0', spec: '@acme/kb@1.0.0',
-          distribution: 'OPTIONAL', installs: 0, calls: 0,
+          distribution: 'OPTIONAL', installs: 0, downloads: 0, calls: 0,
         },
       ],
     })
@@ -186,7 +186,7 @@ describe('parseClientConfig', () => {
     body.plugins = [{
       name: '@acme/demo', title: 'Demo', description: '', version: '1.0.0',
       spec: 'https://auth.example.com/api/enterprise/plugin-artifacts/1/package.tgz',
-      distribution: 'REQUIRED', sha256: 'abc123', signature: 'c2ln', installs: 12, calls: 345,
+      distribution: 'REQUIRED', sha256: 'abc123', signature: 'c2ln', installs: 12, downloads: 78, calls: 345,
     }]
     const snapshot = parseClientConfig(body, SESSION, 1)
     expect(snapshot.accountUsage).toEqual({
@@ -195,7 +195,7 @@ describe('parseClientConfig', () => {
       days: [{ date: '2026-12-18', tokens: 120, requests: 1 }],
     })
     expect(snapshot.distributionPublicKey).toBe('cHVibGlj')
-    expect(snapshot.plugins[0]).toMatchObject({ sha256: 'abc123', signature: 'c2ln', installs: 12, calls: 345 })
+    expect(snapshot.plugins[0]).toMatchObject({ sha256: 'abc123', signature: 'c2ln', installs: 12, downloads: 78, calls: 345 })
   })
 
   it('accepts a numeric heartbeat timestamp and ignores an unparsable one', () => {
@@ -231,7 +231,7 @@ describe('parseClientConfig', () => {
     ]
     expect(parseClientConfig(mixed, SESSION, 1).plugins).toEqual([{
       name: '@acme/minimal', title: '@acme/minimal', description: '', version: '',
-      spec: '@acme/minimal@1.0.0', distribution: 'OPTIONAL', installs: 0, calls: 0,
+      spec: '@acme/minimal@1.0.0', distribution: 'OPTIONAL', installs: 0, downloads: 0, calls: 0,
     }])
   })
 })

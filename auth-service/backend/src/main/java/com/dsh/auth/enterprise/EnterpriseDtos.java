@@ -294,6 +294,7 @@ public final class EnterpriseDtos {
       String type,
       String status,
       int installs,
+      long downloads,
       long calls,
       Instant createdAt,
       Instant updatedAt,
@@ -325,6 +326,7 @@ public final class EnterpriseDtos {
       String distribution,
       String type,
       int installs,
+      long downloads,
       long calls,
       Instant updatedAt) {}
 
@@ -411,6 +413,7 @@ public final class EnterpriseDtos {
       String sha256,
       String signature,
       int installs,
+      long downloads,
       long calls) {}
 
   /** One published release as the signed-in client's update history shows it. */

@@ -62,6 +62,7 @@ const h = React.createElement
       'detail.source.discover': '来自 {source}',
       'detail.source.unknown': '未知来源',
       'stats.installs': '已安装 {count} 台',
+      'stats.downloads': '下载 {count} 次',
       'stats.calls': '调用 {count} 次',
       'detail.noUserInvocable': '此技能设置了 user-invocable: false，不能在对话中用 /{name} 直接调用；可让模型加载它。',
       'detail.disabledQuoteHint': '技能已停用，启用后才能引用。',
@@ -367,6 +368,7 @@ const h = React.createElement
       'detail.source.discover': 'From {source}',
       'detail.source.unknown': 'Unknown source',
       'stats.installs': '{count} installs',
+      'stats.downloads': '{count} downloads',
       'stats.calls': '{count} calls',
       'detail.noUserInvocable': 'This skill sets user-invocable: false, so /{name} cannot be used directly; ask the model to load it.',
       'detail.disabledQuoteHint': 'Enable the skill before referencing it.',
@@ -758,8 +760,9 @@ const h = React.createElement
         for (const plugin of body.policy.plugins) {
           if (!plugin || typeof plugin.name !== 'string' || !plugin.name.startsWith('@skills/')) continue
           const installs = Number.isFinite(plugin.installs) ? Math.max(0, Math.trunc(plugin.installs)) : 0
+          const downloads = Number.isFinite(plugin.downloads) ? Math.max(0, Math.trunc(plugin.downloads)) : 0
           const calls = Number.isFinite(plugin.calls) ? Math.max(0, Math.trunc(plugin.calls)) : 0
-          stats[plugin.name.slice('@skills/'.length)] = { installs, calls }
+          stats[plugin.name.slice('@skills/'.length)] = { installs, downloads, calls }
         }
         return stats
       } catch {
@@ -1096,6 +1099,8 @@ const h = React.createElement
           stats
             ? h('span', { className: 'skl-rowdesc skl-rowstats' },
               t('stats.installs', { count: String(stats.installs) }),
+              ' · ',
+              t('stats.downloads', { count: String(stats.downloads) }),
               ' · ',
               t('stats.calls', { count: String(stats.calls) }))
             : null)),
@@ -1992,6 +1997,9 @@ const h = React.createElement
                       selectedSkill.version ? h('span', null, 'v' + selectedSkill.version) : null,
                       selectedStats
                         ? h('span', null, t('stats.installs', { count: String(selectedStats.installs) }))
+                        : null,
+                      selectedStats
+                        ? h('span', null, t('stats.downloads', { count: String(selectedStats.downloads) }))
                         : null,
                       selectedStats
                         ? h('span', null, t('stats.calls', { count: String(selectedStats.calls) }))

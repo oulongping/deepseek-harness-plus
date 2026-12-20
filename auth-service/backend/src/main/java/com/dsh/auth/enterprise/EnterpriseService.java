@@ -2084,6 +2084,21 @@ public class EnterpriseService {
     return counts;
   }
 
+  /**
+   * Sums artifact downloads per plugin package name across published versions.
+   *
+   * @return total downloads keyed by package name
+   */
+  private Map<String, Long> pluginDownloadCounts() {
+    Map<String, Long> counts = new HashMap<>();
+    for (PluginCatalogEntry entry : plugins.findAll()) {
+      if (entry.getDownloads() > 0) {
+        counts.merge(entry.getName(), entry.getDownloads(), Long::sum);
+      }
+    }
+    return counts;
+  }
+
   private static ClientRow clientRow(
       User user,
       ClientDevice device,
@@ -2958,9 +2973,10 @@ public class EnterpriseService {
   @Transactional(readOnly = true)
   public List<PluginResponse> plugins() {
     Map<String, Integer> installCounts = pluginInstallCounts();
+    Map<String, Long> downloadCounts = pluginDownloadCounts();
     Map<String, Long> callCounts = pluginCallCounts();
     return plugins.findAllByOrderByCreatedAtDesc().stream()
-        .map(entry -> pluginResponse(entry, installCounts, callCounts))
+        .map(entry -> pluginResponse(entry, installCounts, downloadCounts, callCounts))
         .toList();
   }
 
@@ -2972,6 +2988,7 @@ public class EnterpriseService {
   @Transactional(readOnly = true)
   public List<PublicPluginRow> publicPlugins() {
     Map<String, Integer> installCounts = pluginInstallCounts();
+    Map<String, Long> downloadCounts = pluginDownloadCounts();
     Map<String, Long> callCounts = pluginCallCounts();
     Map<String, PluginCatalogEntry> latestByName = new LinkedHashMap<>();
     for (PluginCatalogEntry entry : plugins.findByStatusOrderByCreatedAtDesc(PluginStatus.APPROVED)) {
@@ -2993,6 +3010,7 @@ public class EnterpriseService {
                     entry.getDistribution(),
                     entry.getType().name(),
                     installCounts.getOrDefault(entry.getName(), 0),
+                    downloadCounts.getOrDefault(entry.getName(), 0L),
                     callCounts.getOrDefault(entry.getName(), 0L),
                     entry.getUpdatedAt()))
         .toList();
@@ -3301,7 +3319,7 @@ public class EnterpriseService {
     throw new ApiException(HttpStatus.NOT_FOUND, "PLUGIN_ARTIFACT_NOT_FOUND", "插件包不存在");
   }
 
-  @Transactional(readOnly = true)
+  @Transactional
   public PluginArtifactContent pluginArtifact(UUID pluginId, boolean approvedOnly) {
     PluginCatalogEntry entry = requirePlugin(pluginId);
     if (approvedOnly && entry.getStatus() != PluginStatus.APPROVED) {
@@ -3316,6 +3334,9 @@ public class EnterpriseService {
                     new ApiException(
                         HttpStatus.NOT_FOUND, "PLUGIN_ARTIFACT_NOT_FOUND", "插件包不存在"));
     byte[] content = artifactContent(artifact);
+    if (approvedOnly) {
+      plugins.incrementDownloads(pluginId);
+    }
     return new PluginArtifactContent(
         artifact.getFilename(),
         artifact.getContentType(),
@@ -4025,6 +4046,7 @@ public class EnterpriseService {
   private List<EnterpriseDtos.ClientPlugin> clientPlugins(
       EnterpriseConfig policy, String department) {
     Map<String, Integer> installCounts = pluginInstallCounts();
+    Map<String, Long> downloadCounts = pluginDownloadCounts();
     Map<String, Long> callCounts = pluginCallCounts();
     return plugins.findByStatusOrderByCreatedAtDesc(PluginStatus.APPROVED).stream()
         .filter(plugin -> pluginVisible(plugin.getVisibility(), department))
@@ -4048,6 +4070,7 @@ public class EnterpriseService {
                   artifact == null ? "" : artifact.getSha256(),
                   artifact == null ? "" : distributionSigner.signBase64(artifactContent(artifact)),
                   installCounts.getOrDefault(plugin.getName(), 0),
+                  downloadCounts.getOrDefault(plugin.getName(), 0L),
                   callCounts.getOrDefault(plugin.getName(), 0L));
             })
         .toList();
@@ -4521,11 +4544,15 @@ public class EnterpriseService {
   }
 
   private PluginResponse pluginResponse(PluginCatalogEntry entry) {
-    return pluginResponse(entry, pluginInstallCounts(), pluginCallCounts());
+    return pluginResponse(
+        entry, pluginInstallCounts(), pluginDownloadCounts(), pluginCallCounts());
   }
 
   private PluginResponse pluginResponse(
-      PluginCatalogEntry entry, Map<String, Integer> installCounts, Map<String, Long> callCounts) {
+      PluginCatalogEntry entry,
+      Map<String, Integer> installCounts,
+      Map<String, Long> downloadCounts,
+      Map<String, Long> callCounts) {
     return new PluginResponse(
         entry.getId(),
         entry.getName(),
@@ -4542,6 +4569,7 @@ public class EnterpriseService {
         entry.getType().name(),
         entry.getStatus().name(),
         installCounts.getOrDefault(entry.getName(), 0),
+        downloadCounts.getOrDefault(entry.getName(), 0L),
         callCounts.getOrDefault(entry.getName(), 0L),
         entry.getCreatedAt(),
         entry.getUpdatedAt(),
