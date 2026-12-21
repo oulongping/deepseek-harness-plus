@@ -284,6 +284,14 @@
   cursor: default;
 }
 
+.topbar-home {
+  flex: 0 0 auto;
+  height: 30px;
+  padding: 0 9px;
+  font-size: 12px;
+  text-decoration: none;
+}
+
 .side-logout {
   display: grid;
   place-items: center;
@@ -762,7 +770,8 @@
 
 @media (max-width: 720px) {
   .env-chip,
-  .kbd {
+  .kbd,
+  .topbar-home-label {
     display: none;
   }
 

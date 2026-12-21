@@ -8,7 +8,15 @@
     "checkJs": false
   },
   "include": [
-    "src/index.js",
+    "src/index.ts",
     "src/host/**/*.js"
+  ],
+  "references": [
+    {
+      "path": "../../../vendor/cordis"
+    },
+    {
+      "path": "../../../vendor/schemastery"
+    }
   ]
 }

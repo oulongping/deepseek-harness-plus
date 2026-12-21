@@ -4,9 +4,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
 import {
-  ExpertRuntime, ExpertStore, buildExpertPlugins,
+  ExpertRuntime, ExpertStore, buildExpertPlugins, composeExpertPrompt,
   type ExpertBasePlugin, type ExpertRecord,
 } from '../src/host/experts.js'
+import {
+  installedMcpReports, packMcpBundle, packExpertBundle, submitMcp, submitExpert,
+} from '../src/host/submission.js'
 import {
   mcpListState, normalizeDraft, publicMcpCatalog, saveMcpServer, toggleMcpServer,
 } from '../src/host/mcp.js'
@@ -30,10 +33,21 @@ const basePlugins: ExpertBasePlugin[] = [
 ]
 
 function fakeServices() {
-  const definitions = new Map<string, { id: string; name?: string; plugins: ExpertBasePlugin[] }>()
+  const definitions = new Map<string, {
+    id: string
+    name?: string
+    description?: string
+    broken?: string
+    plugins: ExpertBasePlugin[]
+  }>()
   const presets = {
     async list() {
-      return [...definitions.values()].map(item => ({ id: item.id }))
+      return [...definitions.values()].map(item => ({
+        id: item.id,
+        ...(item.name === undefined ? {} : { name: item.name }),
+        ...(item.description === undefined ? {} : { description: item.description }),
+        ...(item.broken === undefined ? {} : { broken: item.broken }),
+      }))
     },
     async register(definition: { id: string; name?: string; plugins: ExpertBasePlugin[] }) {
       definitions.set(definition.id, definition)
@@ -106,21 +120,13 @@ it('persists installed experts beside the skill library state', async () => {
   expect(new ExpertStore(dir).list()).toHaveLength(0)
 })
 
-it('registers catalog and custom experts as Agent presets', async () => {
+it('registers custom experts as Agent presets', async () => {
   const dir = await tempDir()
   const { ctx, definitions } = fakeServices()
   const runtime = new ExpertRuntime(ctx, new ExpertStore(dir))
   const initial = await runtime.listView()
   expect(initial.available).toBe(true)
-  expect(initial.experts.length).toBeGreaterThan(0)
-  expect(initial.experts.every(item => !item.installed)).toBe(true)
-
-  await runtime.installCatalog('code-reviewer')
-  expect(definitions.has('skills-expert-code-reviewer')).toBe(true)
-  expect(definitions.get('skills-expert-code-reviewer')?.plugins).toHaveLength(basePlugins.length)
-  const installed = await runtime.listView()
-  expect(installed.installedCount).toBe(1)
-  expect(installed.experts.find(item => item.id === 'code-reviewer')?.installed).toBe(true)
+  expect(initial.experts).toHaveLength(0)
 
   await runtime.addCustom({
     title: 'Test Expert',
@@ -129,13 +135,172 @@ it('registers catalog and custom experts as Agent presets', async () => {
     category: '开发工具',
   })
   expect(definitions.has('skills-expert-test-expert')).toBe(true)
+  expect(definitions.get('skills-expert-test-expert')?.plugins).toHaveLength(basePlugins.length)
   const withCustom = await runtime.listView()
+  expect(withCustom.installedCount).toBe(1)
   expect(withCustom.experts.find(item => item.source === 'custom')?.title).toBe('Test Expert')
+  expect(withCustom.experts[0]?.prompt).toBe('You are a test expert.')
 
-  await runtime.remove('code-reviewer')
-  expect(definitions.has('skills-expert-code-reviewer')).toBe(false)
-  await runtime.dispose()
+  await runtime.remove('test-expert')
   expect(definitions.has('skills-expert-test-expert')).toBe(false)
+  await runtime.dispose()
+})
+
+it('composes expert skills, tools, MCP servers and team prompts into the preset', () => {
+  const fullBase: ExpertBasePlugin[] = [
+    { id: 'persona', name: '@deepseek-ai/dsh-persona', config: { prefix: 'Base.' } },
+    { id: 'tool-fs', name: '@deepseek-ai/dsh-tool-fs' },
+    { id: 'tool-bash', name: '@deepseek-ai/dsh-tool-bash' },
+    { id: 'tool-web', name: '@deepseek-ai/dsh-tool-web' },
+    { id: 'tool-schedule', name: '@deepseek-ai/dsh-tool-schedule' },
+    { id: 'delegation', name: 'cordis:group' },
+    { id: 'skill-filesystem', name: '@deepseek-ai/dsh-skill-filesystem', config: { customSkillDirs: ['/base'] } },
+    { id: 'tool-skill', name: '@deepseek-ai/dsh-tool-skill' },
+  ]
+  const member = {
+    id: 'member-one', presetId: 'skills-expert-member-one', source: 'custom', catalogId: '',
+    title: '成员一', description: '成员一简介', prompt: '成员一的人设。', category: '开发工具',
+    icon: 'user', tint: 'brand', featured: false, installedAt: new Date().toISOString(),
+  } as ExpertRecord
+  const record = {
+    id: 'owner', presetId: 'skills-expert-owner', source: 'custom', catalogId: '',
+    title: '负责人', description: '简介', prompt: '负责人的人设。', category: '开发工具',
+    icon: 'user', tint: 'brand', featured: false, installedAt: new Date().toISOString(),
+    skills: ['alpha'], skillMode: 'only', mcpServers: ['github'],
+    tools: { terminal: false, web: false, subagent: false, schedule: false, write: false },
+    knowledge: [{ title: '背景', content: '项目背景说明' }],
+    starters: [{ title: '开始', prompt: '开始工作' }],
+    team: ['member-one'],
+  } as ExpertRecord
+  expect(composeExpertPrompt(record, [member])).toContain('成员一的人设')
+  const plugins = buildExpertPlugins(fullBase, record, {
+    skillRoot: '/expert/skills',
+    excludedSkillNames: ['beta'],
+    mcpConfigs: { github: { transport: 'stdio', command: 'npx', enabled: false } },
+    teamRecords: [member],
+  })
+  const persona = plugins.find(item => item.name === '@deepseek-ai/dsh-persona')
+  expect(String(persona?.config?.prefix)).toContain('项目背景说明')
+  expect(String(persona?.config?.prefix)).toContain('/alpha')
+  expect(plugins.find(item => item.name === '@deepseek-ai/dsh-tool-bash')?.disabled).toBe(true)
+  expect(plugins.find(item => item.name === '@deepseek-ai/dsh-tool-web')?.disabled).toBe(true)
+  expect(plugins.find(item => item.id === 'delegation')?.disabled).toBe(true)
+  const fsRow = plugins.find(item => item.name === '@deepseek-ai/dsh-skill-filesystem')
+  expect(fsRow?.config).toMatchObject({ includeDefaultRoots: false, customSkillDirs: ['/expert/skills'] })
+  expect(plugins.find(item => item.name === '@deepseek-ai/dsh-tool-fs')?.config).toMatchObject({ write: false, edit: false })
+  expect(plugins.find(item => item.name === '@deepseek-ai/dsh-tool-skill')?.config).toMatchObject({ excludedSkills: ['beta'] })
+  const mcp = plugins.find(item => item.name === '@deepseek-ai/dsh-mcp-client')
+  expect(mcp?.config).toMatchObject({ serverName: 'github', transport: 'stdio', expandTemplates: true })
+  expect(mcp?.config).not.toHaveProperty('enabled')
+})
+
+it('packs and submits an expert bundle as EXPERT_APP', async () => {
+  const dir = await tempDir()
+  const store = new ExpertStore(dir)
+  const record = {
+    id: 'market-expert', presetId: 'skills-expert-market-expert', source: 'custom', catalogId: '',
+    title: '市场专家', description: '简介', prompt: '你是市场专家。', category: '开发工具',
+    icon: 'user', tint: 'brand', featured: false, installedAt: new Date().toISOString(),
+    skills: [], skillMode: 'recommended', mcpServers: ['docs'],
+    tools: { terminal: true, web: false, subagent: true, schedule: true, write: true },
+    permission: 'read-only', model: { provider: 'deepseek', model: 'deepseek-chat' },
+    starters: [{ title: '开始', prompt: '开始吧' }], knowledge: [], team: [],
+    version: '2.0.0', author: 'tester', tags: ['demo'],
+  } as ExpertRecord
+  store.add(record)
+  const bundle = packExpertBundle(store, undefined, 'market-expert', {
+    record,
+    mcpConfigs: { docs: { transport: 'streamable-http', url: 'https://docs.example/mcp', headers: { Authorization: 'Bearer secret-token' } } },
+  })
+  expect(bundle.packageName).toBe('@experts/market-expert')
+  expect(bundle.version).toBe('2.0.0')
+  expect(bundle.type).toBe('EXPERT_APP')
+  expect(bundle.content[0]).toBe(0x1f)
+  let form: FormData | undefined
+  const fetchImpl = async (_url: URL, init?: RequestInit) => {
+    form = init?.body as FormData
+    return new Response(JSON.stringify({ id: 'sub-1', name: '@experts/market-expert', version: '2.0.0', status: 'REVIEW' }), { status: 201 })
+  }
+  const receipt = await submitExpert(store, 'market-expert', {
+    sessions: { issuer: 'http://issuer.test', latest: () => ({ accessToken: 'token' }) },
+    fetchImpl,
+    record,
+    mcpConfigs: { docs: { transport: 'streamable-http', url: 'https://docs.example/mcp', headers: { Authorization: 'Bearer secret-token' } } },
+  })
+  expect(receipt).toMatchObject({ name: '@experts/market-expert', status: 'REVIEW' })
+  expect(form?.get('type')).toBe('EXPERT_APP')
+  expect(form?.get('name')).toBe('@experts/market-expert')
+})
+
+it('packs and submits an MCP server bundle as MCP', async () => {
+  const bundle = packMcpBundle('docs', {
+    serverName: 'docs',
+    transport: 'streamable-http',
+    url: 'https://docs.example/mcp',
+    headers: { Authorization: 'Bearer secret-token' },
+    enabled: true,
+  })
+  expect(bundle.packageName).toBe('@mcp/docs')
+  expect(bundle.type).toBe('MCP')
+  const connectors = {
+    async* watchServers() {
+      yield {
+        available: true,
+        revision: 'r1',
+        servers: [{
+          id: 'mcp-server-docs',
+          name: 'docs',
+          state: 'on',
+          inherited: false,
+          raw: { serverName: 'docs', transport: 'streamable-http', url: 'https://docs.example/mcp', headers: { Authorization: 'Bearer raw-token' } },
+        }],
+      }
+    },
+  }
+  const ctx = { get: (name: string) => (name === 'connectors' ? connectors : undefined) }
+  let form: FormData | undefined
+  const fetchImpl = async (_url: URL, init?: RequestInit) => {
+    form = init?.body as FormData
+    return new Response(JSON.stringify({ id: 'sub-2', name: '@mcp/docs', version: '1.0.0', status: 'REVIEW' }), { status: 201 })
+  }
+  const receipt = await submitMcp(ctx, 'docs', {
+    sessions: { issuer: 'http://issuer.test', latest: () => ({ accessToken: 'token' }) },
+    fetchImpl,
+  })
+  expect(receipt).toMatchObject({ name: '@mcp/docs', status: 'REVIEW' })
+  expect(form?.get('type')).toBe('MCP')
+})
+
+it('lists presets registered by installed expert packages as market experts', async () => {
+  const dir = await tempDir()
+  const { ctx, definitions } = fakeServices()
+  definitions.set('skills-expert-market-one', {
+    id: 'skills-expert-market-one',
+    name: 'Market One',
+    description: 'From enterprise market',
+    broken: '',
+    plugins: basePlugins,
+  })
+  const runtime = new ExpertRuntime(ctx, new ExpertStore(dir))
+  const view = await runtime.listView()
+  expect(view.experts).toContainEqual(expect.objectContaining({
+    id: 'market-one',
+    title: 'Market One',
+    description: 'From enterprise market',
+    source: 'market',
+    presetId: 'skills-expert-market-one',
+    installed: true,
+  }))
+})
+
+it('reports configured MCP servers as @mcp packages', () => {
+  const ctx = {
+    get: (name: string) => (name === 'mcpManager'
+      ? { list: () => [{ name: 'memory', configured: true }, { name: 'gone', configured: false }] }
+      : undefined),
+  }
+  expect(installedMcpReports(ctx)).toEqual([{ name: '@mcp/memory', version: '1.0.0' }])
+  expect(installedMcpReports({ get: () => undefined })).toEqual([])
 })
 
 it('reports experts unavailable without the Agent preset services', async () => {
@@ -143,7 +308,7 @@ it('reports experts unavailable without the Agent preset services', async () => 
   const runtime = new ExpertRuntime({ get: () => undefined }, new ExpertStore(dir))
   const view = await runtime.listView()
   expect(view.available).toBe(false)
-  expect(view.experts.length).toBeGreaterThan(0)
+  expect(view.experts).toHaveLength(0)
 })
 
 it('has unique valid MCP template names', () => {

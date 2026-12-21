@@ -22,6 +22,9 @@ public class UpdateRelease {
   @Column(nullable = false, length = 80)
   private String version;
 
+  @Column(length = 40)
+  private String target;
+
   @Column(name = "rollout_percent", nullable = false)
   private int rolloutPercent;
 
@@ -41,6 +44,9 @@ public class UpdateRelease {
 
   @Column(name = "release_notes")
   private String releaseNotes;
+
+  @Column(name = "supported_systems")
+  private String supportedSystems;
 
   @Column(name = "created_by", length = 120)
   private String createdBy;
@@ -103,6 +109,42 @@ public class UpdateRelease {
    */
   public void setVersion(String version) {
     this.version = version;
+  }
+
+  /**
+   * Returns the platform target for this release, empty for legacy shared releases.
+   *
+   * @return platform target
+   */
+  public String getTarget() {
+    return target;
+  }
+
+  /**
+   * Sets the platform target for this release.
+   *
+   * @param target platform target such as {@code win-x64}
+   */
+  public void setTarget(String target) {
+    this.target = target;
+  }
+
+  /**
+   * Returns the supported operating-system versions stored one per line, empty when unset.
+   *
+   * @return supported operating-system versions
+   */
+  public String getSupportedSystems() {
+    return supportedSystems;
+  }
+
+  /**
+   * Sets the supported operating-system versions, one per line.
+   *
+   * @param supportedSystems supported operating-system versions
+   */
+  public void setSupportedSystems(String supportedSystems) {
+    this.supportedSystems = supportedSystems;
   }
 
   /**

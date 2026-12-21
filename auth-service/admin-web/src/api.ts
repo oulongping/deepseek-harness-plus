@@ -337,12 +337,16 @@ export interface UpdateChannel {
   deadline: string | null
   notes: string
   releaseNotes: string[]
+  target: string
+  supportedSystems: string[]
 }
 
 export interface UpdateReleaseRow {
   id: string
   channel: string
   version: string
+  target: string
+  supportedSystems: string[]
   rolloutPercent: number
   mandatory: boolean
   paused: boolean
@@ -1132,6 +1136,7 @@ export interface PublicDesktopUpdatePackageRow {
   channel: string
   version: string
   target: string
+  supportedSystems: string[]
   filename: string
   size: number
   sha512: string
@@ -1234,8 +1239,9 @@ export function fetchUpdateHistory(): Promise<UpdateReleaseRow[]> {
   return request<UpdateReleaseRow[]>('/api/admin/enterprise/updates/history')
 }
 
-export function fetchUpdateRollout(): Promise<UpdateRollout> {
-  return request<UpdateRollout>('/api/admin/enterprise/updates/rollout')
+export function fetchUpdateRollout(target = ''): Promise<UpdateRollout> {
+  const query = target === '' ? '' : `?target=${encodeURIComponent(target)}`
+  return request<UpdateRollout>(`/api/admin/enterprise/updates/rollout${query}`)
 }
 
 export function fetchProviderHealth(): Promise<ProviderHealth[]> {
@@ -1278,6 +1284,7 @@ export interface DesktopUpdatePackageRow {
   channel: string
   version: string
   target: string
+  supportedSystems: string[]
   filename: string
   size: number
   sha512: string

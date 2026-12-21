@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest'
 import type { CredentialKey, CredentialRecord } from '@deepseek-ai/dsh-credentials'
 import type { EnterpriseSessionView, EnterpriseSessions } from '@deepseek-ai/dsh-enterprise-auth'
 import {
-  PluginUsageReporter, skillInvocationName, skillToolName, type PluginUsageStore,
+  expertPresetPackageName, mcpToolPackageName, PluginUsageReporter, skillInvocationName, skillToolName,
+  type PluginUsageStore,
 } from '../src/plugin-usage.ts'
 
 /** In-memory credential store for one usage record. */
@@ -148,5 +149,10 @@ describe('PluginUsageReporter', () => {
     expect(skillInvocationName({ kind: 'skill-invocation', name: 'beta', form: 'instructions' })).toBe('beta')
     expect(skillInvocationName({ kind: 'user' })).toBeUndefined()
     expect(skillInvocationName('x')).toBeUndefined()
+    expect(expertPresetPackageName('skills-expert-weekly-report')).toBe('@experts/weekly-report')
+    expect(expertPresetPackageName('standard')).toBeUndefined()
+    expect(expertPresetPackageName('skills-expert-')).toBeUndefined()
+    expect(mcpToolPackageName('mcp__memory__remember')).toBe('@mcp/memory')
+    expect(mcpToolPackageName('skill')).toBeUndefined()
   })
 })

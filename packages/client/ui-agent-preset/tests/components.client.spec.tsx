@@ -255,6 +255,41 @@ describe('the new-session chip', () => {
     // in for the name.
     expect(screen.getByText(en.noDescription)).toBeTruthy()
     expect(screen.getByText('mine')).toBeTruthy()
+    expect(screen.queryByRole('searchbox')).toBeNull()
+  })
+
+  const expertOptions = Array.from({ length: 5 }, (_, index) => ({
+    id: `skills-expert-${index + 1}`,
+    name: `Expert ${index + 1}`,
+    description: `Handles topic ${index + 1}`,
+  }))
+  const longOptions = [{ id: 'standard' }, { id: 'chat' }, { id: 'cordis' }, { id: 'mine' }, ...expertOptions]
+
+  it('folds experts behind a submenu once the roster is long enough to search', () => {
+    const actions = renderSeat({ options: longOptions })
+
+    fireEvent.click(screen.getByRole('button'))
+
+    expect(screen.getByRole('searchbox', { name: en.pickerSearch })).toBeTruthy()
+    expect(screen.queryByRole('menuitem', { name: /^Expert 1/ })).toBeNull()
+    fireEvent.click(screen.getByRole('menuitem', { name: en.expertsGroup.replace('{count}', '5') }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /^Expert 3/ }))
+    expect(actions.select).toHaveBeenCalledWith('skills-expert-3')
+  })
+
+  it('searches modes and folded experts together and reports an empty result', () => {
+    renderSeat({ options: longOptions })
+
+    fireEvent.click(screen.getByRole('button'))
+    const search = screen.getByRole('searchbox', { name: en.pickerSearch })
+
+    fireEvent.change(search, { target: { value: 'expert 4' } })
+    expect(screen.getByRole('menuitem', { name: /^Expert 4/ })).toBeTruthy()
+    expect(screen.queryByRole('menuitem', { name: en.expertsGroup.replace('{count}', '5') })).toBeNull()
+
+    fireEvent.change(search, { target: { value: 'no-such-preset' } })
+    expect(screen.queryAllByRole('menuitem')).toHaveLength(0)
+    expect(screen.getByRole('status').textContent).toBe(en.pickerNoResults)
   })
 
   it('closes the picker immediately when developer tools turn off without changing the staged preset', () => {

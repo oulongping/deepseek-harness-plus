@@ -1,0 +1,34 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write examples/experts-demo/README.md
+/complete-expert-demo:
+  en: dc1eae8bb8ecfd68
+  zh: 65411a6eb36534c3
+/complete-expert-demo/contents:
+  en: ea8ee3fc4f127700
+  zh: f572665d98d0e76a
+/complete-expert-demo/usage:
+  en: 63bfd61a0561b255
+  zh: ff5269637c6ed69d
+/complete-expert-demo/usage/1-start-a-local-static-server:
+  en: d4ceb8517037a2f8
+  zh: 1ad2f7e2d15e0c92
+/complete-expert-demo/usage/2-install-the-example-skill:
+  en: 8dc4e2c25f7886e8
+  zh: f4078b5628e6ce4c
+/complete-expert-demo/usage/3-add-the-example-mcp-server-optional:
+  en: f538077e5a2d4520
+  zh: e65f75f26974297e
+/complete-expert-demo/usage/4-add-the-example-experts:
+  en: bb7a5bd6500e1bc6
+  zh: afdbd2797d4ae633
+/complete-expert-demo/usage/5-try-the-capabilities:
+  en: fd71e704cead88a7
+  zh: fc12b8c071caf76f
+/complete-expert-demo/preset-discovery-sources-in-the-profile:
+  en: 559a8b8e122f0014
+  zh: 593e5d244d803060
+/complete-expert-demo/customization:
+  en: 403c0e56b3327525
+  zh: 2f686e5470793a5c

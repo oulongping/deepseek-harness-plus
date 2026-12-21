@@ -621,9 +621,30 @@ public class EnterpriseService {
    */
   @Transactional(readOnly = true)
   public UpdateRolloutResponse updateRollout() {
+    return updateRollout("");
+  }
+
+  /**
+   * Current release rollout by department for one platform target and its pre-release checks.
+   *
+   * @param target platform target such as {@code win-x64}, or empty for the legacy shared release
+   * @return rollout progress and pre-release checks
+   */
+  @Transactional(readOnly = true)
+  public UpdateRolloutResponse updateRollout(String target) {
     EnterpriseConfig policy = config();
-    UpdateChannel update = updateChannel(policy);
+    String normalizedTarget = target == null ? "" : target.trim().toLowerCase(Locale.ROOT);
+    UpdateChannel update = updateChannel(policy, policy.clientPolicy(), normalizedTarget);
     List<ClientRow> rows = latestClientRows(clients().clients());
+    if (!normalizedTarget.isEmpty()) {
+      rows =
+          rows.stream()
+              .filter(
+                  row ->
+                      normalizedTarget.equalsIgnoreCase(
+                          targetForDevice(row.platform(), row.arch())))
+              .toList();
+    }
     Map<String, long[]> grouped = new TreeMap<>();
     for (ClientRow row : rows) {
       String department = blankTo(row.department(), UNASSIGNED);
@@ -634,12 +655,12 @@ public class EnterpriseService {
       }
     }
     List<UpdateBatch> batches = new ArrayList<>();
-    long target = 0;
+    long targetCount = 0;
     long upgraded = 0;
     for (Map.Entry<String, long[]> entry : grouped.entrySet()) {
       long total = entry.getValue()[0];
       long current = entry.getValue()[1];
-      target += total;
+      targetCount += total;
       upgraded += current;
       String status =
           update.paused()
@@ -659,7 +680,10 @@ public class EnterpriseService {
                 "ROLLOUT", "灰度放量", "目标 " + update.rolloutPercent() + "% 的受管设备", "PASS"));
     boolean hasPrevious =
         releases.findAllByOrderByCreatedAtDesc().stream()
-            .anyMatch(release -> !release.getVersion().equals(update.version()));
+            .anyMatch(
+                release ->
+                    !release.getVersion().equals(update.version())
+                        && releaseMatchesTarget(release, normalizedTarget));
     checks.add(
         hasPrevious
             ? new UpdateCheck("ROLLBACK", "回滚包", "已有历史版本可用于回滚", "PASS")
@@ -671,7 +695,7 @@ public class EnterpriseService {
         update.mandatory() && update.deadline() == null
             ? new UpdateCheck("DEADLINE", "强制截止", "强制更新未设置截止日期", "WARN")
             : new UpdateCheck("DEADLINE", "强制截止", "截止策略已设置", "PASS"));
-    return new UpdateRolloutResponse(update, batches, checks, target, upgraded);
+    return new UpdateRolloutResponse(update, batches, checks, targetCount, upgraded);
   }
 
   /**
@@ -972,6 +996,7 @@ public class EnterpriseService {
     UpdateRelease release = new UpdateRelease();
     release.setChannel(update.channel());
     release.setVersion(update.version());
+    release.setTarget(update.target());
     release.setRolloutPercent(update.rolloutPercent());
     release.setMandatory(update.mandatory());
     release.setPaused(update.paused());
@@ -979,6 +1004,7 @@ public class EnterpriseService {
     release.setDeadline(update.deadline());
     release.setNotes(update.notes());
     release.setReleaseNotes(String.join("\n", update.releaseNotes()));
+    release.setSupportedSystems(String.join("\n", update.supportedSystems()));
     release.setCreatedBy(actor);
     releases.save(release);
     EnterpriseConfig policy = config();
@@ -986,7 +1012,8 @@ public class EnterpriseService {
     updates.add(update);
     for (UpdateChannel row : policy.updates()) {
       if (row.channel().equalsIgnoreCase(update.channel())
-          && row.version().equalsIgnoreCase(update.version())) {
+          && row.version().equalsIgnoreCase(update.version())
+          && row.target().equalsIgnoreCase(update.target())) {
         continue;
       }
       updates.add(row);
@@ -1012,9 +1039,13 @@ public class EnterpriseService {
         "UPDATE",
         release.getId().toString(),
         AuditOutcome.SUCCESS,
-        "channel=" + update.channel() + ", version=" + update.version());
+        "channel=" + update.channel() + ", version=" + update.version() + ", target=" + update.target());
     notifyWebhook(
-        "update.published", update.channel() + " " + update.version());
+        "update.published",
+        update.channel()
+            + " "
+            + update.version()
+            + (update.target().isBlank() ? "" : " (" + update.target() + ")"));
     return releaseRow(release);
   }
 
@@ -1053,7 +1084,9 @@ public class EnterpriseService {
             LocalDate.now(ZoneOffset.UTC),
             release.getDeadline(),
             detail,
-            notes));
+            notes,
+            release.getTarget() == null ? "" : release.getTarget(),
+            splitLines(release.getSupportedSystems())));
   }
 
   /**
@@ -1089,7 +1122,7 @@ public class EnterpriseService {
   @Transactional(readOnly = true)
   public List<DesktopUpdatePackageRow> desktopUpdatePackages() {
     return desktopPackages.findAllByOrderByUploadedAtDesc().stream()
-        .map(EnterpriseService::desktopPackageRow)
+        .map(this::desktopPackageRow)
         .toList();
   }
 
@@ -1108,6 +1141,7 @@ public class EnterpriseService {
                     pkg.getChannel(),
                     pkg.getVersion(),
                     pkg.getTarget(),
+                    supportedSystemsFor(pkg.getChannel(), pkg.getVersion(), pkg.getTarget()),
                     pkg.getFilename(),
                     pkg.getSize(),
                     pkg.getSha512(),
@@ -1293,15 +1327,26 @@ public class EnterpriseService {
                 () ->
                     new ApiException(
                         HttpStatus.NOT_FOUND, "UPDATE_FEED_NOT_FOUND", "该通道尚未上传安装包"));
-    String notes = "";
+    UpdateChannel notesUpdate = null;
     for (UpdateChannel update : config().updates()) {
-      if (update.channel().equalsIgnoreCase(channel)) {
-        if (update.notes() != null && !update.notes().isBlank()) {
-          notes = update.notes();
-        } else if (update.releaseNotes() != null && !update.releaseNotes().isEmpty()) {
-          notes = String.join("\n", update.releaseNotes());
-        }
+      if (!update.channel().equalsIgnoreCase(channel)) {
+        continue;
+      }
+      if (normalizedTarget.equalsIgnoreCase(update.target())) {
+        notesUpdate = update;
         break;
+      }
+      if (notesUpdate == null
+          && (update.target() == null || update.target().isBlank())) {
+        notesUpdate = update;
+      }
+    }
+    String notes = "";
+    if (notesUpdate != null) {
+      if (notesUpdate.notes() != null && !notesUpdate.notes().isBlank()) {
+        notes = notesUpdate.notes();
+      } else if (notesUpdate.releaseNotes() != null && !notesUpdate.releaseNotes().isEmpty()) {
+        notes = String.join("\n", notesUpdate.releaseNotes());
       }
     }
     String downloadPath = "/api/enterprise/updates/packages/" + pkg.getId() + "/download";
@@ -1324,15 +1369,32 @@ public class EnterpriseService {
 
   private java.util.Optional<DesktopUpdatePackage> configuredDesktopPackage(
       String channel, String target) {
+    UpdateChannel selected = null;
     for (UpdateChannel update : config().updates()) {
-      if (update.channel().equalsIgnoreCase(channel)
-          && update.version() != null
-          && !update.version().isBlank()) {
-        return desktopPackages.findByChannelIgnoreCaseAndVersionAndTarget(
-            update.channel(), update.version().trim(), target);
+      if (!update.channel().equalsIgnoreCase(channel)
+          || update.version() == null
+          || update.version().isBlank()) {
+        continue;
+      }
+      if (target.equalsIgnoreCase(update.target())) {
+        selected = update;
+        break;
+      }
+      if (selected == null && (update.target() == null || update.target().isBlank())) {
+        selected = update;
       }
     }
-    return java.util.Optional.empty();
+    if (selected == null) {
+      return java.util.Optional.empty();
+    }
+    return desktopPackages.findByChannelIgnoreCaseAndVersionAndTarget(
+        selected.channel(), selected.version().trim(), target);
+  }
+
+  private static boolean releaseMatchesTarget(UpdateRelease release, String target) {
+    if (target == null || target.isBlank()) return true;
+    String releaseTarget = release.getTarget() == null ? "" : release.getTarget().trim();
+    return releaseTarget.isEmpty() || releaseTarget.equalsIgnoreCase(target);
   }
 
   private void removeStoredInstaller(DesktopUpdatePackage pkg) {
@@ -1346,18 +1408,60 @@ public class EnterpriseService {
     }
   }
 
-  private static DesktopUpdatePackageRow desktopPackageRow(DesktopUpdatePackage pkg) {
+  private DesktopUpdatePackageRow desktopPackageRow(DesktopUpdatePackage pkg) {
     return new DesktopUpdatePackageRow(
         pkg.getId(),
         pkg.getChannel(),
         pkg.getVersion(),
         pkg.getTarget(),
+        supportedSystemsFor(pkg.getChannel(), pkg.getVersion(), pkg.getTarget()),
         pkg.getFilename(),
         pkg.getSize(),
         pkg.getSha512(),
         pkg.getUploadedBy(),
         pkg.getUploadedAt(),
         "/api/enterprise/updates/packages/" + pkg.getId() + "/download");
+  }
+
+  private static List<String> splitLines(String value) {
+    if (value == null || value.isBlank()) return List.of();
+    return List.of(value.split("\n")).stream()
+        .map(String::trim)
+        .filter(line -> !line.isBlank())
+        .distinct()
+        .toList();
+  }
+
+  private List<String> supportedSystemsFor(String channel, String version, String target) {
+    String normalizedChannel = channel == null ? "" : channel.trim();
+    String normalizedVersion = version == null ? "" : version.trim();
+    String normalizedTarget = target == null ? "" : target.trim();
+    List<String> legacySystems = List.of();
+    for (UpdateChannel row : config().updates()) {
+      if (!row.channel().equalsIgnoreCase(normalizedChannel)
+          || !row.version().equalsIgnoreCase(normalizedVersion)) {
+        continue;
+      }
+      if (normalizedTarget.equalsIgnoreCase(row.target())) {
+        return row.supportedSystems();
+      }
+      if ((row.target() == null || row.target().isBlank()) && legacySystems.isEmpty()) {
+        legacySystems = row.supportedSystems();
+      }
+    }
+    if (!legacySystems.isEmpty()) return legacySystems;
+    for (UpdateRelease release : releases.findAllByOrderByCreatedAtDesc()) {
+      if (!release.getChannel().equalsIgnoreCase(normalizedChannel)
+          || !release.getVersion().equalsIgnoreCase(normalizedVersion)) {
+        continue;
+      }
+      String releaseTarget = release.getTarget() == null ? "" : release.getTarget().trim();
+      if (releaseTarget.equalsIgnoreCase(normalizedTarget) || releaseTarget.isBlank()) {
+        List<String> systems = splitLines(release.getSupportedSystems());
+        if (!systems.isEmpty()) return systems;
+      }
+    }
+    return List.of();
   }
 
   private static String safeInstallerFilename(String filename, String target) {
@@ -1421,6 +1525,10 @@ public class EnterpriseService {
     if (version.isEmpty()) {
       throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_UPDATE_VERSION", "版本号不能为空");
     }
+    String target = request.target() == null ? "" : request.target().trim().toLowerCase(Locale.ROOT);
+    if (!target.isEmpty() && !DESKTOP_UPDATE_TARGETS.contains(target)) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_UPDATE_TARGET", "不支持的发布平台");
+    }
     return new UpdateChannel(
         blankTo(request.channel(), "stable"),
         version,
@@ -1430,7 +1538,9 @@ public class EnterpriseService {
         request.publishedAt() == null ? LocalDate.now(ZoneOffset.UTC) : request.publishedAt(),
         request.deadline(),
         request.notes() == null ? "" : request.notes(),
-        request.releaseNotes() == null ? List.of() : request.releaseNotes());
+        request.releaseNotes() == null ? List.of() : request.releaseNotes(),
+        target,
+        request.supportedSystems() == null ? List.of() : request.supportedSystems());
   }
 
   private static UpdateReleaseRow releaseRow(UpdateRelease release) {
@@ -1442,6 +1552,8 @@ public class EnterpriseService {
         release.getId(),
         release.getChannel(),
         release.getVersion(),
+        release.getTarget() == null ? "" : release.getTarget(),
+        splitLines(release.getSupportedSystems()),
         release.getRolloutPercent(),
         release.isMandatory(),
         release.isPaused(),
@@ -1870,7 +1982,10 @@ public class EnterpriseService {
               user,
               device,
               effectivePolicy,
-              updateChannel(policy, effectivePolicy),
+              updateChannel(
+                  policy,
+                  effectivePolicy,
+                  targetForDevice(device.getPlatform(), device.getArch())),
               group == null ? "默认" : group.name(),
               currentPolicy,
               now));
@@ -2179,20 +2294,69 @@ public class EnterpriseService {
     return new ArrayList<>(latest.values());
   }
 
-  /** @param policy - normalized policy. @return the release published for the channel its client policy names. */
+  /** @param policy - normalized policy. @return the legacy shared release for the channel its client policy names. */
   private static UpdateChannel updateChannel(EnterpriseConfig policy) {
-    return updateChannel(policy, policy.clientPolicy());
+    return updateChannel(policy, policy.clientPolicy(), "");
   }
 
   private static UpdateChannel updateChannel(EnterpriseConfig policy, ClientPolicy effective) {
-    return policy.updates().stream()
-        .filter(row -> row.channel().equalsIgnoreCase(effective.updateChannel()))
+    return updateChannel(policy, effective, "");
+  }
+
+  /**
+   * Selects the release one channel serves to a platform target, falling back to a legacy
+   * all-platform release when the target has no platform-specific publication.
+   *
+   * @param policy normalized policy
+   * @param effective client rollout policy
+   * @param target platform target such as {@code win-x64}, or empty when unknown
+   * @return selected release
+   */
+  private static UpdateChannel updateChannel(
+      EnterpriseConfig policy, ClientPolicy effective, String target) {
+    String channelName = effective.updateChannel();
+    String normalizedTarget = target == null ? "" : target.trim().toLowerCase(Locale.ROOT);
+    List<UpdateChannel> channelRows =
+        policy.updates().stream()
+            .filter(row -> row.channel().equalsIgnoreCase(channelName))
+            .toList();
+    if (!normalizedTarget.isEmpty()) {
+      for (UpdateChannel row : channelRows) {
+        if (normalizedTarget.equalsIgnoreCase(row.target())) return row;
+      }
+      for (UpdateChannel row : channelRows) {
+        if (row.target() == null || row.target().isBlank()) return row;
+      }
+      return new UpdateChannel(
+          channelName, "", 100, false, false, null, null, "", List.of(), normalizedTarget);
+    }
+    return channelRows.stream()
         .findFirst()
         .or(() -> policy.updates().stream().findFirst())
         .orElseGet(
             () ->
                 new UpdateChannel(
-                    effective.updateChannel(), "", 100, false, false, null, null, "", List.of()));
+                    channelName, "", 100, false, false, null, null, "", List.of(), ""));
+  }
+
+  /**
+   * Maps a heartbeat's reported platform and architecture to the updater feed target.
+   *
+   * @param platform reported operating-system family
+   * @param arch reported processor architecture
+   * @return feed target, or empty while the platform is unknown
+   */
+  private static String targetForDevice(String platform, String arch) {
+    String normalizedPlatform = platform == null ? "" : platform.trim().toLowerCase(Locale.ROOT);
+    String normalizedArch = arch == null ? "" : arch.trim().toLowerCase(Locale.ROOT);
+    if (normalizedPlatform.contains("win")) return "win-x64";
+    if (normalizedPlatform.contains("mac") || normalizedPlatform.contains("darwin")) {
+      return normalizedArch.contains("arm") || normalizedArch.contains("aarch")
+          ? "mac-arm64"
+          : "mac-x64";
+    }
+    if (normalizedPlatform.contains("linux")) return "linux-x64";
+    return "";
   }
 
   private static PolicyGroup policyGroupFor(EnterpriseConfig policy, String department) {
@@ -3586,23 +3750,21 @@ public class EnterpriseService {
     ClientPolicy effectivePolicy = effectivePolicy(policy.clientPolicy(), group);
     UsageTotals used = currentMonthUsageByUser().getOrDefault(userId, UsageTotals.EMPTY);
     EffectiveQuota quota = effectiveQuota(user, policy, used);
-    UpdateChannel channel = updateChannel(policy, effectivePolicy);
-    ModelSelection selection = modelSelection(policy, user.getDepartment());
-    Instant lastSeenAt =
+    ClientDevice device =
         deviceId == null || deviceId.isBlank()
             ? null
-            : devices.findByUserIdAndDeviceId(userId, deviceId)
-                .map(ClientDevice::getLastSeenAt)
-                .orElse(null);
-    boolean deviceRevoked =
-        deviceId != null
-            && !deviceId.isBlank()
-            && devices.findByUserIdAndDeviceId(userId, deviceId)
-                .map(device -> device.getRevokedAt() != null)
-                .orElse(false);
+            : devices.findByUserIdAndDeviceId(userId, deviceId).orElse(null);
+    String target = device == null ? "" : targetForDevice(device.getPlatform(), device.getArch());
+    UpdateChannel channel = updateChannel(policy, effectivePolicy, target);
+    ModelSelection selection = modelSelection(policy, user.getDepartment());
+    Instant lastSeenAt = device == null ? null : device.getLastSeenAt();
+    boolean deviceRevoked = device != null && device.getRevokedAt() != null;
     List<ClientRelease> updateHistory =
         releases.findAllByOrderByCreatedAtDesc().stream()
-            .filter(release -> release.getChannel().equalsIgnoreCase(channel.channel()))
+            .filter(
+                release ->
+                    release.getChannel().equalsIgnoreCase(channel.channel())
+                        && releaseMatchesTarget(release, target))
             .limit(5)
             .map(EnterpriseService::clientRelease)
             .toList();
@@ -3631,6 +3793,7 @@ public class EnterpriseService {
         new ClientUpdate(
             channel.channel(),
             channel.version(),
+            channel.target(),
             channel.rolloutPercent(),
             channel.mandatory(),
             channel.paused(),

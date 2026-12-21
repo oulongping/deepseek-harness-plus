@@ -106,3 +106,44 @@ export function listSkillSubmissions(
   name: string | undefined,
   options: SubmissionOptions,
 ): Promise<{ available: boolean; signedIn: boolean; rows: SkillSubmissionRow[] }>
+
+/** Package name assigned to a submitted expert in the enterprise catalog. */
+export function expertPackageName(id: string): string
+/** Package name assigned to a submitted MCP server in the enterprise catalog. */
+export function mcpPackageName(name: string): string
+/** Install reports for installed experts. */
+export function installedExpertReports(
+  expertStore: { list(): ReadonlyArray<{ id: string; version?: string }> },
+): { name: string; version: string }[]
+/** Install reports for the profile's configured MCP servers. */
+export function installedMcpReports(ctx: { get?(name: string): unknown }): { name: string; version: string }[]
+/** Pack one installed expert as an `@experts/<id>` plugin bundle. */
+export function packExpertBundle(
+  expertStore: { find(id: string): unknown },
+  skillStore: SkillStore | undefined,
+  id: string,
+  options?: Record<string, unknown>,
+): PackedSkillBundle & { type: string }
+/** Pack one MCP server config as an `@mcp/<name>` configuration-only bundle. */
+export function packMcpBundle(
+  name: string,
+  raw: Record<string, unknown>,
+): PackedSkillBundle & { type: string; title: string; description: string }
+/** Submit one installed expert to the enterprise market. */
+export function submitExpert(
+  expertStore: { find(id: string): unknown },
+  id: string,
+  options: SubmissionOptions & Record<string, unknown>,
+): Promise<SkillSubmissionReceipt>
+/** Submit one profile MCP server to the enterprise market. */
+export function submitMcp(ctx: { get?(name: string): unknown }, name: string, options: SubmissionOptions): Promise<SkillSubmissionReceipt>
+/** List expert submissions for the signed-in account. */
+export function listExpertSubmissions(
+  id: string | undefined,
+  options: SubmissionOptions,
+): Promise<{ available: boolean; signedIn: boolean; rows: SkillSubmissionRow[] }>
+/** List MCP submissions for the signed-in account. */
+export function listMcpSubmissions(
+  name: string | undefined,
+  options: SubmissionOptions,
+): Promise<{ available: boolean; signedIn: boolean; rows: SkillSubmissionRow[] }>

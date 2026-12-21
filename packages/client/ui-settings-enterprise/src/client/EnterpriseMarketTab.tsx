@@ -37,6 +37,23 @@ export type EnterpriseMarketTabProps =
 
 type Translate = EnterpriseMarketTabProps['t']
 
+/** @param name - package name. @returns the submitted library kind, when the package belongs to one. */
+function packageKind(name: string): 'expert' | 'mcp' | 'skill' | undefined {
+  if (name.startsWith('@experts/')) return 'expert'
+  if (name.startsWith('@mcp/')) return 'mcp'
+  if (name.startsWith('@skills/')) return 'skill'
+  return undefined
+}
+
+/** @param kind - library package kind. @param t - localized copy. @returns its display label. */
+function packageKindLabel(kind: 'expert' | 'mcp' | 'skill', t: Translate): string {
+  switch (kind) {
+    case 'expert': return t('marketTypeExpert')
+    case 'mcp': return t('marketTypeMcp')
+    case 'skill': return t('marketTypeSkill')
+  }
+}
+
 /** @param distribution - administrator-assigned level. @param t - localized copy. @returns its label. */
 function distributionLabel(distribution: EnterprisePluginDistribution, t: Translate): string {
   switch (distribution) {
@@ -144,6 +161,7 @@ export function EnterpriseMarketTab(props: EnterpriseMarketTabProps): ReactNode 
               version: bundle.version ?? '',
               update: bundle.update,
             }
+            const kind = packageKind(plugin.name)
             return (
               <li key={plugin.name} className={css.card} data-enterprise-plugin={plugin.name}>
                 <div className={css.cardHead}>
@@ -151,6 +169,7 @@ export function EnterpriseMarketTab(props: EnterpriseMarketTabProps): ReactNode 
                   <div className={css.cardMain}>
                     <div className={css.titleRow}>
                       <span className={css.name}>{plugin.title}</span>
+                      {kind === undefined ? null : <Tag tone="neutral">{packageKindLabel(kind, t)}</Tag>}
                       <Tag tone={plugin.distribution === 'REQUIRED' ? 'info' : plugin.distribution === 'RECOMMENDED' ? 'success' : 'neutral'}>
                         {distributionLabel(plugin.distribution, t)}
                       </Tag>

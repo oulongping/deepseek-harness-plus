@@ -140,8 +140,9 @@ export function normalizeSourceInput(rawInput, pathInput, refInput) {
   const clean = new URL(urlObj.href)
   clean.hash = ''
   const host = clean.hostname.toLowerCase().replace(/^www\./, '')
-  const display = host + clean.pathname.replace(/\/$/, '')
-  return { kind, url: clean.href, host, display: display || host, path: '', ref: '', autoDiscover: false }
+  const authority = clean.port ? `${host}:${clean.port}` : host
+  const display = authority + clean.pathname.replace(/\/$/, '')
+  return { kind, url: clean.href, host, display: display || authority, path: '', ref: '', autoDiscover: false }
 }
 
 export function sourceDuplicateKey(normOrSource) {
@@ -411,6 +412,7 @@ export function publicSource(source) {
     path: source.path || '',
     ref: source.ref || '',
     createdAt: source.createdAt || '',
+    configured: source.configured === true,
   }
 }
 

@@ -54,6 +54,8 @@ const uploadChannel = ref('stable')
 const uploadVersion = ref('')
 const uploadCustomVersion = ref('')
 const uploadTarget = ref('win-x64')
+const platformFilter = ref('win-x64')
+const historyPlatform = ref('')
 const uploadFile = ref<File | null>(null)
 const uploading = ref(false)
 const deletingPackage = ref('')
@@ -68,7 +70,19 @@ const draftFileTarget = ref<string | null>(null)
 const draftDragTarget = ref<string | null>(null)
 const installerUploadOpen = ref(false)
 const rolloutHighlight = ref(false)
+const rolloutTarget = ref('')
 let rolloutHighlightTimer: number | undefined
+
+function clientTarget(row: ClientRow): string {
+  const platform = (row.platform ?? '').trim().toLowerCase()
+  const arch = (row.arch ?? '').trim().toLowerCase()
+  if (platform.includes('win')) return 'win-x64'
+  if (platform.includes('mac') || platform.includes('darwin')) {
+    return arch.includes('arm') || arch.includes('aarch') ? 'mac-arm64' : 'mac-x64'
+  }
+  if (platform.includes('linux')) return 'linux-x64'
+  return ''
+}
 
 const uploadChannelOptions = computed(() => {
   const channels = new Map<string, string>()
@@ -144,13 +158,24 @@ function channelBadgeTone(channel: string): string {
 }
 
 function isCurrentRelease(entry: UpdateReleaseRow): boolean {
-  const current = currentPublishedIndex.value >= 0 ? updates.value[currentPublishedIndex.value] : undefined
-  return current !== undefined && current.channel === entry.channel && current.version === entry.version
+  const index = updates.value.findIndex(
+    (row) =>
+      row.channel === entry.channel &&
+      row.version === entry.version &&
+      (row.target ?? '') === (entry.target ?? ''),
+  )
+  return index >= 0 && currentTargetsForIndex(index).length > 0
 }
 
 function historyState(entry: UpdateReleaseRow): { label: string; tone: string } {
   if (!isCurrentRelease(entry)) return { label: '历史', tone: '' }
-  const current = updates.value[currentPublishedIndex.value]
+  const index = updates.value.findIndex(
+    (row) =>
+      row.channel === entry.channel &&
+      row.version === entry.version &&
+      (row.target ?? '') === (entry.target ?? ''),
+  )
+  const current = index >= 0 ? updates.value[index] : undefined
   if (current?.paused) return { label: '已暂停', tone: 'badge-warn' }
   return { label: '当前版本', tone: 'badge-ok' }
 }
@@ -159,11 +184,83 @@ function entryProgress(entry: UpdateReleaseRow): string {
   if (
     rollout.value &&
     rollout.value.update.channel === entry.channel &&
-    rollout.value.update.version === entry.version
+    rollout.value.update.version === entry.version &&
+    (rollout.value.update.target ?? '') === (entry.target ?? '')
   ) {
     return `${rollout.value.upgraded} / ${rollout.value.target}`
   }
   return '—'
+}
+
+function releaseTargets(row: { channel: string; version: string; target: string }): string[] {
+  const target = (row.target ?? '').trim()
+  if (target !== '') return [target]
+  const channel = row.channel.trim().toLowerCase()
+  const version = row.version.trim().toLowerCase()
+  return Array.from(
+    new Set(
+      packages.value
+        .filter(
+          (entry) =>
+            entry.channel.trim().toLowerCase() === channel &&
+            entry.version.trim().toLowerCase() === version,
+        )
+        .map((entry) => entry.target),
+    ),
+  )
+}
+
+const rolloutPlatform = computed(() => {
+  if (!rollout.value) return ''
+  return releaseTargets(rollout.value.update)
+    .map((target) => targetLabel(target))
+    .join(' / ')
+})
+
+function platformSummary(targets: string[]): string {
+  if (targets.length === 0) return ''
+  if (PACKAGE_TARGETS.every((target) => targets.includes(target))) {
+    return 'Windows、macOS、Linux'
+  }
+  return targets.map((target) => targetLabel(target)).join(' · ')
+}
+
+function rowPlatformText(row: { channel: string; version: string; target: string }): string {
+  const targets = releaseTargets(row)
+  return targets.length > 0 ? targets.map((target) => targetLabel(target)).join(' / ') : '未指定平台'
+}
+
+function selectedCurrentIndex(channel: string, target: string): number {
+  const normalizedChannel = channel.trim().toLowerCase()
+  const normalizedTarget = target.trim().toLowerCase()
+  const published = (row: EditableUpdate): boolean =>
+    row.publishedAt !== null &&
+    row.version.trim() !== '' &&
+    row.channel.trim().toLowerCase() === normalizedChannel
+  if (normalizedTarget !== '') {
+    const scoped = updates.value.findIndex(
+      (row) => published(row) && row.target.trim().toLowerCase() === normalizedTarget,
+    )
+    if (scoped >= 0) return scoped
+  }
+  const legacy = updates.value.findIndex((row) => published(row) && row.target.trim() === '')
+  if (legacy >= 0) return legacy
+  return normalizedTarget === '' ? updates.value.findIndex(published) : -1
+}
+
+function currentTargetsForIndex(index: number): string[] {
+  const policyChannel = (config.value?.clientPolicy.updateChannel ?? '').trim().toLowerCase()
+  if (policyChannel === '') return []
+  const row = updates.value[index]
+  if (!row) return []
+  let targets = PACKAGE_TARGETS.filter((target) => selectedCurrentIndex(policyChannel, target) === index)
+  if ((row.target ?? '').trim() === '') {
+    const packageTargets = releaseTargets(row)
+    if (packageTargets.length > 0) {
+      targets = targets.filter((target) => packageTargets.includes(target))
+    }
+  }
+  return targets
 }
 
 function shortPublished(value: string): string {
@@ -201,6 +298,7 @@ function acceptFile(files: File[]): void {
     error.value = '无法读取该文件，请选择安装包文件而不是文件夹'
     return
   }
+  uploadTarget.value = inferTargetFromFilename(file.name, uploadTarget.value)
   uploadFile.value = file
   error.value = ''
 }
@@ -303,14 +401,23 @@ function feedBaseUrl(target: string): string {
 const historyChannels = computed(() =>
   Array.from(new Set(history.value.map((entry) => entry.channel))).sort(),
 )
+function entryMatchesPlatform(entry: UpdateReleaseRow, target: string): boolean {
+  if (target === '') return true
+  const entryTarget = (entry.target ?? '').trim()
+  if (entryTarget !== '') return entryTarget === target
+  return releaseTargets(entry).includes(target)
+}
+
 const filteredHistory = computed(() => {
   const keyword = historyQuery.value.trim().toLowerCase()
   return history.value.filter((entry) => {
     if (historyChannel.value !== '' && entry.channel !== historyChannel.value) return false
+    if (!entryMatchesPlatform(entry, historyPlatform.value)) return false
     if (keyword === '') return true
     const haystack = [
       entry.channel,
       entry.version,
+      rowPlatformText(entry),
       entry.notes ?? '',
       entry.createdBy ?? '',
       ...entry.releaseNotes,
@@ -333,6 +440,7 @@ const pagedHistory = computed(() => {
 
 function resetHistoryFilters(): void {
   historyChannel.value = ''
+  historyPlatform.value = ''
   historyQuery.value = ''
   historyPage.value = 1
 }
@@ -343,27 +451,62 @@ function changeHistoryPage(delta: number): void {
   historyPage.value = next
 }
 
-const currentPublishedIndex = computed(() => {
-  const policyChannel = (config.value?.clientPolicy.updateChannel ?? '').trim().toLowerCase()
-  if (policyChannel === '') return -1
-  return updates.value.findIndex(
-    (row) =>
-      row.publishedAt !== null &&
-      row.version.trim() !== '' &&
-      row.channel.trim().toLowerCase() === policyChannel,
-  )
-})
-
 const latestClients = computed(() => latestClientRows(clients.value))
 
 const channelCards = computed(() =>
   updates.value.map((row, index) => {
-    const installed = latestClients.value.filter((client) => client.version === row.version).length
-    const percent =
-      latestClients.value.length === 0 ? 0 : Math.round((installed / latestClients.value.length) * 100)
-    return { ...row, index, installed, percent, status: channelStatus(row, index) }
+    const releasePlatforms = releaseTargets(row)
+    const rowTarget = row.target.trim()
+    const clientPool =
+      rowTarget !== ''
+        ? latestClients.value.filter((client) => clientTarget(client) === rowTarget)
+        : releasePlatforms.length > 0
+          ? latestClients.value.filter((client) => releasePlatforms.includes(clientTarget(client)))
+          : latestClients.value
+    const installed = clientPool.filter((client) => client.version === row.version).length
+    const percent = clientPool.length === 0 ? 0 : Math.round((installed / clientPool.length) * 100)
+    const currentTargets = currentTargetsForIndex(index)
+    return {
+      ...row,
+      index,
+      releasePlatforms,
+      hasPackage:
+        rowTarget !== '' ? releasePlatforms.includes(rowTarget) : releasePlatforms.length > 0,
+      total: clientPool.length,
+      installed,
+      percent,
+      currentTargets,
+      isCurrent: currentTargets.length > 0,
+      status: channelStatus(row, currentTargets),
+    }
   }),
 )
+
+function cardMatchesPlatform(
+  card: { target: string; releasePlatforms: string[] },
+  target: string,
+): boolean {
+  if (target === '') return true
+  const rowTarget = card.target.trim()
+  if (rowTarget !== '') return rowTarget === target
+  return card.releasePlatforms.includes(target)
+}
+
+function platformCardCount(target: string): number {
+  return channelCards.value.filter((card) => cardMatchesPlatform(card, target)).length
+}
+
+async function selectPlatformFilter(target: string): Promise<void> {
+  platformFilter.value = target
+  if (target === '') return
+  uploadTarget.value = target
+  rolloutTarget.value = target
+  try {
+    rollout.value = await fetchUpdateRollout(target)
+  } catch (failure) {
+    error.value = failure instanceof Error ? failure.message : String(failure)
+  }
+}
 
 const channelSections = computed(() => {
   const sections = new Map<
@@ -371,6 +514,7 @@ const channelSections = computed(() => {
     { name: string; cards: Array<(typeof channelCards.value)[number]> }
   >()
   for (const card of channelCards.value) {
+    if (!cardMatchesPlatform(card, platformFilter.value)) continue
     const name = card.channel.trim() || '未命名通道'
     const key = name.toLowerCase()
     const existing = sections.get(key)
@@ -381,26 +525,31 @@ const channelSections = computed(() => {
     .map((section) => ({
       ...section,
       cards: [...section.cards].sort((left, right) => {
-        if (left.index === currentPublishedIndex.value) return -1
-        if (right.index === currentPublishedIndex.value) return 1
+        if (left.isCurrent !== right.isCurrent) return left.isCurrent ? -1 : 1
+        if (left.target !== right.target) return left.target.localeCompare(right.target)
         return (right.publishedAt ?? '').localeCompare(left.publishedAt ?? '')
       }),
     }))
     .sort((left, right) => {
-      const leftCurrent = left.cards.some((card) => card.index === currentPublishedIndex.value)
-      const rightCurrent = right.cards.some((card) => card.index === currentPublishedIndex.value)
+      const leftCurrent = left.cards.some((card) => card.isCurrent)
+      const rightCurrent = right.cards.some((card) => card.isCurrent)
       if (leftCurrent !== rightCurrent) return leftCurrent ? -1 : 1
       return left.name.localeCompare(right.name)
     })
 })
 
-function channelStatus(row: EditableUpdate, index: number): { label: string; tone: string } {
+function channelStatus(
+  row: EditableUpdate,
+  currentTargets: string[],
+): { label: string; tone: string } {
   if (row.version.trim() === '') return { label: '未配置', tone: '' }
   if (row.publishedAt === null) return { label: '待发布', tone: 'badge-outline' }
-  if (index === currentPublishedIndex.value) {
+  if (currentTargets.length > 0) {
+    const platform = platformSummary(currentTargets)
+    const base = platform === '' ? '当前版本' : `当前版本 · ${platform}`
     return row.paused
-      ? { label: '当前版本 · 已暂停', tone: 'badge-warn' }
-      : { label: '当前版本', tone: 'badge-ok' }
+      ? { label: `${base} · 已暂停`, tone: 'badge-warn' }
+      : { label: base, tone: 'badge-ok' }
   }
   return row.paused
     ? { label: '已发布 · 已暂停', tone: 'badge-warn' }
@@ -409,13 +558,22 @@ function channelStatus(row: EditableUpdate, index: number): { label: string; ton
 
 const pendingClients = computed(() => latestClients.value.filter((client) => client.updateStatus === 'PENDING').length)
 
-function scrollToRollout(): void {
-  const target = document.getElementById('update-rollout')
-  if (target === null) {
+async function scrollToRollout(target: string): Promise<void> {
+  if (rolloutTarget.value !== target) {
+    rolloutTarget.value = target
+    try {
+      rollout.value = await fetchUpdateRollout(target)
+    } catch (failure) {
+      error.value = failure instanceof Error ? failure.message : String(failure)
+      return
+    }
+  }
+  const element = document.getElementById('update-rollout')
+  if (element === null) {
     error.value = '当前没有可查看的灰度明细，请先发布版本并等待设备上报。'
     return
   }
-  target.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  element.scrollIntoView({ behavior: 'smooth', block: 'start' })
   rolloutHighlight.value = false
   void nextTick(() => {
     rolloutHighlight.value = true
@@ -427,7 +585,11 @@ function scrollToRollout(): void {
 }
 
 function editable(row: UpdateChannel): EditableUpdate {
-  return { ...row, releaseNotesText: (row.releaseNotes ?? []).join('\n') }
+  return {
+    ...row,
+    supportedSystems: row.supportedSystems ?? [],
+    releaseNotesText: (row.releaseNotes ?? []).join('\n'),
+  }
 }
 
 async function load(): Promise<void> {
@@ -438,7 +600,7 @@ async function load(): Promise<void> {
       fetchEnterpriseConfig(),
       fetchClients(),
       fetchUpdateHistory(),
-      fetchUpdateRollout(),
+      fetchUpdateRollout(rolloutTarget.value),
       fetchDesktopUpdatePackages(),
     ])
     config.value = response
@@ -469,6 +631,46 @@ function draftPackage(target: string): DesktopUpdatePackageRow | undefined {
   )
 }
 
+const draftTargets = computed(() => {
+  const target = channelDraft.value?.target.trim() ?? ''
+  return target === '' ? PACKAGE_TARGETS : [target]
+})
+
+function onDraftTargetChange(): void {
+  draftFiles.value = {}
+  draftFileTarget.value = null
+  draftDragTarget.value = null
+  if (channelDraft.value) {
+    channelDraft.value.supportedSystems = [defaultSystemRequirement(channelDraft.value.target)]
+  }
+}
+
+function inferTargetFromFilename(filename: string, fallback: string): string {
+  const name = filename.trim().toLowerCase()
+  if (name.endsWith('.exe') || name.endsWith('.msi')) return 'win-x64'
+  if (name.endsWith('.dmg') || name.endsWith('.pkg')) {
+    return name.includes('x64') || name.includes('intel') ? 'mac-x64' : 'mac-arm64'
+  }
+  if (name.endsWith('.appimage') || name.endsWith('.deb') || name.endsWith('.rpm')) {
+    return 'linux-x64'
+  }
+  if (name.endsWith('.zip') && (name.includes('mac') || name.includes('darwin') || name.includes('osx'))) {
+    return name.includes('x64') || name.includes('intel') ? 'mac-x64' : 'mac-arm64'
+  }
+  return fallback
+}
+
+function inferTargetFromPackages(channel: string, version: string, fallback: string): string {
+  const normalizedChannel = channel.trim().toLowerCase()
+  const normalizedVersion = version.trim().toLowerCase()
+  const matched = packages.value.find(
+    (entry) =>
+      entry.channel.trim().toLowerCase() === normalizedChannel &&
+      entry.version.trim().toLowerCase() === normalizedVersion,
+  )
+  return matched?.target ?? fallback
+}
+
 function pickDraftInstaller(target: string): void {
   if (saving.value || publishing.value !== '') return
   draftFileTarget.value = target
@@ -485,7 +687,18 @@ function acceptDraftFile(target: string, file: File | undefined): void {
     error.value = '无法读取该文件，请选择安装包文件而不是文件夹'
     return
   }
-  draftFiles.value = { ...draftFiles.value, [target]: file }
+  const detected = inferTargetFromFilename(file.name, target)
+  if (channelDraft.value && detected !== channelDraft.value.target) {
+    const previous = channelDraft.value.target
+    channelDraft.value.target = detected
+    channelDraft.value.supportedSystems = [defaultSystemRequirement(detected)]
+    const next = { ...draftFiles.value }
+    delete next[previous]
+    next[detected] = file
+    draftFiles.value = next
+  } else {
+    draftFiles.value = { ...draftFiles.value, [target]: file }
+  }
   error.value = ''
 }
 
@@ -570,16 +783,90 @@ function closeChannelDrawer(): void {
 function startChannelEdit(index: number): void {
   const row = updates.value[index]
   if (row === undefined) return
+  const target =
+    (row.target ?? '').trim() ||
+    inferTargetFromPackages(row.channel, row.version, uploadTarget.value)
+  const existingSystems = row.supportedSystems ?? []
   editingChannel.value = index
-  channelDraft.value = { ...row, releaseNotesText: row.releaseNotesText }
+  channelDraft.value = {
+    ...row,
+    target,
+    supportedSystems:
+      existingSystems.length > 0 ? existingSystems : [defaultSystemRequirement(target)],
+    releaseNotesText: row.releaseNotesText,
+  }
   channelIsNew.value = false
   draftFiles.value = {}
 }
+
+const SYSTEM_REQUIREMENT_OPTIONS: Record<string, string[]> = {
+  'win-x64': ['Windows 10 及以上', 'Windows 11 及以上'],
+  'mac-arm64': ['macOS 13 及以上', 'macOS 14 及以上', 'macOS 15 及以上'],
+  'mac-x64': ['macOS 13 及以上', 'macOS 14 及以上', 'macOS 15 及以上'],
+  'linux-x64': ['Ubuntu 20.04 及以上', 'Ubuntu 22.04 及以上', 'Ubuntu 24.04 及以上'],
+}
+const ALL_SYSTEM_REQUIREMENTS = [
+  'Windows 10 及以上',
+  'Windows 11 及以上',
+  'macOS 13 及以上',
+  'macOS 14 及以上',
+  'macOS 15 及以上',
+  'Ubuntu 20.04 及以上',
+  'Ubuntu 22.04 及以上',
+  'Ubuntu 24.04 及以上',
+]
+
+function systemOptionsForTarget(target: string): string[] {
+  return target === ''
+    ? ALL_SYSTEM_REQUIREMENTS
+    : (SYSTEM_REQUIREMENT_OPTIONS[target] ?? ALL_SYSTEM_REQUIREMENTS)
+}
+
+function defaultSystemRequirement(target: string): string {
+  return systemOptionsForTarget(target)[0] ?? ''
+}
+
+const systemRequirementOptions = computed(() => {
+  const target = channelDraft.value?.target.trim() ?? ''
+  const options = [...systemOptionsForTarget(target)]
+  for (const value of channelDraft.value?.supportedSystems ?? []) {
+    if (value === '') continue
+    const normalized = value.replace(/\s*及以上.*$/, '').trim().toLowerCase()
+    const covered = options.some(
+      (option) =>
+        option === value ||
+        option.replace(/\s*及以上.*$/, '').trim().toLowerCase() === normalized,
+    )
+    if (!covered) options.push(value)
+  }
+  return options
+})
+
+const selectedSystemRequirement = computed({
+  get(): string {
+    const values = channelDraft.value?.supportedSystems ?? []
+    if (values.length === 0) return ''
+    const first = values[0] ?? ''
+    const options = systemRequirementOptions.value
+    if (options.includes(first)) return first
+    const normalized = first.replace(/\s*及以上.*$/, '').trim().toLowerCase()
+    const matched = options.find(
+      (option) => option.replace(/\s*及以上.*$/, '').trim().toLowerCase() === normalized,
+    )
+    return matched ?? first
+  },
+  set(value: string) {
+    if (channelDraft.value) {
+      channelDraft.value.supportedSystems = value === '' ? [] : [value]
+    }
+  },
+})
 
 function startAddChannel(): void {
   updates.value.push({
     channel: '',
     version: '',
+    target: uploadTarget.value,
     rolloutPercent: 100,
     mandatory: false,
     paused: false,
@@ -588,6 +875,7 @@ function startAddChannel(): void {
     notes: '',
     releaseNotes: [],
     releaseNotesText: '',
+    supportedSystems: [defaultSystemRequirement(uploadTarget.value)],
   })
   const index = updates.value.length - 1
   const row = updates.value[index]
@@ -614,6 +902,7 @@ async function commitChannelEdit(): Promise<void> {
   if (index === null || draft === null || updates.value[index] === undefined) return
   const channelName = draft.channel.trim().toLowerCase()
   const versionName = draft.version.trim().toLowerCase()
+  const targetName = draft.target.trim().toLowerCase()
   const duplicate =
     channelName === '' || versionName === ''
       ? -1
@@ -621,13 +910,14 @@ async function commitChannelEdit(): Promise<void> {
           (row, position) =>
             position !== index &&
             row.channel.trim().toLowerCase() === channelName &&
-            row.version.trim().toLowerCase() === versionName,
+            row.version.trim().toLowerCase() === versionName &&
+            row.target.trim().toLowerCase() === targetName,
         )
   if (duplicate >= 0) {
     if (
       !(await confirmAction({
         title: '覆盖已有版本',
-        message: `通道 ${draft.channel.trim()} 的版本 ${draft.version.trim()} 已存在，确认用当前配置覆盖？`,
+        message: `通道 ${draft.channel.trim()} 的版本 ${draft.version.trim()}（${rowPlatformText(draft)}）已存在，确认用当前配置覆盖？`,
         confirmText: '覆盖',
         danger: true,
       }))
@@ -666,13 +956,15 @@ async function publishDraft(): Promise<void> {
   const version = draft.version.trim()
   if (channel === '' || version === '') return
   const pending = Object.keys(draftFiles.value).length
-  const hasInstaller = PACKAGE_TARGETS.some(
+  const targetName = draft.target.trim()
+  const platform = targetName === '' ? rowPlatformText(draft) : targetLabel(targetName)
+  const hasInstaller = draftTargets.value.some(
     (target) => draftFiles.value[target] !== undefined || draftPackage(target) !== undefined,
   )
   if (
     !(await confirmAction({
       title: '发布版本',
-      message: `${hasInstaller ? '' : '当前版本还没有任何平台的安装包，'}确认将 ${channel} 发布为版本 ${version}${pending > 0 ? `，并上传 ${pending} 个安装包` : ''}？发布后客户端会按通道获取该版本。`,
+      message: `${hasInstaller ? '' : '当前版本还没有该平台的安装包，'}确认将 ${channel}（${platform}）发布为版本 ${version}${pending > 0 ? `，并上传 ${pending} 个安装包` : ''}？发布后该平台客户端会按通道获取此版本，不影响其他平台。`,
       confirmText: pending > 0 ? '上传并发布' : '发布',
     }))
   ) {
@@ -685,8 +977,8 @@ async function publishDraft(): Promise<void> {
     const uploaded = await uploadDraftInstallers()
     await publishUpdate(payload(draft))
     notice.value = uploaded > 0
-      ? `${channel} ${version} 已发布，已上传 ${uploaded} 个安装包`
-      : `${channel} ${version} 已发布`
+      ? `${channel} ${version}（${platform}）已发布，已上传 ${uploaded} 个安装包`
+      : `${channel} ${version}（${platform}）已发布`
     closeChannelDrawer()
     await load()
   } catch (failure) {
@@ -702,7 +994,7 @@ async function removeChannel(index: number): Promise<void> {
   if (
     !(await confirmAction({
       title: '删除版本卡片',
-      message: `确认删除 ${row.channel || '未命名通道'} ${row.version} 的版本卡片？`,
+      message: `确认删除 ${row.channel || '未命名通道'} ${row.version}（${rowPlatformText(row)}）的版本卡片？`,
       confirmText: '删除',
       danger: true,
     }))
@@ -718,6 +1010,7 @@ function payload(row: EditableUpdate): UpdateChannel {
   return {
     channel: row.channel,
     version: row.version,
+    target: row.target.trim(),
     rolloutPercent: Math.max(0, Math.min(100, Number(row.rolloutPercent) || 0)),
     mandatory: row.mandatory,
     paused: row.paused,
@@ -725,6 +1018,7 @@ function payload(row: EditableUpdate): UpdateChannel {
     deadline: row.deadline === '' ? null : row.deadline,
     notes: row.notes,
     releaseNotes: row.releaseNotesText.split('\n').map((line) => line.trim()).filter((line) => line !== ''),
+    supportedSystems: row.supportedSystems,
   }
 }
 
@@ -748,21 +1042,22 @@ async function save(successNotice = '更新通道已保存'): Promise<void> {
 }
 
 async function publish(row: EditableUpdate): Promise<void> {
+  const platform = row.target.trim() === '' ? rowPlatformText(row) : targetLabel(row.target)
   if (
     !(await confirmAction({
       title: '发布版本',
-      message: `确认将 ${row.channel} 发布为版本 ${row.version}？发布后客户端会按通道获取该版本。`,
+      message: `确认将 ${row.channel}（${platform}）发布为版本 ${row.version}？发布后该平台客户端会按通道获取此版本，不影响其他平台。`,
       confirmText: '发布',
     }))
   ) {
     return
   }
-  publishing.value = `${row.channel}:${row.version}`
+  publishing.value = `${row.channel}:${row.version}:${row.target}`
   error.value = ''
   notice.value = ''
   try {
     await publishUpdate(payload(row))
-    notice.value = `${row.channel} ${row.version} 已发布`
+    notice.value = `${row.channel} ${row.version}（${platform}）已发布`
     await load()
   } catch (failure) {
     error.value = failure instanceof Error ? failure.message : String(failure)
@@ -775,7 +1070,7 @@ async function rollback(entry: UpdateReleaseRow): Promise<void> {
   if (
     !(await confirmAction({
       title: '回滚版本',
-      message: `确认将 ${entry.channel} 回滚到 ${entry.version}？`,
+      message: `确认将 ${entry.channel}（${rowPlatformText(entry)}）回滚到 ${entry.version}？`,
       confirmText: '回滚',
       danger: true,
     }))
@@ -798,11 +1093,15 @@ async function rollback(entry: UpdateReleaseRow): Promise<void> {
 
 async function removeHistory(entry: UpdateReleaseRow): Promise<void> {
   const active = config.value?.updates.some(
-    (row) => row.channel === entry.channel && row.version === entry.version,
+    (row) =>
+      row.channel === entry.channel &&
+      row.version === entry.version &&
+      (row.target ?? '') === (entry.target ?? ''),
   )
+  const platform = rowPlatformText(entry)
   const message = active
-    ? `确认删除 ${entry.channel} ${entry.version} 的发布记录？该版本当前仍配置在更新通道中，删除历史不会修改通道配置。`
-    : `确认删除 ${entry.channel} ${entry.version} 的发布记录？删除后不可回滚到该版本。`
+    ? `确认删除 ${entry.channel} ${entry.version}（${platform}）的发布记录？该版本当前仍配置在更新通道中，删除历史不会修改通道配置。`
+    : `确认删除 ${entry.channel} ${entry.version}（${platform}）的发布记录？删除后不可回滚到该版本。`
   if (
     !(await confirmAction({
       title: '删除发布记录',
@@ -834,9 +1133,10 @@ async function toggleRolloutPause(): Promise<void> {
   notice.value = ''
   try {
     const channel = rollout.value.update.channel
+    const target = rollout.value.update.target ?? ''
     const paused = !rollout.value.update.paused
     const nextUpdates = config.value.updates.map((row) =>
-      row.channel === channel ? { ...row, paused } : row,
+      row.channel === channel && (row.target ?? '') === target ? { ...row, paused } : row,
     )
     config.value = await saveEnterpriseConfig({ ...config.value, updates: nextUpdates })
     updates.value = config.value.updates.map(editable)
@@ -878,7 +1178,7 @@ onUnmounted(() => {
     <div class="page-head">
       <div>
         <h1 class="page-title">更新推送</h1>
-        <p class="page-sub">发布版本、上传平台安装包、灰度比例与强制更新截止时间；客户端按“客户端策略”中的通道读取版本，并据设备 ID 判定是否进入灰度。</p>
+        <p class="page-sub">按通道与平台分别发布版本、上传安装包、灰度比例与强制更新截止时间；各平台版本互不影响，客户端按“客户端策略”中的通道与本机平台读取版本，并据设备 ID 判定是否进入灰度。</p>
       </div>
       <div class="page-actions">
         <button type="button" class="btn btn-primary" @click="activeTab = 'channels'; startAddChannel()">
@@ -918,6 +1218,28 @@ onUnmounted(() => {
         </div>
 
       <template v-if="activeTab === 'channels'">
+      <div class="platform-tabs" role="tablist" aria-label="按平台筛选更新版本">
+        <button
+          v-for="target in PACKAGE_TARGETS"
+          :key="target"
+          type="button"
+          class="platform-tab"
+          :class="{ active: platformFilter === target }"
+          @click="selectPlatformFilter(target)"
+        >
+          {{ targetLabel(target) }}
+          <span class="count">{{ platformCardCount(target) }}</span>
+        </button>
+        <button
+          type="button"
+          class="platform-tab"
+          :class="{ active: platformFilter === '' }"
+          @click="selectPlatformFilter('')"
+        >
+          全部
+          <span class="count">{{ channelCards.length }}</span>
+        </button>
+      </div>
       <div v-if="channelCards.length === 0" class="empty">
         <span class="empty-icon">
           <svg viewBox="0 0 24 24"><use href="#i-box" /></svg>
@@ -925,13 +1247,17 @@ onUnmounted(() => {
         <span class="empty-title">还没有更新通道</span>
         <span class="empty-sub">点击右上角“发布新版本”开始配置。</span>
       </div>
+      <div v-else-if="channelSections.length === 0" class="empty">
+        <span class="empty-title">当前平台暂无版本</span>
+        <span class="empty-sub">可切换上方平台筛选，或点击右上角“发布新版本”。</span>
+      </div>
       <div v-else class="channel-sections">
         <section v-for="section in channelSections" :key="section.name" class="channel-section">
           <header class="channel-section-head">
             <span class="channel-name">
               <span
                 class="dot"
-                :class="section.cards.some((card) => card.index === currentPublishedIndex) ? 'ok' : ''"
+                :class="section.cards.some((card) => card.isCurrent) ? 'ok' : ''"
               />
               {{ section.name }}
             </span>
@@ -944,7 +1270,7 @@ onUnmounted(() => {
               class="channel-card"
               :class="{
                 'is-warn': card.paused || card.publishedAt === null,
-                'is-current': card.index === currentPublishedIndex,
+                'is-current': card.isCurrent,
               }"
             >
               <div class="channel-head">
@@ -955,11 +1281,23 @@ onUnmounted(() => {
                 </span>
               </div>
               <div class="channel-ver mono">{{ card.version || '—' }}</div>
+              <div class="channel-platforms">
+                <span v-for="target in card.releasePlatforms" :key="target" class="tag">
+                  {{ targetLabel(target) }}
+                </span>
+                <span v-if="!card.hasPackage" class="tiny muted">未上传安装包</span>
+              </div>
+              <div v-if="card.supportedSystems.length > 0" class="channel-platforms">
+                <span class="tiny muted">支持系统</span>
+                <span v-for="system in card.supportedSystems" :key="system" class="tag">
+                  {{ system }}
+                </span>
+              </div>
               <div>
                 <div class="channel-meta">
                   <span>{{ card.rolloutPercent >= 100 ? '全量' : `灰度 ${card.rolloutPercent}%` }} · {{ card.mandatory ? '强制更新开启' : '强制更新关闭' }}</span>
                   <span v-if="card.publishedAt === null">发布后统计安装进度</span>
-                  <span v-else class="num">已安装 {{ card.installed }} / {{ latestClients.length }} 台 · {{ card.percent }}%</span>
+                  <span v-else class="num">已安装 {{ card.installed }} / {{ card.total }} 台 · {{ card.percent }}%</span>
                 </div>
                 <div
                   v-if="card.publishedAt !== null"
@@ -972,10 +1310,10 @@ onUnmounted(() => {
               </div>
               <div class="channel-actions">
                 <button
-                  v-if="card.index === currentPublishedIndex"
+                  v-if="card.isCurrent"
                   type="button"
                   class="btn btn-sm"
-                  @click="scrollToRollout"
+                  @click="scrollToRollout(card.target)"
                 >灰度明细</button>
                 <button
                   v-if="card.publishedAt === null && card.version.trim() !== ''"
@@ -986,7 +1324,7 @@ onUnmounted(() => {
                 >{{ publishing !== '' ? '发布中…' : `发布到 ${card.channel || '通道'}` }}</button>
                 <button type="button" class="btn btn-sm btn-ghost" @click="startChannelEdit(card.index)">编辑</button>
                 <button
-                  v-if="card.index !== currentPublishedIndex"
+                  v-if="!card.isCurrent"
                   type="button"
                   class="btn btn-sm btn-ghost danger"
                   :disabled="saving"
@@ -1002,7 +1340,10 @@ onUnmounted(() => {
         <article id="update-rollout" class="card" :class="{ 'is-highlight': rolloutHighlight }">
           <header class="card-head">
             <div>
-              <div class="card-title">灰度批次 · {{ rollout.update.channel }} {{ rollout.update.version }}</div>
+              <div class="card-title">
+                灰度批次 · {{ rollout.update.channel }} {{ rollout.update.version }}
+                <template v-if="rolloutPlatform !== ''"> · {{ rolloutPlatform }}</template>
+              </div>
               <div class="card-sub">受管设备 {{ rollout.target }} 台 · 已升级 {{ rollout.upgraded }} 台 · 按设备 ID 稳定命中</div>
             </div>
             <div class="row-wrap">
@@ -1168,6 +1509,17 @@ onUnmounted(() => {
             {{ channel }}
           </option>
         </select>
+        <select
+          v-model="historyPlatform"
+          class="select"
+          aria-label="按平台筛选"
+          @change="historyPage = 1"
+        >
+          <option value="">全部平台</option>
+          <option v-for="target in PACKAGE_TARGETS" :key="target" :value="target">
+            {{ targetLabel(target) }}
+          </option>
+        </select>
         <button type="button" class="btn btn-sm" @click="resetHistoryFilters">重置</button>
         <span class="filter-count spacer tiny muted">
           共 <b class="num">{{ filteredHistory.length }}</b> 条发布记录
@@ -1196,6 +1548,7 @@ onUnmounted(() => {
           <thead>
             <tr>
               <th>通道</th>
+              <th>平台</th>
               <th>版本</th>
               <th>发布人</th>
               <th>发布时间</th>
@@ -1208,6 +1561,7 @@ onUnmounted(() => {
           <tbody>
             <tr v-for="entry in pagedHistory" :key="entry.id">
               <td><span class="badge" :class="channelBadgeTone(entry.channel)">{{ entry.channel }}</span></td>
+              <td class="nowrap">{{ rowPlatformText(entry) }}</td>
               <td>
                 <div class="cell-stack">
                   <span class="mono">{{ entry.version }}</span>
@@ -1427,6 +1781,19 @@ onUnmounted(() => {
               <input v-model="channelDraft.version" class="input mono" placeholder="0.3.0">
             </label>
             <label class="field">
+              <span class="field-label">发布平台 <span class="req">*</span></span>
+              <select
+                v-model="channelDraft.target"
+                class="select"
+                aria-label="发布平台"
+                @change="onDraftTargetChange"
+              >
+                <option v-for="target in PACKAGE_TARGETS" :key="target" :value="target">
+                  {{ targetLabel(target) }}（{{ target }}）
+                </option>
+              </select>
+            </label>
+            <label class="field">
               <span class="field-label">灰度 %</span>
               <input v-model.number="channelDraft.rolloutPercent" type="number" min="0" max="100" class="input num">
             </label>
@@ -1456,6 +1823,18 @@ onUnmounted(() => {
               </label>
             </div>
             <label class="field span-2">
+              <span class="field-label">最低支持系统</span>
+              <select v-model="selectedSystemRequirement" class="select" aria-label="最低支持系统">
+                <option v-if="selectedSystemRequirement === ''" value="">请选择最低支持系统</option>
+                <option v-for="requirement in systemRequirementOptions" :key="requirement" :value="requirement">
+                  {{ requirement }}
+                </option>
+              </select>
+              <span class="field-hint">
+                按当前平台列出最近几个大版本；选择最低版本即表示该版本及以上均受支持，首页安装包卡片会展示该要求。上传安装包时会根据文件类型自动匹配平台。
+              </span>
+            </label>
+            <label class="field span-2">
               <span class="field-label">更新要点（每行一条）</span>
               <textarea
                 v-model="channelDraft.releaseNotesText"
@@ -1468,7 +1847,7 @@ onUnmounted(() => {
               <span class="field-label">平台安装包</span>
               <div class="release-installers">
                 <div
-                  v-for="target in PACKAGE_TARGETS"
+                  v-for="target in draftTargets"
                   :key="target"
                   class="release-installer-row"
                   :class="{ 'is-drag': draftDragTarget === target }"
@@ -1505,7 +1884,7 @@ onUnmounted(() => {
                 </div>
               </div>
               <p class="field-hint">
-                点击选择或把安装包文件拖到对应平台行即可；相同「通道 / 版本 / 平台」的安装包会被覆盖，macOS 自动更新需要 zip 安装包。未选择文件的平台不会改动已有安装包。
+                当前平台发布只影响对应平台客户端；相同「通道 / 版本 / 平台」的安装包会被覆盖，macOS 自动更新需要 zip 安装包。未选择文件的平台不会改动已有安装包。
               </p>
             </div>
           </div>
@@ -1545,6 +1924,14 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+.channel-platforms {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+}
+
 .cell-flex {
   display: flex;
   align-items: center;
@@ -1752,6 +2139,45 @@ onUnmounted(() => {
 
 .updates-tabbed > :not(.tabs) {
   margin: 16px 16px 0;
+}
+
+.platform-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.platform-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 11px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+
+.platform-tab:hover {
+  border-color: var(--brand-line);
+  color: var(--brand-ink);
+}
+
+.platform-tab.active {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  font-weight: 600;
+}
+
+.platform-tab .count {
+  color: var(--ink-3);
+  font-size: 11px;
+  font-weight: 500;
 }
 
 #update-rollout.is-highlight {

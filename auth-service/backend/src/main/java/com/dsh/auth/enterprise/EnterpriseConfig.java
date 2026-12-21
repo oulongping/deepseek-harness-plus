@@ -100,6 +100,8 @@ public record EnterpriseConfig(
    * @param deadline date by which a required update must be installed, when one is set
    * @param notes short release note
    * @param releaseNotes detailed release items in display order
+   * @param target platform target such as {@code win-x64}; empty for a legacy shared release
+   * @param supportedSystems operating-system versions this release supports, such as Windows 10 or Windows 11
    */
   public record UpdateChannel(
       String channel,
@@ -110,7 +112,98 @@ public record EnterpriseConfig(
       LocalDate publishedAt,
       LocalDate deadline,
       String notes,
-      List<String> releaseNotes) {}
+      List<String> releaseNotes,
+      String target,
+      List<String> supportedSystems) {
+
+    public UpdateChannel {
+      target = target == null ? "" : target.trim().toLowerCase(Locale.ROOT);
+      supportedSystems =
+          supportedSystems == null
+              ? List.of()
+              : supportedSystems.stream()
+                  .filter(system -> system != null && !system.isBlank())
+                  .map(String::trim)
+                  .distinct()
+                  .toList();
+    }
+
+    /**
+     * Creates a platform-scoped release without declared supported operating-system versions.
+     *
+     * @param channel update channel
+     * @param version version string
+     * @param rolloutPercent rollout percentage from 0 to 100
+     * @param mandatory whether the update is required
+     * @param paused whether rollout is paused
+     * @param publishedAt publication date, absent before the administrator publishes
+     * @param deadline date by which a required update must be installed, when one is set
+     * @param notes short release note
+     * @param releaseNotes detailed release items in display order
+     * @param target platform target such as {@code win-x64}
+     */
+    public UpdateChannel(
+        String channel,
+        String version,
+        int rolloutPercent,
+        boolean mandatory,
+        boolean paused,
+        LocalDate publishedAt,
+        LocalDate deadline,
+        String notes,
+        List<String> releaseNotes,
+        String target) {
+      this(
+          channel,
+          version,
+          rolloutPercent,
+          mandatory,
+          paused,
+          publishedAt,
+          deadline,
+          notes,
+          releaseNotes,
+          target,
+          List.of());
+    }
+
+    /**
+     * Creates a legacy release that applies to every platform.
+     *
+     * @param channel update channel
+     * @param version version string
+     * @param rolloutPercent rollout percentage from 0 to 100
+     * @param mandatory whether the update is required
+     * @param paused whether rollout is paused
+     * @param publishedAt publication date, absent before the administrator publishes
+     * @param deadline date by which a required update must be installed, when one is set
+     * @param notes short release note
+     * @param releaseNotes detailed release items in display order
+     */
+    public UpdateChannel(
+        String channel,
+        String version,
+        int rolloutPercent,
+        boolean mandatory,
+        boolean paused,
+        LocalDate publishedAt,
+        LocalDate deadline,
+        String notes,
+        List<String> releaseNotes) {
+      this(
+          channel,
+          version,
+          rolloutPercent,
+          mandatory,
+          paused,
+          publishedAt,
+          deadline,
+          notes,
+          releaseNotes,
+          "",
+          List.of());
+    }
+  }
 
   /**
    * Organization-level settings.
@@ -528,7 +621,9 @@ public record EnterpriseConfig(
         update.publishedAt(),
         update.deadline(),
         update.notes() == null ? "" : update.notes(),
-        update.releaseNotes() == null ? List.of() : update.releaseNotes());
+        update.releaseNotes() == null ? List.of() : update.releaseNotes(),
+        update.target() == null ? "" : update.target().trim().toLowerCase(Locale.ROOT),
+        update.supportedSystems() == null ? List.of() : update.supportedSystems());
   }
 
   private static String overLimitAction(String value) {

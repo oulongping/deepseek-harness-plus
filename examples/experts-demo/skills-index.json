@@ -1,0 +1,16 @@
+{
+  "title": "专家 Demo 技能索引",
+  "description": "专家 Demo 使用的示例技能集合，供「专家.技能.MCP」的技能发现源加载。",
+  "skills": [
+    {
+      "name": "weekly-report",
+      "title": "周报助手",
+      "description": "根据本周工作记录生成结构清晰的中文周报，突出成果、数据、风险与下周计划。",
+      "version": "1.0.0",
+      "author": "DeepSeek Harness Demo",
+      "category": "办公协同",
+      "tags": ["周报", "总结", "办公", "示例"],
+      "path": "skills/weekly-report/SKILL.md"
+    }
+  ]
+}

@@ -9,15 +9,30 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
   IconAgentPresetOutlineRegular, IconChevronDownOutlineRegular, IconWarningOutlineRegular, Menu, Toast,
+  type MenuEntry, type MenuItem,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
 import { ComposerPresetNotice, type ComposerPresetNoticeProps } from './ComposerPresetNotice.tsx'
 import type { AgentPresetSeatState } from './seat-store.ts'
+import type { AgentPresetOption } from './settings-store.ts'
 import { presetDisplayText } from './locales.ts'
 import { requiresCodingTools } from './settings-store.ts'
 import css from './PresetPicker.module.css'
 
 /** Duration of a selection-refusal banner, including a revision becoming unavailable during a pick. */
 const REFUSAL_HOLD_MS = 8000
+
+/** Preset id prefix under which the skills library registers installed experts. */
+const EXPERT_PRESET_PREFIX = 'skills-expert-'
+
+/** Option count above which the picker offers search and folds experts into a submenu. */
+const PICKER_SEARCH_THRESHOLD = 8
+
+/** Scrolling viewport cap once the roster is long enough to search. */
+const PICKER_VISIBLE_ROWS = 10
+
+/** Synthetic row id of the folded expert submenu; no preset carries it. */
+const EXPERTS_GROUP_ID = '__skills_experts__'
 
 /** Classes of one chip's trigger, from the chip's own CSS module. */
 export interface PresetPickerClasses {
@@ -60,6 +75,13 @@ export interface PresetPickerProps extends PropsLocale<'settings.agentPreset'> {
   readonly notice?: ComposerPresetNoticeProps | undefined
 }
 
+/** One menu row with its resolved display copy. */
+interface PresetRow {
+  readonly option: AgentPresetOption
+  readonly name: string
+  readonly description: string | undefined
+}
+
 /**
  * Render one preset chip.
  * @param props - chip state, callbacks, and trigger chrome.
@@ -69,6 +91,7 @@ export function PresetPicker({
   state, developerTools, select, dismissRefusal, hint, triggerLabel, side, classes, label, notice, t,
 }: PresetPickerProps) {
   const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState('')
   // The seq keys the banner, so picking the same broken preset twice replays
   // it rather than leaving the first one silently in place.
   const toastSeq = useRef(0)
@@ -88,13 +111,56 @@ export function PresetPicker({
 
   useEffect(() => {
     setOpen(false)
+    setQuery('')
   }, [developerTools, options.length])
 
-  const closeMenu = useCallback((): void => { setOpen(false) }, [])
+  const closeMenu = useCallback((): void => { setOpen(false); setQuery('') }, [])
   const selectPreset = useCallback((id: string): void => {
     setOpen(false)
+    setQuery('')
     void select(id)
   }, [select])
+
+  const showSearch = options.length > PICKER_SEARCH_THRESHOLD
+  const rows = useMemo<PresetRow[]>(() => options.map((option) => {
+    const text = presetDisplayText(option, t)
+    return { option, name: text.name, description: text.description }
+  }), [options, t])
+  const searchIndex = useMemo(() => showSearch
+    ? new TextSearchIndex(rows, ({ name, description }) => ({
+      fuzzy: [name],
+      ...description === undefined ? {} : { substring: [description] },
+    }))
+    : undefined, [rows, showSearch])
+  const items = useMemo<MenuEntry[]>(() => {
+    const rowItem = ({ option, name, description }: PresetRow): MenuItem => ({
+      id: option.id,
+      // Name and description together: the id alone never says what a
+      // preset does, which is why the roster carries display copy.
+      label: (
+        <span className={css.item}>
+          <span className={css.itemName}>{name}</span>
+          <span className={css.itemDesc}>{description ?? t('noDescription')}</span>
+        </span>
+      ),
+    })
+    const isExpert = (row: PresetRow): boolean => row.option.id.startsWith(EXPERT_PRESET_PREFIX)
+    const experts = rows.filter(isExpert)
+    const trimmed = query.trim()
+    const foldExperts = showSearch && trimmed === '' && experts.length > 0
+    const listed = foldExperts
+      ? rows.filter(row => !isExpert(row))
+      : trimmed === '' || searchIndex === undefined ? rows : searchIndex.search(query)
+    const entries = listed.map(rowItem)
+    if (foldExperts) {
+      entries.push({
+        id: EXPERTS_GROUP_ID,
+        label: t('expertsGroup', { count: experts.length }),
+        submenu: experts.map(rowItem),
+      })
+    }
+    return entries
+  }, [rows, showSearch, query, searchIndex, t])
 
   const ready = state.options.length > 0 && state.current !== ''
   const menuOpen = open && options.length > 0
@@ -104,20 +170,15 @@ export function PresetPicker({
       {ready && <Menu
         open={menuOpen}
         onClose={closeMenu}
-        items={options.map((option) => {
-          const text = presetDisplayText(option, t)
-          return {
-            id: option.id,
-            // Name and description together: the id alone never says what a
-            // preset does, which is why the roster carries display copy.
-            label: (
-              <span className={css.item}>
-                <span className={css.itemName}>{text.name}</span>
-                <span className={css.itemDesc}>{text.description ?? t('noDescription')}</span>
-              </span>
-            ),
-          }
-        })}
+        items={items}
+        search={showSearch ? {
+          label: t('pickerSearch'),
+          value: query,
+          onChange: setQuery,
+          emptyMessage: t('pickerNoResults'),
+          skipAutoFocusOnTouch: true,
+        } : undefined}
+        maxVisibleRows={showSearch ? PICKER_VISIBLE_ROWS : undefined}
         selectedId={state.current}
         onSelect={selectPreset}
         align="start"
@@ -134,7 +195,7 @@ export function PresetPicker({
               {...triggerLabel === undefined ? {} : { 'aria-label': triggerLabel }}
               title={(typeof state.error === 'object' ? state.error?.reason : state.error) ?? hint}
               disabled={state.busy || options.length === 0}
-              onClick={() => { setOpen(value => !value) }}
+              onClick={() => { if (open) closeMenu(); else setOpen(true) }}
             >
               <IconAgentPresetOutlineRegular className={classes.icon} />
               <span className={classes.label}>{label}</span>

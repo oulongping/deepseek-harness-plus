@@ -30,6 +30,9 @@ export type AgentPresetSettingsKey =
   | 'inUse'
   | 'noDescription'
   | 'brokenBadge'
+  | 'pickerSearch'
+  | 'pickerNoResults'
+  | 'expertsGroup'
   | 'switchRefused'
   | 'standardUnavailable'
   | 'close'
@@ -78,6 +81,9 @@ export const en: Record<AgentPresetSettingsKey, string> = {
 
   noDescription: 'No description.',
   brokenBadge: 'Failed to load',
+  pickerSearch: 'Search modes and experts',
+  pickerNoResults: 'No matching modes or experts',
+  expertsGroup: 'More experts ({count})',
 
   switchRefused: 'Could not switch to {name}: {reason}',
   standardUnavailable: 'Standard mode is unavailable. Restore it or choose another available mode.',
@@ -126,6 +132,9 @@ export const zh: Record<AgentPresetSettingsKey, string> = {
 
   noDescription: '暂无描述。',
   brokenBadge: '加载失败',
+  pickerSearch: '搜索模式或专家',
+  pickerNoResults: '没有匹配的模式或专家',
+  expertsGroup: '更多专家（{count}）',
 
   switchRefused: '无法切换到「{name}」：{reason}',
   standardUnavailable: '标准模式不可用，请恢复该模式或选择其他可用模式。',
@@ -177,6 +186,9 @@ export const ja = {
   'inUse': '新しいタスクの既定',
   'noDescription': '説明はありません。',
   'brokenBadge': '読み込みに失敗',
+  'pickerSearch': 'モードやエキスパートを検索',
+  'pickerNoResults': '一致するモードやエキスパートがありません',
+  'expertsGroup': 'その他のエキスパート（{count}）',
   'switchRefused': '{name} に切り替えられませんでした: {reason}',
   'standardUnavailable': '標準モードは利用できません。復元するか、利用可能な別のモードを選択してください。',
   'close': '閉じる',
@@ -226,6 +238,9 @@ export const es = {
 
   noDescription: 'Sin descripción.',
   brokenBadge: 'No se pudo cargar',
+  pickerSearch: 'Buscar modos y expertos',
+  pickerNoResults: 'No hay modos ni expertos coincidentes',
+  expertsGroup: 'Más expertos ({count})',
 
   switchRefused: 'No se pudo cambiar a {name}: {reason}',
   standardUnavailable: 'El modo estándar no está disponible. Restáuralo o elige otro modo disponible.',
@@ -279,6 +294,9 @@ export const fr = {
 
   noDescription: 'Aucune description.',
   brokenBadge: 'Échec du chargement',
+  pickerSearch: 'Rechercher des modes et des experts',
+  pickerNoResults: 'Aucun mode ni expert correspondant',
+  expertsGroup: "Plus d'experts ({count})",
 
   switchRefused: 'Impossible de passer à {name} : {reason}',
   standardUnavailable: "Le mode standard n'est pas disponible. Restaurez-le ou choisissez un autre mode disponible.",
@@ -332,6 +350,9 @@ export const de = {
 
   noDescription: 'Keine Beschreibung.',
   brokenBadge: 'Laden fehlgeschlagen',
+  pickerSearch: 'Modi und Experten durchsuchen',
+  pickerNoResults: 'Keine passenden Modi oder Experten',
+  expertsGroup: 'Weitere Experten ({count})',
 
   switchRefused: 'Konnte nicht zu {name} wechseln: {reason}',
   standardUnavailable: 'Der Standardmodus ist nicht verfügbar. Stellen Sie es wieder her oder wählen Sie einen anderen verfügbaren Modus.',
@@ -385,6 +406,9 @@ export const ru = {
 
   noDescription: 'Нет описания.',
   brokenBadge: 'Не удалось загрузить',
+  pickerSearch: 'Поиск режимов и экспертов',
+  pickerNoResults: 'Нет подходящих режимов или экспертов',
+  expertsGroup: 'Больше экспертов ({count})',
 
   switchRefused: 'Не удалось переключиться на {name}: {reason}',
   standardUnavailable: 'Стандартный режим недоступен. Восстановите его или выберите другой доступный режим.',
@@ -438,6 +462,9 @@ export const pt = {
 
   noDescription: 'Nenhuma descrição.',
   brokenBadge: 'Falha ao carregar',
+  pickerSearch: 'Pesquisar modos e especialistas',
+  pickerNoResults: 'Nenhum modo ou especialista correspondente',
+  expertsGroup: 'Mais especialistas ({count})',
 
   switchRefused: 'Não foi possível mudar para {name}: {reason}',
   standardUnavailable: 'O modo padrão não está disponível. Restaure-o ou escolha outro modo disponível.',

@@ -981,6 +981,26 @@ export interface ExcelLimits {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-client-ui-sidebar-documentpreview -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-client-ui-skills-library -->
+<a id="deepseek-aidsh-client-ui-skills-library"></a>
+
+## `@deepseek-ai/dsh-client-ui-skills-library`
+
+- `source`: [`packages/client/ui-skills-library/src/index.ts`](../packages/client/ui-skills-library/src/index.ts)
+
+```ts config-catalog
+/** Configuration of profile-provided discovery sources for the library. */
+export interface Config {
+  /** Skill discovery source addresses, each a JSON URL or GitHub / GitLab repository URL. */
+  sources: string[]
+  /** Expert discovery source addresses, each a JSON URL or GitHub / GitLab repository URL. */
+  expertSources: string[]
+  /** MCP discovery source addresses, each a JSON URL or GitHub / GitLab repository URL. */
+  mcpSources: string[]
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-client-ui-skills-library -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-client-ui-theme -->
 <a id="deepseek-aidsh-client-ui-theme"></a>
 
@@ -6795,7 +6815,6 @@ export interface Config {
 | `@deepseek-ai/dsh-client-ui-sidebar-terminal` | — | [`packages/client/ui-sidebar-terminal/src/index.ts`](../packages/client/ui-sidebar-terminal/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-sidechat` | `agents` · `sessions` · `sessionProjections` · `sessionController` · `sessionQuery` · `agentDefaultModel` · `workspaceRegistry` · `systemPrompt` | [`packages/experimental/client-ui-sidechat/src/index.ts`](../packages/experimental/client-ui-sidechat/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-skill` | — | [`packages/client/ui-skill/src/index.ts`](../packages/client/ui-skill/src/index.ts) |
-| `@deepseek-ai/dsh-client-ui-skills-library` | `webServer` · `skills` | [`packages/client/ui-skills-library/src/index.js`](../packages/client/ui-skills-library/src/index.js) |
 | `@deepseek-ai/dsh-client-ui-slot-inspector` | — | [`packages/experimental/client-ui-slot-inspector/src/index.ts`](../packages/experimental/client-ui-slot-inspector/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-slots` | — | [`packages/client/ui-slots/src/index.js`](../packages/client/ui-slots/src/index.js) |
 | `@deepseek-ai/dsh-client-ui-subagent` | — | [`packages/client/ui-subagent/src/index.ts`](../packages/client/ui-subagent/src/index.ts) |

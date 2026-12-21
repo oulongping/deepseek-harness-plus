@@ -32,8 +32,20 @@ interface MainSelection {
   readonly subagentAddress?: SubagentAddress
 }
 
+/** Optional Session defaults applied when a Workspace flow creates or reuses a blank Session. */
+export interface SessionStartDefaults {
+  /** Permission preset name applied to the Session, when the deployment exposes it. */
+  readonly permissionPreset?: string
+  /** Model selection applied to the Session. */
+  readonly model?: {
+    readonly provider: string
+    readonly model: string
+    readonly reasoningEffort?: string
+  }
+}
+
 /** Content preparation and Agent preset for the Session a Workspace flow opens. */
-export interface StartSessionOptions extends DraftInitializationOptions {
+export interface StartSessionOptions extends DraftInitializationOptions, SessionStartDefaults {
   /** Agent preset the Session runs; the Host default when omitted. */
   readonly agentPreset?: string
 }
@@ -58,7 +70,7 @@ export interface UiWorkspace {
   openWorkspace(
     workspaceId: WorkspaceId,
     beforeOpen?: (sessionId: SessionId) => void,
-    options?: Pick<StartSessionOptions, 'agentPreset'>,
+    options?: Pick<StartSessionOptions, 'agentPreset' | 'permissionPreset' | 'model'>,
   ): Promise<void>
   /**
    * Fork a Session without changing the current selection.
@@ -313,17 +325,45 @@ class UiWorkspaceService extends Service implements UiWorkspace {
   openWorkspace(
     workspaceId: WorkspaceId,
     beforeOpen?: (sessionId: SessionId) => void,
-    options: Pick<StartSessionOptions, 'agentPreset'> = {},
+    options: Pick<StartSessionOptions, 'agentPreset' | 'permissionPreset' | 'model'> = {},
   ): Promise<void> {
     return this.openWorkspaceSession(workspaceId, beforeOpen, options)
+  }
+
+  private async applySessionDefaults(
+    sessionId: SessionId,
+    defaults: Pick<StartSessionOptions, 'permissionPreset' | 'model'>,
+  ): Promise<void> {
+    const remote = this.ctx.remote
+    if (defaults.permissionPreset) {
+      try {
+        await remote.permissionPresets.set({ sessionId, preset: defaults.permissionPreset })
+      } catch (error: unknown) {
+        console.warn('session permission default failed:', error)
+      }
+    }
+    const model = defaults.model
+    if (model !== undefined && model.provider && model.model) {
+      try {
+        await remote.session.selectModel({
+          sessionId,
+          provider: model.provider,
+          model: model.model,
+          ...(model.reasoningEffort === undefined ? {} : { reasoningEffort: model.reasoningEffort }),
+        })
+      } catch (error: unknown) {
+        console.warn('session model default failed:', error)
+      }
+    }
   }
 
   private async openWorkspaceSession(
     workspaceId: WorkspaceId,
     beforeOpen: ((sessionId: SessionId) => void) | undefined,
-    reuse: Pick<StartSessionOptions, 'agentPreset'>,
+    reuse: Pick<StartSessionOptions, 'agentPreset' | 'permissionPreset' | 'model'>,
   ): Promise<void> {
     const navigation = AbortSignal.any([this.ctx.layout.beginNavigation(), this.lifetime.signal])
+    const navigationAborted = (): boolean => navigation.aborted
     let sessionId: SessionId
     try {
       sessionId = await this.connectBlank(workspaceId, reuse)
@@ -334,6 +374,8 @@ class UiWorkspaceService extends Service implements UiWorkspace {
       throw error
     }
     if (navigation.aborted) return
+    await this.applySessionDefaults(sessionId, reuse)
+    if (navigationAborted()) return
     this.replaceMain(sessionId, navigation, 'reveal', beforeOpen)
   }
 
@@ -371,7 +413,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
   }
 
   startSession(workspaceId?: WorkspaceId, options?: StartSessionOptions): void {
-    const { agentPreset, ...draft } = options ?? {}
+    const { agentPreset, permissionPreset, model, ...draft } = options ?? {}
     const draftOptions = options === undefined ? undefined : draft
     const initializeDraft = draftOptions !== undefined && (draftOptions.prompt !== undefined
       || (draftOptions.whenDraftExists ?? (draftOptions.clearPreviousDraft === true ? 'replace' : 'keep')) === 'replace')
@@ -397,7 +439,11 @@ class UiWorkspaceService extends Service implements UiWorkspace {
       const binding = this.sessions.binding(id)
       if (binding === undefined) this.draftPreparationFailed()
       this.prepareDraft(binding, draftOptions)
-    } : undefined, agentPreset === undefined ? {} : { agentPreset })
+    } : undefined, {
+      ...(agentPreset === undefined ? {} : { agentPreset }),
+      ...(permissionPreset === undefined ? {} : { permissionPreset }),
+      ...(model === undefined ? {} : { model }),
+    })
     void opening.catch(
       (reason: unknown) => { console.warn('new session failed:', reason) },
     )

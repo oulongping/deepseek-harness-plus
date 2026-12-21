@@ -224,6 +224,11 @@ onBeforeUnmount(() => {
 <template>
   <div class="app" :class="{ 'side-open': sideOpen }">
     <svg width="0" height="0" aria-hidden="true" style="position: absolute">
+      <symbol id="i-home" viewBox="0 0 24 24">
+        <path d="M3 11.5L12 4l9 7.5" />
+        <path d="M5.5 10.5V20h13v-9.5" />
+        <path d="M10 20v-5h4v5" />
+      </symbol>
       <symbol id="i-grid" viewBox="0 0 24 24">
         <rect x="3" y="3" width="7" height="9" rx="1.8" />
         <rect x="14" y="3" width="7" height="5" rx="1.8" />
@@ -462,6 +467,15 @@ onBeforeUnmount(() => {
 
         <button type="button" class="btn btn-ghost" :title="t('切换语言')" :aria-label="t('切换语言')" @click="toggleLocale">{{ locale === 'en' ? '中文' : 'EN' }}</button>
         <span class="env-chip"><span class="status-dot"></span>{{ t('认证服务正常') }}</span>
+        <RouterLink
+          to="/"
+          class="btn btn-ghost topbar-home"
+          :aria-label="t('返回首页')"
+          :title="t('返回首页')"
+        >
+          <svg><use href="#i-home" /></svg>
+          <span class="topbar-home-label">{{ t('返回首页') }}</span>
+        </RouterLink>
         <span class="avatar topbar-avatar" :title="displayName">{{ avatarInitial }}</span>
       </header>
 

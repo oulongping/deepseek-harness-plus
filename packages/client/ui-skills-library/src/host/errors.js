@@ -69,6 +69,7 @@ const EXACT = new Map(Object.entries({
   '请求内容过大': 'The request body is too large',
   '请求内容不是合法的 JSON 对象': 'The request body is not a valid JSON object',
   '找不到这个发现源': 'Discovery source not found',
+  '该发现源由配置文件提供，无法移除': 'This discovery source is configured by the profile and cannot be removed',
   '找不到这个技能': 'Skill not found',
   '上传失败': 'Upload failed',
   '安装失败': 'Install failed',
@@ -81,7 +82,6 @@ const EXACT = new Map(Object.entries({
   '请先登录企业账号': 'Sign in to the enterprise account first',
   '管理控制台返回了无效结果': 'The management console returned an invalid result',
   '技能包超过 20 MB 上限': 'The skill package exceeds the 20 MB limit',
-  '找不到内置专家': 'Built-in expert not found',
   '这个专家已经添加过了': 'This expert has already been added',
   '找不到这个专家': 'Expert not found',
   '专家定义无效': 'Invalid expert definition',
@@ -104,7 +104,20 @@ const EXACT = new Map(Object.entries({
   'MCP 管理器不可用': 'The MCP manager is unavailable',
   '本地命令需要确认后才能添加': 'Confirm the local command before adding it',
   '本地命令需要确认后才能启用': 'Confirm the local command before enabling it',
+  '本地命令需要确认后才能导入': 'Confirm the local commands before importing',
   'MCP 服务列表已更新，请刷新后重试': 'The MCP server list changed; refresh and try again',
+  'MCP 配置不是合法的 JSON': 'The MCP configuration is not valid JSON',
+  'MCP 配置应为包含 mcpServers 对象的 JSON': 'The MCP configuration must be a JSON object with an mcpServers object',
+  '一次最多导入 50 个 MCP 服务': 'Import at most 50 MCP servers at a time',
+  'MCP 服务配置应为 JSON 对象': 'Each MCP server configuration must be a JSON object',
+  'MCP 服务配置缺少命令或服务地址': 'The MCP server configuration needs a command or a server URL',
+  'MCP 服务配置缺少命令': 'The MCP server configuration is missing a command',
+  'MCP 服务配置缺少服务地址': 'The MCP server configuration is missing a server URL',
+  'MCP 服务地址必须是 http(s) URL': 'The MCP server URL must use http or https',
+  'MCP 参数必须是字符串数组': 'MCP arguments must be an array of strings',
+  'MCP 工作目录必须是字符串': 'The MCP working directory must be a string',
+  'MCP 环境变量或请求头必须是字符串键值对': 'MCP environment variables and headers must map string keys to string values',
+  'MCP 环境变量或请求头名称不能为空': 'MCP environment variable and header names cannot be empty',
 }))
 
 const RULES = [
@@ -137,6 +150,12 @@ const RULES = [
   [/^无法注册专家预设：(.+)$/, (m) => `Could not register the expert preset: ${translateEn(m[1])}`],
   [/^专家预设 ID 冲突：(.+)$/, (m) => `Expert preset ID conflict: ${m[1]}`],
   [/^无法保存专家：(.+)$/, (m) => `Could not save the expert: ${translateEn(m[1])}`],
+  [/^不支持该 MCP 连接方式：(.+)$/, (m) => `Unsupported MCP transport: ${m[1]}`],
+  [/^MCP 配置包含变量占位符，请替换为实际值：(.+)$/, (m) => `The MCP configuration contains the variable placeholder ${m[1]}; replace it with a concrete value`],
+  [/^MCP 环境变量或请求头名称不被支持：(.+)$/, (m) => `Unsupported MCP environment variable or header name: ${m[1]}`],
+  [/^MCP 环境变量或请求头的值不能为空：(.+)$/, (m) => `The MCP environment variable or header "${m[1]}" has an empty value`],
+  [/^MCP 服务名称冲突：(.+)$/, (m) => `MCP server name conflict: "${m[1]}"`],
+  [/^已存在同名 MCP 服务：(.+)$/, (m) => `An MCP server named "${m[1]}" already exists`],
 ]
 
 function translateEn(message) {

@@ -1,26 +1,31 @@
-# 私有化认证 + DSH Web 完整流程
+# 私有化认证 + DSH Web 多平台部署手册
 
-本手册覆盖从编译、配置、启动到访问的完整流程，以及管理控制台、账号服务、DSH Web 和客户端打包四部分。当前示例按本机开发部署编写（macOS + Docker），生产环境按第 14 节替换地址、证书与密钥。
+本手册覆盖从编译、配置、启动到访问的完整流程，包括管理控制台、账号服务、DSH Web 与 Desktop 客户端。第 1–8 节是各平台通用的部署配置与跨平台规则；第 9–11 节按平台分别给出 macOS、Windows、Linux 的完整操作；第 12–18 节是模型配置、验证、变更矩阵、故障排查与运维。
 
-文档按「准备 → 配置 → 编译 → 配置 profile → 客户端打包 → 启动验证 → 运维」组织。首次部署时有一处顺序依赖：账号服务与管理端先按 8.1 启动后，才能在管理端创建用户并拿到主体 UUID（4.4），随后生成部署行（4.5）。
+平台章节入口：macOS 见第 9 节，Windows 见第 10 节，Linux 见第 11 节。通用章节中的命令以 POSIX sh（macOS、Linux、WSL、Git Bash）为主，Windows 原生 PowerShell 的对应写法在平台章节或相邻命令块中单列。下文 `<仓库根目录>` 指 `deepseek-harness-plus` 的检出目录（例如 macOS `/Users/<用户>/workspace/deepseek-harness-plus`，Windows `C:\Users\<用户>\workspace\deepseek-harness-plus`）。
+
+文档按「准备 → 配置 → 编译 → 配置 profile → 启动访问 → 客户端更新 → 按平台打包与运行 → 验证 → 运维」组织。首次部署时有一处顺序依赖：账号服务与管理端先按 7.1 启动后，才能在管理端创建用户并拿到主体 UUID（4.4），随后生成部署行（4.5）。
 
 ## 目录
 
 - [1. 目标拓扑与约束](#1-目标拓扑与约束)
-- [2. 前置条件](#2-前置条件)
+- [2. 平台矩阵与前置条件](#2-平台矩阵与前置条件)
 - [3. 先确定部署参数](#3-先确定部署参数)
 - [4. 配置账号服务](#4-配置账号服务)
 - [5. 编译与构建产物](#5-编译与构建产物)
 - [6. 配置 DSH profile](#6-配置-dsh-profile)
-- [7. 打包 Desktop 客户端](#7-打包-desktop-客户端)
-- [8. 启动与访问](#8-启动与访问)
-- [9. 平台内置模型（管理端配置）](#9-平台内置模型管理端配置)
-- [10. 验证](#10-验证)
-- [11. 配置变更与重建矩阵](#11-配置变更与重建矩阵)
-- [12. 故障排查](#12-故障排查)
-- [13. 生产化清单](#13-生产化清单)
-- [14. 内网迁移清单](#14-内网迁移清单)
-- [15. 可观测性与备份恢复](#15-可观测性与备份恢复)
+- [7. 启动与访问](#7-启动与访问)
+- [8. 客户端更新源与版本发布](#8-客户端更新源与版本发布)
+- [9. macOS 平台](#9-macos-平台)
+- [10. Windows 平台](#10-windows-平台)
+- [11. Linux 平台](#11-linux-平台)
+- [12. 平台内置模型（管理端配置）](#12-平台内置模型管理端配置)
+- [13. 验证](#13-验证)
+- [14. 配置变更与重建矩阵](#14-配置变更与重建矩阵)
+- [15. 故障排查](#15-故障排查)
+- [16. 生产化清单](#16-生产化清单)
+- [17. 内网迁移清单](#17-内网迁移清单)
+- [18. 可观测性与备份恢复](#18-可观测性与备份恢复)
 
 <a id="1-目标拓扑与约束"></a>
 
@@ -40,6 +45,7 @@ Browser
 - 认证服务与 DSH Web 必须使用同一个站点名。`localhost:8080 → localhost:3080` 是同站回调；`localhost:8080 → 127.0.0.1:3080` 会被 DSH Host 的连接层判定为 `Sec-Fetch-Site: cross-site`，回调直接返回 `403 forbidden`。
 - 管理控制台与 DSH Web 共用认证服务的浏览器会话。同一浏览器里混用 `admin` 和普通用户会互相覆盖；建议管理端使用独立浏览器 profile 或无痕窗口，或切换身份前先退出。
 - 官方 DeepSeek 账号登录在本私有化 profile 中关闭；模型访问使用 `DEEPSEEK_API_KEY` 或私有 LLM Gateway。
+- 当客户端与账号服务不在同一台机器（例如 Windows 虚拟机里的 Desktop 访问宿主机上的 Docker 服务）时，`AUTH_ISSUER` 必须是客户端能访问的地址，且 Desktop 回调 `http://localhost:3090/auth/callback` 始终发生在客户端本机；具体方案见 7.4。
 
 ### 本地开发账号（仅本机）
 
@@ -52,7 +58,7 @@ Browser
 
 ### 文件位置速查
 
-`auth-service/` 是仓库顶层的独立目录，与 `apps/`、`packages/` 同级；本文档就是 `auth-service/DEPLOYMENT.md`。下文所有仓库内路径都相对于仓库根目录 `deepseek-harness-plus/`。
+`auth-service/` 是仓库顶层的独立目录，与 `apps/`、`packages/` 同级；本文档就是 `auth-service/DEPLOYMENT.md`。下文所有仓库内路径都相对于仓库根目录。`~/.dsh` 在 Windows 上对应 `%USERPROFILE%\.dsh`，完整路径与 Shell 对照见 2.4。
 
 | 位置 | 作用 |
 |---|---|
@@ -72,31 +78,83 @@ Browser
 | `~/.dsh/profiles/desktop/` | **运行时目录**（不在仓库内）：Desktop profile、插件与会话数据 |
 | `~/.dsh/profiles/desktop/cordis.patch.yml` | 可选的用户覆盖层；安装包用户不需要编辑 |
 
-<a id="2-前置条件"></a>
+<a id="2-平台矩阵与前置条件"></a>
 
-## 2. 前置条件
+## 2. 平台矩阵与前置条件
 
-| 工具 | 要求 |
-|---|---|
-| JDK | 21 |
-| Maven | 3.9+ |
-| Node | 24（仓库声明 `^24.22.3 || >=26.13.1`；24.14 可运行但会提示 engine 警告） |
-| pnpm | 11 |
-| Docker | 可运行 PostgreSQL 16、Redis 7、backend、admin-web 容器 |
-| macOS 打包 | Xcode Command Line Tools；桌面端还需要 Node 24 与网络访问 npm/GitHub/nodejs.org |
+### 2.1 角色与支持矩阵
 
-macOS 设置 JDK：
+同一套仓库可以承担四种角色；先确认目标平台，再进入对应章节。
+
+| 角色 | 支持平台 | 说明 |
+|---|---|---|
+| 账号服务 + 管理端 | macOS、Linux、Windows | 通过 Docker Compose 运行；Windows 使用 Docker Desktop（WSL2 后端）。生产环境推荐 Linux + HTTPS 反向代理 |
+| DSH Host / DSH Web | macOS、Linux、Windows | Node 24 + pnpm 11；Windows 可在 PowerShell 中原生运行；`localhost` 站点约束三平台一致 |
+| Desktop 打包主机 | macOS（arm64 / x64）、Windows x64、Ubuntu x64 | 不支持跨平台交叉打包：macOS 包只能在 macOS 上构建，Windows 包只能在 Windows x64 主机上构建，Linux 包只能在 Ubuntu x64 上构建 |
+| DSH Desktop 客户端 | macOS arm64 / x64、Windows x64、Linux x64 | 登录回调统一为 `http://localhost:3090/auth/callback`；运行路径与安装差异见 6.2、第 9–11 节 |
+
+| 工具 | 要求 | 说明 |
+|---|---|---|
+| JDK | 21 | 账号服务后端、Maven 测试与打包 |
+| Maven | 3.9+ | 账号服务后端 |
+| Node | 24（仓库声明 `^24.22.3 \|\| >=26.13.1`；24.14 可运行但会提示 engine 警告） | 仓库构建、DSH Web、Desktop 打包 |
+| pnpm | 11 | 仓库依赖、Web 与 Desktop 构建 |
+| Docker | 可运行 PostgreSQL 16、Redis 7、backend、admin-web 容器 | macOS / Windows 使用 Docker Desktop（Windows 需要 WSL2）；Linux 使用 Docker Engine + Compose 插件 |
+| macOS 打包工具 | Xcode Command Line Tools；Node 24 与网络访问 npm / GitHub / nodejs.org | Apple 签名另行需要 Developer ID 证书与公证凭据 |
+| Windows 打包工具 | Windows x64、PowerShell 7（`pwsh`）、Git、tar、Python、Visual C++ Build Tools、Windows SDK、.NET SDK | 缺少或版本不兼容会在 helper 构建阶段失败；设置 `PYTHON` 指定不在 PATH 上的 Python |
+| Linux 打包工具 | Ubuntu x64 构建机、Node 24、pnpm、Git 与 Electron/AppImage 构建所需依赖 | Linux 打包范围见 11.2 与 [`apps/desktop/packaging/README.md`](../apps/desktop/packaging/README.md) |
+
+### 2.2 各平台环境初始化
+
+macOS 设置 JDK 与安装 Xcode Command Line Tools：
 
 ```sh
 export JAVA_HOME=$(/usr/libexec/java_home -v 21)
+xcode-select --install   # 仅 macOS Desktop 打包需要
 ```
 
-仓库依赖：
+Linux 设置 JDK 并确认工具链：
 
 ```sh
-cd /Users/oulongping/workspace/deepseek-harness-plus
+export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64   # 以实际 JDK 21 安装路径为准
+java -version
+mvn -version
+```
+
+Windows PowerShell 设置 JDK 并启用 Git 长路径（避免仓库长路径问题；已配置可忽略）：
+
+```powershell
+$env:JAVA_HOME = 'C:\Program Files\Eclipse Adoptium\jdk-21'   # 以实际 JDK 21 安装路径为准
+git config --system core.longpaths true
+java -version
+mvn -version
+```
+
+仓库依赖在所有平台都需要安装：
+
+```sh
+cd <仓库根目录>
 pnpm install
 ```
+
+```powershell
+Set-Location <仓库根目录>
+pnpm install
+```
+
+### 2.3 路径与 Shell 对照
+
+全文用同一组占位符表示跨平台路径；在具体命令中按本机平台替换即可。
+
+| 场景 | macOS / Linux / WSL / Git Bash | Windows PowerShell |
+|---|---|---|
+| 仓库根目录 | `REPO=<仓库根目录>` | `$env:REPO = 'C:\path\to\deepseek-harness-plus'` |
+| DSH 用户目录 | `~/.dsh` | `%USERPROFILE%\.dsh`（PowerShell 写成 `$env:USERPROFILE\.dsh`） |
+| 环境变量 | `export NAME=value` | `$env:NAME = 'value'` |
+| 目录软链接 | `ln -sfn <目标目录> <链接路径>` | `New-Item -ItemType Junction -Path <链接路径> -Target <目标目录>` |
+| 复制文件 | `cp a b` | `Copy-Item a b` |
+| HTTP / 文本筛选 | `curl`、`grep` | `curl.exe`、`Select-String` |
+| 多行命令续行 | 行尾 `\` | 同一行用 `;`，或使用反引号 `` ` `` 续行 |
 
 <a id="3-先确定部署参数"></a>
 
@@ -106,7 +164,7 @@ pnpm install
 
 | 参数 | 本地示例 | 生产示例 | 说明 |
 |---|---|---|---|
-| `AUTH_ISSUER` | `http://localhost:8080` | `https://auth.example.com` | 必须与发现文档、浏览器访问地址完全一致 |
+| `AUTH_ISSUER` | `http://localhost:8080` | `https://auth.example.com` | 必须与发现文档、客户端和浏览器访问地址完全一致；跨机与虚拟机场景见 7.4 |
 | DSH Web URL | `http://localhost:3080` | `https://dsh-alice.example.com` | 回调为 `${DSH_WEB_URL}/auth/callback` |
 | 管理端 URL | `http://localhost:5173` | `https://admin.example.com` | 回调与登出地址按此填写 |
 | DSH 实例标识 | `dsh:instance-local` | `dsh:instance-alice` | 每个用户唯一，写入 Host 的 `audience` |
@@ -125,6 +183,11 @@ pnpm install
 ```sh
 cd auth-service
 cp .env.example .env
+```
+
+```powershell
+Set-Location auth-service
+Copy-Item .env.example .env
 ```
 
 关键字段：
@@ -182,7 +245,7 @@ cp .env.example .env
 | `VITE_ADMIN_CLIENT_ID` | `ADMIN_CLIENT_ID` |
 | `VITE_REDIRECT_URI` | `${ADMIN_CONSOLE_URL}/callback` |
 
-修改地址后执行 `docker compose up -d --build admin-web`。
+修改地址后执行 `docker compose up -d --build admin-web`（三个平台相同，Windows 在 PowerShell 中运行）。
 
 ### 4.3 客户端注册只会在首次启动写入
 
@@ -206,6 +269,8 @@ WHERE client_id = 'dsh-web';
 "
 ```
 
+以下 SQL 示例使用 POSIX shell 引号写法；在 Windows PowerShell 下建议放到 WSL 或 Git Bash 中执行，或把 `-c "..."` 改为单引号字符串并相应调整 SQL 内的双引号。
+
 `post_logout_redirect_uris` 缺失时，客户端登出只会清除 DSH Host 自己的会话，账号服务仍保留浏览器登录态，下一次进入会直接静默重新登录。升级已有部署时必须同时补齐这一列；升级前生成的客户端行不会因重启而被重新写入。
 
 管理端客户端同理，需要时更新 `${ADMIN_CLIENT_ID:-dsh-admin}`（默认 `dsh-admin`）的 `redirect_uris` 与 `post_logout_redirect_uris`；管理端退出后跳回首页，因此两者都必须包含 `${ADMIN_CONSOLE_URL}/`。
@@ -228,7 +293,7 @@ WHERE client_id IN ('dsh-web', 'dsh-admin');
 
 ### 4.4 创建用户并绑定实例
 
-账号服务与管理端启动后（见 8.1）执行：
+账号服务与管理端启动后（见 7.1）执行：
 
 1. 打开管理控制台 `http://localhost:5173`，用管理员登录。
 2. 在「用户」新建账号，填写用户名、初始密码、显示名。
@@ -244,7 +309,7 @@ pnpm enterprise deploy         # 改写两个 bundle 的标记块
 pnpm enterprise deploy:check   # 只检查是否过期，用于提交前或 CI
 ```
 
-生成器会先校验 `.env` 自身的自洽性，任一不满足就拒绝写入：
+以上命令在任意平台相同（Windows 在 PowerShell 中执行）。生成器会先校验 `.env` 自身的自洽性，任一不满足就拒绝写入：
 
 - `DSH_WEB_URL` 派生的回调必须出现在 `DSH_OIDC_REDIRECT_URIS`；`DSH_DESKTOP_URL` 派生的回调必须出现在 `DSH_DESKTOP_OIDC_REDIRECT_URIS`（该变量留空时校验 `DSH_OIDC_REDIRECT_URIS`）；
 - `${ADMIN_CONSOLE_URL}/callback` 与 `${ADMIN_CONSOLE_URL}/` 必须出现在 `ADMIN_OIDC_REDIRECT_URIS`，其源站必须出现在 `ADMIN_CONSOLE_ORIGINS`；
@@ -294,6 +359,8 @@ AUTH_LICENSE_ENFORCE=true
 docker compose up -d auth-backend
 ```
 
+以上 Node 命令和 Docker 命令在三个平台相同；Windows 在 PowerShell 中运行 `node` 命令并注意续行写法（可用单行或反引号续行）。
+
 `AUTH_LICENSE_ENFORCE=true` 时，许可证缺失（`UNLICENSED`）、签名无效（`INVALID`）、已过期（`EXPIRED`）会拒绝客户端配置、模型网关调用和新建账号；`OVER_SEATS` / `WARNING` 继续服务并在管理端预警；新建账号以及将禁用账号重新启用（包括 SCIM PUT/PATCH）都会受 `seats` 上限限制。设为 `false` 时只展示许可证状态，不拦截请求。
 
 `license-key.json` 是签发私钥，必须离线保管，不要提交到仓库；`license.json` 与 `license-key.json` 已在 `.gitignore` 中忽略。修改许可证内容（主体、到期日、席位）时用同一个 `license-key.json` 重新签发覆盖 `license.json` 即可，后端每次读取文件，无需重启容器；更换密钥对后还要同步更新 `.env` 的 `AUTH_LICENSE_PUBLIC_KEY` 并重建 backend。
@@ -304,13 +371,24 @@ docker compose up -d auth-backend
 
 ### 5.1 账号服务后端
 
+macOS / Linux：
+
 ```sh
 cd auth-service/backend
-JAVA_HOME=$(/usr/libexec/java_home -v 21) mvn clean test
-JAVA_HOME=$(/usr/libexec/java_home -v 21) mvn -DskipTests package
+mvn clean test
+mvn -DskipTests package
 ```
 
-产物：`auth-service/backend/target/auth-service-0.1.0.jar`。容器方式由 `docker compose build auth-backend` 完成，多阶段构建会自动执行 Maven 打包。
+Windows PowerShell：
+
+```powershell
+$env:JAVA_HOME = 'C:\Program Files\Eclipse Adoptium\jdk-21'   # 已在当前会话设置可省略
+Set-Location auth-service\backend
+mvn clean test
+mvn -DskipTests package
+```
+
+产物：`auth-service/backend/target/auth-service-0.1.0.jar`。容器方式由 `docker compose build auth-backend` 完成，多阶段构建会自动执行 Maven 打包；三个平台都可以只用 Docker 构建，无需本机 JDK。
 
 ### 5.2 管理控制台
 
@@ -325,7 +403,7 @@ npm run build
 ### 5.3 DSH Web / 仓库产物
 
 ```sh
-cd /Users/oulongping/workspace/deepseek-harness-plus
+cd <仓库根目录>
 pnpm run build:artifacts    # 生成 Host/Client/Desktop/Web 全部运行产物
 # 或完整校验：
 pnpm run build
@@ -345,7 +423,9 @@ pnpm run build:web
 
 ### 6.1 DSH Web profile
 
-DSH Web 使用 `~/.dsh/profiles/web`。开发态把本地插件链接进 profile：
+DSH Web 使用 `~/.dsh/profiles/web`（Windows 为 `%USERPROFILE%\.dsh\profiles\web`）。开发态把本地插件链接进 profile。
+
+macOS / Linux：
 
 ```sh
 REPO=/path/to/deepseek-harness-plus
@@ -361,7 +441,19 @@ ln -sfn "$REPO/apps/web-private-bundle" \
   "$WEB/node_modules/@deepseek-ai/dsh-web-private-bundle"
 ```
 
-`~/.dsh/profiles/web/package.json` 增加依赖，并把私有 bundle 追加到 `dsh.profile.bundles` 末尾：顺序即层序，私有层必须在 `dsh-web-app` 与 `@deepseek-ai/dsh-experimental-plugin-market-bundle` 之后，否则它对同 id 行的覆盖会被后一层写回。
+Windows PowerShell（如已有同名链接，先删除；目录联接不需要管理员权限或开发者模式）：
+
+```powershell
+$env:REPO = 'C:\path\to\deepseek-harness-plus'
+$WEB = Join-Path $env:USERPROFILE '.dsh\profiles\web'
+New-Item -ItemType Directory -Force -Path (Join-Path $WEB 'node_modules\@deepseek-ai') | Out-Null
+New-Item -ItemType Junction -Path (Join-Path $WEB 'node_modules\@deepseek-ai\dsh-enterprise-auth') -Target (Join-Path $env:REPO 'packages\account\enterprise-auth')
+New-Item -ItemType Junction -Path (Join-Path $WEB 'node_modules\@deepseek-ai\dsh-client-ui-settings-enterprise') -Target (Join-Path $env:REPO 'packages\client\ui-settings-enterprise')
+New-Item -ItemType Junction -Path (Join-Path $WEB 'node_modules\@deepseek-ai\dsh-client-ui-skills-library') -Target (Join-Path $env:REPO 'packages\client\ui-skills-library')
+New-Item -ItemType Junction -Path (Join-Path $WEB 'node_modules\@deepseek-ai\dsh-web-private-bundle') -Target (Join-Path $env:REPO 'apps\web-private-bundle')
+```
+
+`~/.dsh/profiles/web/package.json` 增加依赖，并把私有 bundle 追加到 `dsh.profile.bundles` 末尾：顺序即层序，私有层必须在 `dsh-web-app` 与 `@deepseek-ai/dsh-experimental-plugin-market-bundle` 之后，否则它对同 id 行的覆盖会被后一层写回。Windows 上把 `link:` 后的路径写成绝对路径并使用正斜杠，例如 `link:C:/work/deepseek-harness-plus/...`。
 
 ```json
 {
@@ -422,13 +514,14 @@ Desktop 使用安装包内置的私有 bundle，不需要用户编辑 `~/.dsh/pr
 apps/desktop-private-auth/cordis.patch.yml
 ```
 
-三个层面的位置不要混淆：
+以下位置不要混淆：
 
 | 层面 | 路径 | 说明 |
 |---|---|---|
 | 仓库源文件 | `apps/desktop-private-auth/cordis.patch.yml` | 部署行由 `.env` 生成；改 `.env` 后需 `pnpm enterprise deploy` 并重新打包 |
-| 安装包内 | `<DeepSeek Harness Plus.app>/Contents/Resources/app.asar/dsh/node_modules/@deepseek-ai/dsh-desktop-private-auth/cordis.patch.yml` | 只读，随安装包分发 |
-| 运行时 profile | `~/.dsh/profiles/desktop/package.json` 的 `dsh.profile.bundles` | 启动时自动加入该 bundle；用户无需编辑 |
+| 安装包内（macOS） | `<DeepSeek Harness Plus.app>/Contents/Resources/app.asar/dsh/node_modules/@deepseek-ai/dsh-desktop-private-auth/cordis.patch.yml` | 只读，随安装包分发 |
+| 安装包内（Windows） | `%LOCALAPPDATA%\Programs\DeepSeek Harness Plus\resources\app.asar\dsh\node_modules\@deepseek-ai\dsh-desktop-private-auth\cordis.patch.yml`（以实际安装目录为准） | 只读，随安装包分发 |
+| 运行时 profile | `~/.dsh/profiles/desktop/package.json`（Windows：`%USERPROFILE%\.dsh\profiles\desktop\package.json`） | 启动时自动加入该 bundle；用户无需编辑 |
 
 Desktop 登录配置以这份文件为准：
 
@@ -473,153 +566,21 @@ Desktop 壳从 runtime 内的 bundle patch 读取 `redirectUri`，然后：
 
 `dsh_desktop_session` 与 Web 的 `dsh_session` 使用不同名称，避免同一 `localhost` 域名下两种 Host 会话互相覆盖。
 
-`~/.dsh/profiles/desktop/cordis.patch.yml` 仍保留为可选的用户覆盖层，用于本机调试或临时改配置；它不是分发的必要条件。
+`~/.dsh/profiles/desktop/cordis.patch.yml`（Windows 为 `%USERPROFILE%\.dsh\profiles\desktop\cordis.patch.yml`）仍保留为可选的用户覆盖层，用于本机调试或临时改配置；它不是分发的必要条件。
 
-<a id="7-打包-desktop-客户端"></a>
+<a id="7-启动与访问"></a>
 
-## 7. 打包 Desktop 客户端
+## 7. 启动与访问
 
-Desktop 打包是可选阶段；打包前应已完成 4.5 的部署行生成，并确认 profile/插件闭包已准备好（见 6.2）。Desktop 打包会重新构建仓库、打包 dsh 生产依赖闭包、准备 Electron 运行时并执行完整性/冒烟检查；完整参数和签名要求见 [`apps/desktop/packaging/README.md`](../apps/desktop/packaging/README.md)。
-
-Windows 客户端的回调与登出地址和 macOS 相同（`http://localhost:3090/auth/callback`、`http://localhost:3090/`），账号服务必须分别登记到桌面端回调白名单（`DSH_DESKTOP_OIDC_REDIRECT_URIS`，留空回退 `DSH_OIDC_REDIRECT_URIS`）与 `DSH_OIDC_POST_LOGOUT_REDIRECT_URIS`；修改 `apps/desktop-private-auth/cordis.patch.yml` 后必须重新打包。
-
-### 7.1 macOS 本地未签名包
-
-本地未签名 macOS 安装包（不需要 Apple 证书）：
-
-```sh
-cd /Users/oulongping/workspace/deepseek-harness-plus
-pnpm run package:desktop:mac:arm64:unsigned
-# 只停在解包目录，不生成 DMG/ZIP（直接调用 Desktop 包脚本）：
-pnpm --dir apps/desktop run package:mac:arm64:unsigned --dir
-```
-
-两条命令的区别：
-
-| 命令 | 结果 |
-|---|---|
-| `pnpm run package:desktop:mac:arm64:unsigned` | 完整打包，生成可分发的 `.dmg` 与 `.zip`，成功后会打印 `DMG: <绝对路径>` 与 `ZIP: <绝对路径>` |
-| `pnpm --dir apps/desktop run package:mac:arm64:unsigned --dir` | 执行同样的构建与运行时准备，但 electron-builder 停在解包应用（`DeepSeek Harness Plus.app`），不生成 DMG/ZIP，也不打印 `DMG:` / `ZIP:` |
-
-`--dir` 适合本地直接检查或运行应用，不需要安装器；它不是另一套构建，依赖、运行时和冒烟检查相同，只是少了最后生成 DMG 与 ZIP 的步骤。第二条命令直接调用 Desktop 包脚本，是为了让 `--dir` 明确传给 `package-target.ts`，避免经过根目录的 pnpm 包装脚本时被 pnpm 自身参数解析吞掉。
-
-两种方式的产物都在 `apps/desktop/.desktop-build/targets/mac-arm64/unsigned-artifacts/` 下；`--dir` 模式在该目录中生成解包后的 `.app`，完整模式生成 `.dmg`、`.zip` 以及解包目录。`.dmg` 用于首次安装，`.zip` 是 Squirrel.Mac 应用的更新包，接入管理端更新时必须上传 zip（平台选 `mac-arm64`）。
-
-### 7.2 Windows x64 安装包
-
-Windows 打包只能在 Windows x64 主机上执行，macOS/Linux 会直接报 `desktop package: win-x64 requires a Windows x64 build host`，不支持交叉打包。构建机需要 Node 24、pnpm、Git、PowerShell 7（`pwsh`）、tar、Python、Visual C++ Build Tools 和 Windows SDK；完整工具链与配置说明见 [`apps/desktop/packaging/README.md`](../apps/desktop/packaging/README.md#unsigned-windows-test-installer)。
-
-```powershell
-cd <仓库根目录>
-pnpm install --frozen-lockfile
-# 先校验配置与工具链，不构建：
-pnpm run package:desktop:win:x64:unsigned --check
-# 未签名安装包，用于本地安装验证：
-pnpm run package:desktop:win:x64:unsigned
-# 只停在解包目录，不生成安装器：
-pnpm run package:desktop:win:x64:dir
-# 正式签名安装包（需要 EV 证书/Token 与签名 runner）：
-pnpm run package:desktop:win:x64
-```
-
-未签名命令读取共享 `apps/desktop/.env.shared`（从 `apps/desktop/.env.shared.example` 复制）与 `apps/desktop/.env.windows`（从 `apps/desktop/.env.windows.example` 复制，平台值覆盖共享值），至少填写 `DSH_DESKTOP_APP_ID` 与 mandatory-update 配置；产物在 `apps/desktop/.desktop-build/targets/win-x64/unsigned-artifacts/`，默认不包含自动更新配置，也不需要 EV 或上传凭据。签名命令按 [`apps/desktop/windows-signing/README.md`](../apps/desktop/windows-signing/README.md) 准备证书、SignTool 与 Token。
-
-### 7.3 接入管理端更新源（feed）
-
-客户端更新源接管理端 feed 时，依次执行：
-
-1. 在管理端「更新推送 → 桌面客户端安装包」上传对应通道、版本、平台的安装包。
-2. 填入管理端页面显示的 feed 地址与通道：
-   - Windows：写入 `apps/desktop/.env.shared` 或 `apps/desktop/.env.windows`（平台文件覆盖共享文件），例如：
-     ```sh
-     DSH_DESKTOP_UPDATE_FEED_URL=http://localhost:8080/api/enterprise/updates/feed/win-x64/
-     DSH_DESKTOP_UPDATE_CHANNEL=stable
-     ```
-   - macOS：写入 `apps/desktop/.env.shared` 或 `apps/desktop/.env.macos`（本地 unsigned 构建只读取其中 `DSH_DESKTOP_UPDATE_CHANNEL` 与 `DSH_DESKTOP_UPDATE_FEED_URL`，`.env.macos` 覆盖 `.env.shared`；其余签名/发布配置仍不生效），或在打包命令前显式设置（shell 变量优先于文件）。两者与 shell 都未设置 `DSH_DESKTOP_UPDATE_FEED_URL` 时，只运行 `pnpm run package:desktop:mac:arm64:unsigned`、哪怕加了 `-- --build-version auto`，都不会写入更新源：
-     ```sh
-     # 方式一：写入 apps/desktop/.env.shared（或 .env.macos）
-     DSH_DESKTOP_UPDATE_FEED_URL=http://localhost:8080/api/enterprise/updates/feed/mac-arm64/
-     DSH_DESKTOP_UPDATE_CHANNEL=stable
-
-     # 方式二：命令行临时设置
-     DSH_DESKTOP_UPDATE_FEED_URL=http://localhost:8080/api/enterprise/updates/feed/mac-arm64/ \
-     DSH_DESKTOP_UPDATE_CHANNEL=stable \
-     pnpm run package:desktop:mac:arm64:unsigned
-     ```
-3. 重新执行对应打包命令（Windows 先跑 `--check` 再跑 `package:desktop:win:x64:unsigned`）。设置 `DSH_DESKTOP_UPDATE_FEED_URL` 后，未签名包也会写入 `Contents/Resources/app-update.yml` 并从该 feed 查询更新；不设置时保持无自动更新配置。管理端通道名必须与 `DSH_DESKTOP_UPDATE_CHANNEL` 一致，且 feed 中发布的版本号必须高于已安装客户端版本；打包后可用 `cat "apps/desktop/.desktop-build/targets/mac-arm64/unsigned-artifacts/mac-arm64/DeepSeek Harness Plus.app/Contents/Resources/app-update.yml"` 确认更新源已写入，并上传新的 zip 覆盖管理端同通道/版本/平台的安装包。
-
-macOS 注意事项：
-
-- `.env.shared`、`.env.macos` 与 shell 都缺少 `DSH_DESKTOP_UPDATE_FEED_URL` 时不会写入 `app-update.yml`，客户端点更新会报 `desktop update: this application has no packaged update source`；`--build-version auto` 只决定版本号（按当天已有产物顺延序号），与是否写入更新源无关。这种已打包出的应用无法通过应用内更新修复，必须按本节带上 feed 变量重新打包，上传新的 zip 并让客户端安装或替换为带 `app-update.yml` 的包。
-- 管理端必须上传 zip，dmg 只能用于首次安装。
-- 本地未签名构建在签名阶段会把外层 `.app` 重签为稳定的 `identifier "<appId>"` 指定要求（嵌套 ad-hoc 代码保留各自签名），这样使用同一打包命令生成的两版客户端才能通过 Squirrel.Mac 的代码签名校验；已安装的旧版本也需要用带该重签步骤的包重新安装一次。
-
-### 7.3.1 固定分发改发公钥与更新验签
-
-桌面客户端登录后，`enterprise-policy` 会把策略中启用且协议为 `openai-chat` / `openai-responses` 的模型同步到本地 `llm-pi-ai` 设置的两个网关路由（`enterprise-openai-chat`、`enterprise-openai-responses`），`baseURL` 指向 `<issuer>/api/enterprise/llm`，凭据引用复用 `DSH_ENTERPRISE_GATEWAY_TOKEN`；策略默认模型为 OpenAI 协议时会同步为默认模型，Anthropic 模型继续使用原有 `llm-deepseek` 路由。
-
-模型供应商配置的 `protocol` 支持 `anthropic`（默认，`/v1/messages`）、`openai-chat`（`/v1/chat/completions`）和 `openai-responses`（`/v1/responses`）。网关按协议注入 `x-api-key` 或 `Authorization: Bearer` 并解析对应的 JSON/SSE usage；OpenAI Chat 流式请求会自动补充 `stream_options.include_usage=true`。客户端请求路径与供应商协议不匹配时返回 400 `GATEWAY_PROTOCOL_PATH_MISMATCH`。
-
-管理端 `GET /api/enterprise/distribution/public-key` 返回 Ed25519 公钥（`{"algorithm":"Ed25519","publicKey":"..."}`），该公钥也会出现在登录后的 `/api/enterprise/config` 的 `distributionPublicKey` 字段中。正式打包或运行客户端时设置 `DSH_DISTRIBUTION_PUBLIC_KEY` 固定该公钥；固定后桌面端会校验 feed 末尾的 `dshSignature`，DSH Host 在自动安装必需插件前会校验插件包的 SHA-256 与签名。未固定公钥时保留原有不验签行为，生产内网建议始终固定。
-
-### 7.4 升级客户端版本
-
-产品版本只有一处来源：仓库根 `package.json`。`apps/desktop/package.json` 必须与它完全相同，`prepare:dsh` 与 `package-target` 都会在打包前校验，不一致会直接中止：
-
-```text
-desktop runtime: Electron <apps/desktop 版本> must bind the same version of @deepseek-ai/dsh, found <根版本>
-```
-
-同一个版本号还会写进全部 workspace 清单，因此不要手改，用发布脚本：
-
-```sh
-cd /Users/oulongping/workspace/deepseek-harness-plus
-pnpm run release:dsh 0.3.0-rc.3 --dry-run   # 只打印计划，不写文件
-pnpm run release:dsh 0.3.0-rc.3
-```
-
-它改写根清单、`packages/*/*/package.json`、`apps/*/package.json`（含 `apps/desktop`）与 `pnpm-lock.yaml`，并自动提交 `release(dsh): <version>`；合并到 master 后按它打印的命令打 tag。
-
-只想在同一产品版本下区分构建（不发布新产品版本）时，改打包参数而不是改清单：
-
-```sh
-# 显式构建号
-pnpm run package:desktop:mac:arm64:unsigned -- --build-version 0.3.0-rc.3.20261216.1
-# 自动构建号（取当天已有产物的下一个序号）
-pnpm run package:desktop:mac:arm64:unsigned -- --build-version auto
-```
-
-- 构建版本必须是产品版本的扩展：预发布 `0.3.0-rc.3` 对应 `0.3.0-rc.3.<日期>.<序号>`，稳定版对应 `<base>-test.<日期>.<序号>`；不允许 `+build` 元数据，也不能换成不相关的预发布标识（`0.3.0-rc.3-beta.1` 会被拒绝）。
-- 该版本进入产物文件名、更新 feed 与上传校验，并决定打包后应用的 `app.getVersion()`；桌面端企业页与心跳上报的客户端版本也取这个值，代码清单仍保持产品版本。
-- 若要测试客户端内更新，或以后需要通过管理端 feed 自动更新，上面的命令必须提供第 7.3 节的 `DSH_DESKTOP_UPDATE_FEED_URL` 与 `DSH_DESKTOP_UPDATE_CHANNEL`（写入 `apps/desktop/.env.shared` 或 `apps/desktop/.env.macos`，或在命令前显式设置），`--build-version auto` 也不能省略（没有 `DSH_DESKTOP_UPDATE_FEED_URL` 就不会写入 `app-update.yml`，客户端会报 `desktop update: this application has no packaged update source`）：
-
-```sh
-DSH_DESKTOP_UPDATE_FEED_URL=http://localhost:8080/api/enterprise/updates/feed/mac-arm64/ \
-DSH_DESKTOP_UPDATE_CHANNEL=stable \
-pnpm run package:desktop:mac:arm64:unsigned -- --build-version auto
-```
-
-也可以把这两行写入 `apps/desktop/.env.shared` 或 `apps/desktop/.env.macos`，之后直接运行 `pnpm run package:desktop:mac:arm64:unsigned -- --build-version auto`。
-
-升级版本后按顺序补齐：
-
-1. `pnpm run build:artifacts`，让 `.dsh-build/client-build-environment.json` 记录新版本；该文件残留旧版本时，构建出的客户端会上报旧版本号。
-2. 重新执行对应的 `package:desktop:*` 命令。
-3. 管理端「更新推送 → 更新通道」把通道版本改成新版本号，并在「桌面客户端安装包」上传同版本安装包；服务端按已发布版本生成 electron-updater 元数据，通道版本不改则客户端一直按旧版本比较。macOS 必须上传 zip，dmg 只能用于首次安装。
-
-客户端「版本更新」区域按版本字符串相等判断：安装版本与通道发布版本完全一致时显示「已是最新」并隐藏更新操作；安装版本更高（例如带 `.日期.序号` 构建号后缀）不算相等。
-
-<a id="8-启动与访问"></a>
-
-## 8. 启动与访问
-
-### 8.1 启动账号服务与管理端
+### 7.1 启动账号服务与管理端
 
 ```sh
 cd auth-service
 docker compose up -d --build
 docker compose ps
 ```
+
+以上命令在 macOS / Linux 终端、WSL 和 Windows PowerShell 中相同；Windows 使用 Docker Desktop 时先启动 Docker Desktop。Windows 若没有 `cp` 等 POSIX 命令，按 4.1 的 `Copy-Item` 写法准备 `.env`。
 
 | 服务 | 地址 |
 |---|---|
@@ -632,12 +593,12 @@ docker compose ps
 
 首次启动后，回到 4.4 创建用户并绑定实例，再回到 4.5 生成 DSH 部署行。
 
-### 8.2 启动 DSH Web
+### 7.2 启动 DSH Web
 
 首次或修改源码后：
 
 ```sh
-cd /Users/oulongping/workspace/deepseek-harness-plus
+cd <仓库根目录>
 pnpm run start:web
 ```
 
@@ -647,11 +608,11 @@ pnpm run start:web
 pnpm run dev:web
 ```
 
-两者都占用 3080，不要同时启动。profile 配置改动通常由运行中的 Web 热加载；插件源码改动需要重新构建并重启。
+Windows 在 PowerShell 中执行相同命令，profile 位于 `%USERPROFILE%\.dsh\profiles\web`。两者都占用 3080，不要同时启动。profile 配置改动通常由运行中的 Web 热加载；插件源码改动需要重新构建并重启。
 
 默认监听 `127.0.0.1:3080`，但**浏览器必须访问 `http://localhost:3080/`**，与 issuer 同站。不要使用 `http://127.0.0.1:3080/`。
 
-### 8.3 访问顺序
+### 7.3 访问顺序
 
 1. 打开 `http://localhost:3080/`，跳转到 `http://localhost:8080/login`（自建登录页）。
 2. 用绑定了 `dsh:instance-local` 的用户登录。
@@ -659,24 +620,376 @@ pnpm run dev:web
 4. 管理控制台使用独立浏览器 profile 或无痕窗口打开 `http://localhost:5173`，用管理员登录。
 5. Desktop 客户端安装后直接启动，由壳打开私有登录窗口并完成 3090 回调。
 
-<a id="9-平台内置模型管理端配置"></a>
+### 7.4 跨机与虚拟机访问（Windows 虚拟机 / 独立客户端）
 
-## 9. 平台内置模型（管理端配置）
+当账号服务不在客户端所在机器上时，先确认一个事实：客户端里的 `localhost` 指向客户端自己，而不是运行 Docker 的宿主机。`AUTH_ISSUER` 必须是客户端浏览器或 Desktop 壳实际访问的源；Desktop 的回调 `http://localhost:3090/auth/callback` 始终在客户端本机监听，无需把 3090 转发到宿主机。
+
+有两种连接方式，按场景选择。
+
+#### 7.4.1 内网正式方式（HTTPS 域名）
+
+- 在宿主机或服务器上用反向代理终止 TLS，配置 `AUTH_ISSUER=https://auth.<内网域名>`、`DSH_WEB_URL=https://dsh.<内网域名>`；两者必须同站（同一 eTLD+1），并设置 `AUTH_COOKIE_SECURE=true`，防火墙允许客户端访问反向代理。
+- 回调白名单：`DSH_DESKTOP_OIDC_REDIRECT_URIS` 至少包含 `http://localhost:3090/auth/callback`；`DSH_OIDC_REDIRECT_URIS` 包含 `${DSH_WEB_URL}/auth/callback`；`DSH_OIDC_POST_LOGOUT_REDIRECT_URIS` 包含对应根地址。改完 `.env` 后执行 `pnpm enterprise deploy`、重建容器，并重新打包客户端或重启 DSH Web（见 14、8.3 与第 9–11 节）。
+- 具体内网参数与约束见 17。生产环境不要依赖端口转发。
+
+#### 7.4.2 本机开发方式（保留 `AUTH_ISSUER=http://localhost:8080`，以 UTM Windows 虚拟机客户端为例）
+
+1. 宿主机启动账号服务（与浏览器需要的 DSH Web），确认本机可访问：
+
+```sh
+curl -s http://localhost:8080/actuator/health
+curl -s http://localhost:3080/   # 仅浏览器 Web 需要
+```
+
+Windows 宿主机用 `curl.exe` 或 `Invoke-RestMethod`。Docker Compose 默认只把端口绑定到宿主机的 `127.0.0.1`，因此需要一个宿主机侧转发，把虚拟机网卡地址上的端口转到 `127.0.0.1`。
+
+2. 找到虚拟机可达的宿主网卡地址（例如 UTM 共享网络常见的是 `192.168.64.1`；VirtualBox、VMware、Parallels 在各自虚拟网络设置中查看，或在虚拟机内查看默认网关），并在宿主机防火墙中允许虚拟机网段访问 8080（以及浏览器 Web 需要时的 3080）。用任意 TCP 转发器监听“宿主机虚拟机网卡 IP:8080”并转发到 `127.0.0.1:8080`，例如宿主机安装了 `socat` 时：
+
+```sh
+socat TCP-LISTEN:8080,bind=<宿主机VM网卡IP>,fork,reuseaddr TCP:127.0.0.1:8080
+```
+
+若宿主机开启了 SSH，也可以改在 Windows 虚拟机中建立 SSH 本地转发（保持该终端运行）：
+
+```powershell
+ssh -N -L 8080:127.0.0.1:8080 <宿主机用户名>@<宿主机VM网卡IP>
+```
+
+使用 SSH 转发时无需下一步的 `netsh portproxy`，但宿主机防火墙需允许 SSH（默认 22）。
+
+3. Windows 虚拟机中映射 `localhost:8080`（管理员 PowerShell）：
+
+```powershell
+netsh interface portproxy add v4tov4 listenaddress=127.0.0.1 listenport=8080 connectaddress=<宿主机VM网卡IP> connectport=8080
+netsh interface portproxy show all
+```
+
+使用 SSH 转发时跳过此步。`portproxy` 规则写入注册表，虚拟机重启后仍生效；虚拟机网络模式或宿主网卡 IP 变化时更新 `connectaddress`。验证：
+
+```powershell
+curl.exe -s http://localhost:8080/actuator/health
+```
+
+返回健康 JSON 后，用默认 `.env`（`AUTH_ISSUER=http://localhost:8080`、`DSH_DESKTOP_OIDC_REDIRECT_URIS` 含 `http://localhost:3090/auth/callback`）生成的 Windows 客户端即可打开登录页、完成登录并通过账号服务网关调用模型。桌面端 3090 回调由客户端本机完成，不要转发 3090。
+
+4. 如果还要在虚拟机浏览器中使用 DSH Web，再对 3080 做同样的两段转发（宿主转发到 `127.0.0.1:3080`，虚拟机 `netsh` 加一条 `listenport=3080 connectport=3080`），浏览器访问 `http://localhost:3080/` 以保持与 issuer 同站；DSH Web 要在宿主机运行并按 6.1 配置 profile。
+
+5. 清理 Windows 映射：
+
+```powershell
+netsh interface portproxy delete v4tov4 listenaddress=127.0.0.1 listenport=8080
+```
+
+不要用 `netsh interface portproxy reset`，它会清掉其他映射。宿主机转发进程停止后端口关闭；宿主机或 Mac 重启后需要重新启动宿主侧转发，`portproxy` 规则会保留。
+
+6. 安全：宿主侧转发只绑定虚拟机或主机专用网卡，不要暴露到不可信网络；本地明文 HTTP 仅用于单机开发联调，生产环境按 7.4.1 改为 HTTPS。
+
+#### 7.4.3 其他宿主平台
+
+macOS / Linux 宿主机与上述步骤相同（宿主机 TCP 转发 + Windows 虚拟机 `netsh portproxy` 或 SSH 转发）。如果宿主机是运行 Docker Desktop（WSL2）的 Windows，先用同一台机器的非 loopback 网卡地址验证能访问容器端口（Docker Desktop 发布的端口通常对本机局域网开放，但 Windows 防火墙或 Hyper-V/WSL 虚拟交换机可能拦截），再用同样的 `netsh` 或 SSH 转发给运行客户端的虚拟机。无法确认网络路径时，优先使用 7.4.1 的 HTTPS 域名方式。
+
+<a id="8-客户端更新源与版本发布"></a>
+
+## 8. 客户端更新源与版本发布
+
+### 8.1 接入管理端更新源（feed）
+
+客户端更新源接管理端 feed 时，依次执行：
+
+1. 在管理端「更新推送 → 桌面客户端安装包」上传对应通道、版本、平台的安装包。
+2. 把管理端页面显示的 feed 地址与通道写入对应平台配置文件；平台文件覆盖 `.env.shared`，shell 环境变量优先级最高，`DSH_DESKTOP_UPDATE_CHANNEL` 默认为 `stable`。
+
+| 目标平台 | 配置文件 | feed 地址示例 | 说明 |
+|---|---|---|---|
+| macOS arm64 / x64 | `.env.shared` / `.env.macos` | `http://localhost:8080/api/enterprise/updates/feed/mac-arm64/`（x64 用 `mac-x64`） | 本地 macOS `--unsigned` 只读取其中 `DSH_DESKTOP_UPDATE_CHANNEL` 与 `DSH_DESKTOP_UPDATE_FEED_URL`；未设置时不写入 `app-update.yml` |
+| Windows x64 | `.env.shared` / `.env.windows` | `http://localhost:8080/api/enterprise/updates/feed/win-x64/` | unsigned 构建读取 `.env.shared` 与 `.env.windows` 并校验 mandatory-update 配置；未设置 feed 时不写入 `app-update.yml` |
+| Linux x64 | 打包预设或 `.env.linux` | 按 11.2 的测试预设与 `.env.linux` 配置 | Linux 发布范围仅测试 nightly 预设，详见 11.2 与 [`apps/desktop/packaging/README.md`](../apps/desktop/packaging/README.md) |
+
+macOS 示例（写入 `.env.shared` / `.env.macos`，或在打包命令前临时设置）：
+
+```sh
+DSH_DESKTOP_UPDATE_FEED_URL=http://localhost:8080/api/enterprise/updates/feed/mac-arm64/
+DSH_DESKTOP_UPDATE_CHANNEL=stable
+
+# 命令行临时设置：
+DSH_DESKTOP_UPDATE_FEED_URL=http://localhost:8080/api/enterprise/updates/feed/mac-arm64/ \
+DSH_DESKTOP_UPDATE_CHANNEL=stable \
+pnpm run package:desktop:mac:arm64:unsigned
+```
+
+Windows x64 把相同的两个变量写入 `.env.windows` 或 `.env.shared`，feed 地址改为 `http://localhost:8080/api/enterprise/updates/feed/win-x64/`，然后按 10.2 重新打包。Linux 按 11.2 的预设配置。
+
+3. 重新执行对应平台的打包命令（macOS 9.2、Windows 10.2、Linux 11.2）。设置 `DSH_DESKTOP_UPDATE_FEED_URL` 后，未签名包也会写入 `app-update.yml`（macOS 在 `.app/Contents/Resources/app-update.yml`，Windows 在安装目录或解包目录的 `resources/app-update.yml`）；不设置时保持无自动更新配置。管理端通道名必须与 `DSH_DESKTOP_UPDATE_CHANNEL` 一致，且 feed 中发布的版本号必须高于已安装客户端版本。打包后可检查 `app-update.yml` 确认更新源已写入，并上传新的平台安装包覆盖管理端同通道/版本/平台的条目。
+
+### 8.2 固定分发改发公钥与更新验签
+
+管理端 `GET /api/enterprise/distribution/public-key` 返回 Ed25519 公钥（`{"algorithm":"Ed25519","publicKey":"..."}`），该公钥也会出现在登录后的 `/api/enterprise/config` 的 `distributionPublicKey` 字段中。正式打包或运行客户端时设置 `DSH_DISTRIBUTION_PUBLIC_KEY` 固定该公钥；固定后桌面端会校验 feed 末尾的 `dshSignature`，DSH Host 在自动安装必需插件前会校验插件包的 SHA-256 与签名。未固定公钥时保留原有不验签行为，生产内网建议始终固定。
+
+### 8.3 升级客户端版本
+
+产品版本只有一处来源：仓库根 `package.json`。`apps/desktop/package.json` 必须与它完全相同，`prepare:dsh` 与 `package-target` 都会在打包前校验，不一致会直接中止：
+
+```text
+desktop runtime: Electron <apps/desktop 版本> must bind the same version of @deepseek-ai/dsh, found <根版本>
+```
+
+同一个版本号还会写进全部 workspace 清单，因此不要手改，用发布脚本：
+
+```sh
+cd <仓库根目录>
+pnpm run release:dsh 0.3.0-rc.3 --dry-run   # 只打印计划，不写文件
+pnpm run release:dsh 0.3.0-rc.3
+```
+
+它改写根清单、`packages/*/*/package.json`、`apps/*/package.json`（含 `apps/desktop`）与 `pnpm-lock.yaml`，并自动提交 `release(dsh): <version>`；合并到 master 后按它打印的命令打 tag。
+
+只想在同一产品版本下区分构建（不发布新产品版本）时，改打包参数而不是改清单：
+
+```sh
+# macOS arm64 示例；Intel Mac 把命令换成 package:desktop:mac:x64:unsigned
+pnpm run package:desktop:mac:arm64:unsigned -- --build-version 0.3.0-rc.3.20261216.1
+pnpm run package:desktop:mac:arm64:unsigned -- --build-version auto
+```
+
+```powershell
+# Windows x64（先按 10.2 完成 .env 配置与 --check）
+pnpm run package:desktop:win:x64:unsigned -- --build-version auto
+```
+
+Linux 本地构建需要显式指定构建版本（`--build-version auto` 不支持），具体限制见 [`apps/desktop/packaging/README.md`](../apps/desktop/packaging/README.md)。
+
+- 构建版本必须是产品版本的扩展：预发布 `0.3.0-rc.3` 对应 `0.3.0-rc.3.<日期>.<序号>`，稳定版对应 `<base>-test.<日期>.<序号>`；不允许 `+build` 元数据，也不能换成不相关的预发布标识（`0.3.0-rc.3-beta.1` 会被拒绝）。
+- 该版本进入产物文件名、更新 feed 与上传校验，并决定打包后应用的 `app.getVersion()`；桌面端企业页与心跳上报的客户端版本也取这个值，代码清单仍保持产品版本。
+- 若要测试客户端内更新，或以后需要通过管理端 feed 自动更新，打包前必须按 8.1 提供 `DSH_DESKTOP_UPDATE_FEED_URL` 与 `DSH_DESKTOP_UPDATE_CHANNEL`；`--build-version auto` 也不会自动带上，缺少 feed URL 时未签名包不会写入 `app-update.yml`，客户端会报 `desktop update: this application has no packaged update source`。
+
+升级版本后按顺序补齐：
+
+1. `pnpm run build:artifacts`，让 `.dsh-build/client-build-environment.json` 记录新版本；该文件残留旧版本时，构建出的客户端会上报旧版本号。
+2. 按 9.2、10.2 或 11.2 重新执行对应平台的 `package:desktop:*` 命令。
+3. 管理端「更新推送 → 更新通道」按平台分别发布对应平台的新版本并上传同版本安装包，发布时可选择最低支持系统版本（如 Windows 10 及以上、Windows 11 及以上）；各平台的当前版本、灰度、强制更新与暂停状态相互独立，服务端按对应平台的已发布版本生成 electron-updater 元数据，该平台通道版本不改则对应客户端一直按旧版本比较，公开首页的安装包卡片会展示支持的系统版本。
+
+客户端「版本更新」区域按版本字符串相等判断：安装版本与通道发布版本完全一致时显示「已是最新」并隐藏更新操作；安装版本更高（例如带 `.日期.序号` 构建号后缀）不算相等。
+
+### 8.4 更新包与平台约束
+
+| 平台 | 首次安装包 | 自动更新包 | 约束 |
+|---|---|---|---|
+| macOS arm64 / x64 | `.dmg` | `.zip` | 管理端更新源必须上传 zip，dmg 只能用于首次安装 |
+| Windows x64 | `.exe`（NSIS） | `.exe`（NSIS） | 签名构建使用发布者签名校验；未签名包只用于本地验证 |
+| Linux x64 | `.AppImage` | 仅测试 nightly 预设 | 发布限制见 11.2 与 [`apps/desktop/packaging/README.md`](../apps/desktop/packaging/README.md) |
+
+<a id="9-macos-平台"></a>
+
+## 9. macOS 平台
+
+### 9.1 环境与本地服务
+
+macOS 可作为全部角色的宿主机：Docker Desktop（或兼容 Docker 引擎）运行账号服务与管理端，Node 24 + pnpm 运行 DSH Web，并可在本机完成 macOS Desktop 打包。环境初始化见 2.2，通用配置、profile 与启动见第 3–7 节：
+
+- 账号服务与管理端：按 4.1 准备 `.env`，按 7.1 执行 `docker compose up -d --build`。
+- DSH Web：按 6.1 用 POSIX 软链接配置 `~/.dsh/profiles/web`，按 5.3 构建，按 7.2 启动并访问 `http://localhost:3080/`。
+- 客户端与账号服务在同一台 Mac 上时直接使用 `localhost`；若客户端在另一台机器或 Windows 虚拟机，按 7.4 配置连通。
+
+### 9.2 打包 macOS Desktop 客户端
+
+打包前应已完成 4.5 的部署行生成，并确认 profile/插件闭包已准备好（见 6.2）。Desktop 打包会重新构建仓库、打包 dsh 生产依赖闭包、准备 Electron 运行时并执行完整性/冒烟检查；完整参数和签名要求见 [`apps/desktop/packaging/README.md`](../apps/desktop/packaging/README.md)。
+
+本地未签名安装包（不需要 Apple 证书）：
+
+```sh
+cd <仓库根目录>
+pnpm run package:desktop:mac:arm64:unsigned
+# Intel Mac：
+pnpm run package:desktop:mac:x64:unsigned
+```
+
+两条命令的区别（其他架构相同）：
+
+| 命令 | 结果 |
+|---|---|
+| `pnpm run package:desktop:mac:arm64:unsigned` | 完整打包，生成可分发的 `.dmg` 与 `.zip`，成功后会打印 `DMG: <绝对路径>` 与 `ZIP: <绝对路径>` |
+| `pnpm run package:desktop:mac:arm64:dir` | 执行同样的构建与运行时准备，但停在解包应用（`.app`），不生成 DMG/ZIP |
+| `pnpm --dir apps/desktop run package:mac:arm64:unsigned --dir` | 直接调用 Desktop 包脚本并把 `--dir` 传给 `package-target.ts`；效果同上一行，避免参数经过根目录包装脚本时被 pnpm 解析 |
+
+`--dir` 适合本地直接检查或运行应用，不需要安装器；它不是另一套构建，依赖、运行时和冒烟检查相同，只是少了最后生成 DMG 与 ZIP 的步骤。产物都在 `apps/desktop/.desktop-build/targets/<target>/unsigned-artifacts/` 下（`<target>` 为 `mac-arm64` 或 `mac-x64`；解包后的 `.app` 在对应架构子目录内，例如 `mac-arm64/DeepSeek Harness Plus.app`）。完整模式生成 `.dmg`、`.zip` 以及解包目录；`.dmg` 用于首次安装，`.zip` 是 Squirrel.Mac 应用的更新包，接入管理端更新时必须上传 zip（平台选 `mac-arm64` 或 `mac-x64`）。
+
+正式签名与公证构建：
+
+```sh
+pnpm run package:desktop:mac:arm64
+pnpm run package:desktop:mac:x64
+```
+
+签名构建需要 Apple Developer ID 证书、公证凭据和 `apps/desktop/.env.macos` 配置；可先对本地未签名构建运行 `--check` 校验配置与工具链。签名、公证与诊断细节见 [`apps/desktop/packaging/README.md`](../apps/desktop/packaging/README.md#macos-release-signing)。
+
+macOS 更新源注意事项：
+
+- `.env.shared`、`.env.macos` 与 shell 都缺少 `DSH_DESKTOP_UPDATE_FEED_URL` 时不会写入 `app-update.yml`，客户端点更新会报 `desktop update: this application has no packaged update source`；`--build-version auto` 只决定版本号（按当天已有产物顺延序号），与是否写入更新源无关。这种已打包出的应用无法通过应用内更新修复，必须按 8.1 带上 feed 变量重新打包，上传新的 zip 并让客户端安装或替换为带 `app-update.yml` 的包。
+- 管理端必须上传 zip，dmg 只能用于首次安装。
+- 本地未签名构建在签名阶段会把外层 `.app` 重签为稳定的 `identifier "<appId>"` 指定要求（嵌套 ad-hoc 代码保留各自签名），这样使用同一打包命令生成的两版客户端才能通过 Squirrel.Mac 的代码签名校验；已安装的旧版本也需要用带该重签步骤的包重新安装一次。
+
+### 9.3 安装与运行
+
+1. 打开 `.dmg`，把 `DeepSeek Harness Plus.app` 复制到本地应用目录（例如 `/Applications`）。
+2. 未公证的本地未签名包首次打开时，可能需要在「系统设置 → 隐私与安全性」中允许打开。
+3. 启动应用后由 Desktop 壳打开私有登录窗口，完成 `http://localhost:3090/auth/callback` 登录；登录成功后才进入工作区。
+4. 在应用菜单「应用 → 关于 DeepSeek Harness Plus」可确认已安装版本；企业页展示组织、策略、配额与更新信息。
+5. 本机运行路径与内置 bundle 位置见 6.2；应用内 CLI 命令注册、托盘与退出行为见 [`apps/desktop/README.zh.md`](../apps/desktop/README.zh.md)。
+
+<a id="10-windows-平台"></a>
+
+## 10. Windows 平台
+
+### 10.1 环境与本地/宿主服务
+
+Windows 作为宿主机时，安装 Docker Desktop（使用 WSL2 后端）并启动，然后在 PowerShell 中执行账号服务命令（与 7.1 相同）：
+
+```powershell
+Set-Location auth-service
+Copy-Item .env.example .env
+docker compose up -d --build
+docker compose ps
+```
+
+后端本机编译测试见 5.1 的 PowerShell 命令；DSH Web 的 profile 目录使用 `%USERPROFILE%\.dsh\profiles\web`，开发态插件链接按 6.1 的 PowerShell 目录联接配置，然后执行：
+
+```powershell
+Set-Location <仓库根目录>
+pnpm run start:web
+```
+
+浏览器必须访问 `http://localhost:3080/`，与 issuer 同站，不能换成 `http://127.0.0.1:3080/`。管理控制台与账号服务同机时访问 `http://localhost:5173` 与 `http://localhost:8080` 即可；如果 Windows 是虚拟机客户端、账号服务运行在 Mac/Linux 宿主机上，先按 7.4.2 打通 `localhost:8080`。
+
+### 10.2 打包 Windows x64 Desktop 客户端
+
+Windows 打包只能在 Windows x64 主机上执行，macOS/Linux 会直接报 `desktop package: win-x64 requires a Windows x64 build host`，不支持交叉打包。构建机需要更完整的工具链：Node 24、pnpm、Git、PowerShell 7（`pwsh`）、tar、Python、Visual C++ Build Tools、Windows SDK 和 .NET SDK；Python 不在 PATH 时通过 `PYTHON` 指定。完整工具链与配置说明见 [`apps/desktop/packaging/README.md`](../apps/desktop/packaging/README.md#unsigned-windows-test-installer)。
+
+打包前先准备配置（`.env.shared` 与 `.env.windows` 从各自的 `.env.*.example` 复制，平台文件覆盖共享文件）。Windows 未签名构建至少填写应用 ID 与 mandatory-update 测试配置（示例值仅表示格式，需替换为实际 HTTPS 源站）：
+
+```powershell
+@'
+DSH_DESKTOP_APP_ID=com.deepseek.dsh
+DSH_DESKTOP_AUTO_UPDATE_ENV=test
+DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN=https://example.com
+DSH_DESKTOP_MANDATORY_UPDATE_CONFIG='{"allowedAuthOrigins":["https://example.com"]}'
+'@ | Set-Content -Encoding utf8 apps/desktop/.env.shared
+@'
+DSH_DESKTOP_WINDOWS_COMPRESSION_LEVEL=3
+'@ | Set-Content -Encoding utf8 apps/desktop/.env.windows
+```
+
+需要接入管理端更新源时，按 8.1 在 `.env.shared` 或 `.env.windows` 增加 `DSH_DESKTOP_UPDATE_FEED_URL=http://localhost:8080/api/enterprise/updates/feed/win-x64/` 与 `DSH_DESKTOP_UPDATE_CHANNEL=stable`；`DSH_DESKTOP_WINDOWS_COMPRESSION_LEVEL` 可取 0–9，默认 3。
+
+在仓库根目录的 PowerShell 中执行：
+
+```powershell
+Set-Location <仓库根目录>
+git config --system core.longpaths true   # 已配置可省略
+pnpm install --frozen-lockfile
+# 先校验配置与工具链，不构建：
+pnpm run package:desktop:win:x64:unsigned --check
+# 未签名安装包，用于本地安装验证：
+pnpm run package:desktop:win:x64:unsigned
+# 只停在解包目录，不生成安装器：
+pnpm run package:desktop:win:x64:dir
+# 正式签名安装包（需要 EV 证书/Token 与签名 runner）：
+pnpm run package:desktop:win:x64
+```
+
+未签名命令读取共享 `apps/desktop/.env.shared` 与 `apps/desktop/.env.windows`，产物在 `apps/desktop/.desktop-build/targets/win-x64/unsigned-artifacts/`，包含未签名 `.exe` 安装包；默认不包含自动更新配置，也不需要 EV 或上传凭据（按 8.1 配置 feed 后会写入更新源）。签名命令按 [`apps/desktop/windows-signing/README.md`](../apps/desktop/windows-signing/README.md) 准备证书、SignTool 与 Token。
+
+没有本地 Windows 构建机时，可以使用 GitHub Actions 的 `windows-latest` 运行仓库工作流 [`.github/workflows/enterprise-desktop-windows-unsigned-verify.yml`](../.github/workflows/enterprise-desktop-windows-unsigned-verify.yml)：它在同一套工具链上执行 `--check` 与 `package:desktop:win:x64:unsigned`，并上传 artifact `dsh-desktop-win-x64-unsigned`。该工作流由 `enterprise-v*` 分支上工作流文件变更触发，也可以在 Actions 中对已有运行选择重新运行全部作业来重新生成产物。
+
+Windows 更新源注意事项：在 `.env.shared` 或 `.env.windows` 设置 `DSH_DESKTOP_UPDATE_FEED_URL` 后，未签名包也会写入 `resources\app-update.yml` 并从 feed 检查更新；未设置时客户端点更新会报 `desktop update: this application has no packaged update source`。管理端通道名必须与 `DSH_DESKTOP_UPDATE_CHANNEL` 一致，feed 版本必须高于已安装版本；管理端上传对应通道/版本/平台的 `.exe` 安装包。
+
+### 10.3 安装与运行
+
+1. **以当前用户的普通权限运行安装包**：在文件资源管理器中双击 `.exe` 并点击「立即安装」。安装器仅面向当前用户（`perMachine: false`、`allowElevation: false`），不要把安装包放在「以管理员身份运行」的终端或管理员上下文中启动，否则安装器会拒绝或静默退出。
+2. 如果安装器提示应用正在运行，请先在系统托盘中退出 `DeepSeek Harness Plus`，再重新运行安装器；安装器在启动时和替换目录前都会检查运行中的应用。
+3. 默认安装目录为 `%LOCALAPPDATA%\Programs\DeepSeek Harness Plus`（安装页可选择位置；新安装位置必须为空，或为已登记的安装目录）；安装包内私有 bundle 路径见 6.2。
+4. 安装完成后可勾选「立即启动」；应用由 Desktop 壳打开私有登录窗口并完成本机 `http://localhost:3090/auth/callback` 回调。账号服务在另一台机器或虚拟机宿主机上时，先按 7.4.2 打通 `localhost:8080`。
+5. 通过应用菜单「应用 → 关于 DeepSeek Harness Plus」确认安装版本；版本更新和模型可用性验证见第 13 节。运行目录与会话数据在 `%USERPROFILE%\.dsh\profiles\desktop`，卸载不会删除该目录。
+
+<a id="11-linux-平台"></a>
+
+## 11. Linux 平台
+
+### 11.1 服务端部署与本地开发
+
+Linux（推荐 Ubuntu/Debian 等发行版）是生产部署账号服务与 DSH Web 的首选宿主：使用 Docker Engine + Compose 插件，无需本机 JDK 即可启动；若需本机编译后端，按 2.2 安装 JDK 21 与 Maven。
+
+```sh
+cd <仓库根目录>/auth-service
+cp .env.example .env
+docker compose up -d --build
+docker compose ps
+```
+
+DSH Web 的 profile 位于 `~/.dsh/profiles/web`，按 6.1 的 POSIX 软链接配置；构建与启动按 5.3、7.2 执行。生产部署按 16、17 配置 HTTPS 反向代理、`AUTH_COOKIE_SECURE=true`、`AUTH_TRUST_FORWARDED_FOR` 与防火墙。验证 `curl -s http://localhost:8080/actuator/health` 返回健康状态。
+
+如果 Linux 桌面或虚拟机作为客户端访问另一台宿主机上的账号服务，使用 `ssh -N -L 8080:127.0.0.1:8080 <宿主机用户>@<宿主机VM网卡IP>`，或用 `socat TCP-LISTEN:8080,fork,reuseaddr TCP:<宿主机VM网卡IP>:8080` 在本地监听 `localhost:8080`；原理与 7.4.2 相同，只是不需要 Windows `netsh`。
+
+### 11.2 打包 Linux x64 Desktop 客户端
+
+Linux 打包仅支持 Ubuntu x64 构建机。本地实验构建（未签名、用于本机验证，不支持通过管理端通用 feed 发布）：
+
+```sh
+cd <仓库根目录>
+pnpm install --frozen-lockfile
+pnpm run package:desktop:linux:x64:local
+```
+
+产物位于 `apps/desktop/.desktop-build/targets/linux-x64/unsigned-artifacts/`，为 AppImage。构建完成后用普通桌面用户运行，不要用 root；若用户命名空间探测失败，AppRun 会自动禁用 Chromium 进程沙箱。AppImage 文件需要可执行权限：
+
+```sh
+chmod +x deepseek-harness-<version>-linux-x86_64.AppImage
+./deepseek-harness-<version>-linux-x86_64.AppImage
+```
+
+正式测试构建（需要 `test` 预设与 nightly 更新通道；Linux 当前仅支持测试 nightly 发布）：
+
+```sh
+# 先把 apps/desktop/config/linux-packaging/test.env.example 复制到绝对配置目录的 presets/test.env 并填写
+DSH_PACKAGING_CONFIG_DIR="$HOME/.config/dsh-packaging" \
+DSH_PACKAGING_PRESET=test \
+DSH_DESKTOP_UPDATE_CHANNEL=nightly \
+pnpm run package:desktop:linux:x64
+```
+
+没有预设时，可从 `apps/desktop/.env.linux.example` 配置 `apps/desktop/.env.linux`。正式构建在 AppImage 旁生成 `linux-x64-release.json`，不要求签名或公证，但会执行运行时冒烟检查；Linux 的分发保留范围、更新通道与发布限制见 [`apps/desktop/packaging/README.md`](../apps/desktop/packaging/README.md)。
+
+Linux 客户端运行路径：profile 在 `~/.dsh/profiles/desktop`；AppImage 内的私有 bundle 位于挂载后的 `resources/app.asar/dsh/node_modules/@deepseek-ai/dsh-desktop-private-auth/cordis.patch.yml`（只读）。登录回调同样是 `http://localhost:3090/auth/callback`，启动后由 Desktop 壳打开私有登录窗口。
+
+<a id="12-平台内置模型管理端配置"></a>
+
+## 12. 平台内置模型（管理端配置）
+
+### 12.1 供应商与模型目录
 
 平台把上游 DeepSeek Key 保存在账号服务端，由企业网关转发模型请求；用户端不需要配置模型密钥。
 
 1. 管理端 `http://localhost:5173` → **模型配置 → 供应商**。
-2. 确认 DeepSeek 供应商的接口地址为 `https://api.deepseek.com/anthropic`，凭据引用为 `DEEPSEEK_API_KEY`，协议为 `anthropic`。供应商协议还支持 `openai-chat`（`/v1/chat/completions`）与 `openai-responses`（`/v1/responses`），网关按协议注入鉴权头并解析对应 usage（见 7.3.1）。
+2. 确认 DeepSeek 供应商的接口地址为 `https://api.deepseek.com/anthropic`，凭据引用为 `DEEPSEEK_API_KEY`，协议为 `anthropic`。供应商协议还支持 `openai-chat`（`/v1/chat/completions`）与 `openai-responses`（`/v1/responses`），网关按协议注入鉴权头并解析对应 usage（见 12.2）。
 3. 在“上游 API Key”输入框粘贴 DeepSeek Key 并保存，状态变为“已配置”。密钥只写入服务端 `provider_credentials` 表，不会进入策略或下发给客户端；再次打开编辑时输入框以掩码显示已保存的密钥，聚焦后可输入新值替换。
 4. 在 **模型目录** 启用需要的模型并保存；客户端下次策略刷新后，会在“设置 → 模型”中把命中的模型标记为“内置模型”。客户端模型目录来自 provider profile，新增的模型 ID 需同时存在于客户端提供商目录中才会显示。
-5. Web/Desktop 的 profile 已把 `llm-deepseek` 指向 `http://localhost:8080/api/enterprise/llm`，`apiKeyEnv` 为 `DSH_ENTERPRISE_GATEWAY_TOKEN`；企业设置插件在每次策略刷新时写入当前登录令牌。
+5. Web/Desktop 的 profile 已把 `llm-deepseek` 指向 `${AUTH_ISSUER}/api/enterprise/llm`（本地为 `http://localhost:8080/api/enterprise/llm`），`apiKeyEnv` 为 `DSH_ENTERPRISE_GATEWAY_TOKEN`；企业设置插件在每次策略刷新时写入当前登录令牌。
 6. 重新登录客户端后即可在模型选择器中使用平台内置模型。“设置 → 模型”里平台下发的提供商显示“内置模型”，只能通过“查看”打开，不能修改或删除其字段与模型；策略关闭本地模型时“添加模型提供商”不可用。
 
 生产环境应把供应商 Key 放进密钥管理服务，并为网关启用 TLS；当前本地实现把密钥存在 `provider_credentials` 表。
 
-<a id="10-验证"></a>
+### 12.2 客户端模型路由与协议
 
-## 10. 验证
+桌面客户端登录后，`enterprise-policy` 会把策略中启用且协议为 `openai-chat` / `openai-responses` 的模型同步到本地 `llm-pi-ai` 设置的两个网关路由（`enterprise-openai-chat`、`enterprise-openai-responses`），`baseURL` 指向 `<issuer>/api/enterprise/llm`，凭据引用复用 `DSH_ENTERPRISE_GATEWAY_TOKEN`；策略默认模型为 OpenAI 协议时会同步为默认模型，Anthropic 模型继续使用原有 `llm-deepseek` 路由。
+
+模型供应商配置的 `protocol` 支持 `anthropic`（默认，`/v1/messages`）、`openai-chat`（`/v1/chat/completions`）和 `openai-responses`（`/v1/responses`）。网关按协议注入 `x-api-key` 或 `Authorization: Bearer` 并解析对应的 JSON/SSE usage；OpenAI Chat 流式请求会自动补充 `stream_options.include_usage=true`。客户端请求路径与供应商协议不匹配时返回 400 `GATEWAY_PROTOCOL_PATH_MISMATCH`。
+
+<a id="13-验证"></a>
+
+## 13. 验证
+
+### 13.1 通用命令
+
+macOS / Linux / WSL / Git Bash：
 
 ```sh
 # 账号服务健康与 OIDC 元数据
@@ -686,14 +999,14 @@ curl -s http://localhost:8080/oauth2/jwks
 
 # 后端测试（OIDC 声明、PKCE、刷新轮换、管理 API、禁用撤销）
 cd auth-service/backend
-JAVA_HOME=$(/usr/libexec/java_home -v 21) mvn test
+mvn test    # 先按 2.2 设置 JAVA_HOME
 
 # 管理端类型检查与构建
-cd auth-service/admin-web
+cd ../admin-web
 npm run build
 
 # DSH 产物与类型检查
-cd /Users/oulongping/workspace/deepseek-harness-plus
+cd <仓库根目录>
 pnpm run build:check
 
 # 两个 bundle 的部署行是否与 .env 一致
@@ -703,38 +1016,73 @@ pnpm enterprise deploy:check
 pnpm dsh web --dump-config | grep -E "enterprise-auth|plugin-market|llm-deepseek"
 ```
 
-浏览器验证清单：
+Windows PowerShell：
+
+```powershell
+# 账号服务健康（OIDC 元数据、JWKS 同理）
+Invoke-RestMethod http://localhost:8080/actuator/health
+
+# 后端测试（先按 2.2 设置 JAVA_HOME）
+Set-Location auth-service\backend
+mvn test
+
+# 管理端类型检查与构建
+Set-Location ..\admin-web
+npm run build
+
+# DSH 产物、部署行与 profile 检查
+Set-Location <仓库根目录>
+pnpm run build:check
+pnpm enterprise deploy:check
+pnpm dsh web --dump-config | Select-String -Pattern 'enterprise-auth|plugin-market|llm-deepseek'
+```
+
+### 13.2 平台检查点
+
+| 平台 | 检查项 |
+|---|---|
+| 通用 | `pnpm enterprise deploy:check` 无过期提示；管理端能登录；禁用用户后该用户无法再次登录且刷新令牌失效；审计页能看到登录、账号变更、禁用/启用、重置密码记录；浏览器访问 3080 登录成功后地址栏为 `http://localhost:3080/`，页面无 `platform.deepseek.com` 请求 |
+| macOS | `.dmg` 安装后启动，应用菜单「关于」显示预期版本；登录窗口完成 3090 回调；需要更新源时确认 `.app/Contents/Resources/app-update.yml` 存在且地址指向管理端 feed；`--check` 与打包命令退出码为 0 |
+| Windows | 在本机或虚拟机 PowerShell 中 `curl.exe -s http://localhost:8080/actuator/health` 成功；普通权限安装成功并能在「应用 → 关于 DeepSeek Harness Plus」看到预期版本；登录后模型选择器显示平台内置模型并能完成一次对话；需要更新源时确认解包目录 `resources\app-update.yml` 指向管理端 feed |
+| Linux | 账号服务容器健康；Linux x64 AppImage 具备可执行权限并以普通用户启动；登录窗口完成 3090 回调；正式测试构建生成 AppImage 与 `linux-x64-release.json` |
+
+### 13.3 浏览器与客户端验证清单
 
 - 3080 登录成功后地址栏为 `http://localhost:3080/`，页面无 `platform.deepseek.com` 请求。
 - 管理端能用管理员登录，用户列表包含已绑定实例的用户。
 - 管理端禁用用户后，该用户无法再次登录，刷新令牌失效。
 - 审计页能看到登录、账号变更、禁用/启用、重置密码记录。
+- Desktop 客户端启动后打开私有登录窗口而不是官方登录页；登录成功后进入工作区，企业设置页能显示组织、策略、模型与用量信息。
 
-<a id="11-配置变更与重建矩阵"></a>
+<a id="14-配置变更与重建矩阵"></a>
 
-## 11. 配置变更与重建矩阵
+## 14. 配置变更与重建矩阵
 
 | 改了什么 | 需要做什么 |
 |---|---|
-| `auth-service/.env` | 先 `pnpm enterprise deploy` 重新生成两个 bundle 的部署行，再 `docker compose up -d --build`（容器重建）；`AUTH_ISSUER` 变化时 admin-web 也必须重建；回调若已入库，需 SQL 更新或重建卷 |
+| `auth-service/.env` | 先 `pnpm enterprise deploy` 重新生成两个 bundle 的部署行，再 `docker compose up -d --build`（容器重建；三个平台命令相同）；`AUTH_ISSUER` 变化时 admin-web 也必须重建；回调若已入库，需 SQL 更新或重建卷（4.3）；跨机使用时同时更新客户端可达地址（7.4） |
 | 许可证 `license.json` | 用同一个 `license-key.json` 重新签发并覆盖文件即可，后端每次读取文件；更换密钥对或改 `.env` 的 `AUTH_LICENSE_*` 需 `docker compose up -d auth-backend`（见 4.6） |
 | `admin-web/src` 或 `VITE_*` | 构建变量由 Compose 从 `.env` 派生；`docker compose build admin-web && docker compose up -d admin-web` |
 | 账号服务 Java 代码 | `mvn package` 或 `docker compose build auth-backend`，然后重启容器 |
 | 两个 bundle 的生成块 | 不要手改；改 `.env` 后重跑 `pnpm enterprise deploy`，`pnpm enterprise deploy:check` 会报告过期 |
-| `~/.dsh/profiles/web/cordis.patch.yml` | 运行中的 DSH Web 通常热加载；不生效时重启 `dev:web`/`start:web` |
+| `~/.dsh/profiles/web/cordis.patch.yml` | Windows 路径为 `%USERPROFILE%\.dsh\profiles\web\cordis.patch.yml`；运行中的 DSH Web 通常热加载；不生效时重启 `dev:web`/`start:web` |
 | `enterprise-auth` 插件源码 | `pnpm run build:artifacts`（或单独构建该包），重启 DSH Web |
 | Web 浏览器端源码 | `pnpm run build:web`，刷新浏览器 |
-| Desktop 安装包 | 先 `pnpm enterprise deploy`，再按第 7 节重新执行对应 `package:desktop:*` 命令；profile/插件闭包需在打包前准备好 |
-| 客户端版本号 | 用 `pnpm run release:dsh <x.y.z>` 改写全部清单（不要手改，见 7.4），再 `pnpm run build:artifacts`、重新打包，并在管理端更新通道发布同版本 |
-| 只加构建号（不改产品版本） | 打包命令追加 `-- --build-version <产品版本>.<日期>.<序号>`，见 7.4 |
+| Desktop 安装包 | 先 `pnpm enterprise deploy`，再按平台重新执行对应打包命令（macOS 9.2、Windows 10.2、Linux 11.2）；profile/插件闭包需在打包前准备好 |
+| Windows 打包配置 `.env.shared` / `.env.windows` | 修改后按 10.2 重新执行 `pnpm run package:desktop:win:x64:unsigned --check` 与对应打包命令 |
+| 客户端更新源 `DSH_DESKTOP_UPDATE_FEED_URL` / `CHANNEL` | 按 8.1 写入对应平台配置并重新打包（macOS `.env.macos`、Windows `.env.windows`、Linux 预设），然后上传新版本安装包到管理端通道 |
+| 客户端版本号 | 用 `pnpm run release:dsh <x.y.z>` 改写全部清单（不要手改，见 8.3），再 `pnpm run build:artifacts`、按平台重新打包，并在管理端更新通道发布同版本 |
+| 只加构建号（不改产品版本） | 打包命令追加 `-- --build-version <产品版本>.<日期>.<序号>` 或 `-- --build-version auto`（见 8.3；Linux 需显式版本） |
 
-<a id="12-故障排查"></a>
+<a id="15-故障排查"></a>
 
-## 12. 故障排查
+## 15. 故障排查
+
+### 15.1 通用与服务端
 
 | 现象 | 原因与处理 |
 |---|---|
-| 回调页显示 `forbidden` | issuer 与 DSH Web 不同站（如 `localhost` 与 `127.0.0.1`）。统一使用 `localhost`，并注册对应回调 |
+| 回调页显示 `forbidden` | issuer 与 DSH Web 不同站（如 `localhost` 与 `127.0.0.1`）。统一使用 `localhost`，并注册对应回调；内网要求同站域名（7.4.1、17） |
 | `Sign-in could not be completed for this account.` | ID Token 的 `sub` 或 `dsh_instance` 与 Host 配置不一致；检查用户 UUID、实例绑定和 profile 字段 |
 | 管理端登录后 403 / “当前账号没有管理权限” | 浏览器 issuer 会话是普通用户；在管理端退出，或使用独立浏览器 profile/无痕窗口 |
 | 授权请求报 `invalid redirect_uri` | 客户端回调未注册或已入库的旧值未更新；执行第 4.3 节 SQL |
@@ -748,19 +1096,54 @@ pnpm dsh web --dump-config | grep -E "enterprise-auth|plugin-market|llm-deepseek
 | `render-deployment: mismatch:` | `.env` 里派生的回调或管理端源站没写进对应白名单；按提示补全 `DSH_OIDC_REDIRECT_URIS`、`ADMIN_OIDC_REDIRECT_URIS`、`ADMIN_CONSOLE_ORIGINS` |
 | DSH 端仍在用旧的 issuer 或 secret | 生成块过期：`pnpm enterprise deploy` 后重启 Host；Desktop 需要重新打包 |
 | Desktop 包中没有自建认证 | 当前本地 `link:` 不会进入安装包；需要私有 bundle/profile，并处理 Desktop 固定回调地址 |
-| 打包报 `must bind the same version of @deepseek-ai/dsh` | 根 `package.json` 与 `apps/desktop/package.json` 版本不一致；用 `pnpm run release:dsh <x.y.z>` 对齐，不要只改一处（见 7.4） |
+| 打包报 `must bind the same version of @deepseek-ai/dsh` | 根 `package.json` 与 `apps/desktop/package.json` 版本不一致；用 `pnpm run release:dsh <x.y.z>` 对齐，不要只改一处（见 8.3） |
 | 客户端上报的版本和安装包版本不同 | `.dsh-build/client-build-environment.json` 残留旧版本；重新执行 `pnpm run build:artifacts` 后重新打包 |
 | 安装包版本与通道版本相同但仍提示可更新 | 客户端未更新到带「已是最新」判断的构建；重新打包 Desktop（Web 端重新构建并刷新） |
-| 客户端更新报 `desktop update: this application has no packaged update source` | 打包时 `.env.shared`、`.env.macos` 与 shell 都没设 `DSH_DESKTOP_UPDATE_FEED_URL`（`--build-version auto` 也不会自动带上），应用内缺 `app-update.yml`；按 7.3 写入 `.env.shared` 或 `.env.macos` 或在打包命令前带上 feed 变量重新打包，上传新 zip 并让客户端更换为带更新源的包 |
-| macOS 更新下载后安装失败 | 管理端上传的是 dmg；Squirrel.Mac 只应用 zip，改传 `...-mac-arm64-unsigned.zip` |
-| macOS 更新安装报 `Code signature ... did not pass validation` 或「代码未能满足指定的代码要求」 | 旧包为普通 ad-hoc 签名（指定要求是 `cdhash`，每次构建都变），新包无法满足；本地包已改为外层重签为稳定 `identifier` 要求，重新打包旧版与更新包，并重新安装旧版后再试 |
+| 客户端更新报 `desktop update: this application has no packaged update source` | 打包时没有提供 `DSH_DESKTOP_UPDATE_FEED_URL`（`--build-version auto` 也不会自动带上），应用内缺 `app-update.yml`；macOS 写入 `.env.shared`/`.env.macos`，Windows 写入 `.env.shared`/`.env.windows`，或按 8.1 在打包命令前带上 feed 变量重新打包，上传新包并让客户端更换为带更新源的包 |
 | 更新已安装但企业页「客户端版本」没变化 | 旧包把构建时内联的 `DSH_CLIENT_VERSION` 作为上报版本；需用包含 `app.getVersion()` 上报修复的包重新打包并重新安装 |
 
-<a id="13-生产化清单"></a>
+### 15.2 跨平台与虚拟机
 
-## 13. 生产化清单
+| 现象 | 原因与处理 |
+|---|---|
+| Windows 虚拟机或另一台机器无法打开登录页、提示 `Sign-in is temporarily unavailable`，或登录/模型请求失败 | 客户端里的 `localhost` 指向客户端自己，账号服务并未监听在客户端；按 7.4.2 配置宿主侧转发与 Windows `netsh interface portproxy`（或 SSH 本地转发）。在客户端验证 `curl.exe -s http://localhost:8080/actuator/health` |
+| Windows 虚拟机端口转发不生效 | 检查 `netsh interface portproxy show all` 规则是否存在、宿主侧转发进程是否仍在运行、宿主机防火墙是否允许虚拟机网段访问 8080，以及虚拟机网络模式/默认网关是否变化（见 7.4.2）；`connectaddress` 要写宿主 VM 网卡 IP，不是宿主机的 `127.0.0.1` |
+| 在 macOS/Linux 上打包 Windows 客户端失败 | 报 `desktop package: win-x64 requires a Windows x64 build host`；Windows 客户端只能在 Windows x64 主机或 GitHub Actions 的 `windows-latest` 上构建（10.2），不支持交叉打包 |
+| 同一客户端在 Web 与 Desktop 之间会话或回调冲突 | 两者 Cookie 名不同（`dsh_session` 与 `dsh_desktop_session`），但回调站点必须各自登记；检查 `.env` 的 `DSH_OIDC_REDIRECT_URIS`、`DSH_DESKTOP_OIDC_REDIRECT_URIS` 与 `DSH_OIDC_POST_LOGOUT_REDIRECT_URIS`，并确认客户端没有把 `localhost` 换成 `127.0.0.1` |
 
-- 使用 HTTPS，并把 `AUTH_COOKIE_SECURE` 设为 `true`；issuer 使用正式域名。
+### 15.3 macOS
+
+| 现象 | 原因与处理 |
+|---|---|
+| macOS 更新下载后安装失败 | 管理端上传的是 dmg；Squirrel.Mac 只应用 zip，改传 `...-mac-arm64-unsigned.zip`（或对应架构 zip） |
+| macOS 更新安装报 `Code signature ... did not pass validation` 或「代码未能满足指定的代码要求」 | 旧包为普通 ad-hoc 签名（指定要求是 `cdhash`，每次构建都变），新包无法满足；本地包已改为外层重签为稳定 `identifier` 要求，重新打包旧版与更新包，并重新安装旧版后再试 |
+| 未签名 macOS 应用提示无法打开或已损坏 | 本地未签名/未公证包被 Gatekeeper 拦截；在「系统设置 → 隐私与安全性」允许打开，或使用签名公证构建；签名与诊断见 [`apps/desktop/packaging/README.md`](../apps/desktop/packaging/README.md#macos-release-signing) |
+| 打包前校验或 `pnpm run package:desktop:mac:arm64:unsigned` 失败 | 先按 2.2 设置 `JAVA_HOME`、安装 Xcode Command Line Tools；确认 `apps/desktop/.env.shared`/`.env.macos` 与版本一致；完整排查见 [`apps/desktop/packaging/README.md`](../apps/desktop/packaging/README.md) |
+
+### 15.4 Windows
+
+| 现象 | 原因与处理 |
+|---|---|
+| 双击安装包没有出现安装界面、安装器静默退出 | 安装器仅面向当前用户，拒绝管理员/所有用户上下文；从文件资源管理器以普通权限双击运行，不要在「以管理员身份运行」的终端中启动。同时确认没有把安装位置改到无权限目录，且 `%LOCALAPPDATA%\Programs\DeepSeek Harness Plus` 之外的新目录为空或已登记 |
+| 安装器提示 DeepSeek Harness Plus 正在运行 | 从系统托盘退出应用（右键托盘图标 → 退出）后再运行安装器；安装器在启动、目标选择和替换目录前都会检查运行中的进程 |
+| `pnpm run package:desktop:win:x64:unsigned --check` 报 mandatory-update 配置缺失 | 在 `.env.shared` 或 `.env.windows` 填写 `DSH_DESKTOP_APP_ID`、`DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN`（真实 HTTPS 源站）与 `DSH_DESKTOP_MANDATORY_UPDATE_CONFIG`（测试构建包含 `allowedAuthOrigins`），见 10.2 |
+| Windows 打包在 helper 构建或 SDK 阶段失败 | 安装 Visual C++ Build Tools、Windows SDK、.NET SDK、PowerShell 7、tar 与 Python；Python 不在 PATH 时设置 `PYTHON`；先运行 `--check` 定位缺失工具（10.2） |
+| Windows 客户端安装后登录窗口无法加载或接口超时 | 先用 `curl.exe -s http://localhost:8080/actuator/health` 验证账号服务可达；虚拟机/远程场景按 7.4.2 检查转发与防火墙；同机场景确认 Docker Desktop 已启动、容器已运行 |
+| Windows 上执行 `.sh` 脚本（备份、恢复等）失败 | 在 WSL 或 Git Bash 中运行脚本；账号服务本身通过 `docker compose` 不需要 POSIX shell 脚本即可启动 |
+
+### 15.5 Linux
+
+| 现象 | 原因与处理 |
+|---|---|
+| Linux 构建机执行 Windows/macOS 打包命令失败 | 桌面客户端不能跨平台打包；Windows x64 用 10.2，macOS 用 9.2，Linux 只构建 Linux x64 AppImage（11.2） |
+| `package:desktop:linux:x64:local` 或 AppImage 启动失败 | 确认是 Ubuntu x64 构建机、以普通桌面用户运行并已 `chmod +x`；用户命名空间不可用时 AppRun 会自动禁用 Chromium 沙箱；工具链与运行时检查失败时查看 `.desktop-build/packaging-runs/` 日志 |
+| Linux 打包发布范围与预期不符 | Linux 当前仅支持测试 nightly 预设，管理端通用更新源发布以 macOS/Windows 为主；确认 `DSH_PACKAGING_PRESET=test`、`DSH_DESKTOP_UPDATE_CHANNEL=nightly` 与 [`apps/desktop/packaging/README.md`](../apps/desktop/packaging/README.md) 的保留/发布约束 |
+
+<a id="16-生产化清单"></a>
+
+## 16. 生产化清单
+
+- 使用 HTTPS，并把 `AUTH_COOKIE_SECURE` 设为 `true`；issuer 使用正式域名。客户端跨机器访问时使用 7.4.1 的 HTTPS 方式，不要把本地 `netsh portproxy` 开发方案暴露到生产网络。
 - 替换 `AUTH_ADMIN_PASSWORD`、`DSH_OIDC_CLIENT_SECRET`、数据库密码；生产建议显式配置 `AUTH_REFRESH_TOKEN_HASH_KEY`，使刷新令牌哈希密钥与 `DSH_OIDC_CLIENT_SECRET` 解耦，多实例必须使用同一值；不要把 `.env` 提交到 Git。
 - Compose 默认只把 PostgreSQL、MinIO、backend、admin-web 端口绑定到 `127.0.0.1`；对外提供服务时由同机反向代理终止 TLS 并转发，代理需覆盖 `X-Forwarded-For` 后再把 `AUTH_TRUST_FORWARDED_FOR` 设为 `true`。
 - 配置 `AUTH_CREDENTIAL_ENCRYPTION_KEY` 加密存储的模型供应商密钥，并把该密钥与 `.env` 一起按密级备份；丢失后需在管理台重新录入各供应商 Key。
@@ -772,17 +1155,18 @@ pnpm dsh web --dump-config | grep -E "enterprise-auth|plugin-market|llm-deepseek
 - 账号可在管理端通过 `/api/mfa/*` 自助绑定 TOTP（动态口令 + 一次性恢复码）和 WebAuthn 安全密钥（ES256/RS256）；启用后本地密码与 OIDC/LDAP 登录都会先进入 `/login/mfa` 或 `/admin/login/mfa` 完成二次验证。
 - 多实例高可用：各实例共享 PostgreSQL（签名密钥、OAuth 授权、账号）与 Redis（会话、登录限流、WebAuthn 挑战实际落 PostgreSQL 表）；无需会话粘滞。删除 Redis 数据会导致现有浏览器会话失效，但不丢账号、授权记录与已注册 MFA；生产建议为 Redis 开启持久化（Compose 已启用 AOF）并备份 `redis-data` 卷。
 - 反向代理保留 `Host`、`X-Forwarded-*`，并确保 issuer 与 DSH Web 在同一站点下提供。
-- 备份 PostgreSQL；审计记录按合规要求保留。使用 `./scripts/backup.sh` 生成带 SHA-256 与 `PGDMP` 校验的备份，恢复前确认 `RESTORE_CONFIRM=YES ./scripts/restore.sh <dump>`，并定期演练恢复。
-- 监控与日志：`/actuator/prometheus` 仅管理员可访问，指标与日志串联方式见 15.1。
+- 备份 PostgreSQL；审计记录按合规要求保留。使用 `./scripts/backup.sh` 生成带 SHA-256 与 `PGDMP` 校验的备份，恢复前确认 `RESTORE_CONFIRM=YES ./scripts/restore.sh <dump>`，并定期演练恢复；脚本需在 POSIX shell（macOS/Linux/WSL/Git Bash）中执行。
+- 监控与日志：`/actuator/prometheus` 仅管理员可访问，指标与日志串联方式见 18.1。
 - 许可证签发、挂载与强制校验按 4.6 配置；签发私钥离线保管，不要提交到仓库。
 - 需要 AD/LDAP 或外部 OIDC 登录时，按 `.env.example` 配置 `AUTH_LDAP_*` 或 `AUTH_OIDC_FEDERATION_*`；登录页会自动显示企业统一身份入口，首次登录可按 `PROVISION_USERS` 自动开通本地账号（受许可证席位限制）。LDAP 使用明文端口时应开启 `AUTH_LDAP_USE_STARTTLS=true` 或改用 `ldaps://`。SCIM 开通及重新启用账号同样校验席位，目录禁用/删除账号会立即撤销其刷新令牌与授权。
 - 客户端打包前，把 `@deepseek-ai/dsh-enterprise-auth` 和私有 profile 纳入生产依赖闭包，并在目标机器上验证回调地址与实例绑定。
+- 生产客户端使用正式签名构建：macOS 使用 Developer ID 签名与公证，Windows 使用 EV/Token 签名构建机；未签名包只用于本地验证。Windows 安装器为当前用户安装，不要把「以管理员身份运行」写入部署步骤。
 
-<a id="14-内网迁移清单"></a>
+<a id="17-内网迁移清单"></a>
 
-## 14. 内网迁移清单
+## 17. 内网迁移清单
 
-从本机开发切到内网部署时只改 `auth-service/.env`，然后按「生效方式」一列重新生成、重建容器、重新打包：
+从本机开发切到内网部署时只改 `auth-service/.env`，然后按「生效方式」一列重新生成、重建容器、重新打包；客户端与服务端不在同一网段时按 7.4.1 使用 HTTPS 域名：
 
 | 配置项 | 内网取值 | 生效方式 |
 |---|---|---|
@@ -807,14 +1191,13 @@ pnpm dsh web --dump-config | grep -E "enterprise-auth|plugin-market|llm-deepseek
 - **已入库的客户端。** 地址一改，`oauth2_registered_client` 仍是旧回调，按 4.3 更新或重建卷，否则报 `invalid redirect_uri`。
 - **证书与代理。** 反向代理保留 `Host`、`X-Forwarded-*`，否则 issuer 与回调地址对不上。
 
-迁移后按第 10 节验证：`pnpm enterprise deploy:check`、`docker compose up -d --build`、`/auth/login` 302 到新 issuer。
+迁移后按第 13 节验证：`pnpm enterprise deploy:check`、`docker compose up -d --build`、`/auth/login` 302 到新 issuer；Windows/macOS/Linux 客户端按对应平台章节重新打包并验证。
 
+<a id="18-可观测性与备份恢复"></a>
 
-<a id="15-可观测性与备份恢复"></a>
+## 18. 可观测性与备份恢复
 
-## 15. 可观测性与备份恢复
-
-### 15.1 监控指标
+### 18.1 监控指标
 
 账号服务在 `management.endpoints.web.exposure.include` 中暴露 `health`、`info`、`prometheus`。`/actuator/prometheus` 需要管理员 Bearer 令牌（`ROLE_ADMIN`），核心指标包括：
 
@@ -825,7 +1208,7 @@ pnpm dsh web --dump-config | grep -E "enterprise-auth|plugin-market|llm-deepseek
 
 每个响应都会返回 `X-Request-Id`，同时写入日志 MDC 的 `requestId`，便于接入反向代理日志与集中检索。
 
-### 15.2 数据库备份与恢复
+### 18.2 数据库备份与恢复
 
 ```sh
 cd auth-service
@@ -835,4 +1218,4 @@ cd auth-service
 RESTORE_CONFIRM=YES ./scripts/restore.sh backups/dsh-auth-<UTC 时间>.dump
 ```
 
-`backup.sh` 在备份后校验 `PGDMP` 文件头并生成 SHA-256，恢复脚本校验摘要后停止 `auth-backend`/`admin-web`，用 `pg_restore --clean --if-exists` 还原并重新启动服务。插件包使用 MinIO 时，可预先配置 `mc alias set`，设置 `MINIO_ALIAS`（可选 `MINIO_BUCKET`）后脚本会额外镜像对象存储；同时需要单独备份 `.env`、许可证公钥与分发公钥（`/api/enterprise/distribution/public-key`）。跨主机恢复时按第 14 节更新地址和回调。
+`backup.sh` 与 `restore.sh` 是 bash 脚本，需在 macOS/Linux、WSL 或 Git Bash 中运行（Windows 原生 PowerShell 无法直接执行 `.sh`）。`backup.sh` 在备份后校验 `PGDMP` 文件头并生成 SHA-256，恢复脚本校验摘要后停止 `auth-backend`/`admin-web`，用 `pg_restore --clean --if-exists` 还原并重新启动服务。插件包使用 MinIO 时，可预先配置 `mc alias set`，设置 `MINIO_ALIAS`（可选 `MINIO_BUCKET`）后脚本会额外镜像对象存储；同时需要单独备份 `.env`、许可证公钥与分发公钥（`/api/enterprise/distribution/public-key`）。跨主机恢复时按第 17 节更新地址和回调。
