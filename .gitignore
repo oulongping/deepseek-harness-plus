@@ -63,3 +63,9 @@ native/system/test/bin/
 
 # Editor state the Trae agent writes in place; never part of a build or a launch.
 /.trae/
+
+# Compiled output emitted beside vendored TypeScript sources; build output belongs in lib/.
+/vendor/*/src/**/*.js
+/vendor/*/src/**/*.js.map
+/vendor/*/src/**/*.d.ts
+/vendor/*/src/**/*.d.ts.map
