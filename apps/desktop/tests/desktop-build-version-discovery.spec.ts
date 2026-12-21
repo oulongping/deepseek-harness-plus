@@ -1,4 +1,6 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { createServer, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -11,6 +13,7 @@ const PRERELEASE = '0.1.6-alpha.2'
 const STABLE = '0.1.6'
 const DATE = '20260921'
 const directories: string[] = []
+const servers: Server[] = []
 
 async function artifactsWith(names: readonly string[]): Promise<string> {
   const directory = await mkdtemp(join(tmpdir(), 'dsh-discovery-'))
@@ -19,8 +22,25 @@ async function artifactsWith(names: readonly string[]): Promise<string> {
   return directory
 }
 
+async function feedServing(status: number, body: unknown): Promise<string> {
+  const server = createServer((_request, response) => {
+    response.writeHead(status, { 'content-type': 'application/json' })
+    response.end(JSON.stringify(body))
+  })
+  servers.push(server)
+  await new Promise<void>((resolveListen, rejectListen) => {
+    server.once('error', rejectListen)
+    server.listen(0, '127.0.0.1', () => resolveListen())
+  })
+  const { port } = server.address() as AddressInfo
+  return `http://127.0.0.1:${String(port)}/api/enterprise/updates/feed/win-x64/`
+}
+
 afterEach(async () => {
   for (const directory of directories.splice(0)) await rm(directory, { recursive: true, force: true })
+  await Promise.all(servers.splice(0).map(server => new Promise<void>((resolveClose) => {
+    server.close(() => resolveClose())
+  })))
 })
 
 describe('desktop build version discovery', () => {
@@ -88,5 +108,48 @@ describe('desktop build version discovery', () => {
     ])
     await expect(suggestDesktopBuildVersion({ productVersion: PRERELEASE, target: 'win-x64', environment: {}, date: DATE, artifactsRoot }))
       .resolves.toBe(`${PRERELEASE}.${DATE}.3`)
+  })
+
+  it('numbers from local artifacts when only the mandatory-update test deployment is configured', async () => {
+    const artifactsRoot = await artifactsWith([`deepseek-harness-plus-${PRERELEASE}.${DATE}.2-win-x64-unsigned.exe`])
+    await expect(suggestDesktopBuildVersion({
+      productVersion: PRERELEASE, target: 'win-x64', date: DATE, artifactsRoot,
+      environment: {
+        DSH_DESKTOP_AUTO_UPDATE_ENV: 'test',
+        DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN: 'https://auth.example.com',
+      },
+    })).resolves.toBe(`${PRERELEASE}.${DATE}.3`)
+  })
+
+  it('rejects an incomplete upload destination instead of numbering locally', async () => {
+    const artifactsRoot = await artifactsWith([])
+    await expect(suggestDesktopBuildVersion({
+      productVersion: PRERELEASE, target: 'win-x64', date: DATE, artifactsRoot,
+      environment: { DOWNLOAD_TEST_COS_BUCKET: 'example-bucket' },
+    })).rejects.toThrow(/DOWNLOAD_TEST_ORIGIN/u)
+  })
+
+  it('numbers after installers the account-service feed already lists for the target and channel', async () => {
+    const feed = await feedServing(200, [
+      { channel: 'stable', version: `${PRERELEASE}.${DATE}.1`, target: 'win-x64' },
+      { channel: 'stable', version: `${PRERELEASE}.${DATE}.4`, target: 'win-x64' },
+      { channel: 'stable', version: `${PRERELEASE}.${DATE}.9`, target: 'mac-arm64' },
+      { channel: 'develop', version: `${PRERELEASE}.${DATE}.7`, target: 'win-x64' },
+      { channel: 'stable', version: 'not-a-version', target: 'win-x64' },
+    ])
+    const artifactsRoot = await artifactsWith([])
+    await expect(suggestDesktopBuildVersion({
+      productVersion: PRERELEASE, target: 'win-x64', date: DATE, artifactsRoot,
+      environment: { DSH_DESKTOP_UPDATE_FEED_URL: feed },
+    })).resolves.toBe(`${PRERELEASE}.${DATE}.5`)
+  })
+
+  it('numbers from local artifacts when the account-service feed fails', async () => {
+    const feed = await feedServing(503, { error: 'unavailable' })
+    const artifactsRoot = await artifactsWith([`deepseek-harness-plus-${PRERELEASE}.${DATE}.2-win-x64-unsigned.exe`])
+    await expect(suggestDesktopBuildVersion({
+      productVersion: PRERELEASE, target: 'win-x64', date: DATE, artifactsRoot,
+      environment: { DSH_DESKTOP_UPDATE_FEED_URL: feed },
+    })).resolves.toBe(`${PRERELEASE}.${DATE}.3`)
   })
 })
