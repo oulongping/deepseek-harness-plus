@@ -381,12 +381,12 @@ function startMerge(args: readonly string[]): void {
     }
     process.exit(status === 0 ? 1 : status)
   }
-  finalize({ ref: upstreamRef, commit, branch })
+  finalize({ ref: upstreamRef, commit, branch }, 'HEAD')
 }
 
 /**
  * @param state - merge state recorded before the merge started.
- * @param mergeRef - merge commit to reconcile.
+ * @param mergeRef - commit-ish naming the merge commit to reconcile.
  * @returns nothing; exits the process with guidance on failure.
  */
 function finalize(state: MergeState, mergeRef: string): void {

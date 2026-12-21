@@ -17,7 +17,7 @@
  * repository-reference gates satisfied and follows a moved release branch.
  *
  * Usage:
- *   pnpm exec tsx enterprise/tools/verify-upstream-surface.ts [--base <ref>] [--cached] [--write] [--upstream <ref>]
+ *   pnpm exec tsx enterprise/tools/verify-upstream-surface.ts [--base <ref>] [--cached] [--write] [--upstream <ref>] [--hot] [--hot-commits <n>]
  *
  * Without `--base` the baseline is the recorded `base` when it is not a release
  * tag, otherwise the newest reachable `dsh-v*` tag, which is the upstream release
@@ -28,7 +28,12 @@
  * `--cached` compares the index against that baseline, so a pre-commit hook can
  * demand the record in the same commit as the fork change that moves it; a merge
  * in progress skips that check because the index still carries upstream's own
- * changes until the merge commit exists.
+ * changes until the merge commit exists. `--hot` prints the fork-changed
+ * upstream files and package groups with the most upstream commits in the last
+ * 300 non-merge commits at the baseline (`--hot-commits <n>` changes the
+ * window), without failing, to prioritize conflict-surface reduction.
+ * `--write` rejects newly added file entries that have no reason recorded in
+ * `upstream-surface.json`.
  */
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
@@ -36,10 +41,16 @@ import { join, resolve } from 'node:path'
 import {
   PRIVATE_ROOTS,
   PRIVATE_TREES,
+  PRIVATE_ZONES,
   isManagedSurfacePath,
+  isPrivateOwnedPath,
+  newSurfaceEntriesWithoutReasons,
+  packageIsGuarded,
+  productionPackageKey,
   surfaceDrift,
   surfaceEntriesFor,
   unregisteredPrivateRoots,
+  unregisteredPrivateTrees,
   type BrandManifest,
 } from './merge-policy.ts'
 
@@ -122,26 +133,10 @@ function baseForUpstreamRef(ref: string): string {
 
 /**
  * @param ref - upstream revision.
- * @returns top-level directories present in that revision, excluding private trees.
+ * @returns top-level directory names present in that revision.
  */
-function upstreamTreesAt(ref: string): string[] {
-  return git('ls-tree', '-d', '--name-only', ref)
-    .map(tree => `${tree}/`)
-    .filter(tree => !(PRIVATE_TREES as readonly string[]).includes(tree))
-}
-
-/**
- * @param ref - upstream revision.
- * @returns root-level files present in that revision, including symlinks.
- */
-function rootFilesAt(ref: string): string[] {
-  return git('ls-tree', ref).flatMap((line) => {
-    const tab = line.indexOf('\t')
-    if (tab === -1) return []
-    const meta = line.slice(0, tab).split(' ')
-    const name = line.slice(tab + 1)
-    return meta[1] === 'blob' || meta[1] === 'commit' ? [name] : []
-  })
+function topLevelTreesAt(ref: string): Set<string> {
+  return new Set(git('ls-tree', '-d', '--name-only', ref))
 }
 
 /**
@@ -211,16 +206,122 @@ if (unregistered.length > 0) {
   process.exit(1)
 }
 
-const pathspecs = [...upstreamTreesAt(base), ...rootFilesAt(base)]
-const changed = (cached
-  ? git('diff', '--name-only', '--diff-filter=ACDMR', '--cached', base, '--', ...pathspecs)
+const allChanged = cached
+  ? git('diff', '--name-only', '--diff-filter=ACDMR', '--cached', base, '--', '.')
   : [...new Set([
-      ...git('diff', '--name-only', '--diff-filter=ACDMR', base, '--', ...pathspecs),
-      ...git('ls-files', '--others', '--exclude-standard', '--', ...pathspecs),
-    ])]).filter(path => !isManagedSurfacePath(path, BRAND_MANIFEST))
+      ...git('diff', '--name-only', '--diff-filter=ACDMR', base, '--', '.'),
+      ...git('ls-files', '--others', '--exclude-standard'),
+    ])]
+
+const unregisteredTrees = unregisteredPrivateTrees(allChanged, topLevelTreesAt(base), PRIVATE_TREES)
+if (unregisteredTrees.length > 0) {
+  for (const dir of unregisteredTrees) {
+    process.stderr.write(`unregistered private tree: ${dir} — add it to PRIVATE_TREES in enterprise/tools/merge-policy.ts\n`)
+  }
+  process.exit(1)
+}
+
+const changed = allChanged
+  .filter(path => !(PRIVATE_TREES as readonly string[]).some(prefix => path.startsWith(prefix)))
+  .filter(path => !isManagedSurfacePath(path, BRAND_MANIFEST))
+
+if (args.includes('--hot')) {
+  const limitOption = option(args, '--hot-commits')
+  if (limitOption !== undefined && !/^\d+$/u.test(limitOption)) {
+    process.stderr.write('verify-upstream-surface: --hot-commits requires a positive integer\n')
+    process.exit(2)
+  }
+  const commitLimit = limitOption === undefined ? 300 : Number(limitOption)
+  const handPaths = changed.filter(path => !isPrivateOwnedPath(path)
+    && !(PRIVATE_ZONES as readonly string[]).some(prefix => path.startsWith(prefix)))
+  const churn = new Map<string, number>()
+  for (const path of git('log', '--no-merges', `-n${String(commitLimit)}`, '--format=', '--name-only', base)) {
+    churn.set(path, (churn.get(path) ?? 0) + 1)
+  }
+  const delta = new Map<string, { readonly added: number, readonly removed: number }>()
+  for (const line of git('diff', '--numstat', base, '--', '.')) {
+    const [added, removed, path] = line.split('\t')
+    if (path === undefined) continue
+    delta.set(path, {
+      added: added !== undefined && /^\d+$/u.test(added) ? Number(added) : 0,
+      removed: removed !== undefined && /^\d+$/u.test(removed) ? Number(removed) : 0,
+    })
+  }
+  const kindOf = (path: string): string => {
+    if (path.endsWith('package.json')) return 'manifest'
+    if (path.endsWith('.md')) return 'doc'
+    if (path.includes('/tests/') || path.includes('.spec.') || path.includes('.e2e.')) return 'test'
+    if (path.includes('/src/') || path.includes('/scripts/')) return 'source'
+    return 'config'
+  }
+  const guardOf = (path: string): string => {
+    const key = productionPackageKey(path)
+    if (key === undefined) return '-'
+    return packageIsGuarded(key) ? 'guarded' : 'UNGUARDED'
+  }
+  const ranked = handPaths
+    .map(path => ({ path, commits: churn.get(path) ?? 0, delta: delta.get(path) ?? { added: 0, removed: 0 } }))
+    .filter(entry => entry.commits > 0)
+    .sort((left, right) => right.commits - left.commits
+      || (right.delta.added + right.delta.removed) - (left.delta.added + left.delta.removed)
+      || left.path.localeCompare(right.path))
+  process.stdout.write(
+    `verify-upstream-surface: conflict hot spots (last ${String(commitLimit)} non-merge upstream commits at ${base}):\n`,
+  )
+  if (ranked.length === 0) {
+    process.stdout.write('  none — no fork-changed upstream file appeared in this window\n')
+  } else {
+    process.stdout.write('  commits  forkΔ   kind      guard      path\n')
+    for (const entry of ranked.slice(0, 30)) {
+      const forkDelta = `+${String(entry.delta.added)}-${String(entry.delta.removed)}`
+      process.stdout.write(
+        `  ${String(entry.commits).padStart(7)}  ${forkDelta.padEnd(7)} ${kindOf(entry.path).padEnd(9)} `
+        + `${guardOf(entry.path).padEnd(10)} ${entry.path}\n`,
+      )
+    }
+  }
+  const groupKey = (path: string): string => {
+    const parts = path.split('/')
+    if (parts[0] === 'packages' && parts.length >= 3) return `${parts[0]}/${parts[1]}/${parts[2]}`
+    if (parts[0] === 'apps' && parts.length >= 2) return `${parts[0]}/${parts[1]}`
+    return parts[0] ?? path
+  }
+  const groups = new Map<string, { commits: number, files: number, unguarded: number }>()
+  for (const path of handPaths) {
+    const key = groupKey(path)
+    const entry = groups.get(key) ?? { commits: 0, files: 0, unguarded: 0 }
+    entry.commits += churn.get(path) ?? 0
+    entry.files += 1
+    if (guardOf(path) === 'UNGUARDED') entry.unguarded += 1
+    groups.set(key, entry)
+  }
+  const rankedGroups = [...groups]
+    .filter(([, entry]) => entry.commits > 0)
+    .sort((left, right) => right[1].commits - left[1].commits
+      || right[1].files - left[1].files || left[0].localeCompare(right[0]))
+  process.stdout.write('\n  packages and apps with the most upstream churn among their hand-patched files:\n')
+  process.stdout.write('  commits  files  unguarded  group\n')
+  if (rankedGroups.length === 0) process.stdout.write('  none\n')
+  for (const [key, entry] of rankedGroups.slice(0, 15)) {
+    process.stdout.write(
+      `  ${String(entry.commits).padStart(7)}  ${String(entry.files).padStart(5)}  ${String(entry.unguarded).padStart(9)}  ${key}\n`,
+    )
+  }
+  process.exit(0)
+}
 
 if (args.includes('--write')) {
   const entries = surfaceEntriesFor(changed)
+  const reasons = surface?.reasons ?? {}
+  const unreasoned = surface === undefined ? [] : newSurfaceEntriesWithoutReasons(surface.entries, entries, reasons)
+  if (unreasoned.length > 0) {
+    for (const entry of unreasoned) {
+      process.stderr.write(
+        `new surface entry has no reason: ${entry} — add it under "reasons" in enterprise/tools/upstream-surface.json, then rerun --write\n`,
+      )
+    }
+    process.exit(1)
+  }
   let upstream: Surface['upstream']
   if (upstreamArg !== undefined) {
     upstream = { ref: upstreamArg }
@@ -231,7 +332,7 @@ if (args.includes('--write')) {
     base,
     ...(upstream === undefined ? {} : { upstream }),
     entries,
-    reasons: surface?.reasons ?? {},
+    reasons,
   }
   writeFileSync(RECORD, `${JSON.stringify(next, null, 2)}\n`)
   process.stdout.write(
@@ -246,6 +347,13 @@ const { unrecorded, stale } = surfaceDrift(changed, recorded)
 
 for (const path of unrecorded) process.stdout.write(`new upstream change: ${path}\n`)
 for (const entry of stale) process.stdout.write(`no longer changed: ${entry}\n`)
+const reasonless = recorded.filter(entry => surface?.reasons[entry] === undefined && !entry.endsWith('/') && !entry.endsWith('-'))
+if (reasonless.length > 0) {
+  process.stdout.write(
+    `verify-upstream-surface: ${String(reasonless.length)} recorded file entr${reasonless.length === 1 ? 'y has' : 'ies have'} `
+    + 'no reason in upstream-surface.json\n',
+  )
+}
 process.stdout.write(
   `verify-upstream-surface: ${String(changed.length)} changed upstream path(s) against ${base}, `
   + `${String(unrecorded.length)} unrecorded, ${String(stale.length)} stale`

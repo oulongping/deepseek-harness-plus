@@ -9,15 +9,21 @@ import {
   deriveBranchName,
   guardedSpecs,
   isManagedSurfacePath,
+  isProtectedPath,
   matchesProtectedPattern,
   mergeReviewMatches,
   packageIsGuarded,
   parseMergeReview,
   productionPackageKey,
   serializeMergeReview,
+  stripGeneratedAliasesRegion,
   surfaceDrift,
   surfaceEntriesFor,
+  newSurfaceEntriesWithoutReasons,
+  tsconfigUpstreamDriftErrors,
+  unguardedProductionPackages,
   unregisteredPrivateRoots,
+  unregisteredPrivateTrees,
   validateBrandManifest,
   validateProtectedPolicy,
   type BrandManifest,
@@ -55,12 +61,21 @@ describe('deriveBranchName', () => {
 describe('protected pattern matching', () => {
   it('matches exact paths, directory globs, and basename suffixes', () => {
     expect(matchesProtectedPattern('pnpm-lock.yaml', 'pnpm-lock.yaml')).toBe(true)
+    expect(matchesProtectedPattern('/pnpm-lock.yaml', 'pnpm-lock.yaml')).toBe(true)
+    expect(matchesProtectedPattern('/pnpm-lock.yaml', 'packages/example/pnpm-lock.yaml')).toBe(false)
     expect(matchesProtectedPattern('snapshots/**', 'snapshots/session/a.jsonl')).toBe(true)
     expect(matchesProtectedPattern('snapshots/**', 'docs/snapshots/a.jsonl')).toBe(false)
     expect(matchesProtectedPattern('*.i18n.yaml', 'packages/client/README.i18n.yaml')).toBe(true)
     expect(matchesProtectedPattern('docs/config-catalog.md', 'docs/config-catalog.zh.md')).toBe(false)
     expect(matchesProtectedPattern('apps/web/public/*.png', 'apps/web/public/icon-192.png')).toBe(true)
     expect(matchesProtectedPattern('apps/web/public/*.png', 'apps/web/public/icon.svg')).toBe(false)
+  })
+
+  it('anchors root README protection so nested package READMEs stay hand-patched upstream files', () => {
+    expect(matchesProtectedPattern('/README.md', 'README.md')).toBe(true)
+    expect(matchesProtectedPattern('/README.md', 'apps/desktop/README.md')).toBe(false)
+    expect(isProtectedPath('README.md')).toBe(true)
+    expect(isProtectedPath('packages/client/ui-sidebar/README.md')).toBe(false)
   })
 })
 
@@ -88,11 +103,19 @@ describe('merge policy validation', () => {
     expect(validateProtectedPolicy(mutated)).toContain('merge=ours pattern is not recorded in PROTECTED_GROUPS: untracked/**')
   })
 
+  it('rejects unanchored basename merge=ours patterns while allowing suffix globs', () => {
+    const mutated = gitattributes.replace(/^\/README\.md merge=ours$/mu, 'README.md merge=ours')
+    expect(validateProtectedPolicy(mutated)).toContain(
+      "merge=ours pattern matches basenames at any depth; anchor it with a leading '/': README.md",
+    )
+    expect(validateProtectedPolicy(gitattributes)).toEqual([])
+  })
+
   it('rejects duplicate and conflicting merge driver declarations', () => {
-    const duplicated = `${gitattributes}\npnpm-lock.yaml merge=ours\npnpm-lock.yaml merge=brand\n`
+    const duplicated = `${gitattributes}\n/pnpm-lock.yaml merge=ours\n/pnpm-lock.yaml merge=brand\n`
     const errors = validateProtectedPolicy(duplicated)
-    expect(errors).toContain('duplicate merge=ours declaration: pnpm-lock.yaml')
-    expect(errors).toContain('pattern declares both merge=ours and merge=brand: pnpm-lock.yaml')
+    expect(errors).toContain('duplicate merge=ours declaration: /pnpm-lock.yaml')
+    expect(errors).toContain('pattern declares both merge=ours and merge=brand: /pnpm-lock.yaml')
   })
 
   it('rejects brand merge entries that are not rebranded or declared in .gitattributes', () => {
@@ -127,6 +150,19 @@ describe('merge policy validation', () => {
     expect(validateBrandManifest(duplicated, gitattributes)).toContain(
       `duplicate review entry: ${manifest.review[0]}`,
     )
+  })
+
+  it('rejects keepUpstreamName entries that are also branded or reviewed', () => {
+    const conflict = manifestWith({
+      keepUpstreamName: [manifest.review[0] as string],
+    })
+    expect(validateBrandManifest(conflict, gitattributes)).toContain(
+      `keepUpstreamName entry is also branded or reviewed: ${manifest.review[0]}`,
+    )
+    const duplicated = manifestWith({
+      keepUpstreamName: ['docs/example.md', 'docs/example.md'],
+    })
+    expect(validateBrandManifest(duplicated, gitattributes)).toContain('duplicate keepUpstreamName entry: docs/example.md')
   })
 
   it('rejects mixed entries outside rebrand or inside a protected tree', () => {
@@ -252,6 +288,22 @@ describe('upstream surface helpers', () => {
       privateRoots,
     )).toEqual(['packages/client/new-private/'])
   })
+
+  it('reports fork-added top-level directories missing from PRIVATE_TREES', () => {
+    expect(unregisteredPrivateTrees(
+      ['examples/experts-demo/README.md', 'enterprise/tools/cli.ts', 'packages/client/existing/src/index.ts', 'README.en.md'],
+      new Set(['packages', 'apps']),
+      ['enterprise/'],
+    )).toEqual(['examples/'])
+  })
+
+  it('reports newly added file entries without a recorded reason', () => {
+    expect(newSurfaceEntriesWithoutReasons(
+      ['docs/existing.md', 'packages/client/private-root/'],
+      ['docs/existing.md', 'docs/new.md', 'packages/client/private-root/', 'apps/desktop/src/private-', 'docs/reasoned.md'],
+      { 'docs/reasoned.md': 'why the fork changes it' },
+    )).toEqual(['docs/new.md'])
+  })
 })
 
 describe('guarded patches', () => {
@@ -275,7 +327,7 @@ describe('guarded patches', () => {
     expect(packageIsGuarded('apps/web/scripts/')).toBe(true)
     expect(packageIsGuarded('apps/web/vite.config.ts')).toBe(true)
     expect(packageIsGuarded('packages/computer-use/cua-windows/native/')).toBe(true)
-    expect(packageIsGuarded('packages/preset/agent-preset/skills/')).toBe(true)
+    expect(packageIsGuarded('packages/preset/agent-preset/skills/')).toBe(false)
     expect(packageIsGuarded('packages/client/ui-settings-models/')).toBe(true)
     expect(packageIsGuarded('packages/client/unknown/')).toBe(false)
   })
@@ -286,6 +338,15 @@ describe('guarded patches', () => {
       expect(patch.specs.length, patch.package).toBeGreaterThan(0)
     }
     expect(guardedSpecs()).toEqual([...new Set(GUARDED_PATCHES.flatMap(patch => [...patch.specs]))].sort())
+  })
+
+  it('reports production packages without a guard or exemption', () => {
+    expect(unguardedProductionPackages([
+      'packages/client/ui-workspace/src/client/navigation.ts',
+      'packages/client/ui-agent-preset/src/client/PresetPicker.tsx',
+      'packages/client/unknown/src/index.ts',
+      'docs/guide.md',
+    ])).toEqual(['packages/client/unknown/src/'])
   })
 })
 
@@ -393,6 +454,10 @@ describe('merge review records', () => {
     upstream: 'dsh-v0.3.0-rc.4',
     upstreamCommit: 'b'.repeat(40),
     protectedPaths: ['snapshots/a.jsonl', 'pnpm-lock.yaml'],
+    protectedDigests: {
+      'pnpm-lock.yaml': 'c'.repeat(64),
+      'snapshots/a.jsonl': 'd'.repeat(64),
+    },
   }
 
   it('round-trips through serialized JSON', () => {
@@ -409,28 +474,108 @@ describe('merge review records', () => {
       ...record,
       protectedPaths: [1],
     }))).toBeUndefined()
+    expect(parseMergeReview(JSON.stringify({
+      ...record,
+      protectedDigests: undefined,
+    }))).toBeUndefined()
+    expect(parseMergeReview(JSON.stringify({
+      ...record,
+      protectedDigests: { 'pnpm-lock.yaml': 1 },
+    }))).toBeUndefined()
   })
 
-  it('matches a record against the merge commit, upstream commit, and sorted path list', () => {
+  it('matches a record against the merge commit, upstream commit, sorted paths, and digests', () => {
     expect(mergeReviewMatches(record, {
       merge: record.merge,
       upstreamCommit: record.upstreamCommit,
       protectedPaths: ['pnpm-lock.yaml', 'snapshots/a.jsonl'],
+      protectedDigests: record.protectedDigests,
     })).toBe(true)
     expect(mergeReviewMatches(record, {
       merge: record.merge,
       upstreamCommit: record.upstreamCommit,
       protectedPaths: ['pnpm-lock.yaml'],
+      protectedDigests: { 'pnpm-lock.yaml': 'c'.repeat(64) },
+    })).toBe(false)
+    expect(mergeReviewMatches(record, {
+      merge: record.merge,
+      upstreamCommit: record.upstreamCommit,
+      protectedPaths: record.protectedPaths,
+      protectedDigests: {
+        ...record.protectedDigests,
+        'pnpm-lock.yaml': 'e'.repeat(64),
+      },
     })).toBe(false)
     expect(mergeReviewMatches(record, {
       merge: 'c'.repeat(40),
       upstreamCommit: record.upstreamCommit,
       protectedPaths: record.protectedPaths,
+      protectedDigests: record.protectedDigests,
     })).toBe(false)
     expect(mergeReviewMatches(undefined, {
       merge: record.merge,
       upstreamCommit: record.upstreamCommit,
       protectedPaths: record.protectedPaths,
+      protectedDigests: record.protectedDigests,
     })).toBe(false)
+  })
+})
+
+describe('tsconfig non-generated region drift', () => {
+  const tsconfig = (compilerOptions: string, handAlias: string): string => `
+{
+  "compilerOptions": {
+    ${compilerOptions}
+  },
+  "paths": {
+    ${handAlias}
+      // BEGIN generated package aliases — pnpm run gen-tsconfig-paths
+      "@deepseek-ai/dsh-a": ["./packages/a/src"],
+      // END generated package aliases
+  }
+}
+`
+
+  it('collapses the generated alias region and keeps the surrounding text', () => {
+    const stripped = stripGeneratedAliasesRegion(tsconfig('"strict": true,', '"@fork/alias": ["./fork"]'))
+    expect(stripped).not.toContain('@deepseek-ai/dsh-a')
+    expect(stripped).toContain('"strict": true,')
+    expect(stripped).toContain('"@fork/alias"')
+  })
+
+  it('reports upstream edits outside the generated aliases that the fork copy lacks', () => {
+    const base = tsconfig('"strict": true,', '"@fork/alias": ["./fork"]')
+    const upstream = tsconfig('"strict": true, "noEmit": true,', '"@fork/alias": ["./fork"]')
+    const oldFork = tsconfig('"strict": true,', '"@fork/alias": ["./fork"]')
+    const merged = oldFork
+    const result = tsconfigUpstreamDriftErrors({ mergeBase: base, upstream, preMerge: oldFork, merged })
+    expect(result.upstreamChanged).toBe(true)
+    expect(result.errors).toContain(
+      'tsconfig.base.json changed outside the generated package aliases upstream; merge those edits into the fork copy',
+    )
+  })
+
+  it('accepts a fork copy that carries upstream edits and keeps fork-only aliases', () => {
+    const base = tsconfig('"strict": true,', '"@fork/alias": ["./fork"]')
+    const upstream = tsconfig('"strict": true, "noEmit": true,', '"@fork/alias": ["./fork"]')
+    const oldFork = tsconfig('"strict": true,', '"@fork/alias": ["./fork"]')
+    const merged = tsconfig('"strict": true, "noEmit": true,', '"@fork/alias": ["./fork"]')
+    expect(tsconfigUpstreamDriftErrors({ mergeBase: base, upstream, preMerge: oldFork, merged }))
+      .toEqual({ upstreamChanged: true, errors: [] })
+  })
+
+  it('accepts an unchanged upstream config even with a fork-only alias', () => {
+    const base = tsconfig('"strict": true,', '"@fork/alias": ["./fork"]')
+    const oldFork = base
+    expect(tsconfigUpstreamDriftErrors({ mergeBase: base, upstream: base, preMerge: oldFork, merged: oldFork }))
+      .toEqual({ upstreamChanged: false, errors: [] })
+  })
+
+  it('ignores a fork-only alias added after the merge when upstream did not change the region', () => {
+    const base = tsconfig('"strict": true,', '"@fork/alias": ["./fork"],')
+    const oldFork = base
+    const merged = tsconfig('"strict": true,', '"@fork/alias": ["./fork"],\n    "@fork/added-later": ["./later"],')
+    expect(tsconfigUpstreamDriftErrors({ mergeBase: base, upstream: base, preMerge: oldFork, merged }))
+      .toEqual({ upstreamChanged: false, errors: [] })
   })
 })

@@ -852,6 +852,14 @@ Source: [`packages/experimental/tool-exec-host/src/service.ts`](../../packages/e
 register(tool: ToolDefinition): () => void
 
 /**
+ * Name the Loader entry that registered a tool, so a deployment can attribute tool calls to
+ * the package that provides the tool.
+ * @param definition - a registered definition, or one that derives from it through `origin`.
+ * @returns the registering Loader entry's module name (the package name for profile bundles), or undefined when no Loader entry owns it.
+ */
+ownerOf(definition: ToolDefinition | undefined): string | undefined
+
+/**
  * Include another registry's entries in the calling scope; they reach roots
  * as registrations do. Each query reads the source for the viewing scope.
  * Descendant scopes inherit the entries, so their restrictions apply; the

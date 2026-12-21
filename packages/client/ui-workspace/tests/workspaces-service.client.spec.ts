@@ -307,6 +307,11 @@ function bench(options: BenchOptions = {}) {
   const notify = vi.fn<(toast: RowToast) => void>()
   const status = new MutableSource<SessionStatusSnapshot>(new Map())
   ctx.provide('uiSession', { sessionStatus: status } as never)
+  const remote = {
+    permissionPresets: { set: vi.fn(async () => undefined) },
+    session: { selectModel: vi.fn(async () => undefined) },
+  }
+  ctx.provide('remote', remote as never)
   const uiWorkspace = new UiWorkspaceService(
     ctx,
     directoryPicker.remote,
@@ -316,7 +321,10 @@ function bench(options: BenchOptions = {}) {
     notify,
     createSnapshotStore<number | undefined>(10),
   )
-  return { ctx, directoryPicker, sessions, uiWorkspace, workspaces, layout, selectPanel, view, notify, requestDraftInitialization, status }
+  return {
+    ctx, directoryPicker, sessions, uiWorkspace, workspaces, layout, selectPanel, view, notify,
+    requestDraftInitialization, status, remote,
+  }
 }
 
 function lastOpening(open: MockInstance<UiWorkspaceService['openWorkspace']>): Promise<void> {
@@ -565,6 +573,23 @@ describe('UiWorkspaceService', () => {
     expect(b.sessions.retain).toHaveBeenCalledExactlyOnceWith(sid('newer'), { source: 'mainView', facets: { conversation: true } })
     expect(prepareB).toHaveBeenCalledExactlyOnceWith(sid('newer'))
     expect(prepareA).not.toHaveBeenCalled()
+  })
+
+  it('applies deployment Session defaults after creating a Workspace Session', async () => {
+    const b = bench({ workspaces: workspaceState([workspace('a')]) })
+
+    await b.uiWorkspace.openWorkspace(wid('a'), undefined, {
+      permissionPreset: 'read-only',
+      model: { provider: 'deepseek', model: 'deepseek-chat', reasoningEffort: 'high' },
+    })
+
+    expect(b.remote.permissionPresets.set).toHaveBeenCalledWith({ sessionId: sid('created-a'), preset: 'read-only' })
+    expect(b.remote.session.selectModel).toHaveBeenCalledWith({
+      sessionId: sid('created-a'),
+      provider: 'deepseek',
+      model: 'deepseek-chat',
+      reasoningEffort: 'high',
+    })
   })
 
   it('does not reopen a Workspace after a later panel or Session navigation', async () => {

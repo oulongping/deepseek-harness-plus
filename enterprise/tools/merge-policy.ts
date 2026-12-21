@@ -37,6 +37,8 @@ export interface BrandManifest {
   readonly review: readonly string[]
   /** Files that carry branding plus deliberate fork changes, so `merge=brand` cannot own them. */
   readonly mixed?: readonly string[]
+  /** Upstream files that deliberately keep the upstream product name, exempt from new-name reports. */
+  readonly keepUpstreamName?: readonly string[]
 }
 
 /**
@@ -67,6 +69,8 @@ export interface ProtectedGroup {
   readonly patterns: readonly string[]
   /** Regeneration command reported when upstream changed a path in the group. */
   readonly regenerate: string
+  /** Whether a generator gate proves freshness or a person must review the upstream diff. */
+  readonly verification: 'gate' | 'review'
 }
 
 /**
@@ -76,12 +80,14 @@ export interface ProtectedGroup {
  */
 export const PROTECTED_GROUPS: readonly ProtectedGroup[] = [
   {
-    patterns: ['pnpm-lock.yaml'],
+    patterns: ['/pnpm-lock.yaml'],
     regenerate: 'pnpm install — absorb the dependency changes upstream shipped',
+    verification: 'gate',
   },
   {
-    patterns: ['README.md'],
+    patterns: ['/README.md'],
     regenerate: 'review the upstream README changes and carry them into the Plus landing page',
+    verification: 'review',
   },
   {
     patterns: [
@@ -92,22 +98,27 @@ export const PROTECTED_GROUPS: readonly ProtectedGroup[] = [
       'apps/web/public/*.svg',
     ],
     regenerate: 'restore the Plus brand artwork for these paths — then review the diff',
+    verification: 'review',
   },
   {
     patterns: ['snapshots/**'],
     regenerate: 'pnpm run test:snapshot -u — then review the expectation diff',
+    verification: 'review',
   },
   {
     patterns: ['apps/desktop/tests/expected/**'],
     regenerate: 'pnpm --filter @deepseek-ai/dsh-desktop run test -u — then review the diff',
+    verification: 'review',
   },
   {
     patterns: ['apps/web/tests/expected/**'],
     regenerate: 'regenerate the Web expectations in their owning test — then review the diff',
+    verification: 'review',
   },
   {
     patterns: ['*.i18n.yaml'],
     regenerate: 'pnpm run verify-translation-pairing --write <pair> — after bringing both sides along',
+    verification: 'gate',
   },
   {
     patterns: [
@@ -116,14 +127,22 @@ export const PROTECTED_GROUPS: readonly ProtectedGroup[] = [
       'packages/extensions/cordis-host-runner/src/api-catalog.ts',
     ],
     regenerate: 'pnpm run gen-client-catalog — the --check in CI proves the result is fresh',
+    verification: 'gate',
   },
   {
-    patterns: ['tsconfig.base.json'],
+    patterns: ['packages/preset/agent-preset/skills/dsh-doc/references/packages.md'],
+    regenerate: 'pnpm run gen-plugin-packages — verify-plugin-packages --check proves the result is fresh',
+    verification: 'gate',
+  },
+  {
+    patterns: ['/tsconfig.base.json'],
     regenerate: 'pnpm run gen-tsconfig-paths — the --check in CI proves the result is fresh',
+    verification: 'gate',
   },
   {
     patterns: ['docs/config-catalog.md', 'docs/config-catalog.zh.md'],
     regenerate: 'pnpm run gen-config-catalog — the pair and its record are generated together',
+    verification: 'gate',
   },
   {
     patterns: [
@@ -135,6 +154,7 @@ export const PROTECTED_GROUPS: readonly ProtectedGroup[] = [
       'docs/tool-execution-pipeline.zh.md',
     ],
     regenerate: 'pnpm run gen-doc-graphs — then bring the Chinese pair along',
+    verification: 'gate',
   },
   {
     patterns: [
@@ -151,10 +171,12 @@ export const PROTECTED_GROUPS: readonly ProtectedGroup[] = [
       'docs/cordis-api/inherited.md',
     ],
     regenerate: 'pnpm run gen-cordis-catalog — then bring the Chinese pair along',
+    verification: 'gate',
   },
   {
     patterns: ['docs/tool-catalog.md', 'docs/tool-catalog.zh.md'],
     regenerate: 'pnpm run gen-tool-catalog — then bring the Chinese pair along',
+    verification: 'gate',
   },
 ]
 
@@ -199,21 +221,24 @@ export function mergeDriverPatterns(text: string, driver: string): string[] {
 }
 
 /**
- * @param pattern - `.gitattributes` pattern used by this repository (exact path, `dir/**`, or `*.suffix`).
+ * @param pattern - `.gitattributes` pattern used by this repository (exact path,
+ *   root-anchored `/path`, `dir/**`, or `*.suffix`).
  * @param path - repository-relative path.
- * @returns whether the pattern covers the path.
+ * @returns whether the pattern covers the path; a leading slash anchors the
+ *   pattern to the repository root, matching git's attribute semantics.
  */
 export function matchesProtectedPattern(pattern: string, path: string): boolean {
-  if (pattern.endsWith('/**')) return path.startsWith(pattern.slice(0, -2))
-  if (pattern.startsWith('*.') && !pattern.slice(2).includes('*')) return path.endsWith(pattern.slice(1))
-  if (pattern.includes('*')) {
-    const source = pattern
+  const local = pattern.startsWith('/') ? pattern.slice(1) : pattern
+  if (local.endsWith('/**')) return path.startsWith(local.slice(0, -2))
+  if (local.startsWith('*.') && !local.slice(2).includes('*')) return path.endsWith(local.slice(1))
+  if (local.includes('*')) {
+    const source = local
       .split('*')
       .map(part => part.replace(/[.+?^${}()|[\]\\]/gu, '\\$&'))
       .join('[^/]*')
     return new RegExp(`^${source}$`, 'u').test(path)
   }
-  return path === pattern
+  return path === local
 }
 
 /**
@@ -263,6 +288,7 @@ export function validateBrandManifest(manifest: BrandManifest, gitattributes: st
   const merge = new Set(manifest.merge)
   const review = new Set(manifest.review)
   const mixed = new Set(manifest.mixed ?? [])
+  const keepUpstreamName = new Set(manifest.keepUpstreamName ?? [])
   const brandPatterns = mergeDriverPatterns(gitattributes, 'brand')
   const brandPatternSet = new Set(brandPatterns)
 
@@ -271,11 +297,17 @@ export function validateBrandManifest(manifest: BrandManifest, gitattributes: st
     ['merge', manifest.merge],
     ['review', manifest.review],
     ['mixed', manifest.mixed ?? []],
+    ['keepUpstreamName', manifest.keepUpstreamName ?? []],
   ] as const) {
     const seen = new Set<string>()
     for (const path of entries) {
       if (seen.has(path)) errors.push(`duplicate ${label} entry: ${path}`)
       seen.add(path)
+    }
+  }
+  for (const path of keepUpstreamName) {
+    if (rebrand.has(path) || merge.has(path) || review.has(path) || mixed.has(path)) {
+      errors.push(`keepUpstreamName entry is also branded or reviewed: ${path}`)
     }
   }
   const skipCommon = manifest.rules.skipCommon ?? []
@@ -323,6 +355,9 @@ export function validateProtectedPolicy(gitattributes: string): string[] {
     if (seen.has(pattern)) errors.push(`duplicate merge=ours declaration: ${pattern}`)
     seen.add(pattern)
     if (!expectedSet.has(pattern)) errors.push(`merge=ours pattern is not recorded in PROTECTED_GROUPS: ${pattern}`)
+    if (!pattern.includes('/') && !pattern.startsWith('*.')) {
+      errors.push(`merge=ours pattern matches basenames at any depth; anchor it with a leading '/': ${pattern}`)
+    }
     if (mergeDriverPatterns(gitattributes, 'brand').includes(pattern)) {
       errors.push(`pattern declares both merge=ours and merge=brand: ${pattern}`)
     }
@@ -580,6 +615,16 @@ export const GUARDED_PATCHES: readonly GuardedPatch[] = [
     specs: ['packages/client/ui-conversation/tests/assembly-surfaces.client.spec.tsx'],
   },
   {
+    package: 'packages/client/ui-agent-preset/',
+    guards: 'the preset picker searches presets and folds skills-library experts into a submenu',
+    specs: ['packages/client/ui-agent-preset/tests/components.client.spec.tsx'],
+  },
+  {
+    package: 'packages/client/ui-workspace/',
+    guards: 'Workspace flows apply deployment Session defaults (permission preset and model) after creating a Session',
+    specs: ['packages/client/ui-workspace/tests/workspaces-service.client.spec.ts'],
+  },
+  {
     package: 'apps/desktop-publisher/',
     guards: 'desktop installers and update archives carry the Plus prefix and admin feed environment',
     specs: [
@@ -688,10 +733,6 @@ export const GUARD_EXEMPT_PACKAGES: readonly { readonly package: string, readonl
     reason: 'the generated API catalog is kept by merge=ours and verified by gen-cordis-catalog --check',
   },
   {
-    package: 'packages/preset/agent-preset/skills/',
-    reason: 'the generated package reference is verified by verify-plugin-packages --check in post-merge and CI',
-  },
-  {
     package: 'packages/computer-use/cua-animations/native/',
     reason: 'the MSBuild property only enables non-Windows editor analysis; runtime builds stay Windows-only',
   },
@@ -728,8 +769,19 @@ export function packageIsGuarded(key: string): boolean {
     || GUARD_EXEMPT_PACKAGES.some(entry => key.startsWith(entry.package))
 }
 
+/**
+ * @param paths - repository-relative paths fork-owned paths that differ from upstream.
+ * @returns production package keys without a contract spec or exemption, sorted.
+ */
+export function unguardedProductionPackages(paths: readonly string[]): string[] {
+  return [...new Set(paths
+    .map(productionPackageKey)
+    .filter((key): key is string => key !== undefined && !packageIsGuarded(key)))]
+    .sort()
+}
+
 /** Private top-level trees that never belong to the upstream surface. */
-export const PRIVATE_TREES = ['auth-service/', 'enterprise/', 'enterprise-demo/'] as const
+export const PRIVATE_TREES = ['auth-service/', 'enterprise/', 'enterprise-demo/', 'examples/'] as const
 
 /**
  * Private packages that live inside an upstream tree. Every file under one is
@@ -743,6 +795,36 @@ export const PRIVATE_ROOTS = [
   'packages/client/ui-settings-enterprise/',
   'packages/client/ui-skills-library/',
 ] as const
+
+/**
+ * @param path - repository-relative path.
+ * @returns whether the path belongs to a registered private tree or package root.
+ */
+export function isPrivateOwnedPath(path: string): boolean {
+  return [...PRIVATE_TREES, ...PRIVATE_ROOTS].some(prefix => path.startsWith(prefix))
+}
+
+/**
+ * @param paths - changed repository-relative paths.
+ * @param baseTrees - top-level directory names present at the upstream base.
+ * @param privateTrees - registered root-level private trees ending in `/`.
+ * @returns root-level directories absent from the base and unregistered as private trees, sorted.
+ */
+export function unregisteredPrivateTrees(
+  paths: readonly string[],
+  baseTrees: ReadonlySet<string>,
+  privateTrees: readonly string[] = PRIVATE_TREES,
+): string[] {
+  const missing = new Set<string>()
+  for (const path of paths) {
+    const slash = path.indexOf('/')
+    if (slash === -1) continue
+    const directory = path.slice(0, slash)
+    if (baseTrees.has(directory) || privateTrees.includes(`${directory}/`)) continue
+    missing.add(`${directory}/`)
+  }
+  return [...missing].sort()
+}
 
 /**
  * @param packageDirs - workspace package directories present in the working tree.
@@ -815,6 +897,23 @@ export function surfaceCovers(path: string, entries: readonly string[]): boolean
 }
 
 /**
+ * @param previousEntries - entries recorded before this write.
+ * @param entries - entries about to be recorded.
+ * @param reasons - recorded reason map.
+ * @returns newly added file entries that carry no recorded reason, sorted.
+ */
+export function newSurfaceEntriesWithoutReasons(
+  previousEntries: readonly string[],
+  entries: readonly string[],
+  reasons: Readonly<Record<string, string>>,
+): string[] {
+  const previous = new Set(previousEntries)
+  return entries
+    .filter(entry => !previous.has(entry) && !entry.endsWith('/') && !entry.endsWith('-') && reasons[entry] === undefined)
+    .sort()
+}
+
+/**
  * @param changed - upstream paths the fork currently changes.
  * @param recorded - entries recorded on the surface.
  * @returns unrecorded changes and recorded entries no longer changed.
@@ -832,6 +931,61 @@ export function surfaceDrift(
   return { unrecorded, stale }
 }
 
+const TSCONFIG_ALIAS_BEGIN = '// BEGIN generated package aliases'
+const TSCONFIG_ALIAS_END = '// END generated package aliases'
+
+/**
+ * @param text - `tsconfig.base.json` contents.
+ * @returns the text with the generated package-alias region collapsed to its markers.
+ */
+export function stripGeneratedAliasesRegion(text: string): string {
+  const lines = text.split('\n')
+  const begin = lines.findIndex(line => line.includes(TSCONFIG_ALIAS_BEGIN))
+  const end = lines.findIndex((line, index) => index > begin && line.includes(TSCONFIG_ALIAS_END))
+  if (begin === -1 || end === -1) return text
+  return [...lines.slice(0, begin), TSCONFIG_ALIAS_BEGIN, TSCONFIG_ALIAS_END, ...lines.slice(end + 1)].join('\n')
+}
+
+/**
+ * Check that upstream changes to `tsconfig.base.json` outside the generated
+ * package aliases reached the fork copy, which `merge=ours` keeps whole.
+ *
+ * Fork-owned lines are lines present in the fork parent outside the generated
+ * region but absent from the merge base; they are removed from every side
+ * before comparing so a deliberate hand-written alias does not mask drift.
+ *
+ * @param input - `tsconfig.base.json` contents at each merge stage.
+ * @returns whether upstream changed the non-generated region and any drift errors.
+ */
+export function tsconfigUpstreamDriftErrors(input: {
+  readonly mergeBase: string
+  readonly upstream: string
+  readonly preMerge: string
+  readonly merged: string
+}): { readonly upstreamChanged: boolean, readonly errors: readonly string[] } {
+  const base = stripGeneratedAliasesRegion(input.mergeBase)
+  const next = stripGeneratedAliasesRegion(input.upstream)
+  const oldFork = stripGeneratedAliasesRegion(input.preMerge)
+  const forkNow = stripGeneratedAliasesRegion(input.merged)
+  const baseLines = new Set(base.split('\n'))
+  const nextLines = new Set(next.split('\n'))
+  const forkOwned = new Set([
+    ...oldFork.split('\n').filter(line => !baseLines.has(line)),
+    ...forkNow.split('\n').filter(line => !nextLines.has(line) && !baseLines.has(line)),
+  ])
+  const normalize = (text: string): string => text.split('\n')
+    .filter(line => !forkOwned.has(line))
+    .join('\n')
+  const upstreamChanged = normalize(next) !== normalize(base)
+  const errors: string[] = []
+  if (normalize(forkNow) !== normalize(next)) {
+    errors.push(upstreamChanged
+      ? 'tsconfig.base.json changed outside the generated package aliases upstream; merge those edits into the fork copy'
+      : 'tsconfig.base.json differs from upstream outside the generated package aliases; align it with the merged upstream file')
+  }
+  return { upstreamChanged, errors }
+}
+
 /** Committed record that an operator reviewed protected-tree drift for one merge commit. */
 export interface MergeReviewRecord {
   /** Full merge commit id the review covers. */
@@ -840,8 +994,10 @@ export interface MergeReviewRecord {
   readonly upstream: string
   /** Commit id the upstream ref resolved to before merging. */
   readonly upstreamCommit: string
-  /** Protected paths that differed from the upstream parent, sorted. */
+  /** Protected paths whose groups need manual review, sorted. */
   readonly protectedPaths: readonly string[]
+  /** SHA-256 of each reviewed path's merged content, proving the record matches what was reviewed. */
+  readonly protectedDigests: Readonly<Record<string, string>>
 }
 
 /** Repository-relative directory holding committed merge-review records. */
@@ -880,19 +1036,23 @@ export function parseMergeReview(text: string): MergeReviewRecord | undefined {
   const record = value as Record<string, unknown>
   if (typeof record.merge !== 'string' || typeof record.upstream !== 'string'
     || typeof record.upstreamCommit !== 'string' || !Array.isArray(record.protectedPaths)
-    || !record.protectedPaths.every(path => typeof path === 'string')) return undefined
+    || !record.protectedPaths.every(path => typeof path === 'string')
+    || typeof record.protectedDigests !== 'object' || record.protectedDigests === null
+    || Array.isArray(record.protectedDigests)
+    || !Object.values(record.protectedDigests).every(digest => typeof digest === 'string')) return undefined
   return {
     merge: record.merge,
     upstream: record.upstream,
     upstreamCommit: record.upstreamCommit,
     protectedPaths: record.protectedPaths as string[],
+    protectedDigests: record.protectedDigests as Record<string, string>,
   }
 }
 
 /**
  * @param record - parsed review record, when present.
  * @param expected - merge facts the record must match.
- * @returns whether the record covers the merge commit and its current protected-path list.
+ * @returns whether the record covers the merge commit, protected paths, and their reviewed content.
  */
 export function mergeReviewMatches(
   record: MergeReviewRecord | undefined,
@@ -900,11 +1060,13 @@ export function mergeReviewMatches(
     readonly merge: string
     readonly upstreamCommit: string
     readonly protectedPaths: readonly string[]
+    readonly protectedDigests: Readonly<Record<string, string>>
   },
 ): boolean {
   if (record === undefined) return false
   if (record.merge !== expected.merge || record.upstreamCommit !== expected.upstreamCommit) return false
   const recorded = [...record.protectedPaths].sort()
   const actual = [...expected.protectedPaths].sort()
-  return recorded.length === actual.length && recorded.every((path, index) => path === actual[index])
+  if (recorded.length !== actual.length || !recorded.every((path, index) => path === actual[index])) return false
+  return actual.every(path => record.protectedDigests[path] === expected.protectedDigests[path])
 }

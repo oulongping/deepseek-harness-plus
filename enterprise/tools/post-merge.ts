@@ -21,7 +21,9 @@
  * policy the fork enforces. When the merge touches one of those packages, their
  * contract specs decide that question instead of a reviewer's memory. Every
  * production package the fork changed must carry a guard or an explicit
- * exemption, so an upstream refactor cannot reach an unguarded private patch.
+ * exemption, so an upstream refactor cannot reach an unguarded private patch;
+ * the report checks both the packages upstream touched in this merge and the
+ * packages that currently differ from upstream.
  *
  * The merge drivers `.gitattributes` names are clone-local git configuration;
  * a clone without them would resolve protected files with a text merge, so this
@@ -31,7 +33,7 @@
  * files from a merge hook would dirty a tree that may still be under resolution.
  *
  * Usage:
- *   pnpm enterprise post-merge [--merge <ref>] [--base <ref>] [--accept-protected] [--skip-deploy-check]
+ *   pnpm enterprise post-merge [--merge <ref>] [--base <ref>] [--accept-protected] [--skip-deploy-check] [--hook]
  *
  * `--merge` names the merge commit to report on. Without it the report uses
  * `HEAD` when it is a merge commit and otherwise the most recent first-parent
@@ -41,9 +43,12 @@
  * report an older one. `--accept-protected` writes the committed review record
  * for that merge commit; it is ignored when any other gate fails.
  * `--skip-deploy-check` omits the deployment-row gate that needs
- * `auth-service/.env`, for CI clones without deployment secrets.
+ * `auth-service/.env`, for CI clones without deployment secrets. `--hook`
+ * skips the report when `pnpm enterprise merge` owns the pending merge, because
+ * reconciliation runs the report itself after the merge commit exists.
  */
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { pnpmInvocation } from '../../scripts/pnpm-invocation.ts'
@@ -52,7 +57,8 @@ import {
   MERGE_DRIVERS,
   PROTECTED_GROUPS,
   guardedSpecs,
-  isProtectedPath,
+  isManagedSurfacePath,
+  isPrivateOwnedPath,
   matchesProtectedPattern,
   mergeReviewMatches,
   mergeReviewPath,
@@ -60,6 +66,8 @@ import {
   parseMergeReview,
   productionPackageKey,
   serializeMergeReview,
+  tsconfigUpstreamDriftErrors,
+  unguardedProductionPackages,
   type BrandManifest,
   type MergeReviewRecord,
 } from './merge-policy.ts'
@@ -77,6 +85,7 @@ const BRAND_KNOWN_PATHS = new Set([
   ...BRAND_MANIFEST.merge,
   ...BRAND_MANIFEST.review,
   ...(BRAND_MANIFEST.mixed ?? []),
+  ...(BRAND_MANIFEST.keepUpstreamName ?? []),
 ])
 
 /**
@@ -172,6 +181,14 @@ const explicitBase = option(args, '--base')
 const explicitMerge = option(args, '--merge')
 const acceptProtected = args.includes('--accept-protected')
 const skipDeployCheck = args.includes('--skip-deploy-check')
+const hookInvocation = args.includes('--hook')
+if (hookInvocation && explicitMerge === undefined) {
+  const statePath = resolve(root, gitOrEmpty('rev-parse', '--git-path', 'ENTERPRISE_MERGE_STATE')[0] ?? '.git/ENTERPRISE_MERGE_STATE')
+  if (existsSync(statePath)) {
+    process.stdout.write('enterprise:post-merge: skipped while `pnpm enterprise merge` owns this merge; reconciliation runs the report after commit\n')
+    process.exit(0)
+  }
+}
 const requestedRef = explicitMerge ?? 'HEAD'
 const mergeRef = explicitMerge === undefined ? (resolveMergeRef(requestedRef) ?? requestedRef) : requestedRef
 if (explicitMerge === undefined && mergeRef !== requestedRef) {
@@ -212,30 +229,78 @@ const driverErrors = driverConfigErrors()
 for (const error of driverErrors) process.stdout.write(`FAIL ${error}\n`)
 
 const protectedPaths: string[] = []
+const gateProtectedPaths: string[] = []
 let reviewRequired = false
+
+/**
+ * @param path - repository-relative path of a reviewed protected file.
+ * @returns SHA-256 of the current working-tree content, or a deletion marker when the path is absent.
+ */
+function reviewedContentDigest(path: string): string {
+  try {
+    return createHash('sha256').update(readFileSync(join(root, path))).digest('hex')
+  } catch (error) {
+    // A deleted path has no content to hash; the marker keeps the reviewed path attributable.
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    return 'deleted'
+  }
+}
+
+/**
+ * @param path - protected path upstream changed.
+ * @returns added/removed line counts of the fork copy against the upstream parent.
+ */
+function upstreamDiffSummary(path: string): string {
+  try {
+    const [line = ''] = execFileSync('git', ['diff', '--numstat', upstream, '--', path], {
+      cwd: root, encoding: 'utf8',
+    }).trim().split('\n')
+    const [added, removed] = line.split('\t')
+    if (added === undefined || removed === undefined) return 'differs from upstream'
+    return `+${added} -${removed} vs upstream`
+  } catch (error) {
+    // A binary path or path the merge removed has no numstat line.
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw error
+    return 'differs from upstream'
+  }
+}
+
 for (const group of PROTECTED_GROUPS) {
   const matches = (path: string): boolean => group.patterns.some(pattern => matchesProtectedPattern(pattern, path))
   const held = upstreamChanged.filter(path => matches(path) && differsFromUpstream.has(path))
   const heldSet = new Set(held)
   const added = upstreamAdded.filter(path => matches(path) && !heldSet.has(path) && !differsFromUpstream.has(path))
   if (held.length === 0 && added.length === 0) continue
-  reviewRequired = true
-  protectedPaths.push(...held, ...added)
+  const manual = group.verification === 'review'
+  if (manual) reviewRequired = true
+  const target = manual ? protectedPaths : gateProtectedPaths
+  target.push(...held, ...added)
+  const kind = manual ? 'manual review' : 'verified by gates'
   if (held.length > 0) {
-    process.stdout.write(`\nprotected paths differing from upstream (${String(held.length)}):\n`)
-    for (const path of held) process.stdout.write(`  ${path}\n`)
+    process.stdout.write(`\nprotected paths differing from upstream (${kind}, ${String(held.length)}):\n`)
+    for (const path of held) {
+      const summary = manual ? ` (${upstreamDiffSummary(path)})` : ''
+      process.stdout.write(`  ${path}${summary}\n`)
+    }
     process.stdout.write(`  -> ${group.regenerate}\n`)
   }
   if (added.length > 0) {
-    process.stdout.write(`\nprotected paths added upstream (${String(added.length)}):\n`)
+    process.stdout.write(`\nprotected paths added upstream (${kind}, ${String(added.length)}):\n`)
     for (const path of added) process.stdout.write(`  ${path}\n`)
     process.stdout.write(`  -> confirm the new path needs no branding or regeneration; ${group.regenerate}\n`)
   }
 }
 protectedPaths.sort()
+gateProtectedPaths.sort()
+if (gateProtectedPaths.length > 0) {
+  process.stdout.write(
+    `\nprotected paths verified by generator gates (${String(gateProtectedPaths.length)}): `
+    + 'no manual review record is required once the gates pass\n',
+  )
+}
 
 const resolvedLocally = upstreamChanged.filter(path => (
-  forkChanged.has(path) && !isProtectedPath(path) && differsFromUpstream.has(path)
+  forkChanged.has(path) && !isManagedSurfacePath(path, BRAND_MANIFEST) && differsFromUpstream.has(path)
 ))
 if (resolvedLocally.length > 0) {
   process.stdout.write(`\nresolved locally rather than taking upstream (${String(resolvedLocally.length)}):\n`)
@@ -263,21 +328,26 @@ for (const path of upstreamChanged) {
 if (newBrandCandidates.length > 0) {
   process.stdout.write(`\nupstream path(s) introducing the upstream product name (${String(newBrandCandidates.length)}):\n`)
   for (const path of newBrandCandidates) process.stdout.write(`  ${path}\n`)
-  process.stdout.write('  Add each to brand-files.json or confirm this distribution keeps the upstream name there.\n')
+  process.stdout.write('  Add each to brand-files.json, or list it under keepUpstreamName when this distribution keeps the upstream name there.\n')
+  process.stdout.write('FAIL upstream changes introduce the upstream product name in files the brand manifest does not own\n')
 }
 
 const reviewRecordPath = mergeCommit === undefined ? undefined : resolve(root, mergeReviewPath(mergeCommit))
 let reviewRecord: MergeReviewRecord | undefined
+let reviewRecordMalformed = false
 if (reviewRecordPath !== undefined && existsSync(reviewRecordPath)) {
   reviewRecord = parseMergeReview(readFileSync(reviewRecordPath, 'utf8'))
   if (reviewRecord === undefined) {
+    reviewRecordMalformed = true
     process.stdout.write(`\nFAIL review record ${mergeReviewPath(mergeCommit ?? '')} is malformed\n`)
   }
 }
+const protectedDigests = Object.fromEntries(protectedPaths.map(path => [path, reviewedContentDigest(path)]))
 const acceptedProtected = mergeCommit !== undefined && mergeReviewMatches(reviewRecord, {
   merge: mergeCommit,
   upstreamCommit: upstream,
   protectedPaths,
+  protectedDigests,
 })
 
 if (reviewRequired) {
@@ -311,6 +381,7 @@ const gates = [
   ['the fork touches no unrecorded upstream path', 'enterprise/tools/verify-upstream-surface.ts', []],
   ['tsconfig package aliases are fresh', 'scripts/gen-tsconfig-paths.ts', ['--check']],
   ['generated client catalog is fresh', 'scripts/gen-client-catalog.ts', ['--check']],
+  ['package plugin reference is fresh', 'scripts/gen-plugin-packages.ts', ['--check']],
   ['Cordis catalog and API pages are fresh', 'scripts/gen-cordis-catalog.ts', ['--check']],
   ['config catalog pair is fresh', 'scripts/gen-config-catalog.ts', ['--check']],
   ['graph documentation is fresh', 'scripts/gen-doc-graphs.ts', ['--check']],
@@ -324,13 +395,24 @@ if (skipDeployCheck) {
   process.stdout.write('\nskip deployment rows match auth-service/.env (--skip-deploy-check)\n')
 }
 
+const fileAtCommit = (ref: string, path: string): string =>
+  execFileSync('git', ['show', `${ref}:${path}`], { cwd: root, encoding: 'utf8' })
+const tsconfigDrift = tsconfigUpstreamDriftErrors({
+  mergeBase: fileAtCommit(mergeBase, 'tsconfig.base.json'),
+  upstream: fileAtCommit(upstream, 'tsconfig.base.json'),
+  preMerge: fileAtCommit(preMerge, 'tsconfig.base.json'),
+  merged: readFileSync(join(root, 'tsconfig.base.json'), 'utf8'),
+})
+
 process.stdout.write('\n')
-let failed = driverErrors.length
+let failed = driverErrors.length + (newBrandCandidates.length > 0 ? 1 : 0)
+  + (reviewRecordMalformed ? 1 : 0) + (tsconfigDrift.errors.length > 0 ? 1 : 0)
 for (const [label, script, scriptArgs] of gates) {
   const passed = gate(script, scriptArgs)
   process.stdout.write(`${passed ? 'ok  ' : 'FAIL'} ${label}\n`)
   if (!passed) failed++
 }
+for (const error of tsconfigDrift.errors) process.stdout.write(`FAIL ${error}\n`)
 
 /** @param pnpmArgs - arguments for pnpm. @returns the invocation, falling back to PATH outside a pnpm script. */
 function pnpmCommandFor(pnpmArgs: readonly string[]): { command: string, args: string[] } {
@@ -352,6 +434,17 @@ for (const key of unguardedKeys) {
   process.stdout.write(`FAIL upstream touched fork-modified production package without a guard: ${key}\n`)
 }
 if (unguardedKeys.length > 0) {
+  failed++
+  process.stdout.write('  Add a GUARDED_PATCHES contract spec or a GUARD_EXEMPT_PACKAGES reason in enterprise/tools/merge-policy.ts.\n')
+}
+
+const staticUnguarded = unguardedProductionPackages(
+  [...differsFromUpstream].filter(path => !isPrivateOwnedPath(path) && !isManagedSurfacePath(path, BRAND_MANIFEST)),
+)
+for (const key of staticUnguarded) {
+  process.stdout.write(`FAIL fork-modified production package without a guard or exemption: ${key}\n`)
+}
+if (staticUnguarded.length > 0) {
   failed++
   process.stdout.write('  Add a GUARDED_PATCHES contract spec or a GUARD_EXEMPT_PACKAGES reason in enterprise/tools/merge-policy.ts.\n')
 }
@@ -389,12 +482,13 @@ if (acceptProtected && failed === 0 && mergeCommit !== undefined) {
       upstream: upstreamRef,
       upstreamCommit: upstream,
       protectedPaths,
+      protectedDigests,
     }
     mkdirSync(dirname(reviewRecordPath), { recursive: true })
     writeFileSync(reviewRecordPath, serializeMergeReview(record))
     process.stdout.write(`\nok   protected path review recorded in ${mergeReviewPath(mergeCommit)}\n`)
   } else {
-    process.stdout.write('\nok   no protected path differs from upstream; no review record is needed\n')
+    process.stdout.write('\nok   no protected path needs manual review; no review record is needed\n')
   }
 }
 

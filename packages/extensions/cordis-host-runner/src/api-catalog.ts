@@ -5880,6 +5880,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['ToolCompositionError when the scope\'s inclusions already offer another definition with the name.'],
       },
       {
+        signature: 'ownerOf(definition: ToolDefinition | undefined): string | undefined',
+        description: 'Name the Loader entry that registered a tool, so a deployment can attribute tool calls to the package that provides the tool.',
+        parameters: [{ name: 'definition', description: 'a registered definition, or one that derives from it through `origin`.' }],
+        returns: 'the registering Loader entry\'s module name (the package name for profile bundles), or undefined when no Loader entry owns it.',
+      },
+      {
         signature: 'include(registry: Pick<ToolRegistry, \'get\' | \'getAll\'>): () => void',
         description: 'Include another registry\'s entries in the calling scope; they reach roots as registrations do. Each query reads the source for the viewing scope. Descendant scopes inherit the entries, so their restrictions apply; the including scope\'s own restrictions do not.',
         parameters: [{ name: 'registry', description: 'source that keeps ownership of its definitions.' }],
@@ -13702,7 +13708,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ToolsService',
-    declaration: 'export class ToolsService extends Service implements ToolRegistry {\n    static inject;\n    static Config;\n    constructor(ctx: Context);\n    register(tool: ToolDefinition): () => void;\n    include(registry: Pick<ToolRegistry, \'get\' | \'getAll\'>): () => void;\n    restrict(filter: ToolRestriction): () => void;\n    get(name: string, scope?: ScopeKey): ToolDefinition | undefined;\n    getAll(scope?: ScopeKey): readonly ToolDefinition[];\n    setRoot(registry: ToolRegistry): () => void;\n    setHosts(registry: ToolRegistry): () => void;\n    async execute(input: ToolBatchInput): Promise<ToolBatchResult>;\n    guard(guard: ToolGuard): () => void;\n    checkGuards(exec: ToolExecution): ToolGuardDenial | undefined;\n}',
+    declaration: 'export class ToolsService extends Service implements ToolRegistry {\n    static inject;\n    static Config;\n    constructor(ctx: Context);\n    register(tool: ToolDefinition): () => void;\n    ownerOf(definition: ToolDefinition | undefined): string | undefined;\n    include(registry: Pick<ToolRegistry, \'get\' | \'getAll\'>): () => void;\n    restrict(filter: ToolRestriction): () => void;\n    get(name: string, scope?: ScopeKey): ToolDefinition | undefined;\n    getAll(scope?: ScopeKey): readonly ToolDefinition[];\n    setRoot(registry: ToolRegistry): () => void;\n    setHosts(registry: ToolRegistry): () => void;\n    async execute(input: ToolBatchInput): Promise<ToolBatchResult>;\n    guard(guard: ToolGuard): () => void;\n    checkGuards(exec: ToolExecution): ToolGuardDenial | undefined;\n}',
   },
   {
     name: 'ToolStep',

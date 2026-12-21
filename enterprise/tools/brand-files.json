@@ -33,6 +33,9 @@
         { "source": "\"DSH\"", "flags": "gu", "replacement": "\"DSH Plus\"" },
         { "source": "<title>DSH Local Build</title>", "flags": "gu", "replacement": "<title>DeepSeek Harness Plus</title>" }
       ],
+      "apps/web/public/manifest.webmanifest": [
+        { "source": "\"short_name\": \"DSH\"", "flags": "gu", "replacement": "\"short_name\": \"DSH Plus\"" }
+      ],
       "apps/web/vite.config.ts": [
         { "source": "'DSH Local Build'", "flags": "gu", "replacement": "'DeepSeek Harness Plus'" },
         { "source": "<title>DSH Local Build</title>", "flags": "gu", "replacement": "<title>DeepSeek Harness Plus</title>" }
@@ -78,6 +81,7 @@
     "apps/desktop/tests/quit-confirmation.spec.ts",
     "apps/desktop/tests/tray.spec.ts",
     "apps/web/index.html",
+    "apps/web/public/manifest.webmanifest",
     "apps/web/tests/bonus-notice.e2e.ts",
     "apps/web/tests/built-boot.expected.client.e2e.ts",
     "apps/web/tests/desktop-onboarding.e2e.ts",
@@ -150,6 +154,7 @@
     "apps/desktop/tests/quit-confirmation.spec.ts",
     "apps/desktop/tests/tray.spec.ts",
     "apps/web/index.html",
+    "apps/web/public/manifest.webmanifest",
     "apps/web/tests/bonus-notice.e2e.ts",
     "apps/web/tests/built-boot.expected.client.e2e.ts",
     "apps/web/tests/desktop-onboarding.e2e.ts",
