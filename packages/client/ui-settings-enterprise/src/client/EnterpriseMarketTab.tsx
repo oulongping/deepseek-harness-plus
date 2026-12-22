@@ -4,16 +4,21 @@
  * to the page's generic external-import dialog.
  * @module @deepseek-ai/dsh-client-ui-settings-enterprise/src/client/EnterpriseMarketTab
  */
-import { useCallback, useEffect, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type ReactNode } from 'react'
 import {
-  Button, IconDownloadOutlineRegular, IconRefreshOutlineRegular, PluginArtworkDefault, StateDot, Tag,
+  Button, IconDownloadOutlineRegular, IconRefreshOutlineRegular, IconSearchOutlineRegular,
+  Input, PluginArtworkDefault, StateDot, Tag,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
 import type { EnterprisePlugin, EnterprisePluginDistribution } from '../types.ts'
 import { countText } from './presentation.ts'
 import type { EnterpriseMarketState } from './market-store.ts'
 import type { EnterprisePolicyState } from './policy-controller.ts'
 import css from './EnterpriseMarketTab.module.css'
+
+/** Number of plugin cards rendered per page in the market list. */
+const MARKET_PAGE_SIZE = 20
 
 /** Policy and installed-bundle state the tab reads, plus its refresh action. */
 export interface EnterpriseMarketInjected {
@@ -116,6 +121,29 @@ export function EnterpriseMarketTab(props: EnterpriseMarketTabProps): ReactNode 
   useEffect(() => { void props.ensure() }, [props.ensure])
 
   const plugins = policy.policy?.plugins ?? []
+  const [query, setQuery] = useState('')
+  const [visibleCount, setVisibleCount] = useState(MARKET_PAGE_SIZE)
+  const index = useMemo(() => new TextSearchIndex(plugins, (plugin) => {
+    const kind = packageKind(plugin.name)
+    return {
+      fuzzy: [
+        plugin.name,
+        plugin.title,
+        distributionLabel(plugin.distribution, t),
+        ...(kind === undefined ? [] : [packageKindLabel(kind, t)]),
+      ],
+      substring: [plugin.description],
+    }
+  }), [plugins, t])
+  const filteredPlugins = useMemo(() => index.search(query), [index, query])
+  const shownPlugins = filteredPlugins.slice(0, visibleCount)
+  const editQuery = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
+    setQuery(event.currentTarget.value)
+    setVisibleCount(MARKET_PAGE_SIZE)
+  }, [])
+  const showMore = useCallback((): void => {
+    setVisibleCount(count => count + MARKET_PAGE_SIZE)
+  }, [])
   const openInstall = useCallback((): void => { props.openInstall() }, [props.openInstall])
   const refresh = useCallback((): void => { void props.refresh() }, [props.refresh])
   return (
@@ -152,8 +180,24 @@ export function EnterpriseMarketTab(props: EnterpriseMarketTabProps): ReactNode 
         ? <p className={css.empty}>{t('marketEmpty')}</p>
         : null}
       {plugins.length === 0 ? null : (
+        <div className={css.toolbar}>
+          <Input
+            type="search"
+            className={css.search as string}
+            icon={<IconSearchOutlineRegular size={14} />}
+            placeholder={t('marketSearch')}
+            aria-label={t('marketSearch')}
+            value={query}
+            onChange={editQuery}
+          />
+        </div>
+      )}
+      {plugins.length > 0 && filteredPlugins.length === 0
+        ? <p className={css.empty}>{t('marketSearchEmpty')}</p>
+        : null}
+      {shownPlugins.length === 0 ? null : (
         <ul className={css.cards}>
-          {plugins.map((plugin) => {
+          {shownPlugins.map((plugin) => {
             const bundle = bundles.bundles[plugin.name]
             const installed = bundle === undefined ? undefined : {
               installed: bundle.installed,
@@ -201,6 +245,13 @@ export function EnterpriseMarketTab(props: EnterpriseMarketTabProps): ReactNode 
           })}
         </ul>
       )}
+      {shownPlugins.length < filteredPlugins.length
+        ? (
+          <div className={css.moreRow}>
+            <Button variant="outline" size="sm" onClick={showMore}>{t('marketMore')}</Button>
+          </div>
+        )
+        : null}
     </div>
   )
 }
