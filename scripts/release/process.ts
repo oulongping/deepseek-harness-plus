@@ -64,7 +64,12 @@ export function attemptEchoed(command: string, args: readonly string[], options:
  * @returns The trimmed standard output.
  */
 export function capture(command: string, args: readonly string[], options: RunOptions = {}): string {
-  const result = attempt(command, args, options)
+  const maxAttempts = command === 'tar' ? 20 : 1
+  let result = attempt(command, args, options)
+  for (let attemptIndex = 1; attemptIndex < maxAttempts && result.status === 3221225539; attemptIndex += 1) {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 250)
+    result = attempt(command, args, options)
+  }
   if (result.status !== 0) {
     throw new Error(`${command} ${args.join(' ')} exited with ${String(result.status)}:\n${result.stdout}\n${result.stderr}`)
   }
