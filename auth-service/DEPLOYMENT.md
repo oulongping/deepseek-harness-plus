@@ -469,6 +469,7 @@ New-Item -ItemType Junction -Path (Join-Path $WEB 'node_modules\@deepseek-ai\dsh
         "@deepseek-ai/dsh-base",
         "@deepseek-ai/dsh-web-app",
         "@deepseek-ai/dsh-experimental-plugin-market-bundle",
+        "@deepseek-ai/dsh-client-ui-skills-library",
         "@deepseek-ai/dsh-web-private-bundle"
       ]
     }
@@ -476,7 +477,7 @@ New-Item -ItemType Junction -Path (Join-Path $WEB 'node_modules\@deepseek-ai\dsh
 }
 ```
 
-`apps/web-private-bundle/cordis.patch.yml` 有两类行：标记块之外的私有行（当前是离线产品文档页），和两个标记之间的部署行——关闭官方登录插件、插入 `enterprise-auth` 与 `enterprise-settings`、指向私有插件索引与企业网关。部署行由 `.env` 生成（见 4.5），不要手改。
+`apps/web-private-bundle/cordis.patch.yml` 有两类行：标记块之外的私有行（当前是离线产品文档页），和两个标记之间的部署行——关闭官方登录插件、插入 `enterprise-auth` 与 `enterprise-settings`、指向私有插件索引与企业网关。部署行由 `.env` 生成（见 4.5），不要手改。`@deepseek-ai/dsh-client-ui-skills-library` 由它自己的 bundle 层挂载，必须像上面一样加入 profile 的 `dsh.profile.bundles`，这样插件管理器的开关才能实际卸载技能库入口；它的默认发现源由 `DSH_DESKTOP_*_SOURCES` 环境变量提供，Web 未设置时默认为空。
 
 因此 profile 自己的 `cordis.patch.yml` 只保留个人偏好，不再出现任何部署值：
 
@@ -489,7 +490,7 @@ New-Item -ItemType Junction -Path (Join-Path $WEB 'node_modules\@deepseek-ai\dsh
     preference: system
 ```
 
-`enterprise-settings` 在设置面板新增只读的「企业」页：组织与账号、本月额度、账号级服务端用量（全部设备）、本机用量、模型与客户端策略、更新通道和私有插件市场。它通过 `enterprise-auth` 的 `enterpriseSessions` 服务读取 `/api/enterprise/config`，并把部署下发的 `pluginIndexUrl` 加入插件市场索引。本机用量保存在安装凭据存储中，重启 Host 后不会丢失，并通过 `/api/enterprise/local-usage` 上报用于对账。要让私有索引出现在「插件 → 发现」，profile 还需挂载 `dsh-experimental-plugin-market-bundle`；未挂载时企业页仍可正常使用。管理端「插件市场」发布插件后，客户端刷新企业页即可看到新索引。`clientVersion` 可省略：省略时 Host 用自身发布版本参与客户端策略校验；桌面端打包客户端会传入实际构建版本（`app.getVersion()`）。
+`enterprise-settings` 在设置面板新增只读的「企业」页：组织与账号、本月额度、账号级服务端用量（全部设备）、本机用量、模型与客户端策略、更新通道和私有插件市场。它通过 `enterprise-auth` 的 `enterpriseSessions` 服务读取 `/api/enterprise/config`，本机用量保存在安装凭据存储中，重启 Host 后不会丢失，并通过 `/api/enterprise/local-usage` 上报用于对账。本部署关闭 `publishPluginIndex` 且不再向 `plugin-market` 注入企业索引：企业插件目录、安装、更新、卸载统一在「插件 → 企业市场」页展示，避免与「发现」页重复；管理端「插件市场」发布插件后，客户端刷新企业市场页即可看到新目录。`clientVersion` 可省略：省略时 Host 用自身发布版本参与客户端策略校验；桌面端打包客户端会传入实际构建版本（`app.getVersion()`）。
 
 字段对照（生成器写入的值与 `.env` 名称的对应关系）：
 
@@ -552,7 +553,7 @@ Desktop 登录配置以这份文件为准：
 
 1. `apps/desktop-private-auth` 依赖 `@deepseek-ai/dsh-enterprise-auth`；
 2. `apps/desktop-host` 依赖该 bundle，因此它进入 Desktop 运行时依赖闭包并随安装包分发；
-3. Desktop 首次创建 `~/.dsh/profiles/desktop` 时，默认 bundle 列表为 `dsh-base`、`dsh-web-app`、`dsh-desktop-private-auth`；
+3. Desktop 首次创建 `~/.dsh/profiles/desktop` 时，默认 bundle 列表为 `dsh-base`、`dsh-web-app`、`dsh-desktop-host`、`dsh-client-ui-skills-library`、`dsh-desktop-private-auth`；技能库由自己的 bundle 层挂载，插件管理器关闭该 bundle 后会一并移除左侧入口；
 4. 已存在的 profile 会在下次启动时自动补上该 bundle；如果旧 profile 的 `cordis.patch.yml` 仍直接配置了 `enterprise-auth`，则保留旧配置、不重复插入，用户删除旧配置后由 bundle 接管。
 
 Desktop 壳从 runtime 内的 bundle patch 读取 `redirectUri`，然后：

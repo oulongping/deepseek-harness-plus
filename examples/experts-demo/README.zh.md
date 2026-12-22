@@ -56,7 +56,7 @@ python3 -m http.server 8765 --directory examples/experts-demo
 
 ## 在配置文件中预置发现源
 
-Desktop 安装包自带的 `apps/desktop-private-auth/cordis.patch.yml` 已经预置了下面三个示例发现源，安装后无需手动添加。如需针对某台机器或某个 profile 调整地址，在该 profile 的 `cordis.patch.yml` 里覆盖 `skills-library` 的 `config` 即可（Desktop 默认 profile 位于 `$DSH_HOME/profiles/desktop/cordis.patch.yml`，本机通常在 `~/.dsh-plus/profiles/desktop/cordis.patch.yml`）；patch 会替换整段 `config`，覆盖时请保留三个键：
+Desktop 安装包不会预置任何发现源。如需针对某台机器或某个 profile 预置下面三个示例发现源，在该 profile 的 `cordis.patch.yml` 里覆盖 `skills-library` 的 `config` 即可（Desktop 默认 profile 位于 `$DSH_HOME/profiles/desktop/cordis.patch.yml`，本机通常在 `~/.dsh-plus/profiles/desktop/cordis.patch.yml`）；patch 会替换整段 `config`，覆盖时请保留三个键：
 
 ```yaml
 - id: skills-library
@@ -69,7 +69,7 @@ Desktop 安装包自带的 `apps/desktop-private-auth/cordis.patch.yml` 已经�
       - http://localhost:8765/mcp/index.json
 ```
 
-保存并重启客户端（或重载组合）后，三个发现源会自动出现在对应页面的「发现源」列表中，并标记为「配置文件提供」，不需要手动添加。打包桌面端时也可以在 `apps/desktop/.env.shared`（或平台的 `.env.macos` / `.env.windows`）设置 `DSH_DESKTOP_SKILLS_SOURCES`、`DSH_DESKTOP_EXPERT_SOURCES`、`DSH_DESKTOP_MCP_SOURCES`（逗号分隔多个地址）来调整安装包内置的默认地址；不设置时使用内置示例地址。
+保存并重启客户端（或重载组合）后，三个发现源会自动出现在对应页面的「发现源」列表中，并标记为「配置文件提供」，不需要手动添加。打包桌面端时也可以在 `apps/desktop/.env.shared`（或平台的 `.env.macos` / `.env.windows`）设置 `DSH_DESKTOP_SKILLS_SOURCES`、`DSH_DESKTOP_EXPERT_SOURCES`、`DSH_DESKTOP_MCP_SOURCES`（逗号分隔多个地址）来写入安装包内置的默认地址；不设置时客户端不预置任何发现源。
 
 ## 自定义
 

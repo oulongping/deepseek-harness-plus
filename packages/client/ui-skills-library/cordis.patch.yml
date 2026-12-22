@@ -1,3 +1,12 @@
+# Default discovery sources come from the deployment environment: the Desktop
+# shell passes its packaged DSH_DESKTOP_*_SOURCES values, while Web and other
+# profiles leave them unset and start with no discovery sources. Keeping this
+# bundle self-contained lets the plugin manager enable or disable the whole row
+# by selecting or removing this bundle layer.
 - insert:
     - id: skills-library
       name: '@deepseek-ai/dsh-client-ui-skills-library'
+      config:
+        sources: !!js "(process.env.DSH_DESKTOP_SKILLS_SOURCES?.trim() || '').split(',').map((value) => value.trim()).filter(Boolean)"
+        expertSources: !!js "(process.env.DSH_DESKTOP_EXPERT_SOURCES?.trim() || '').split(',').map((value) => value.trim()).filter(Boolean)"
+        mcpSources: !!js "(process.env.DSH_DESKTOP_MCP_SOURCES?.trim() || '').split(',').map((value) => value.trim()).filter(Boolean)"

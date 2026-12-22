@@ -598,10 +598,11 @@ export const GUARDED_PATCHES: readonly GuardedPatch[] = [
   },
   {
     package: 'packages/client/ui-plugin-manager/',
-    guards: 'the plugin manager omits its own settings section from the config ledger',
+    guards: 'the plugin manager omits its own settings section from the config ledger and opens contributed tabs from cross-plugin navigation',
     specs: [
       'packages/client/ui-plugin-manager/tests/config-ledger.client.spec.ts',
       'packages/client/ui-plugin-manager/tests/components.client.spec.tsx',
+      'packages/client/ui-plugin-manager/tests/browser-plugin.client.spec.tsx',
     ],
   },
   {
@@ -616,8 +617,11 @@ export const GUARDED_PATCHES: readonly GuardedPatch[] = [
   },
   {
     package: 'packages/client/ui-agent-preset/',
-    guards: 'the preset picker searches presets and folds skills-library experts into a submenu',
-    specs: ['packages/client/ui-agent-preset/tests/components.client.spec.tsx'],
+    guards: 'the preset picker searches presets, folds skills-library experts into a submenu, and the settings roster leaves expert presets to the Experts tab',
+    specs: [
+      'packages/client/ui-agent-preset/tests/components.client.spec.tsx',
+      'packages/client/ui-agent-preset/tests/section.client.spec.tsx',
+    ],
   },
   {
     package: 'packages/client/ui-workspace/',

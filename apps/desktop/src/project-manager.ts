@@ -30,8 +30,12 @@ const PROJECT_NAME = '@deepseek-ai/dsh-desktop-runtime'
 const DSH_PACKAGE = '@deepseek-ai/dsh'
 const CORE_BUILD_PACKAGE = '@deepseek-ai/dsh-subprocess-local'
 const WEB_PROFILE = PROFILE_TEMPLATES.web as ProfileTemplate
-/** Installation-owned Desktop composition: Web, Desktop Host, and private sign-in. */
-const DESKTOP_BUNDLES = [...WEB_PROFILE.bundles, DESKTOP_HOST_PACKAGE, DESKTOP_PRIVATE_AUTH_BUNDLE] as const
+/** Installation-owned bundle that lets the plugin manager toggle the enterprise skills library. */
+const SKILLS_LIBRARY_BUNDLE = '@deepseek-ai/dsh-client-ui-skills-library'
+/** Installation-owned Desktop composition: Web, Desktop Host, skills library, and private sign-in. */
+const DESKTOP_BUNDLES = [
+  ...WEB_PROFILE.bundles, DESKTOP_HOST_PACKAGE, SKILLS_LIBRARY_BUNDLE, DESKTOP_PRIVATE_AUTH_BUNDLE,
+] as const
 const WORKSPACE_SETTINGS = 'nodeLinker: hoisted\nautoInstallPeers: false\n'
 function writeJson(path: string, value: unknown): void {
   writeFileSync(path, `${JSON.stringify(value, undefined, 2)}\n`, { mode: 0o600 })

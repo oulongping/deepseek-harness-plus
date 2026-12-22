@@ -39,13 +39,7 @@
       config:
         pollIntervalMs: 60000
         requestTimeoutMs: 10000
-        publishPluginIndex: true
-
-- id: plugin-market
-  name: '@deepseek-ai/dsh-plugin-market'
-  config:
-    indexes:
-      - "http://localhost:8080/api/enterprise/plugin-market/index.json"
+        publishPluginIndex: false
 
 - id: llm-deepseek
   name: '@deepseek-ai/dsh-llm-deepseek-api-key'
@@ -59,8 +53,3 @@
 - insert:
     - id: ui-settings-docs
       name: '@deepseek-ai/dsh-client-ui-settings-docs'
-
-# Enterprise skills library: manage installed skills and submit them to the enterprise market.
-- insert:
-    - id: skills-library
-      name: '@deepseek-ai/dsh-client-ui-skills-library'

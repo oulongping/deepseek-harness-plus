@@ -26,6 +26,11 @@ declare module '@deepseek-ai/cordis' {
       openItem(id: string): void
       /** Open Settings on the Plugins section's main list without changing the current Session. */
       openList(): void
+      /**
+       * Open Settings on the Plugins section at one contributed tab without changing the current Session.
+       * @param tab - tab id, such as `connectors`.
+       */
+      openTab(tab: string): void
     }
   }
 }
@@ -54,8 +59,14 @@ export function providePluginNavigation(
     instance.actions.setView(view)
   }
   const openList = (): void => { open({ kind: 'list' }) }
+  const openTab = (tab: string): void => {
+    ctx.get('settingsNavigation')?.openSection(panelId)
+    instance.actions.setTab(tab)
+    instance.actions.setView({ kind: 'list' })
+  }
   const disposeNavigation = ctx.reflect.provide('pluginNavigation', {
     openList,
+    openTab,
     openItem: (id: string) => {
       openList()
       instance.actions.setView({ kind: 'item', id })

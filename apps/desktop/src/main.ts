@@ -574,9 +574,9 @@ async function main(): Promise<void> {
       environment: {
         ...hostEnvironment,
         DSH_CLIENT_VERSION: app.isPackaged ? app.getVersion() : desktopClientVersion(),
-        DSH_DESKTOP_SKILLS_SOURCES: process.env.DSH_DESKTOP_SKILLS_SOURCES ?? '',
-        DSH_DESKTOP_EXPERT_SOURCES: process.env.DSH_DESKTOP_EXPERT_SOURCES ?? '',
-        DSH_DESKTOP_MCP_SOURCES: process.env.DSH_DESKTOP_MCP_SOURCES ?? '',
+        DSH_DESKTOP_SKILLS_SOURCES: process.env.DSH_DESKTOP_SKILLS_SOURCES?.trim() || '',
+        DSH_DESKTOP_EXPERT_SOURCES: process.env.DSH_DESKTOP_EXPERT_SOURCES?.trim() || '',
+        DSH_DESKTOP_MCP_SOURCES: process.env.DSH_DESKTOP_MCP_SOURCES?.trim() || '',
         ...(privateAuth === undefined ? {} : { DSH_DESKTOP_PRIVATE_AUTH_ORIGIN: privateAuth.origin }),
       },
       primaryRuntime,

@@ -171,6 +171,7 @@
     "packages/client/ui-agent-preset/README.md",
     "packages/client/ui-agent-preset/README.zh.md",
     "packages/client/ui-agent-preset/package.json",
+    "packages/client/ui-agent-preset/src/client/AgentPresetSection.tsx",
     "packages/client/ui-agent-preset/src/client/PresetPicker.tsx",
     "packages/client/ui-agent-preset/src/client/locales.ts",
     "packages/client/ui-agent-preset/tests/components.client.spec.tsx",
@@ -288,6 +289,7 @@
     "README.en.md": "Added: the English landing page mirrors the Plus README for the hosted repository; upstream owns no README.en.md, so the file lives in the recorded root surface until it grows its own registration.",
     "packages/client/ui-workspace/tests/workspaces-service.client.spec.ts": "Covers the deployment Session defaults (permission preset and model) that Workspace flows apply after creating a Session.",
     "docs/subsystems/tools.md": "Generated tools subsystem page carries the fork ToolRegistry.ownerOf documentation; regenerate with pnpm run gen-cordis-catalog after changing the tool registry.",
-    "docs/subsystems/tools.zh.md": "Chinese pair of the generated tools subsystem page; regenerate with pnpm run gen-cordis-catalog so both sides and the pairing record stay consistent."
+    "docs/subsystems/tools.zh.md": "Chinese pair of the generated tools subsystem page; regenerate with pnpm run gen-cordis-catalog so both sides and the pairing record stay consistent.",
+    "packages/client/ui-agent-preset/src/client/AgentPresetSection.tsx": "Omits skills-library expert presets (skills-expert-*) from the settings roster because the Experts tab owns them; guarded by the agent preset section spec."
   }
 }

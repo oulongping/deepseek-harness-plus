@@ -380,3 +380,9 @@ it('adds the Desktop bundle to an existing profile before third-party overrides 
     '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-desktop-host', 'third-party',
   ])
 })
+
+it('selects the skills library bundle in a new Desktop profile so its plugin toggle owns the row', () => {
+  const root = temporaryRoot()
+  createPluginProfile(root)
+  expect(readProfileManifest('test', root).dsh?.profile?.bundles).toContain('@deepseek-ai/dsh-client-ui-skills-library')
+})

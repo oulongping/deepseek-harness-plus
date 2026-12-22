@@ -20,15 +20,16 @@ const h = React.createElement
     const ZH = {
       'panel.label': '专家.技能.MCP',
       'skills.title': '技能',
-      'subtitle.before': '上传或从来源安装技能，在对话中用 ',
+      'subtitle.before': '上传或从本地来源导入技能，在对话中用 ',
       'subtitle.after': ' 引用它们完成工作。',
-      'action.link': '从链接安装',
-      'action.upload': '上传技能',
+      'skills.localHint': '这里只导入和管理本地技能；企业市场的技能插件包请在「插件 → 企业市场」安装或更新。',
+      'action.link': '从链接导入',
+      'action.upload': '上传本地技能',
       'tabs.label': '技能库视图',
       'tab.installed': '已安装',
       'tab.discover': '发现技能',
       'search.installed': '搜索已安装技能',
-      'search.discover': '搜索可安装的技能',
+      'search.discover': '搜索可导入的技能',
       'search.label': '搜索技能',
       'common.close': '关闭',
       'common.cancel': '取消',
@@ -92,14 +93,14 @@ const h = React.createElement
       'toast.enabled': '已启用：{name}',
       'toast.disabled': '已停用：{name}',
       'toast.removed': '已移除：{name}',
-      'toast.installed': '已安装：{name}',
+      'toast.installed': '已导入：{name}',
       'toast.copied': '已复制 /{name}',
       'toast.copyFailed': '复制失败，请手动输入 /{name}',
       'toast.sourceAdded': '已添加发现源',
       'toast.sourceRemoved': '已移除发现源',
       'toast.quoteFailed': '无法打开新会话，已复制 /{name}',
-      'install.title': '安装技能',
-      'install.tablistLabel': '安装方式',
+      'install.title': '导入本地技能',
+      'install.tablistLabel': '导入方式',
       'install.tab.upload': '上传文件',
       'install.tab.link': '从链接安装',
       'install.dropTitle': '拖拽 SKILL.md 或 .zip 到这里',
@@ -107,24 +108,24 @@ const h = React.createElement
       'install.chooseFolder': '选择文件夹',
       'install.dropHint': '也可以选择技能文件夹；支持单个 SKILL.md / .md 文件、技能文件夹，或包含技能目录的 .zip',
       'install.filesCount': '已选择 {count} 个文件（{size}）',
-      'install.busy': '正在安装…',
-      'install.submit': '安装技能',
-      'install.hint': '上传后会校验 SKILL.md 结构，不会自动执行其中的脚本。',
+      'install.busy': '正在导入…',
+      'install.submit': '导入技能',
+      'install.hint': '本地导入只校验 SKILL.md 结构，不会自动执行脚本，也不是从企业市场安装插件包。',
       'install.linkLabel': '技能链接',
       'install.linkPlaceholder': 'https://github.com/owner/repo/tree/main/skills/my-skill',
       'install.linkHint': '支持 SKILL.md 直链，以及 GitHub / GitLab 的 blob、tree 和仓库页面链接。',
-      'install.linkSubmit': '安装技能',
+      'install.linkSubmit': '导入技能',
       'install.error.noFiles': '请选择 SKILL.md、技能文件夹或 .zip 技能包',
       'install.error.tooLarge': '文件总大小超过 24 MB 上限',
       'install.error.tooMany': '文件数量超过 500 个上限',
       'install.error.noLink': '请填写技能链接',
       'discover.emptyTitle': '填入技能索引地址，发现技能',
-      'discover.emptyDescription': '支持 JSON 索引地址，或 GitHub / GitLab 仓库地址。写入地址并读取索引后，即可在这里浏览和安装技能。',
+      'discover.emptyDescription': '支持 JSON 索引地址，或 GitHub / GitLab 仓库地址。写入地址并读取索引后，即可在这里浏览并导入本地技能库（非企业市场插件安装）。',
       'discover.addressLabel': '技能索引地址',
       'discover.addressPlaceholder': 'https://example.com/skills/index.json 或 https://github.com/owner/repo',
       'discover.addButton': '发现技能',
       'discover.addSource': '添加发现源',
-      'discover.installNamed': '安装 {name}',
+      'discover.installNamed': '导入 {name}',
       'discover.sample.label': '填入示例：',
       'discover.sample.github': 'GitHub 仓库',
       'discover.trust': '索引由第三方提供。只添加你信任的来源：其中的技能可能包含可执行的脚本。',
@@ -137,9 +138,9 @@ const h = React.createElement
       'discover.retry': '重试',
       'discover.emptyIndex': '此索引没有技能',
       'discover.noMatches': '没有符合条件的技能',
-      'discover.install': '安装',
-      'discover.installed': '已安装',
-      'discover.installing': '安装中…',
+      'discover.install': '导入',
+      'discover.installed': '已导入',
+      'discover.installing': '导入中…',
       'discover.noDescription': '没有描述',
       'sources.title': '发现源',
       'sources.description': '技能发现从这些索引地址读取：可以直接填 JSON 地址，也可以填 GitHub / GitLab 仓库地址。',
@@ -177,16 +178,17 @@ const h = React.createElement
       'hub.loadError': '无法读取：{message}',
       'experts.title': '专家',
       'experts.tab.installed': '已安装',
-      'experts.subtitle': '添加专家角色并与之开启新对话；添加的专家会作为 Agent 预设出现在模式选择中。',
-      'experts.add': '添加专家',
-      'experts.addShort': '添加',
+      'experts.subtitle': '添加本地专家角色并与之开启新对话；添加的专家会作为 Agent 预设出现在模式选择中。',
+      'experts.localHint': '这里只管理本地专家与本地导入；企业市场的专家插件包请在「插件 → 企业市场」安装、更新或卸载。',
+      'experts.add': '添加本地专家',
+      'experts.addShort': '添加本地专家',
       'experts.adding': '正在添加…',
       'experts.search': '搜索专家',
       'experts.searchLabel': '搜索专家',
       'experts.installedCount': '已安装（{count}）',
       'experts.nomatch': '没有找到匹配的专家',
       'experts.emptyInstalled': '还没有添加专家',
-      'experts.emptyInstalledDesc': '从推荐中选择一个，或添加自定义专家。',
+      'experts.emptyInstalledDesc': '从推荐中选择一个，或添加本地专家。',
       'experts.unavailable': '专家功能当前不可用：需要 Agent 预设服务。',
       'experts.broken': '这个专家的预设暂时不可用：{message}',
       'experts.source.catalog': '内置专家',
@@ -202,8 +204,8 @@ const h = React.createElement
       'experts.removeConfirm': '移除后，新会话将不能再选择「{name}」。',
       'experts.toastAdded': '已添加专家：{name}',
       'experts.toastRemoved': '已移除专家：{name}',
-      'experts.addTitle': '添加专家',
-      'experts.addDesc': '专家会作为 Agent 预设注册；名称和角色设定会写入系统提示。',
+      'experts.addTitle': '添加本地专家',
+      'experts.addDesc': '本地专家会作为 Agent 预设注册；名称和角色设定会写入系统提示。',
       'experts.field.title': '专家名称',
       'experts.placeholder.title': '例如：代码评审专家',
       'experts.field.description': '一句话简介',
@@ -212,7 +214,7 @@ const h = React.createElement
       'experts.field.prompt': '角色设定',
       'experts.placeholder.prompt': '描述这个专家的角色、工作方式、输出要求和需要避免的行为。',
       'experts.hint.prompt': '这段文字会作为专家的系统提示词；可以随时在「已安装」里移除。',
-      'experts.submit': '添加专家',
+      'experts.submit': '添加本地专家',
       'experts.error.name': '请填写专家名称',
       'experts.error.prompt': '请填写角色设定',
       'experts.edit': '编辑',
@@ -245,6 +247,7 @@ const h = React.createElement
       'experts.field.team': '专家团成员',
       'experts.hint.team': '选择加入该专家团的已添加专家。',
       'experts.submitMarket': '提交到市场',
+      'experts.manageInMarket': '在插件 → 企业市场中管理',
       'experts.submitting': '提交中…',
       'experts.submitted': '已提交：{name}',
       'experts.submitFailed': '提交失败：{message}',
@@ -275,8 +278,8 @@ const h = React.createElement
       'experts.section.persona': '角色设定',
       'experts.section.capabilities': '能力配置',
       'experts.section.extras': '模型与开场',
-      'experts.emptySkills': '还没有已安装的技能，可先到「技能」页添加。',
-      'experts.emptyMcp': '还没有 MCP 服务，可先到「MCP」页添加。',
+      'experts.emptySkills': '还没有本地技能，可先到「技能」页导入。',
+      'experts.emptyMcp': '还没有 MCP 服务，可先到「插件 → 连接器」添加。',
       'experts.emptyTeam': '还没有其他已添加的专家。',
       'mcp.title': 'MCP',
       'mcp.subtitle': '连接 MCP 服务，让对话直接使用外部工具和资源。',
@@ -289,6 +292,9 @@ const h = React.createElement
       'mcp.templatesTitle': '推荐模板',
       'mcp.templatesHint': '模板只预填命令和参数，保存前请检查。本地命令会以你的用户权限运行，不受沙箱限制。',
       'mcp.templatesHintCredentials': '需要凭据的模板会在表单中列出环境变量；值会保存到 DSH 凭据服务。',
+      'mcp.connectorsHint': '可在这里添加、导入、启用/停用、移除或测试 MCP 服务；OAuth 与凭据配置可在「插件 → 连接器」中完成；企业市场的 MCP 插件包请在「插件 → 企业市场」安装、更新或卸载。',
+      'mcp.manageInConnectors': '前往插件 → 连接器',
+      'mcp.addInConnectors': '前往连接器添加',
       'mcp.unavailable': '当前部署未启用 MCP 连接器，无法在这里管理 MCP 服务。',
       'mcp.none': '还没有安装 MCP 服务',
       'mcp.nomatch': '没有找到匹配的 MCP 服务',
@@ -448,15 +454,16 @@ const h = React.createElement
     const EN = {
       'panel.label': 'Experts.Skills.MCP',
       'skills.title': 'Skills',
-      'subtitle.before': 'Upload or install skills from sources, then reference them in chat with ',
+      'subtitle.before': 'Upload or import local skills from sources, then reference them in chat with ',
       'subtitle.after': '.',
-      'action.link': 'Install from link',
-      'action.upload': 'Upload skill',
+      'skills.localHint': 'This tab imports and manages local skills only; install or update enterprise market skill packages under Plugins → Enterprise market.',
+      'action.link': 'Import from link',
+      'action.upload': 'Upload local skill',
       'tabs.label': 'Skills library views',
       'tab.installed': 'Installed',
       'tab.discover': 'Discover',
       'search.installed': 'Search installed skills',
-      'search.discover': 'Search installable skills',
+      'search.discover': 'Search importable skills',
       'search.label': 'Search skills',
       'common.close': 'Close',
       'common.cancel': 'Cancel',
@@ -520,14 +527,14 @@ const h = React.createElement
       'toast.enabled': 'Enabled: {name}',
       'toast.disabled': 'Disabled: {name}',
       'toast.removed': 'Removed: {name}',
-      'toast.installed': 'Installed: {name}',
+      'toast.installed': 'Imported: {name}',
       'toast.copied': 'Copied /{name}',
       'toast.copyFailed': 'Copy failed; type /{name} manually',
       'toast.sourceAdded': 'Discovery source added',
       'toast.sourceRemoved': 'Discovery source removed',
       'toast.quoteFailed': 'Could not open a new conversation; copied /{name}',
-      'install.title': 'Install a skill',
-      'install.tablistLabel': 'Install method',
+      'install.title': 'Import a local skill',
+      'install.tablistLabel': 'Import method',
       'install.tab.upload': 'Upload files',
       'install.tab.link': 'From link',
       'install.dropTitle': 'Drop a SKILL.md or .zip here',
@@ -535,24 +542,24 @@ const h = React.createElement
       'install.chooseFolder': 'Choose folder',
       'install.dropHint': 'You can also choose a skill folder; supports a single SKILL.md / .md, a skill folder, or a .zip containing a skill directory.',
       'install.filesCount': '{count} files selected ({size})',
-      'install.busy': 'Installing…',
-      'install.submit': 'Install skill',
-      'install.hint': 'The SKILL.md structure is validated before install; scripts are not executed.',
+      'install.busy': 'Importing…',
+      'install.submit': 'Import skill',
+      'install.hint': 'Local import only; the SKILL.md structure is validated and scripts are not executed. This is not an enterprise market package install.',
       'install.linkLabel': 'Skill link',
       'install.linkPlaceholder': 'https://github.com/owner/repo/tree/main/skills/my-skill',
       'install.linkHint': 'Supports direct SKILL.md links and GitHub / GitLab blob, tree, and repository page links.',
-      'install.linkSubmit': 'Install skill',
+      'install.linkSubmit': 'Import skill',
       'install.error.noFiles': 'Choose a SKILL.md, a skill folder, or a .zip package',
       'install.error.tooLarge': 'Total size exceeds the 24 MB limit',
       'install.error.tooMany': 'File count exceeds the 500-file limit',
       'install.error.noLink': 'Enter a skill link',
       'discover.emptyTitle': 'Enter a skill index address to discover skills',
-      'discover.emptyDescription': 'Use a JSON index address or a GitHub / GitLab repository address. After the index is read, its skills appear here to browse and install.',
+      'discover.emptyDescription': 'Use a JSON index address or a GitHub / GitLab repository address. After the index is read, its skills appear here to browse and import into the local skill library (not an enterprise market plugin install).',
       'discover.addressLabel': 'Skill index address',
       'discover.addressPlaceholder': 'https://example.com/skills/index.json or https://github.com/owner/repo',
       'discover.addButton': 'Discover skills',
       'discover.addSource': 'Add source',
-      'discover.installNamed': 'Install {name}',
+      'discover.installNamed': 'Import {name}',
       'discover.sample.label': 'Try:',
       'discover.sample.github': 'GitHub repository',
       'discover.trust': 'Indexes are third-party content. Add only sources you trust: skills may contain executable scripts.',
@@ -565,9 +572,9 @@ const h = React.createElement
       'discover.retry': 'Retry',
       'discover.emptyIndex': 'This index has no skills',
       'discover.noMatches': 'No matching skills',
-      'discover.install': 'Install',
-      'discover.installed': 'Installed',
-      'discover.installing': 'Installing…',
+      'discover.install': 'Import',
+      'discover.installed': 'Imported',
+      'discover.installing': 'Importing…',
       'discover.noDescription': 'No description',
       'sources.title': 'Discovery sources',
       'sources.description': 'Skill discovery reads these index addresses: a JSON index URL or a GitHub / GitLab repository URL.',
@@ -605,16 +612,17 @@ const h = React.createElement
       'hub.loadError': 'Could not load: {message}',
       'experts.title': 'Experts',
       'experts.tab.installed': 'Installed',
-      'experts.subtitle': 'Add expert roles and start new conversations with them. Added experts also appear as Agent presets.',
-      'experts.add': 'Add expert',
-      'experts.addShort': 'Add',
+      'experts.subtitle': 'Add local expert roles and start new conversations with them. Added experts also appear as Agent presets.',
+      'experts.localHint': 'Manage local experts and local imports here; install, update, or remove enterprise market expert packages under Plugins → Enterprise market.',
+      'experts.add': 'Add local expert',
+      'experts.addShort': 'Add local expert',
       'experts.adding': 'Adding…',
       'experts.search': 'Search experts',
       'experts.searchLabel': 'Search experts',
       'experts.installedCount': 'Installed ({count})',
       'experts.nomatch': 'No matching experts',
       'experts.emptyInstalled': 'No experts added yet',
-      'experts.emptyInstalledDesc': 'Choose one from the recommendations or add a custom expert.',
+      'experts.emptyInstalledDesc': 'Choose one from the recommendations or add a local expert.',
       'experts.unavailable': 'Experts are unavailable: the Agent preset service is required.',
       'experts.broken': 'This expert preset is unavailable: {message}',
       'experts.source.catalog': 'Built-in',
@@ -630,8 +638,8 @@ const h = React.createElement
       'experts.removeConfirm': 'After removal, new sessions can no longer select "{name}".',
       'experts.toastAdded': 'Expert added: {name}',
       'experts.toastRemoved': 'Expert removed: {name}',
-      'experts.addTitle': 'Add an expert',
-      'experts.addDesc': 'The expert is registered as an Agent preset; its name and persona become part of the system prompt.',
+      'experts.addTitle': 'Add a local expert',
+      'experts.addDesc': 'The local expert is registered as an Agent preset; its name and persona become part of the system prompt.',
       'experts.field.title': 'Expert name',
       'experts.placeholder.title': 'For example: Code reviewer',
       'experts.field.description': 'Short description',
@@ -640,7 +648,7 @@ const h = React.createElement
       'experts.field.prompt': 'Persona instructions',
       'experts.placeholder.prompt': 'Describe the role, working style, outputs, and things to avoid.',
       'experts.hint.prompt': 'This text becomes the expert system prompt; you can remove it from Installed at any time.',
-      'experts.submit': 'Add expert',
+      'experts.submit': 'Add local expert',
       'experts.error.name': 'Enter an expert name',
       'experts.error.prompt': 'Enter persona instructions',
       'experts.edit': 'Edit',
@@ -673,6 +681,7 @@ const h = React.createElement
       'experts.field.team': 'Team members',
       'experts.hint.team': 'Select added experts for this team.',
       'experts.submitMarket': 'Submit to market',
+      'experts.manageInMarket': 'Manage in Plugins → Enterprise market',
       'experts.submitting': 'Submitting…',
       'experts.submitted': 'Submitted: {name}',
       'experts.submitFailed': 'Submit failed: {message}',
@@ -703,8 +712,8 @@ const h = React.createElement
       'experts.section.persona': 'Persona',
       'experts.section.capabilities': 'Capabilities',
       'experts.section.extras': 'Model and starters',
-      'experts.emptySkills': 'No installed skills yet; add some on the Skills tab first.',
-      'experts.emptyMcp': 'No MCP servers yet; add one on the MCP tab first.',
+      'experts.emptySkills': 'No local skills yet; import some on the Skills tab first.',
+      'experts.emptyMcp': 'No MCP servers yet; add one under Plugins → Connectors.',
       'experts.emptyTeam': 'No other added experts yet.',
       'mcp.title': 'MCP',
       'mcp.subtitle': 'Connect MCP servers so conversations can use external tools and resources.',
@@ -717,6 +726,9 @@ const h = React.createElement
       'mcp.templatesTitle': 'Recommended templates',
       'mcp.templatesHint': 'Templates only prefill commands and arguments; review them before saving. Local commands run with your user permissions outside the sandbox.',
       'mcp.templatesHintCredentials': 'Templates that need credentials list their environment variables in the form; values are stored by the DSH credentials service.',
+      'mcp.connectorsHint': 'Add, import, enable or disable, remove, or test MCP servers here; configure OAuth and credentials under Plugins → Connectors; install, update, or remove enterprise market MCP packages under Plugins → Enterprise market.',
+      'mcp.manageInConnectors': 'Open Plugins → Connectors',
+      'mcp.addInConnectors': 'Add in Connectors',
       'mcp.unavailable': 'MCP connectors are not enabled in this deployment, so MCP servers cannot be managed here.',
       'mcp.none': 'No MCP servers installed yet',
       'mcp.nomatch': 'No matching MCP servers',
@@ -983,40 +995,6 @@ const h = React.createElement
 
     function skillPackageName(name) {
       return '@skills/' + name
-    }
-
-    /**
-     * Read per-skill install and call totals from the Host's enterprise policy snapshot.
-     * @param {boolean} [refresh] - ask the Host to re-read the deployment policy first
-     * @returns map of skill name to counts, or null when enterprise policy is unavailable
-     */
-    async function fetchPolicyStats(prefix, refresh) {
-      try {
-        const response = await fetch(API_BASE + 'api/enterprise/policy' + (refresh ? '?refresh=1' : ''), {
-          credentials: 'same-origin',
-          cache: 'no-store',
-          headers: { accept: 'application/json' },
-        })
-        if (!response.ok) return null
-        const body = await response.json().catch(() => null)
-        if (!body || body.status !== 'ready' || !body.policy || !Array.isArray(body.policy.plugins)) return null
-        const stats = {}
-        for (const plugin of body.policy.plugins) {
-          if (!plugin || typeof plugin.name !== 'string' || !plugin.name.startsWith(prefix)) continue
-          const installs = Number.isFinite(plugin.installs) ? Math.max(0, Math.trunc(plugin.installs)) : 0
-          const downloads = Number.isFinite(plugin.downloads) ? Math.max(0, Math.trunc(plugin.downloads)) : 0
-          const calls = Number.isFinite(plugin.calls) ? Math.max(0, Math.trunc(plugin.calls)) : 0
-          stats[plugin.name.slice(prefix.length)] = { installs, downloads, calls }
-        }
-        return stats
-      } catch {
-        // The policy route is optional; lists still render without usage totals.
-        return null
-      }
-    }
-
-    async function fetchSkillStats(refresh) {
-      return fetchPolicyStats('@skills/', refresh)
     }
 
     function submissionStatusLabel(t, status) {
@@ -1326,7 +1304,7 @@ const h = React.createElement
             installing ? t('discover.installing') : t('discover.install'))))
     }
 
-    function SkillRow({ t, skill, selected, busy, submission, stats, onSelect, onToggle }) {
+    function SkillRow({ t, skill, selected, busy, submission, onSelect, onToggle }) {
       const label = skill.title || skill.name
       return h('div', { className: cx('skl-row', selected && 'on') },
         h('button', {
@@ -1343,15 +1321,7 @@ const h = React.createElement
             submission
               ? h('span', { className: 'skl-badge skl-badge-' + submission.tone }, submission.label)
               : null),
-          h('span', { className: 'skl-rowdesc' }, skill.description),
-          stats
-            ? h('span', { className: 'skl-rowdesc skl-rowstats' },
-              t('stats.installs', { count: String(stats.installs) }),
-              ' · ',
-              t('stats.downloads', { count: String(stats.downloads) }),
-              ' · ',
-              t('stats.calls', { count: String(stats.calls) }))
-            : null)),
+          h('span', { className: 'skl-rowdesc' }, skill.description))),
         h('span', { className: 'skl-rowside' },
           h('button', {
             type: 'button',
@@ -1744,7 +1714,6 @@ const h = React.createElement
       const [installing, setInstalling] = useState(null)
       const [toggling, setToggling] = useState(null)
       const [enterprise, setEnterprise] = useState({ available: false, signedIn: false })
-      const [skillStats, setSkillStats] = useState({})
       const [submissions, setSubmissions] = useState({ status: 'idle', rows: [] })
       const [confirmSubmit, setConfirmSubmit] = useState(null)
       const [submitting, setSubmitting] = useState(false)
@@ -1882,30 +1851,6 @@ const h = React.createElement
       useEffect(() => {
         void refreshSubmissions()
       }, [refreshSubmissions])
-
-      useEffect(() => {
-        if (!enterprise.available || !enterprise.signedIn) {
-          setSkillStats({})
-          return undefined
-        }
-        let active = true
-        const refresh = () => {
-          void fetchSkillStats(true).then((stats) => {
-            if (active && stats) setSkillStats(stats)
-          })
-        }
-        const onVisible = () => {
-          if (document.visibilityState === 'visible') refresh()
-        }
-        refresh()
-        const timer = setInterval(refresh, 20_000)
-        document.addEventListener('visibilitychange', onVisible)
-        return () => {
-          active = false
-          clearInterval(timer)
-          document.removeEventListener('visibilitychange', onVisible)
-        }
-      }, [enterprise.available, enterprise.signedIn])
 
       function selectSource(sourceId) {
         setActiveSourceId(sourceId)
@@ -2114,7 +2059,8 @@ const h = React.createElement
         h('div', { className: 'skl-headtext' },
           h('h1', null, t('skills.title')),
           h('p', { className: 'skl-sub' },
-            t('subtitle.before'), h('kbd', null, '/'), t('subtitle.after'))),
+            t('subtitle.before'), h('kbd', null, '/'), t('subtitle.after')),
+          h('p', { className: 'skl-hint' }, t('skills.localHint'))),
         phase === 'ready' ? h('div', { className: 'skl-headacts' },
           h('button', {
             type: 'button', className: 'skl-btn skl-btn-ghost',
@@ -2149,7 +2095,6 @@ const h = React.createElement
         skill.name, skill.title, skill.description, skill.category, skill.version, skill.sourceLabel, skill.tags,
       ], queryText))
       const selectedSkill = data.skills.find((skill) => skill.name === selectedName) || null
-      const selectedStats = selectedSkill ? skillStats[selectedSkill.name] : undefined
       const selectedBadge = selectedSkill ? submissionBadge(t, submissions.rows, selectedSkill) : null
       const selectedVersion = selectedSkill ? submissionVersion(selectedSkill.version) : ''
       const selectedExact = selectedSkill
@@ -2226,7 +2171,6 @@ const h = React.createElement
                     selected: selectedSkill && selectedSkill.name === skill.name,
                     busy: Boolean(toggling),
                     submission: submissionBadge(t, submissions.rows, skill),
-                    stats: skillStats[skill.name],
                     onSelect: () => { setSelectedName(skill.name); setConfirmRemove(null) },
                     onToggle: () => { void toggleSkill(skill) },
                   }))),
@@ -2262,15 +2206,6 @@ const h = React.createElement
                       h('span', { className: 'skl-token' }, '/' + selectedSkill.name),
                       h('span', null, sourceLabel(t, selectedSkill)),
                       selectedSkill.version ? h('span', null, 'v' + selectedSkill.version) : null,
-                      selectedStats
-                        ? h('span', null, t('stats.installs', { count: String(selectedStats.installs) }))
-                        : null,
-                      selectedStats
-                        ? h('span', null, t('stats.downloads', { count: String(selectedStats.downloads) }))
-                        : null,
-                      selectedStats
-                        ? h('span', null, t('stats.calls', { count: String(selectedStats.calls) }))
-                        : null,
                       h('span', { className: 'skl-status' + (selectedSkill.enabled ? '' : ' off') },
                         h('i'),
                         selectedSkill.enabled ? t('detail.enabled') : t('detail.disabled')),
@@ -2578,7 +2513,7 @@ const h = React.createElement
       return parts
     }
 
-    function ExpertCard({ t, expert, busy, stats, submission, canSubmit, onRemove, onChat, onEdit, onSubmit, onDetail }) {
+    function ExpertCard({ t, expert, busy, submission, canSubmit, onRemove, onChat, onEdit, onSubmit, onDetail }) {
       const anyBusy = Boolean(busy)
       const removing = busy === 'remove:' + expert.id
       const submitting = busy === 'submit:' + expert.id
@@ -2607,12 +2542,6 @@ const h = React.createElement
         h('p', { className: 'skl-dcdesc' }, expert.description || '—'),
         caps.length
           ? h('p', { className: 'skl-hint' }, caps.join(' · '))
-          : null,
-        stats
-          ? h('p', { className: 'skl-hint' },
-            t('stats.installs', { count: String(stats.installs) }) + ' · '
-            + t('stats.downloads', { count: String(stats.downloads) }) + ' · '
-            + t('stats.calls', { count: String(stats.calls) }))
           : null,
         Array.isArray(expert.starters) && expert.starters.length > 0
           ? h('div', { className: 'skl-chips' }, expert.starters.map((starter, index) => h('button', {
@@ -2689,7 +2618,7 @@ const h = React.createElement
       return h('span', { className: 'skl-chips' }, list.map(render))
     }
 
-    function ExpertDetailDialog({ t, expert, stats, submission, canSubmit, onClose, onChat, onEdit, onSubmit, onInstall, onOpenSkill, onOpenMcp, onOpenExpert }) {
+    function ExpertDetailDialog({ t, expert, submission, canSubmit, onClose, onChat, onEdit, onSubmit, onInstall, onOpenSkill, onOpenMcp, onOpenExpert, onOpenMarket }) {
       const tools = expert.tools || {}
       const toolKeys = ['terminal', 'web', 'subagent', 'schedule', 'write']
       const permissionLabel = expert.permission
@@ -2754,13 +2683,6 @@ const h = React.createElement
             h(DetailRow, { label: t('experts.detail.author') }, expert.author || '—'),
             h(DetailRow, { label: t('experts.detail.tags') },
               valueOrNone(t, expert.tags, (tag) => h('span', { key: tag, className: 'skl-chip' }, String(tag)))),
-            h(DetailRow, { label: t('experts.detail.stats') },
-              stats
-                ? h('span', null,
-                  t('stats.installs', { count: String(stats.installs) }) + ' · '
-                  + t('stats.downloads', { count: String(stats.downloads) }) + ' · '
-                  + t('stats.calls', { count: String(stats.calls) }))
-                : h('span', { className: 'skl-hint' }, '—')),
             h(DetailRow, { label: t('experts.detail.submission') },
               statusLabel
                 ? h('span', { className: 'skl-badge skl-badge-' + statusTone }, statusLabel)
@@ -2809,6 +2731,14 @@ const h = React.createElement
                     className: 'skl-btn skl-btn-ghost skl-btn-small',
                     onClick: () => onSubmit(expert),
                   }, h(Icon, { name: 'upload' }), t('experts.submitMarket'))
+                  : null,
+                expert.source === 'market' && typeof onOpenMarket === 'function'
+                  ? h('button', {
+                    key: 'market',
+                    type: 'button',
+                    className: 'skl-btn skl-btn-ghost skl-btn-small',
+                    onClick: () => { onClose(); onOpenMarket() },
+                  }, h(Icon, { name: 'plug' }), t('experts.manageInMarket'))
                   : null,
               ],
             h('button', {
@@ -3101,6 +3031,7 @@ const h = React.createElement
     function ExpertsPage(props) {
       const t = props.t
       const openWithExpert = props.openWithExpert
+      const onOpenMarket = props.onOpenMarket
       const focus = props.focus
       const onOpenSkill = props.onOpenSkill
       const onOpenMcp = props.onOpenMcp
@@ -3117,7 +3048,6 @@ const h = React.createElement
       const [subtab, setSubtab] = useState('installed')
       const [sourcesOpen, setSourcesOpen] = useState(false)
       const [submissions, setSubmissions] = useState({ available: false, signedIn: false, rows: [] })
-      const [expertStats, setExpertStats] = useState({})
       const discovery = useCatalogDiscovery('experts', t)
       const mountedRef = useRef(true)
       const appliedFocus = useRef(0)
@@ -3177,9 +3107,6 @@ const h = React.createElement
         mountedRef.current = true
         void loadState(false)
         void refreshSubmissions()
-        void fetchPolicyStats('@experts/', false).then((stats) => {
-          if (mountedRef.current && stats) setExpertStats(stats)
-        })
         return () => { mountedRef.current = false }
       }, [loadState, refreshSubmissions])
 
@@ -3280,7 +3207,8 @@ const h = React.createElement
       const header = h('header', { className: 'skl-head' },
         h('div', { className: 'skl-headtext' },
           h('h1', null, t('experts.title')),
-          h('p', { className: 'skl-sub' }, t('experts.subtitle'))),
+          h('p', { className: 'skl-sub' }, t('experts.subtitle')),
+          h('p', { className: 'skl-hint' }, t('experts.localHint'))),
         state.status === 'ready'
           ? h('div', { className: 'skl-headacts' },
             h('button', {
@@ -3390,7 +3318,6 @@ const h = React.createElement
                 t,
                 expert: item,
                 busy,
-                stats: expertStats[item.id],
                 submission: row,
                 canSubmit: item.source !== 'market' && submissions.available && submissions.signedIn,
                 onRemove: (expert) => setModal({ kind: 'remove', expert }),
@@ -3447,7 +3374,6 @@ const h = React.createElement
           key: 'detail:' + modal.expert.id,
           t,
           expert: state.experts.find((item) => item.id === modal.expert.id) || modal.expert,
-          stats: expertStats[modal.expert.id],
           submission: row,
           canSubmit: submissions.available && submissions.signedIn,
           onClose: () => setModal(null),
@@ -3457,6 +3383,7 @@ const h = React.createElement
           onOpenSkill,
           onOpenMcp,
           onOpenExpert,
+          onOpenMarket,
         })]
       } else if (modal && modal.kind === 'discoverDetail') {
         const entry = modal.entry
@@ -3472,7 +3399,6 @@ const h = React.createElement
           key: 'discover-detail:' + entry.entryId,
           t,
           expert: expertForView,
-          stats: undefined,
           submission: undefined,
           canSubmit: false,
           onClose: () => setModal(null),
@@ -3482,6 +3408,7 @@ const h = React.createElement
           onOpenSkill,
           onOpenMcp,
           onOpenExpert,
+          onOpenMarket,
           onInstall: entry.installed ? undefined : (item) => { void installDiscovered(item || entry) },
         })]
       } else if (modal && modal.kind === 'add') {
@@ -3558,7 +3485,7 @@ const h = React.createElement
       return { rows }
     }
 
-    function McpServerCard({ t, server, busy, stats, submission, canSubmit, onToggle, onProbe, onRemove, onSubmit, onDetail }) {
+    function McpServerCard({ t, server, busy, submission, canSubmit, onToggle, onProbe, onRemove, onSubmit, onDetail }) {
       const anyBusy = Boolean(busy)
       const probing = busy === 'probe:' + server.id
       const submitting = busy === 'submit:' + server.name
@@ -3591,12 +3518,6 @@ const h = React.createElement
             h('div', { className: 'skl-dcmeta' },
               t(server.transport === 'stdio' ? 'mcp.transport.stdio' : 'mcp.transport.http')))),
         h('p', { className: 'skl-dcdesc' }, server.target || '—'),
-        stats
-          ? h('p', { className: 'skl-hint' },
-            t('stats.installs', { count: String(stats.installs) }) + ' · '
-            + t('stats.downloads', { count: String(stats.downloads) }) + ' · '
-            + t('stats.calls', { count: String(stats.calls) }))
-          : null,
         server.state === 'failed' && server.error
           ? h('p', { className: 'hub-error-text' }, server.error)
           : null,
@@ -3650,7 +3571,7 @@ const h = React.createElement
               }, h(Icon, { name: 'trash' })))))
     }
 
-    function McpDetailDialog({ t, server, stats, submission, canSubmit, onClose }) {
+    function McpDetailDialog({ t, server, submission, canSubmit, onClose }) {
       const stateLabel = server.state === 'on'
         ? t('mcp.state.on')
         : server.state === 'off'
@@ -3712,13 +3633,6 @@ const h = React.createElement
             server.state === 'failed' && server.error
               ? h(DetailRow, { label: t('mcp.detail.error') }, server.error)
               : null,
-            h(DetailRow, { label: t('mcp.detail.stats') },
-              stats
-                ? h('span', null,
-                  t('stats.installs', { count: String(stats.installs) }) + ' · '
-                  + t('stats.downloads', { count: String(stats.downloads) }) + ' · '
-                  + t('stats.calls', { count: String(stats.calls) }))
-                : h('span', { className: 'skl-hint' }, '—')),
             h(DetailRow, { label: t('mcp.detail.submission') },
               statusLabel
                 ? h('span', { className: 'skl-badge skl-badge-' + statusTone }, statusLabel)
@@ -3822,6 +3736,8 @@ const h = React.createElement
                 onClick: (event) => { event.stopPropagation(); onAdd(item) },
               }, h(Icon, { name: 'plus' }), t('mcp.addShort')))))
     }
+
+
 
     function McpDialog({ t, template, revision, onClose, onDone }) {
       const initial = template || {}
@@ -4863,7 +4779,6 @@ const h = React.createElement
       const [subtab, setSubtab] = useState('recommend')
       const [sourcesOpen, setSourcesOpen] = useState(false)
       const [submissions, setSubmissions] = useState({ available: false, signedIn: false, rows: [] })
-      const [mcpStats, setMcpStats] = useState({})
       const discovery = useCatalogDiscovery('mcp', t)
       const mountedRef = useRef(true)
       const appliedFocus = useRef(0)
@@ -4924,9 +4839,6 @@ const h = React.createElement
         mountedRef.current = true
         void loadState(false)
         void refreshSubmissions()
-        void fetchPolicyStats('@mcp/', false).then((stats) => {
-          if (mountedRef.current && stats) setMcpStats(stats)
-        })
         return () => { mountedRef.current = false }
       }, [loadState, refreshSubmissions])
 
@@ -5171,6 +5083,8 @@ const h = React.createElement
               onClick: () => { void refresh() },
             }, refreshing ? h('span', { className: 'skl-spin' }) : h(Icon, { name: 'refresh' }), t('mcp.refresh'))))
 
+          recommend.push(h('p', { key: 'connectors-hint', className: 'skl-hint' }, t('mcp.connectorsHint')))
+
           const queryText = query.trim()
           const servers = state.servers.filter((server) => matchesQuery([
             server.name, server.target, server.transport, server.error, server.state,
@@ -5187,7 +5101,6 @@ const h = React.createElement
               t,
               server,
               busy,
-              stats: mcpStats[server.name],
               submission: row,
               canSubmit: submissions.available && submissions.signedIn,
               onToggle: requestToggle,
@@ -5280,7 +5193,6 @@ const h = React.createElement
           key: 'mcp-detail:' + modal.server.id,
           t,
           server: state.servers.find((item) => item.id === modal.server.id) || modal.server,
-          stats: mcpStats[modal.server.name],
           submission: row,
           canSubmit: submissions.available && submissions.signedIn,
           onClose: () => setModal(null),
@@ -5402,6 +5314,7 @@ const h = React.createElement
           ? h(ExpertsPage, {
             t,
             openWithExpert,
+            onOpenMarket: props.openMarket,
             focus: focus && focus.kind === 'expert' ? focus : null,
             onOpenSkill: (name) => navigate('skill', name),
             onOpenMcp: (name) => navigate('mcp', name),
@@ -5491,6 +5404,20 @@ export function apply(ctx) {
           }
         }
 
+        const openMarket = () => {
+          const navigation = typeof ctx.get === 'function' ? ctx.get('pluginNavigation') : ctx.pluginNavigation
+          if (!navigation) return false
+          if (typeof navigation.openTab === 'function') {
+            navigation.openTab('enterprise-market')
+            return true
+          }
+          if (typeof navigation.openList === 'function') {
+            navigation.openList()
+            return true
+          }
+          return false
+        }
+
         ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
           name: 'sidebar.panellist',
           id: PANEL_ID,
@@ -5503,6 +5430,6 @@ export function apply(ctx) {
           name: 'main',
           key: PANEL_ID,
           locale: NS,
-          inject: () => ({ openWithSkill, openWithExpert }),
+          inject: () => ({ openWithSkill, openWithExpert, openMarket }),
         }, HubPage))
 }
