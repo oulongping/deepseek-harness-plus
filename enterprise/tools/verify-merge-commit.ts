@@ -62,6 +62,7 @@ if (/^Merge upstream \S+ into \S+$/u.test(subject)) {
 }
 process.stderr.write(
   `enterprise:merge-commit: ${merge} (${subject}) is not an upstream release merge; `
-  + 'merge through `pnpm enterprise merge` and do not use the GitHub web merge\n',
+  + 'merge upstream through `pnpm enterprise merge` and do not use the GitHub web merge. '
+  + 'Merge private pull requests with squash or rebase so the latest first-parent merge stays the upstream release merge\n',
 )
 process.exit(1)

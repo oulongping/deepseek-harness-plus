@@ -30,7 +30,12 @@ const clientVersion = clientEnvironment.DSH_CLIENT_VERSION
 if (clientVersion === undefined) throw new Error('desktop build: the client environment carries no DSH_CLIENT_VERSION')
 
 /** Inline the one public build value the Node entry reads; every other variable stays a runtime lookup. */
-const clientVersionDefine = { 'process.env.DSH_CLIENT_VERSION': JSON.stringify(clientVersion) }
+const clientVersionDefine = {
+  'process.env.DSH_CLIENT_VERSION': JSON.stringify(clientVersion),
+  'process.env.DSH_DESKTOP_SKILLS_SOURCES': JSON.stringify(process.env.DSH_DESKTOP_SKILLS_SOURCES ?? ''),
+  'process.env.DSH_DESKTOP_EXPERT_SOURCES': JSON.stringify(process.env.DSH_DESKTOP_EXPERT_SOURCES ?? ''),
+  'process.env.DSH_DESKTOP_MCP_SOURCES': JSON.stringify(process.env.DSH_DESKTOP_MCP_SOURCES ?? ''),
+}
 
 export default defineConfig([
   {

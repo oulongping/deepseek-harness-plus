@@ -99,6 +99,18 @@ function parseExpertEntries(parsed) {
       category: EXPERT_CATEGORIES.includes(raw.category) ? raw.category : '办公协同',
       icon: EXPERT_ICON_NAMES.has(raw.icon) ? raw.icon : 'user',
       tint: TINTS.has(raw.tint) ? raw.tint : 'brand',
+      skills: raw.skills,
+      skillMode: raw.skillMode,
+      mcpServers: raw.mcpServers,
+      tools: raw.tools,
+      permission: raw.permission,
+      model: raw.model,
+      starters: raw.starters,
+      knowledge: raw.knowledge,
+      team: raw.team,
+      version: raw.version,
+      author: raw.author,
+      tags: raw.tags,
     })
   }
 
@@ -110,8 +122,26 @@ function parseExpertEntries(parsed) {
   }
 }
 
+function mcpEntryList(parsed) {
+  if (Array.isArray(parsed)) return parsed
+  if (!parsed || typeof parsed !== 'object') {
+    throw new Error('索引格式无效：应为包含 servers 数组的 JSON 对象')
+  }
+  if (Array.isArray(parsed.servers)) return parsed.servers
+  const map = parsed.mcpServers !== undefined && parsed.mcpServers !== null
+    ? parsed.mcpServers
+    : parsed.servers
+  if (map && typeof map === 'object' && !Array.isArray(map)) {
+    return Object.entries(map).map(([name, raw]) => {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw
+      return { ...raw, name: typeof raw.name === 'string' && raw.name ? raw.name : name }
+    })
+  }
+  throw new Error('索引格式无效：缺少 servers 数组')
+}
+
 function parseMcpEntries(parsed) {
-  const list = listField(parsed, 'servers')
+  const list = mcpEntryList(parsed)
   const root = Array.isArray(parsed) ? {} : parsed
   const entries = []
   const seen = new Set()
@@ -135,12 +165,15 @@ function parseMcpEntries(parsed) {
       continue
     }
 
-    const declared = clip(raw.transport, 40).toLowerCase()
-    const normalized = declared === 'http' || declared === 'remote' ? 'streamable-http' : declared
-    let transport = normalized === 'stdio' || normalized === 'streamable-http' ? normalized : ''
-    if (!transport) {
-      if (typeof raw.command === 'string' && raw.command.trim()) transport = 'stdio'
-      else if (typeof raw.url === 'string' && raw.url.trim()) transport = 'streamable-http'
+    const declared = clip(raw.transport !== undefined ? raw.transport : raw.type, 40).toLowerCase()
+    let transport = ''
+    if (declared) {
+      const normalized = declared === 'http' || declared === 'remote' ? 'streamable-http' : declared
+      transport = normalized === 'stdio' || normalized === 'streamable-http' ? normalized : ''
+    } else if (typeof raw.command === 'string' && raw.command.trim()) {
+      transport = 'stdio'
+    } else if (typeof raw.url === 'string' && raw.url.trim()) {
+      transport = 'streamable-http'
     }
     if (!transport) {
       skipped += 1
@@ -162,7 +195,9 @@ function parseMcpEntries(parsed) {
         : []
       envKeys = Array.isArray(raw.envKeys)
         ? raw.envKeys.map((value) => clip(value, 120)).filter((value) => ENV_KEY.test(value)).slice(0, 20)
-        : []
+        : raw.env && typeof raw.env === 'object' && !Array.isArray(raw.env)
+          ? Object.keys(raw.env).map((value) => clip(value, 120)).filter((value) => ENV_KEY.test(value)).slice(0, 20)
+          : []
     } else {
       const candidate = clip(raw.url, 2048)
       if (candidate) {
@@ -202,8 +237,9 @@ function parseMcpEntries(parsed) {
 }
 
 /**
- * Parse an expert or MCP JSON index. Both a top-level array and an object with
- * the documented `experts` / `servers` array are accepted.
+ * Parse an expert or MCP JSON index. Experts accept a top-level array or an
+ * `experts` array. MCP accepts a top-level array, a `servers` array, or the
+ * standard `mcpServers` / `servers` object map used by MCP clients.
  */
 export function parseCatalogIndex(text, namespace) {
   let parsed
@@ -266,15 +302,28 @@ export async function fetchCatalogIndex(source, namespace, { refresh = false } =
   throw new Error(`无法读取此索引：${detail}${tried}`)
 }
 
-/** Expert entries omit the persona prompt until installation. */
+/** Expose discovery entry fields including capabilities so the browser can show full details. */
 export function publicExpertDiscoveryEntry(entry) {
   return {
     entryId: entry.entryId,
     title: entry.title,
     description: entry.description,
+    prompt: typeof entry.prompt === 'string' ? entry.prompt : '',
     category: entry.category,
     icon: entry.icon,
     tint: entry.tint,
+    ...(entry.skills === undefined ? {} : { skills: entry.skills }),
+    ...(entry.skillMode === undefined ? {} : { skillMode: entry.skillMode }),
+    ...(entry.mcpServers === undefined ? {} : { mcpServers: entry.mcpServers }),
+    ...(entry.tools === undefined ? {} : { tools: entry.tools }),
+    ...(entry.permission === undefined ? {} : { permission: entry.permission }),
+    ...(entry.model === undefined ? {} : { model: entry.model }),
+    ...(entry.starters === undefined ? {} : { starters: entry.starters }),
+    ...(entry.knowledge === undefined ? {} : { knowledge: entry.knowledge }),
+    ...(entry.team === undefined ? {} : { team: entry.team }),
+    ...(entry.version === undefined ? {} : { version: entry.version }),
+    ...(entry.author === undefined ? {} : { author: entry.author }),
+    ...(entry.tags === undefined ? {} : { tags: entry.tags }),
   }
 }
 
@@ -325,6 +374,7 @@ export class CatalogSourceStore {
         description: typeof value.description === 'string' ? value.description : '',
         error: typeof value.error === 'string' ? value.error : '',
         createdAt: typeof value.createdAt === 'string' ? value.createdAt : '',
+        configured: value.configured === true,
       })
     }
     this.sources = sources

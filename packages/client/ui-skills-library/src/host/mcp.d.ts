@@ -85,6 +85,12 @@ export interface McpDraft {
 
 export const MCP_TEMPLATES: readonly McpTemplate[]
 export function publicMcpCatalog(): McpPublicTemplate[]
+export interface ConnectorServerConfig {
+  readonly id: string
+  readonly name: string
+  readonly raw?: Readonly<Record<string, unknown>> | undefined
+}
+export function connectorServerConfigs(ctx: { get?(name: string): unknown }): Promise<ConnectorServerConfig[]>
 export function normalizeDraft(input: McpDraftInput): McpDraft
 export function mcpListState(ctx: { get?(name: string): unknown }): Promise<McpListState>
 export function saveMcpServer(
@@ -103,3 +109,42 @@ export function probeMcpServer(
   ctx: { get?(name: string): unknown },
   body: { name?: string },
 ): Promise<{ result: unknown }>
+
+/** One entry preview from a pasted standard MCP configuration. */
+export interface McpImportEntry {
+  readonly name: string
+  readonly status: 'ready' | 'exists' | 'invalid'
+  readonly transport?: 'stdio' | 'streamable-http'
+  readonly target?: string
+  readonly error: string
+}
+
+/** The parsed preview of a pasted standard MCP configuration. */
+export interface McpImportPreview {
+  readonly ok: true
+  readonly entries: McpImportEntry[]
+  readonly needsLocalConfirm: boolean
+}
+
+/** One skipped or failed standard MCP server. */
+export interface McpImportFailure {
+  readonly name: string
+  readonly error: string
+}
+
+/** The outcome of importing a standard MCP configuration. */
+export interface McpImportResult extends McpListState {
+  readonly ok: true
+  readonly imported: string[]
+  readonly skipped: McpImportFailure[]
+  readonly failed: McpImportFailure[]
+}
+
+export function previewMcpImport(
+  ctx: { get?(name: string): unknown },
+  body: { text?: string },
+): Promise<McpImportPreview>
+export function importMcpServers(
+  ctx: { get?(name: string): unknown },
+  body: { text?: string; revision?: string; localConfirmed?: boolean },
+): Promise<McpImportResult>

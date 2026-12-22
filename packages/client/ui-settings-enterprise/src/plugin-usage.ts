@@ -152,6 +152,28 @@ export function skillInvocationName(source: unknown): string | undefined {
   return packageName(source.name)
 }
 
+/**
+ * Map an expert Agent preset id to the `@experts/<id>` package reported for calls.
+ * @param presetId - recorded `agent-preset/selected` preset id.
+ * @returns the expert package name, or undefined when the preset is not an expert.
+ */
+export function expertPresetPackageName(presetId: unknown): string | undefined {
+  if (typeof presetId !== 'string' || !presetId.startsWith('skills-expert-')) return undefined
+  const id = presetId.slice('skills-expert-'.length).trim()
+  return id === '' ? undefined : `@experts/${id}`
+}
+
+/**
+ * Map an MCP client tool name (`mcp__<serverName>__<tool>`) to its `@mcp/<serverName>` package.
+ * @param toolName - tool name from a `tools/result` event.
+ * @returns the MCP package name, or undefined when the tool is not an MCP client tool.
+ */
+export function mcpToolPackageName(toolName: unknown): string | undefined {
+  if (typeof toolName !== 'string') return undefined
+  const match = /^mcp__([A-Za-z0-9_-]{1,32})__/u.exec(toolName)
+  return match === null ? undefined : `@mcp/${match[1]}`
+}
+
 /** Accumulates per-package call counts by UTC day and reports them for the signed-in session. */
 export class PluginUsageReporter {
   /** Local per-day, per-package cumulative call counts. */

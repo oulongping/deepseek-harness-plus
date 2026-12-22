@@ -111,7 +111,8 @@ for (const group of PROTECTED_GROUPS) {
   if (held.length === 0) continue
   const refresh = REFRESH_COMMANDS.find(entry => entry.match(group))
   if (refresh === undefined) {
-    process.stdout.write(`manual review: ${held.length} path(s) — ${group.regenerate}\n`)
+    const label = group.verification === 'gate' ? 'gate-verified' : 'manual review'
+    process.stdout.write(`${label}: ${held.length} path(s) — ${group.regenerate}\n`)
     continue
   }
   process.stdout.write(`refresh ${String(held.length)} path(s): ${refresh.command} ${refresh.args.join(' ')}\n`)

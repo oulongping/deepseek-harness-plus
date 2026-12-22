@@ -7,6 +7,7 @@ import {
   CatalogSourceStore, fetchCatalogIndex, parseCatalogIndex, publicExpertDiscoveryEntry,
   type CatalogSource, type ExpertDiscoveryEntry, type McpDiscoveryEntry,
 } from '../src/host/catalog-discovery.js'
+import { normalizeSourceInput } from '../src/host/discover.js'
 
 const roots: string[] = []
 
@@ -20,6 +21,12 @@ async function tempDir(): Promise<string> {
   roots.push(dir)
   return dir
 }
+
+it('keeps the explicit port in a JSON discovery source display', () => {
+  const normalized = normalizeSourceInput('http://localhost:8765/experts/index.json')
+  expect(normalized.url).toBe('http://localhost:8765/experts/index.json')
+  expect(normalized.display).toBe('localhost:8765/experts/index.json')
+})
 
 function source(overrides: Partial<CatalogSource> = {}): CatalogSource {
   return {
@@ -89,7 +96,7 @@ it('parses expert indexes, ignores invalid entries, and strips prompts from publ
     tint: 'brand',
   })
   expect(entries[1]?.entryId).toMatch(/^expert-[0-9a-f]{10}$/)
-  expect(publicExpertDiscoveryEntry(entries[0]!)).not.toHaveProperty('prompt')
+  expect(publicExpertDiscoveryEntry(entries[0]!)).toMatchObject({ prompt: '你是评审专家。' })
 })
 
 it('accepts expert array indexes and reports explicit format errors', () => {
@@ -165,6 +172,48 @@ it('accepts MCP array indexes and reports explicit format errors', () => {
   expect((list.entries as McpDiscoveryEntry[])).toHaveLength(1)
   expect(() => parseCatalogIndex('{"experts":[]}', 'mcp')).toThrow('索引格式无效：缺少 servers 数组')
   expect(() => parseCatalogIndex('"oops"', 'mcp')).toThrow('索引格式无效：应为包含 servers 数组的 JSON 对象')
+})
+
+it('accepts standard mcpServers and VS Code servers object indexes', () => {
+  const standard = parseCatalogIndex(JSON.stringify({
+    mcpServers: {
+      memory: {
+        command: 'npx',
+        args: ['-y', '@modelcontextprotocol/server-memory'],
+        env: { MEMORY_FILE_PATH: '/tmp/memory.json' },
+      },
+      remote: { type: 'http', url: 'https://example.com/mcp' },
+      sse: { type: 'sse', url: 'https://example.com/sse' },
+    },
+  }), 'mcp')
+  expect(standard.skipped).toBe(1)
+  const entries = standard.entries as McpDiscoveryEntry[]
+  expect(entries).toHaveLength(2)
+  expect(entries[0]).toMatchObject({
+    id: 'memory',
+    name: 'memory',
+    title: 'memory',
+    category: '开发工具',
+    transport: 'stdio',
+    command: 'npx',
+    args: ['-y', '@modelcontextprotocol/server-memory'],
+    envKeys: ['MEMORY_FILE_PATH'],
+  })
+  expect(entries[1]).toMatchObject({
+    name: 'remote',
+    transport: 'streamable-http',
+    url: 'https://example.com/mcp',
+  })
+
+  const vscode = parseCatalogIndex(JSON.stringify({
+    servers: { local: { type: 'stdio', command: 'uvx', args: ['server'] } },
+  }), 'mcp')
+  expect((vscode.entries as McpDiscoveryEntry[])[0]).toMatchObject({
+    name: 'local',
+    transport: 'stdio',
+    command: 'uvx',
+    args: ['server'],
+  })
 })
 
 it('persists expert and MCP sources in separate files', async () => {

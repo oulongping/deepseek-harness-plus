@@ -1,23 +1,104 @@
+import crypto from 'node:crypto'
 import { readFile } from 'node:fs/promises'
-import { SkillStore, defaultDataDir } from './host/store.js'
+import { SkillStore, defaultDataDir } from './store.js'
 import {
   normalizeSourceInput, sourceDuplicateKey, createSourceRecord, clearSourceCache,
   fetchSourceIndex, publicSource, publicDiscoverSkill,
-} from './host/discover.js'
-import { installFromUpload, installFromLink, installFromSourceEntry } from './host/install.js'
-import { createSkillProvider } from './host/provider.js'
-import { HttpError } from './host/net.js'
-import { localizeError, localizeResult } from './host/errors.js'
-import { submitSkill, listSkillSubmissions, installedSkillReports } from './host/submission.js'
-import { ExpertStore, ExpertRuntime } from './host/experts.js'
-import { mcpListState, saveMcpServer, removeMcpServer, toggleMcpServer, probeMcpServer } from './host/mcp.js'
-import { CatalogSourceStore, fetchCatalogIndex, publicExpertDiscoveryEntry } from './host/catalog-discovery.js'
+} from './discover.js'
+import { installFromUpload, installFromLink, installFromSourceEntry } from './install.js'
+import { createSkillProvider } from './provider.js'
+import { HttpError } from './net.js'
+import { localizeError, localizeResult } from './errors.js'
+import {
+  submitSkill, listSkillSubmissions, installedSkillReports,
+  submitExpert as submitExpertSubmission, listExpertSubmissions, installedExpertReports,
+  submitMcp as submitMcpSubmission, listMcpSubmissions, installedMcpReports,
+} from './submission.js'
+import { ExpertStore, ExpertRuntime } from './experts.js'
+import { mcpListState, saveMcpServer, removeMcpServer, toggleMcpServer, probeMcpServer, probeMcpDraft, importMcpServers, previewMcpImport } from './mcp.js'
+import { CatalogSourceStore, fetchCatalogIndex, publicExpertDiscoveryEntry } from './catalog-discovery.js'
 
 export const name = 'skillsLibrary'
 export const inject = ['webServer', 'skills']
 
 const API = '/skills-library/api/'
 const MAX_BODY_BYTES = 40 * 1024 * 1024
+
+function configuredSourceNorm(addresses, label) {
+  const entries = []
+  const seen = new Set()
+  for (const raw of Array.isArray(addresses) ? addresses : []) {
+    let norm
+    try {
+      norm = normalizeSourceInput(raw)
+    } catch (err) {
+      throw new Error(`${label}: ${err && err.message ? err.message : String(err)}`)
+    }
+    const key = sourceDuplicateKey(norm)
+    if (seen.has(key)) continue
+    seen.add(key)
+    entries.push({ norm, key })
+  }
+  return entries
+}
+
+function configuredSourceId(namespace, key) {
+  return 'cfg-' + crypto.createHash('sha1').update(`${namespace}|${key}`).digest('hex').slice(0, 12)
+}
+
+function syncSkillSources(store, addresses) {
+  const wanted = configuredSourceNorm(addresses, 'skills-library.sources')
+  const wantedKeys = new Set(wanted.map((entry) => entry.key))
+  for (const source of [...store.state.sources]) {
+    if (source.configured !== true) continue
+    if (wantedKeys.has(sourceDuplicateKey(source))) continue
+    store.removeSource(source.id)
+    clearSourceCache(source.id)
+  }
+  for (const entry of wanted) {
+    const existing = store.state.sources.find((source) => sourceDuplicateKey(source) === entry.key)
+    if (existing) {
+      if (existing.configured === true && existing.display !== entry.norm.display) {
+        const previousDisplay = existing.display
+        existing.display = entry.norm.display
+        if (!existing.title || existing.title === previousDisplay) existing.title = entry.norm.display
+        store.persist()
+      }
+      continue
+    }
+    const record = createSourceRecord(entry.norm)
+    record.id = configuredSourceId('skill', entry.key)
+    record.configured = true
+    store.addSource(record)
+  }
+}
+
+function syncCatalogSources(sourceStore, addresses, namespace, label) {
+  const wanted = configuredSourceNorm(addresses, label)
+  const wantedKeys = new Set(wanted.map((entry) => entry.key))
+  for (const source of sourceStore.list()) {
+    if (source.configured !== true) continue
+    if (wantedKeys.has(sourceDuplicateKey(source))) continue
+    sourceStore.remove(source.id)
+  }
+  for (const entry of wanted) {
+    const existing = sourceStore.list().find((source) => sourceDuplicateKey(source) === entry.key)
+    if (existing) {
+      if (existing.configured === true && existing.display !== entry.norm.display) {
+        const previousDisplay = existing.display
+        sourceStore.update(existing.id, {
+          display: entry.norm.display,
+          ...(!existing.title || existing.title === previousDisplay ? { title: entry.norm.display } : {}),
+        })
+      }
+      continue
+    }
+    const record = createSourceRecord(entry.norm)
+    record.id = configuredSourceId(namespace, entry.key)
+    record.configured = true
+    sourceStore.add(record)
+  }
+}
 
 function sendJson(res, status, body) {
   const text = JSON.stringify(body)
@@ -51,13 +132,21 @@ function stringField(value) {
   return typeof value === 'string' ? value : ''
 }
 
-export function apply(ctx) {
+/**
+ * Register the skills-library routes and preset integration.
+ * @param {import('@deepseek-ai/cordis').Context} ctx Host plugin context.
+ * @param {{ sources?: string[], expertSources?: string[], mcpSources?: string[] }} [config] Profile-configured discovery source addresses.
+ */
+export function apply(ctx, config = {}) {
   const dataDir = defaultDataDir()
   const store = new SkillStore(dataDir)
   const expertStore = new ExpertStore(dataDir)
   const expertSourceStore = new CatalogSourceStore(dataDir, 'experts')
   const mcpSourceStore = new CatalogSourceStore(dataDir, 'mcp')
-  const expertRuntime = new ExpertRuntime(ctx, expertStore)
+  syncSkillSources(store, config.sources)
+  syncCatalogSources(expertSourceStore, config.expertSources, 'expert', 'skills-library.expertSources')
+  syncCatalogSources(mcpSourceStore, config.mcpSources, 'mcp', 'skills-library.mcpSources')
+  const expertRuntime = new ExpertRuntime(ctx, expertStore, store)
   ctx.effect(() => () => expertRuntime.dispose(), 'skills-library: experts')
   void expertRuntime.ensureInitialized().catch(() => { /* retried by the experts API */ })
   if (typeof ctx.inject === 'function') {
@@ -66,7 +155,11 @@ export function apply(ctx) {
     })
   }
   ctx.provide('skillsLibrary', {
-    installedSkills: () => installedSkillReports(store),
+    installedSkills: () => [
+      ...installedSkillReports(store),
+      ...installedExpertReports(expertStore),
+      ...installedMcpReports(ctx),
+    ],
   })
   let providerControl = null
   const invalidate = () => {
@@ -205,6 +298,10 @@ export function apply(ctx) {
 
   function removeCatalogSource(sourceStore, body) {
     const id = stringField(body && body.id)
+    const source = sourceStore.find(id)
+    if (source && source.configured === true) {
+      throw new HttpError(400, '该发现源由配置文件提供，无法移除')
+    }
     if (!sourceStore.remove(id)) throw new HttpError(404, '找不到这个发现源')
     return { ok: true, sources: publicCatalogSources(sourceStore) }
   }
@@ -297,6 +394,10 @@ export function apply(ctx) {
 
     async removeSource(body) {
       const id = stringField(body.id)
+      const source = store.state.sources.find((item) => item.id === id)
+      if (source && source.configured === true) {
+        throw new HttpError(400, '该发现源由配置文件提供，无法移除')
+      }
       if (!store.removeSource(id)) throw new HttpError(404, '找不到这个发现源')
       clearSourceCache(id)
       return { ok: true, ...stateView() }
@@ -333,19 +434,55 @@ export function apply(ctx) {
       return { ok: true, ...(await expertRuntime.listView()) }
     },
 
-    async installExpert(body) {
-      await expertRuntime.installCatalog(stringField(body.id))
+    async addExpert(body) {
+      await expertRuntime.addCustom(body)
       return { ok: true, ...(await expertRuntime.listView()) }
     },
 
-    async addExpert(body) {
-      await expertRuntime.addCustom({
-        title: stringField(body.title),
-        description: stringField(body.description),
-        prompt: stringField(body.prompt),
-        category: stringField(body.category),
-      })
+    async updateExpert(body) {
+      await expertRuntime.updateCustom(body)
       return { ok: true, ...(await expertRuntime.listView()) }
+    },
+
+    async submitExpert(body) {
+      const id = stringField(body && body.id)
+      const record = expertStore.find(id)
+      if (!record) throw new HttpError(404, '找不到这个专家')
+      const { record: effective, team } = expertRuntime.mergedRecord(record)
+      const mcpConfigs = await expertRuntime.connectorConfigs(effective)
+      const receipt = await submitExpertSubmission(expertStore, id, {
+        sessions: enterpriseSessions(),
+        fetchImpl: (input, init) => fetch(input, init),
+        skillStore: store,
+        record: effective,
+        teamRecords: team,
+        mcpConfigs,
+      })
+      return { ok: true, submission: receipt }
+    },
+
+    async expertSubmissionStatus(body) {
+      const result = await listExpertSubmissions(stringField(body && body.id), {
+        sessions: enterpriseSessions(),
+        fetchImpl: (input, init) => fetch(input, init),
+      })
+      return { ok: true, ...result }
+    },
+
+    async submitMcp(body) {
+      const receipt = await submitMcpSubmission(ctx, stringField(body && body.name), {
+        sessions: enterpriseSessions(),
+        fetchImpl: (input, init) => fetch(input, init),
+      })
+      return { ok: true, submission: receipt }
+    },
+
+    async mcpSubmissionStatus(body) {
+      const result = await listMcpSubmissions(stringField(body && body.name), {
+        sessions: enterpriseSessions(),
+        fetchImpl: (input, init) => fetch(input, init),
+      })
+      return { ok: true, ...result }
     },
 
     async removeExpert(body) {
@@ -371,6 +508,16 @@ export function apply(ctx) {
 
     async mcpProbe(body) {
       return { ok: true, ...(await probeMcpServer(ctx, body)) }
+    },
+
+    async mcpTest(body) {
+      return { ok: true, ...(await probeMcpDraft(ctx, body)) }
+    },
+
+    async mcpImport(body) {
+      return body && body.preview === true
+        ? previewMcpImport(ctx, body)
+        : importMcpServers(ctx, body)
     },
 
     async expertSources() {
@@ -436,14 +583,20 @@ export function apply(ctx) {
     ['discover', 'POST', 'discover'],
     ['install-discover', 'POST', 'installDiscover'],
     ['experts/list', 'GET', 'expertsList'],
-    ['experts/install', 'POST', 'installExpert'],
     ['experts/add', 'POST', 'addExpert'],
+    ['experts/update', 'POST', 'updateExpert'],
+    ['experts/submit', 'POST', 'submitExpert'],
+    ['experts/submission-status', 'POST', 'expertSubmissionStatus'],
     ['experts/remove', 'POST', 'removeExpert'],
     ['mcp/list', 'GET', 'mcpList'],
     ['mcp/save', 'POST', 'mcpSave'],
     ['mcp/remove', 'POST', 'mcpRemove'],
     ['mcp/toggle', 'POST', 'mcpToggle'],
     ['mcp/probe', 'POST', 'mcpProbe'],
+    ['mcp/test', 'POST', 'mcpTest'],
+    ['mcp/import', 'POST', 'mcpImport'],
+    ['mcp/submit', 'POST', 'submitMcp'],
+    ['mcp/submission-status', 'POST', 'mcpSubmissionStatus'],
     ['experts/sources', 'GET', 'expertSources'],
     ['experts/sources/add', 'POST', 'addExpertSource'],
     ['experts/sources/remove', 'POST', 'removeExpertSource'],

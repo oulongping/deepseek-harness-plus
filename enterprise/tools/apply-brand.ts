@@ -114,4 +114,4 @@ process.stdout.write(
   + `${String(drift.length)} merge file(s) drifted, `
   + `${String(manifest.review.length)} file(s) to review\n`,
 )
-if (check && (pending.length > 0 || drift.length > 0)) process.exitCode = 1
+if (check && (pending.length > 0 || drift.length > 0 || missing.length > 0)) process.exitCode = 1

@@ -7,6 +7,18 @@ export interface ExpertDiscoveryEntry {
   readonly category: string
   readonly icon: string
   readonly tint: string
+  readonly skills?: readonly string[]
+  readonly skillMode?: 'recommended' | 'only'
+  readonly mcpServers?: readonly string[]
+  readonly tools?: Readonly<Record<string, boolean>>
+  readonly permission?: string
+  readonly model?: Readonly<Record<string, string>> | null
+  readonly starters?: readonly { readonly title: string; readonly prompt: string }[]
+  readonly knowledge?: readonly { readonly title: string; readonly content: string }[]
+  readonly team?: readonly string[]
+  readonly version?: string
+  readonly author?: string
+  readonly tags?: readonly string[]
 }
 
 /** One MCP server entry read from a discovery index. */
@@ -56,9 +68,22 @@ export interface PublicExpertDiscoveryEntry {
   readonly entryId: string
   readonly title: string
   readonly description: string
+  readonly prompt: string
   readonly category: string
   readonly icon: string
   readonly tint: string
+  readonly skills?: readonly string[]
+  readonly skillMode?: 'recommended' | 'only'
+  readonly mcpServers?: readonly string[]
+  readonly tools?: Readonly<Record<string, boolean>>
+  readonly permission?: string
+  readonly model?: Readonly<Record<string, string>> | null
+  readonly starters?: readonly { readonly title: string; readonly prompt: string }[]
+  readonly knowledge?: readonly { readonly title: string; readonly content: string }[]
+  readonly team?: readonly string[]
+  readonly version?: string
+  readonly author?: string
+  readonly tags?: readonly string[]
 }
 
 export function parseCatalogIndex(text: string, namespace: 'experts' | 'mcp'): CatalogIndexData

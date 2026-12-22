@@ -19,7 +19,7 @@ const h = React.createElement
 
     const ZH = {
       'panel.label': '专家.技能.MCP',
-      'title': '专家.技能.MCP',
+      'skills.title': '技能',
       'subtitle.before': '上传或从来源安装技能，在对话中用 ',
       'subtitle.after': ' 引用它们完成工作。',
       'action.link': '从链接安装',
@@ -155,6 +155,7 @@ const h = React.createElement
       'sources.add': '添加',
       'sources.adding': '正在添加…',
       'sources.remove': '移除发现源 {name}',
+      'sources.configured': '配置文件提供',
       'sources.trust': '索引由第三方提供。只添加你信任的来源：其中的技能可能包含可执行的脚本。',
       'sources.hint': 'GitHub 仓库没有 index.json 时会自动查找其中的 SKILL.md；GitLab 仓库读取仓库根目录的 index.json。路径和 Git 引用留空时读取默认分支。',
       'preview.title': 'SKILL.md 预览',
@@ -175,6 +176,7 @@ const h = React.createElement
       'hub.loading': '正在读取…',
       'hub.loadError': '无法读取：{message}',
       'experts.title': '专家',
+      'experts.tab.installed': '已安装',
       'experts.subtitle': '添加专家角色并与之开启新对话；添加的专家会作为 Agent 预设出现在模式选择中。',
       'experts.add': '添加专家',
       'experts.addShort': '添加',
@@ -182,14 +184,14 @@ const h = React.createElement
       'experts.search': '搜索专家',
       'experts.searchLabel': '搜索专家',
       'experts.installedCount': '已安装（{count}）',
-      'experts.featured': '精选专家',
-      'experts.more': '更多专家',
       'experts.nomatch': '没有找到匹配的专家',
       'experts.emptyInstalled': '还没有添加专家',
       'experts.emptyInstalledDesc': '从推荐中选择一个，或添加自定义专家。',
       'experts.unavailable': '专家功能当前不可用：需要 Agent 预设服务。',
       'experts.broken': '这个专家的预设暂时不可用：{message}',
       'experts.source.catalog': '内置专家',
+      'experts.source.market': '来自企业市场',
+      'experts.detail.stats': '使用统计',
       'experts.source.custom': '自定义',
       'experts.source.discovered': '来自 {source}',
       'experts.installedBadge': '已添加',
@@ -213,6 +215,69 @@ const h = React.createElement
       'experts.submit': '添加专家',
       'experts.error.name': '请填写专家名称',
       'experts.error.prompt': '请填写角色设定',
+      'experts.edit': '编辑',
+      'experts.updateTitle': '编辑专家',
+      'experts.updateDesc': '修改后会重新注册该专家的 Agent 预设。',
+      'experts.field.skills': '绑定技能',
+      'experts.hint.skills': '选择专家可用的技能；不选则沿用全局技能。',
+      'experts.field.skillMode': '技能范围',
+      'experts.skillMode.recommended': '推荐（保留全局技能）',
+      'experts.skillMode.only': '仅限所选技能',
+      'experts.field.mcp': '绑定 MCP 服务',
+      'experts.hint.mcp': '从当前 profile 的 MCP 服务中选择。',
+      'experts.field.permission': '默认权限',
+      'experts.permission.inherit': '沿用会话默认',
+      'experts.permission.read-only': '仅可查看',
+      'experts.permission.workspace-write': '工作区内修改',
+      'experts.permission.danger-full-access': '完全权限',
+      'experts.field.modelProvider': '默认模型提供方',
+      'experts.field.modelName': '默认模型',
+      'experts.field.starters': '开场问题',
+      'experts.placeholder.starters': '每行一个：标题|提示词',
+      'experts.field.knowledge': '补充知识',
+      'experts.placeholder.knowledge': '可选：专家需要知道的背景资料',
+      'experts.field.tools': '工具能力',
+      'experts.tool.terminal': '终端',
+      'experts.tool.web': '联网',
+      'experts.tool.subagent': '子代理',
+      'experts.tool.schedule': '定时任务',
+      'experts.tool.write': '写入文件',
+      'experts.field.team': '专家团成员',
+      'experts.hint.team': '选择加入该专家团的已添加专家。',
+      'experts.submitMarket': '提交到市场',
+      'experts.submitting': '提交中…',
+      'experts.submitted': '已提交：{name}',
+      'experts.submitFailed': '提交失败：{message}',
+      'experts.startersHeading': '开场问题',
+      'experts.cap.skills': '{count} 个技能',
+      'experts.cap.mcp': '{count} 个 MCP',
+      'experts.cap.team': '{count} 位成员',
+      'experts.detail.persona': '人设提示词',
+      'experts.detail.skills': '绑定技能',
+      'experts.detail.skillScope': '技能范围',
+      'experts.detail.mcp': '绑定 MCP',
+      'experts.detail.tools': '工具能力',
+      'experts.detail.permission': '默认权限',
+      'experts.detail.model': '默认模型',
+      'experts.detail.team': '专家团成员',
+      'experts.detail.starters': '开场问题',
+      'experts.detail.knowledge': '补充知识',
+      'experts.detail.meta': '基本信息',
+      'experts.detail.version': '版本',
+      'experts.detail.author': '作者',
+      'experts.detail.tags': '标签',
+      'experts.detail.none': '未配置',
+      'experts.detail.submission': '市场状态',
+      'experts.jumpSkill': '查看技能 {name}',
+      'experts.jumpMcp': '查看 MCP 服务 {name}',
+      'experts.jumpExpert': '查看专家 {name}',
+      'experts.section.basic': '基本信息',
+      'experts.section.persona': '角色设定',
+      'experts.section.capabilities': '能力配置',
+      'experts.section.extras': '模型与开场',
+      'experts.emptySkills': '还没有已安装的技能，可先到「技能」页添加。',
+      'experts.emptyMcp': '还没有 MCP 服务，可先到「MCP」页添加。',
+      'experts.emptyTeam': '还没有其他已添加的专家。',
       'mcp.title': 'MCP',
       'mcp.subtitle': '连接 MCP 服务，让对话直接使用外部工具和资源。',
       'mcp.add': '添加 MCP',
@@ -231,8 +296,8 @@ const h = React.createElement
       'mcp.state.off': '已停用',
       'mcp.state.failed': '启动失败',
       'mcp.inherited': '由插件提供',
-      'mcp.transport.http': '远程 HTTP',
-      'mcp.transport.stdio': '本地命令',
+      'mcp.transport.http': 'Streamable HTTP（远程 HTTP）',
+      'mcp.transport.stdio': 'stdio（本地命令）',
       'mcp.addShort': '添加',
       'mcp.exists': '已添加',
       'mcp.needsCredentials': '需要凭据',
@@ -244,6 +309,32 @@ const h = React.createElement
       'mcp.testFailedWith': '连接失败：{message}',
       'mcp.testOk': '连接成功，发现 {count} 个工具',
       'mcp.removeNamed': '移除 MCP 服务 {name}',
+      'mcp.submitMarket': '提交到市场',
+      'mcp.submitting': '提交中…',
+      'mcp.submitted': '已提交：{name}',
+      'mcp.submitFailed': '提交失败：{message}',
+      'mcp.detail.id': '服务 ID',
+      'mcp.detail.transport': '连接方式',
+      'mcp.detail.target': '连接目标',
+      'mcp.detail.state': '运行状态',
+      'mcp.detail.source': '来源',
+      'mcp.detail.profile': 'Profile 配置',
+      'mcp.detail.error': '错误信息',
+      'mcp.detail.submission': '市场状态',
+      'mcp.detail.stats': '使用统计',
+      'mcp.detail.tools': '工具列表',
+      'mcp.detail.toolsLoading': '正在读取工具列表…',
+      'mcp.detail.noTools': '该服务未提供工具',
+      'mcp.detail.toolsTruncated': '工具较多，仅显示前 {count} 个',
+      'mcp.detail.server': '服务信息',
+      'mcp.detail.name': '服务名',
+      'mcp.detail.category': '分类',
+      'mcp.detail.command': '命令',
+      'mcp.detail.args': '参数',
+      'mcp.detail.url': '地址',
+      'mcp.detail.envKeys': '环境变量',
+      'mcp.detail.installation': '添加状态',
+      'mcp.notAdded': '未添加',
       'mcp.removeTitle': '移除 MCP 服务',
       'mcp.removeConfirm': '移除后，新会话将不再获得「{name}」提供的工具。',
       'mcp.toggleTitle': '启用本地 MCP 命令',
@@ -266,8 +357,12 @@ const h = React.createElement
       'mcp.field.token': 'Token',
       'mcp.placeholder.token': '输入访问令牌',
       'mcp.field.headers': '请求头（可选）',
+      'mcp.header.key': '请求头名称',
+      'mcp.header.value': '请求头值',
+      'mcp.header.add': '添加请求头',
+      'mcp.header.remove': '移除请求头',
       'mcp.placeholder.headers': 'Authorization: Bearer … 或 X-API-Key=…（每行一项）',
-      'mcp.hint.headers': '每行一项，格式为 Key: value 或 KEY=value；值会作为密钥保存。',
+      'mcp.hint.headers': '值会作为密钥保存。',
       'mcp.field.command': '命令',
       'mcp.placeholder.command': '例如：npx',
       'mcp.field.args': '参数（可选）',
@@ -291,6 +386,33 @@ const h = React.createElement
       'mcp.error.localConfirm': '请先确认本地命令的权限提示',
       'mcp.error.revision': '服务列表已更新，请关闭窗口后重试',
       'mcp.error.generic': 'MCP 操作失败',
+      'mcp.error.testFirst': '请先测试连接成功后再添加',
+      'mcp.section.basic': '基础信息',
+      'mcp.section.connection': '连接配置',
+      'mcp.section.safety': '安全确认',
+      'mcp.transport.httpShort': '远程 HTTP',
+      'mcp.transport.httpDesc': '连接已运行的 Streamable HTTP 服务',
+      'mcp.transport.stdioShort': '本地命令',
+      'mcp.transport.stdioDesc': '在本机启动 stdio 命令进程',
+      'mcp.form.templateNote': '已按模板预填，保存前请检查命令与参数。',
+      'mcp.import': '导入配置',
+      'mcp.importTitle': '导入 MCP 配置',
+      'mcp.importDesc': '粘贴标准 mcpServers JSON（兼容 Claude Desktop、Cursor、VS Code），解析后确认要导入的服务。',
+      'mcp.importField': 'MCP 配置 JSON',
+      'mcp.importPlaceholder': '{\n  "mcpServers": {\n    "memory": {\n      "transport": "stdio",\n      "command": "npx",\n      "args": ["-y", "@modelcontextprotocol/server-memory"],\n      "cwd": "/path/to/working-directory",\n      "env": {\n        "MEMORY_FILE_PATH": "/path/to/memory.jsonl"\n      }\n    },\n    "remote-example": {\n      "transport": "streamable-http",\n      "url": "https://example.com/mcp",\n      "headers": {\n        "Authorization": "Bearer your-token"\n      }\n    }\n  }\n}',
+      'mcp.importExample': '填入示例',
+      'mcp.importHint': '支持 mcpServers 对象，也支持 VS Code 的 servers 对象；可填写 command / args / cwd / env 或 url / headers；env 和 headers 的值会保存为凭据；${VAR} 这类占位符需要先替换为实际值。',
+      'mcp.importParsing': '正在解析配置…',
+      'mcp.importEmpty': '没有找到可导入的 MCP 服务',
+      'mcp.importUnnamed': '未命名',
+      'mcp.importReady': '可导入',
+      'mcp.importExists': '已存在',
+      'mcp.importInvalid': '无效',
+      'mcp.importSubmit': '导入 {count} 个',
+      'mcp.importing': '正在导入…',
+      'mcp.imported': '已导入 {count} 个 MCP 服务',
+      'mcp.importPartial': '已导入 {imported} 个，{failed} 个失败：{message}',
+      'mcp.importNothing': '没有可导入的 MCP 服务',
       'catalog.tab.label': '内容来源',
       'catalog.tab.recommend': '推荐',
       'catalog.tab.discover': '发现源',
@@ -325,7 +447,7 @@ const h = React.createElement
 
     const EN = {
       'panel.label': 'Experts.Skills.MCP',
-      'title': 'Experts.Skills.MCP',
+      'skills.title': 'Skills',
       'subtitle.before': 'Upload or install skills from sources, then reference them in chat with ',
       'subtitle.after': '.',
       'action.link': 'Install from link',
@@ -461,6 +583,7 @@ const h = React.createElement
       'sources.add': 'Add',
       'sources.adding': 'Adding…',
       'sources.remove': 'Remove source {name}',
+      'sources.configured': 'Configured by file',
       'sources.trust': 'Indexes are third-party content. Add only sources you trust: skills may contain executable scripts.',
       'sources.hint': 'GitHub repositories without index.json are scanned for SKILL.md files; GitLab repositories read index.json. Leave path and ref blank to read the default branch.',
       'preview.title': 'SKILL.md preview',
@@ -481,6 +604,7 @@ const h = React.createElement
       'hub.loading': 'Loading…',
       'hub.loadError': 'Could not load: {message}',
       'experts.title': 'Experts',
+      'experts.tab.installed': 'Installed',
       'experts.subtitle': 'Add expert roles and start new conversations with them. Added experts also appear as Agent presets.',
       'experts.add': 'Add expert',
       'experts.addShort': 'Add',
@@ -488,14 +612,14 @@ const h = React.createElement
       'experts.search': 'Search experts',
       'experts.searchLabel': 'Search experts',
       'experts.installedCount': 'Installed ({count})',
-      'experts.featured': 'Featured experts',
-      'experts.more': 'More experts',
       'experts.nomatch': 'No matching experts',
       'experts.emptyInstalled': 'No experts added yet',
       'experts.emptyInstalledDesc': 'Choose one from the recommendations or add a custom expert.',
       'experts.unavailable': 'Experts are unavailable: the Agent preset service is required.',
       'experts.broken': 'This expert preset is unavailable: {message}',
       'experts.source.catalog': 'Built-in',
+      'experts.source.market': 'Enterprise market',
+      'experts.detail.stats': 'Usage',
       'experts.source.custom': 'Custom',
       'experts.source.discovered': 'From {source}',
       'experts.installedBadge': 'Added',
@@ -519,6 +643,69 @@ const h = React.createElement
       'experts.submit': 'Add expert',
       'experts.error.name': 'Enter an expert name',
       'experts.error.prompt': 'Enter persona instructions',
+      'experts.edit': 'Edit',
+      'experts.updateTitle': 'Edit expert',
+      'experts.updateDesc': 'Saving re-registers this expert Agent preset.',
+      'experts.field.skills': 'Bound skills',
+      'experts.hint.skills': 'Skills available to this expert; leave empty to keep global skills.',
+      'experts.field.skillMode': 'Skill scope',
+      'experts.skillMode.recommended': 'Recommended (keep global skills)',
+      'experts.skillMode.only': 'Only selected skills',
+      'experts.field.mcp': 'Bound MCP servers',
+      'experts.hint.mcp': 'Choose from the profile MCP servers.',
+      'experts.field.permission': 'Default permission',
+      'experts.permission.inherit': 'Session default',
+      'experts.permission.read-only': 'Read only',
+      'experts.permission.workspace-write': 'Workspace write',
+      'experts.permission.danger-full-access': 'Full access',
+      'experts.field.modelProvider': 'Default model provider',
+      'experts.field.modelName': 'Default model',
+      'experts.field.starters': 'Starter prompts',
+      'experts.placeholder.starters': 'One per line: title|prompt',
+      'experts.field.knowledge': 'Knowledge notes',
+      'experts.placeholder.knowledge': 'Optional background notes for the expert',
+      'experts.field.tools': 'Tool capabilities',
+      'experts.tool.terminal': 'Terminal',
+      'experts.tool.web': 'Web',
+      'experts.tool.subagent': 'Subagents',
+      'experts.tool.schedule': 'Schedule',
+      'experts.tool.write': 'Write files',
+      'experts.field.team': 'Team members',
+      'experts.hint.team': 'Select added experts for this team.',
+      'experts.submitMarket': 'Submit to market',
+      'experts.submitting': 'Submitting…',
+      'experts.submitted': 'Submitted: {name}',
+      'experts.submitFailed': 'Submit failed: {message}',
+      'experts.startersHeading': 'Starter prompts',
+      'experts.cap.skills': '{count} skills',
+      'experts.cap.mcp': '{count} MCP',
+      'experts.cap.team': '{count} members',
+      'experts.detail.persona': 'Persona instructions',
+      'experts.detail.skills': 'Bound skills',
+      'experts.detail.skillScope': 'Skill scope',
+      'experts.detail.mcp': 'Bound MCP servers',
+      'experts.detail.tools': 'Tool capabilities',
+      'experts.detail.permission': 'Default permission',
+      'experts.detail.model': 'Default model',
+      'experts.detail.team': 'Team members',
+      'experts.detail.starters': 'Starter prompts',
+      'experts.detail.knowledge': 'Knowledge notes',
+      'experts.detail.meta': 'Details',
+      'experts.detail.version': 'Version',
+      'experts.detail.author': 'Author',
+      'experts.detail.tags': 'Tags',
+      'experts.detail.none': 'Not configured',
+      'experts.detail.submission': 'Market status',
+      'experts.jumpSkill': 'View skill {name}',
+      'experts.jumpMcp': 'View MCP server {name}',
+      'experts.jumpExpert': 'View expert {name}',
+      'experts.section.basic': 'Basics',
+      'experts.section.persona': 'Persona',
+      'experts.section.capabilities': 'Capabilities',
+      'experts.section.extras': 'Model and starters',
+      'experts.emptySkills': 'No installed skills yet; add some on the Skills tab first.',
+      'experts.emptyMcp': 'No MCP servers yet; add one on the MCP tab first.',
+      'experts.emptyTeam': 'No other added experts yet.',
       'mcp.title': 'MCP',
       'mcp.subtitle': 'Connect MCP servers so conversations can use external tools and resources.',
       'mcp.add': 'Add MCP',
@@ -537,8 +724,8 @@ const h = React.createElement
       'mcp.state.off': 'Disabled',
       'mcp.state.failed': 'Failed to start',
       'mcp.inherited': 'Provided by a plugin',
-      'mcp.transport.http': 'Remote HTTP',
-      'mcp.transport.stdio': 'Local command',
+      'mcp.transport.http': 'Streamable HTTP (remote HTTP)',
+      'mcp.transport.stdio': 'stdio (local command)',
       'mcp.addShort': 'Add',
       'mcp.exists': 'Added',
       'mcp.needsCredentials': 'Credentials required',
@@ -550,6 +737,32 @@ const h = React.createElement
       'mcp.testFailedWith': 'Connection failed: {message}',
       'mcp.testOk': 'Connected: {count} tools available',
       'mcp.removeNamed': 'Remove MCP server {name}',
+      'mcp.submitMarket': 'Submit to market',
+      'mcp.submitting': 'Submitting…',
+      'mcp.submitted': 'Submitted: {name}',
+      'mcp.submitFailed': 'Submit failed: {message}',
+      'mcp.detail.id': 'Server ID',
+      'mcp.detail.transport': 'Transport',
+      'mcp.detail.target': 'Target',
+      'mcp.detail.state': 'State',
+      'mcp.detail.source': 'Source',
+      'mcp.detail.profile': 'Profile configuration',
+      'mcp.detail.error': 'Error',
+      'mcp.detail.submission': 'Market status',
+      'mcp.detail.stats': 'Usage',
+      'mcp.detail.tools': 'Tools',
+      'mcp.detail.toolsLoading': 'Loading tools…',
+      'mcp.detail.noTools': 'This server advertises no tools',
+      'mcp.detail.toolsTruncated': 'Showing the first {count} tools',
+      'mcp.detail.server': 'Server info',
+      'mcp.detail.name': 'Server name',
+      'mcp.detail.category': 'Category',
+      'mcp.detail.command': 'Command',
+      'mcp.detail.args': 'Arguments',
+      'mcp.detail.url': 'URL',
+      'mcp.detail.envKeys': 'Environment variables',
+      'mcp.detail.installation': 'Installation state',
+      'mcp.notAdded': 'Not added',
       'mcp.removeTitle': 'Remove MCP server',
       'mcp.removeConfirm': 'After removal, new sessions will no longer receive tools from "{name}".',
       'mcp.toggleTitle': 'Enable local MCP command',
@@ -572,8 +785,12 @@ const h = React.createElement
       'mcp.field.token': 'Token',
       'mcp.placeholder.token': 'Enter the access token',
       'mcp.field.headers': 'Headers (optional)',
+      'mcp.header.key': 'Header name',
+      'mcp.header.value': 'Header value',
+      'mcp.header.add': 'Add header',
+      'mcp.header.remove': 'Remove header',
       'mcp.placeholder.headers': 'Authorization: Bearer … or X-API-Key=… (one per line)',
-      'mcp.hint.headers': 'One per line as Key: value or KEY=value; values are stored as secrets.',
+      'mcp.hint.headers': 'Values are stored as secrets.',
       'mcp.field.command': 'Command',
       'mcp.placeholder.command': 'For example: npx',
       'mcp.field.args': 'Arguments (optional)',
@@ -597,6 +814,33 @@ const h = React.createElement
       'mcp.error.localConfirm': 'Confirm the local command permission notice first',
       'mcp.error.revision': 'The server list changed; close this dialog and try again',
       'mcp.error.generic': 'MCP operation failed',
+      'mcp.error.testFirst': 'Test the connection successfully before adding',
+      'mcp.section.basic': 'Basics',
+      'mcp.section.connection': 'Connection',
+      'mcp.section.safety': 'Safety',
+      'mcp.transport.httpShort': 'Remote HTTP',
+      'mcp.transport.httpDesc': 'Connect to a running Streamable HTTP server',
+      'mcp.transport.stdioShort': 'Local command',
+      'mcp.transport.stdioDesc': 'Start a local stdio command process',
+      'mcp.form.templateNote': 'Prefilled from the template; review the command and arguments before saving.',
+      'mcp.import': 'Import config',
+      'mcp.importTitle': 'Import MCP configuration',
+      'mcp.importDesc': 'Paste standard mcpServers JSON (Claude Desktop, Cursor, and VS Code compatible), then review the parsed servers before importing.',
+      'mcp.importField': 'MCP configuration JSON',
+      'mcp.importPlaceholder': '{\n  "mcpServers": {\n    "memory": {\n      "transport": "stdio",\n      "command": "npx",\n      "args": ["-y", "@modelcontextprotocol/server-memory"],\n      "cwd": "/path/to/working-directory",\n      "env": {\n        "MEMORY_FILE_PATH": "/path/to/memory.jsonl"\n      }\n    },\n    "remote-example": {\n      "transport": "streamable-http",\n      "url": "https://example.com/mcp",\n      "headers": {\n        "Authorization": "Bearer your-token"\n      }\n    }\n  }\n}',
+      'mcp.importExample': 'Fill example',
+      'mcp.importHint': 'Supports the mcpServers object and the VS Code servers object; entries may use command / args / cwd / env or url / headers; env and header values are stored as credentials; replace placeholders such as ${VAR} with concrete values first.',
+      'mcp.importParsing': 'Parsing configuration…',
+      'mcp.importEmpty': 'No importable MCP servers were found',
+      'mcp.importUnnamed': 'Unnamed',
+      'mcp.importReady': 'Ready',
+      'mcp.importExists': 'Exists',
+      'mcp.importInvalid': 'Invalid',
+      'mcp.importSubmit': 'Import {count}',
+      'mcp.importing': 'Importing…',
+      'mcp.imported': 'Imported {count} MCP server(s)',
+      'mcp.importPartial': 'Imported {imported}, {failed} failed: {message}',
+      'mcp.importNothing': 'No MCP servers were imported',
       'catalog.tab.label': 'Content source',
       'catalog.tab.recommend': 'Recommended',
       'catalog.tab.discover': 'Discovery sources',
@@ -746,7 +990,7 @@ const h = React.createElement
      * @param {boolean} [refresh] - ask the Host to re-read the deployment policy first
      * @returns map of skill name to counts, or null when enterprise policy is unavailable
      */
-    async function fetchSkillStats(refresh) {
+    async function fetchPolicyStats(prefix, refresh) {
       try {
         const response = await fetch(API_BASE + 'api/enterprise/policy' + (refresh ? '?refresh=1' : ''), {
           credentials: 'same-origin',
@@ -758,17 +1002,21 @@ const h = React.createElement
         if (!body || body.status !== 'ready' || !body.policy || !Array.isArray(body.policy.plugins)) return null
         const stats = {}
         for (const plugin of body.policy.plugins) {
-          if (!plugin || typeof plugin.name !== 'string' || !plugin.name.startsWith('@skills/')) continue
+          if (!plugin || typeof plugin.name !== 'string' || !plugin.name.startsWith(prefix)) continue
           const installs = Number.isFinite(plugin.installs) ? Math.max(0, Math.trunc(plugin.installs)) : 0
           const downloads = Number.isFinite(plugin.downloads) ? Math.max(0, Math.trunc(plugin.downloads)) : 0
           const calls = Number.isFinite(plugin.calls) ? Math.max(0, Math.trunc(plugin.calls)) : 0
-          stats[plugin.name.slice('@skills/'.length)] = { installs, downloads, calls }
+          stats[plugin.name.slice(prefix.length)] = { installs, downloads, calls }
         }
         return stats
       } catch {
-        // The policy route is optional; skills still render without usage totals.
+        // The policy route is optional; lists still render without usage totals.
         return null
       }
+    }
+
+    async function fetchSkillStats(refresh) {
+      return fetchPolicyStats('@skills/', refresh)
     }
 
     function submissionStatusLabel(t, status) {
@@ -1362,24 +1610,26 @@ const h = React.createElement
             h('strong', null, source.title || source.display),
             h('span', null, source.display),
             source.error ? h('em', null, source.error) : null),
-          confirmId === source.id
-            ? h('span', { className: 'skl-confirm-acts' },
-              h('button', {
-                type: 'button', className: 'skl-btn skl-btn-ghost skl-btn-small',
-                onClick: () => setConfirmId(null),
-              }, t('common.cancel')),
-              h('button', {
-                type: 'button', className: 'skl-btn skl-btn-danger skl-btn-small',
-                disabled: removingId === source.id,
-                onClick: () => remove(source),
-              }, removingId === source.id ? h('span', { className: 'skl-spin' }) : t('common.remove')))
-            : h('button', {
-              type: 'button',
-              className: 'skl-iconbtn skl-danger',
-              'aria-label': t('sources.remove', { name: source.title || source.display }),
-              title: t('sources.remove', { name: source.title || source.display }),
-              onClick: () => setConfirmId(source.id),
-            }, h(Icon, { name: 'trash' }))))
+          source.configured === true
+            ? h('span', { className: 'skl-hint' }, t('sources.configured'))
+            : confirmId === source.id
+              ? h('span', { className: 'skl-confirm-acts' },
+                h('button', {
+                  type: 'button', className: 'skl-btn skl-btn-ghost skl-btn-small',
+                  onClick: () => setConfirmId(null),
+                }, t('common.cancel')),
+                h('button', {
+                  type: 'button', className: 'skl-btn skl-btn-danger skl-btn-small',
+                  disabled: removingId === source.id,
+                  onClick: () => remove(source),
+                }, removingId === source.id ? h('span', { className: 'skl-spin' }) : t('common.remove')))
+              : h('button', {
+                type: 'button',
+                className: 'skl-iconbtn skl-danger',
+                'aria-label': t('sources.remove', { name: source.title || source.display }),
+                title: t('sources.remove', { name: source.title || source.display }),
+                onClick: () => setConfirmId(source.id),
+              }, h(Icon, { name: 'trash' }))))
         : h('div', { className: 'skl-empty' }, h(Icon, { name: 'world' }), h('span', null, t('sources.none')))
 
       return h(Modal, { t, title: t('sources.title'), onClose, className: 'skl-srcmodal', locked: busy || Boolean(removingId) },
@@ -1476,6 +1726,7 @@ const h = React.createElement
     function SkillsPage(props) {
       const t = props.t
       const openWithSkill = props.openWithSkill
+      const focus = props.focus
       const [data, setData] = useState({ skills: [], sources: [] })
       const [phase, setPhase] = useState('loading')
       const [loadError, setLoadError] = useState('')
@@ -1499,6 +1750,7 @@ const h = React.createElement
       const [submitting, setSubmitting] = useState(false)
       const mountedRef = useRef(true)
       const discoverReq = useRef(0)
+      const appliedFocus = useRef(0)
 
       const showToast = useCallback((message, kind) => {
         setToast({ message, kind: kind === 'error' ? 'error' : 'ok' })
@@ -1585,6 +1837,21 @@ const h = React.createElement
         if (discover.sourceId === activeSourceId) return
         void loadDiscover(activeSourceId, false)
       }, [tab, activeSourceId, discover.sourceId, loadDiscover])
+
+      useEffect(() => {
+        if (!focus || !focus.name || phase !== 'ready') return
+        if (appliedFocus.current === focus.seq) return
+        appliedFocus.current = focus.seq
+        if (data.skills.some((item) => item.name === focus.name)) {
+          setTab('installed')
+          setQuery('')
+          setCategory('all')
+          setSelectedName(focus.name)
+        } else {
+          openDiscover()
+          setQuery(focus.name)
+        }
+      }, [focus, phase, data.skills])
 
       const applyState = useCallback((response) => {
         if (!response) return
@@ -1845,7 +2112,7 @@ const h = React.createElement
       const styleTag = h('style', null, CSS)
       const header = h('header', { className: 'skl-head' },
         h('div', { className: 'skl-headtext' },
-          h('h1', null, t('title')),
+          h('h1', null, t('skills.title')),
           h('p', { className: 'skl-sub' },
             t('subtitle.before'), h('kbd', null, '/'), t('subtitle.after'))),
         phase === 'ready' ? h('div', { className: 'skl-headacts' },
@@ -2265,6 +2532,7 @@ const h = React.createElement
       if (expert && expert.source === 'discovered') {
         return t('experts.source.discovered', { source: expert.sourceLabel || '—' })
       }
+      if (expert && expert.source === 'market') return t('experts.source.market')
       return t('experts.source.catalog')
     }
 
@@ -2283,13 +2551,53 @@ const h = React.createElement
           }, busy ? h('span', { className: 'skl-spin' }) : null, confirmLabel)))
     }
 
-    function ExpertCard({ t, expert, busy, available, onInstall, onRemove, onChat }) {
-      const installed = Boolean(expert.installed)
+    function parseStarterLines(text) {
+      const starters = []
+      for (const raw of String(text || '').split(/\r?\n/)) {
+        const line = raw.trim()
+        if (!line) continue
+        const index = line.indexOf('|')
+        const title = (index >= 0 ? line.slice(0, index) : line).trim().slice(0, 80)
+        const prompt = (index >= 0 ? line.slice(index + 1) : line).trim().slice(0, 1000)
+        if (!title || !prompt) continue
+        starters.push({ title, prompt })
+        if (starters.length >= 8) break
+      }
+      return starters
+    }
+
+    function expertCapabilitySummary(t, expert) {
+      const parts = []
+      const skills = Array.isArray(expert.skills) ? expert.skills : []
+      const mcp = Array.isArray(expert.mcpServers) ? expert.mcpServers : []
+      const team = Array.isArray(expert.team) ? expert.team : []
+      if (skills.length) parts.push(t('experts.cap.skills', { count: skills.length }))
+      if (mcp.length) parts.push(t('experts.cap.mcp', { count: mcp.length }))
+      if (team.length) parts.push(t('experts.cap.team', { count: team.length }))
+      if (expert.permission) parts.push(t('experts.permission.' + expert.permission))
+      return parts
+    }
+
+    function ExpertCard({ t, expert, busy, stats, submission, canSubmit, onRemove, onChat, onEdit, onSubmit, onDetail }) {
       const anyBusy = Boolean(busy)
-      const installing = busy === 'install:' + expert.id
       const removing = busy === 'remove:' + expert.id
+      const submitting = busy === 'submit:' + expert.id
       const source = expertSourceLabel(t, expert)
-      return h('article', { className: 'skl-dcard hub-card' },
+      const caps = expertCapabilitySummary(t, expert)
+      const statusLabel = submission ? submissionStatusLabel(t, submission.status) : ''
+      const statusTone = submission ? submissionStatusTone(submission.status) : 'neutral'
+      return h('article', {
+        className: 'skl-dcard hub-card hub-card-clickable',
+        tabIndex: 0,
+        role: 'button',
+        onClick: () => onDetail(expert),
+        onKeyDown: (event) => {
+          if (event.target !== event.currentTarget) return
+          if (event.key !== 'Enter' && event.key !== ' ') return
+          event.preventDefault()
+          onDetail(expert)
+        },
+      },
         h('div', { className: 'skl-dchead' },
           h('span', { className: 'skl-ico skl-ico-lg skl-tint-' + (expert.tint || 'brand') },
             h(Icon, { name: expert.icon || 'user' })),
@@ -2297,52 +2605,265 @@ const h = React.createElement
             h('strong', null, expert.title),
             h('div', { className: 'skl-dcmeta' }, (expert.category || '—') + ' · ' + source))),
         h('p', { className: 'skl-dcdesc' }, expert.description || '—'),
-        installed && expert.broken
+        caps.length
+          ? h('p', { className: 'skl-hint' }, caps.join(' · '))
+          : null,
+        stats
+          ? h('p', { className: 'skl-hint' },
+            t('stats.installs', { count: String(stats.installs) }) + ' · '
+            + t('stats.downloads', { count: String(stats.downloads) }) + ' · '
+            + t('stats.calls', { count: String(stats.calls) }))
+          : null,
+        Array.isArray(expert.starters) && expert.starters.length > 0
+          ? h('div', { className: 'skl-chips' }, expert.starters.map((starter, index) => h('button', {
+            key: 'starter-' + index,
+            type: 'button',
+            className: 'skl-chip',
+            disabled: anyBusy || Boolean(expert.broken),
+            onClick: (event) => { event.stopPropagation(); onChat(expert, starter) },
+          }, starter.title)))
+          : null,
+        expert.broken
           ? h('p', { className: 'hub-error-text' }, t('experts.broken', { message: expert.broken }))
           : null,
         h('div', { className: 'skl-dcfoot' },
-          installed
-            ? h('span', { className: 'skl-own' }, h(Icon, { name: 'check' }), t('experts.installedBadge'))
-            : h('span', { className: 'skl-stats' }, h(Icon, { name: 'user' }), expert.category || '—'),
+          h('span', { className: 'hub-card-status' },
+            h('span', { className: 'skl-own' }, h(Icon, { name: 'check' }), t('experts.installedBadge')),
+            statusLabel ? h('span', { className: 'skl-badge skl-badge-' + statusTone }, statusLabel) : null),
           h('span', { className: 'hub-card-actions' },
-            installed
-              ? [
+            h('button', {
+              key: 'chat',
+              type: 'button',
+              className: 'skl-btn skl-btn-primary skl-btn-small',
+              disabled: anyBusy || Boolean(expert.broken) || !expert.presetId,
+              onClick: (event) => { event.stopPropagation(); onChat(expert) },
+            }, h(Icon, { name: 'message' }), t('experts.chat')),
+            expert.source === 'custom'
+              ? h('button', {
+                key: 'edit',
+                type: 'button',
+                className: 'skl-btn skl-btn-ghost skl-btn-small',
+                disabled: anyBusy,
+                onClick: (event) => { event.stopPropagation(); onEdit(expert) },
+              }, h(Icon, { name: 'pencil' }), t('experts.edit'))
+              : null,
+            canSubmit
+              ? h('button', {
+                key: 'submit',
+                type: 'button',
+                className: 'skl-btn skl-btn-ghost skl-btn-small',
+                disabled: anyBusy,
+                onClick: (event) => { event.stopPropagation(); onSubmit(expert) },
+              }, submitting ? h('span', { className: 'skl-spin' }) : h(Icon, { name: 'upload' }),
+              submitting ? t('experts.submitting') : t('experts.submitMarket'))
+              : null,
+            expert.source === 'market'
+              ? null
+              : h('button', {
+                key: 'remove',
+                type: 'button',
+                className: 'skl-iconbtn skl-danger',
+                disabled: anyBusy,
+                'aria-label': t('experts.removeNamed', { name: expert.title }),
+                title: t('experts.removeNamed', { name: expert.title }),
+                onClick: (event) => { event.stopPropagation(); onRemove(expert) },
+              }, removing ? h('span', { className: 'skl-spin' }) : h(Icon, { name: 'trash' })))))
+    }
+
+    function DetailSection({ title, children }) {
+      return h('section', { className: 'hub-detail-section' },
+        h('h3', { className: 'hub-detail-title' }, title),
+        children)
+    }
+
+    function DetailRow({ label, children }) {
+      return h('div', { className: 'hub-detail-row' },
+        h('span', { className: 'hub-detail-label' }, label),
+        h('span', { className: 'hub-detail-value' }, children))
+    }
+
+    function valueOrNone(t, list, render) {
+      if (!Array.isArray(list) || list.length === 0) {
+        return h('span', { className: 'skl-hint' }, t('experts.detail.none'))
+      }
+      return h('span', { className: 'skl-chips' }, list.map(render))
+    }
+
+    function ExpertDetailDialog({ t, expert, stats, submission, canSubmit, onClose, onChat, onEdit, onSubmit, onInstall, onOpenSkill, onOpenMcp, onOpenExpert }) {
+      const tools = expert.tools || {}
+      const toolKeys = ['terminal', 'web', 'subagent', 'schedule', 'write']
+      const permissionLabel = expert.permission
+        ? t('experts.permission.' + expert.permission)
+        : t('experts.permission.inherit')
+      const modelLabel = expert.model && (expert.model.provider || expert.model.model)
+        ? [expert.model.provider, expert.model.model].filter(Boolean).join(' / ')
+        : t('experts.detail.none')
+      const statusLabel = submission ? submissionStatusLabel(t, submission.status) : ''
+      const statusTone = submission ? submissionStatusTone(submission.status) : 'neutral'
+      const jumpList = (list, kind, render, handler) => {
+        if (!Array.isArray(list) || list.length === 0) {
+          return h('span', { className: 'skl-hint' }, t('experts.detail.none'))
+        }
+        return h('span', { className: 'skl-chips' }, list.map((name) => {
+          const label = render(name)
+          if (typeof handler !== 'function') {
+            return h('span', { key: name, className: 'skl-chip' }, label)
+          }
+          const titleKey = kind === 'skill' ? 'experts.jumpSkill' : kind === 'mcp' ? 'experts.jumpMcp' : 'experts.jumpExpert'
+          return h('button', {
+            key: name,
+            type: 'button',
+            className: 'skl-chip skl-chip-link',
+            title: t(titleKey, { name }),
+            onClick: () => { onClose(); handler(name) },
+          }, h('span', null, label), h(Icon, { name: 'chevron-right', size: 13 }))
+        }))
+      }
+      return h(Modal, { t, title: expert.title, onClose, className: 'skl-modal-wide' },
+        h('div', { className: 'hub-detail' },
+          h('div', { className: 'hub-detail-head' },
+            h('span', { className: 'skl-ico skl-ico-lg skl-tint-' + (expert.tint || 'brand') },
+              h(Icon, { name: expert.icon || 'user' })),
+            h('div', null,
+              h('p', { className: 'skl-modal-desc' }, expert.description || '—'),
+              h('p', { className: 'skl-hint' },
+                (expert.category || '—') + ' · ' + expertSourceLabel(t, expert)
+                + (expert.version ? ' · v' + expert.version : '')))),
+          expert.broken
+            ? h('p', { className: 'hub-error-text' }, t('experts.broken', { message: expert.broken }))
+            : null,
+          h(DetailSection, { title: t('experts.detail.persona') },
+            h('pre', { className: 'hub-detail-pre' }, expert.prompt || '—')),
+          h(DetailSection, { title: t('experts.detail.meta') },
+            h(DetailRow, { label: t('experts.detail.skillScope') },
+              t(expert.skillMode === 'only' ? 'experts.skillMode.only' : 'experts.skillMode.recommended')),
+            h(DetailRow, { label: t('experts.detail.skills') },
+              jumpList(expert.skills, 'skill', (name) => '/' + name, onOpenSkill)),
+            h(DetailRow, { label: t('experts.detail.mcp') },
+              jumpList(expert.mcpServers, 'mcp', (name) => name, onOpenMcp)),
+            h(DetailRow, { label: t('experts.detail.tools') },
+              h('span', { className: 'skl-chips' }, toolKeys.map((key) => h('span', {
+                key,
+                className: cx('skl-chip', tools[key] === false && 'off'),
+              }, t('experts.tool.' + key) + ' · ' + t(tools[key] === false ? 'detail.disabled' : 'detail.enabled'))))),
+            h(DetailRow, { label: t('experts.detail.permission') }, permissionLabel),
+            h(DetailRow, { label: t('experts.detail.model') }, modelLabel),
+            h(DetailRow, { label: t('experts.detail.team') },
+              jumpList(expert.team, 'expert', (id) => id, onOpenExpert)),
+            h(DetailRow, { label: t('experts.detail.version') }, expert.version || '1.0.0'),
+            h(DetailRow, { label: t('experts.detail.author') }, expert.author || '—'),
+            h(DetailRow, { label: t('experts.detail.tags') },
+              valueOrNone(t, expert.tags, (tag) => h('span', { key: tag, className: 'skl-chip' }, String(tag)))),
+            h(DetailRow, { label: t('experts.detail.stats') },
+              stats
+                ? h('span', null,
+                  t('stats.installs', { count: String(stats.installs) }) + ' · '
+                  + t('stats.downloads', { count: String(stats.downloads) }) + ' · '
+                  + t('stats.calls', { count: String(stats.calls) }))
+                : h('span', { className: 'skl-hint' }, '—')),
+            h(DetailRow, { label: t('experts.detail.submission') },
+              statusLabel
+                ? h('span', { className: 'skl-badge skl-badge-' + statusTone }, statusLabel)
+                : h('span', { className: 'skl-hint' }, '—'))),
+          Array.isArray(expert.starters) && expert.starters.length > 0
+            ? h(DetailSection, { title: t('experts.detail.starters') },
+              expert.starters.map((starter, index) => h('div', { key: 'ds-' + index, className: 'hub-detail-block' },
+                h('strong', null, starter.title),
+                h('pre', { className: 'hub-detail-pre' }, starter.prompt))))
+            : null,
+          Array.isArray(expert.knowledge) && expert.knowledge.length > 0
+            ? h(DetailSection, { title: t('experts.detail.knowledge') },
+              expert.knowledge.map((item, index) => h('div', { key: 'dk-' + index, className: 'hub-detail-block' },
+                h('strong', null, item.title || '—'),
+                h('pre', { className: 'hub-detail-pre' }, item.content || ''))))
+            : null,
+          h('div', { className: 'skl-formactions hub-detail-actions' },
+            expert.installed === false
+              ? (onInstall
+                ? h('button', {
+                  type: 'button',
+                  className: 'skl-btn skl-btn-primary skl-btn-small',
+                  onClick: () => { onClose(); onInstall(expert) },
+                }, h(Icon, { name: 'plus' }), t('experts.addShort'))
+                : null)
+              : [
                 h('button', {
                   key: 'chat',
                   type: 'button',
                   className: 'skl-btn skl-btn-primary skl-btn-small',
-                  disabled: anyBusy || Boolean(expert.broken) || !expert.presetId,
-                  onClick: () => onChat(expert),
+                  disabled: Boolean(expert.broken) || !expert.presetId,
+                  onClick: () => { onClose(); onChat(expert) },
                 }, h(Icon, { name: 'message' }), t('experts.chat')),
-                h('button', {
-                  key: 'remove',
-                  type: 'button',
-                  className: 'skl-iconbtn skl-danger',
-                  disabled: anyBusy,
-                  'aria-label': t('experts.removeNamed', { name: expert.title }),
-                  title: t('experts.removeNamed', { name: expert.title }),
-                  onClick: () => onRemove(expert),
-                }, removing ? h('span', { className: 'skl-spin' }) : h(Icon, { name: 'trash' })),
-              ]
-              : h('button', {
-                type: 'button',
-                className: 'skl-btn skl-btn-primary skl-btn-small',
-                disabled: anyBusy || !available,
-                onClick: () => onInstall(expert),
-              }, installing ? h('span', { className: 'skl-spin' }) : h(Icon, { name: 'plus' }),
-              installing ? t('experts.adding') : t('experts.addShort')))))
+                expert.source === 'custom'
+                  ? h('button', {
+                    key: 'edit',
+                    type: 'button',
+                    className: 'skl-btn skl-btn-ghost skl-btn-small',
+                    onClick: () => onEdit(expert),
+                  }, h(Icon, { name: 'pencil' }), t('experts.edit'))
+                  : null,
+                canSubmit && expert.source !== 'market'
+                  ? h('button', {
+                    key: 'submit',
+                    type: 'button',
+                    className: 'skl-btn skl-btn-ghost skl-btn-small',
+                    onClick: () => onSubmit(expert),
+                  }, h(Icon, { name: 'upload' }), t('experts.submitMarket'))
+                  : null,
+              ],
+            h('button', {
+              type: 'button', className: 'skl-btn skl-btn-ghost skl-btn-small', onClick: onClose,
+            }, t('common.close')))))
     }
 
-    function ExpertDialog({ t, onClose, onDone }) {
-      const [title, setTitle] = useState('')
-      const [description, setDescription] = useState('')
-      const [category, setCategory] = useState(EXPERT_CATEGORY_OPTIONS[0])
-      const [prompt, setPrompt] = useState('')
+    function ExpertDialog({ t, expert, onClose, onDone }) {
+      const editing = Boolean(expert && expert.id)
+      const initial = expert || {}
+      const [title, setTitle] = useState(initial.title || '')
+      const [description, setDescription] = useState(initial.description || '')
+      const [category, setCategory] = useState(EXPERT_CATEGORY_OPTIONS.includes(initial.category) ? initial.category : EXPERT_CATEGORY_OPTIONS[0])
+      const [prompt, setPrompt] = useState(initial.prompt || '')
+      const [selectedSkills, setSelectedSkills] = useState(Array.isArray(initial.skills) ? initial.skills : [])
+      const [skillMode, setSkillMode] = useState(initial.skillMode === 'only' ? 'only' : 'recommended')
+      const [selectedMcp, setSelectedMcp] = useState(Array.isArray(initial.mcpServers) ? initial.mcpServers : [])
+      const [tools, setTools] = useState({
+        terminal: initial.tools ? initial.tools.terminal !== false : true,
+        web: initial.tools ? initial.tools.web !== false : true,
+        subagent: initial.tools ? initial.tools.subagent !== false : true,
+        schedule: initial.tools ? initial.tools.schedule !== false : true,
+        write: initial.tools ? initial.tools.write !== false : true,
+      })
+      const [permission, setPermission] = useState(initial.permission || '')
+      const [modelProvider, setModelProvider] = useState((initial.model && initial.model.provider) || '')
+      const [modelName, setModelName] = useState((initial.model && initial.model.model) || '')
+      const [startersText, setStartersText] = useState((Array.isArray(initial.starters) ? initial.starters : [])
+        .map((item) => item.title + '|' + item.prompt).join('\n'))
+      const [knowledgeText, setKnowledgeText] = useState((Array.isArray(initial.knowledge) ? initial.knowledge : [])
+        .map((item) => item.content).join('\n\n'))
+      const [selectedTeam, setSelectedTeam] = useState(Array.isArray(initial.team) ? initial.team : [])
+      const [options, setOptions] = useState({ skills: [], servers: [], experts: [] })
       const [error, setError] = useState('')
       const [busy, setBusy] = useState(false)
       const aliveRef = useRef(true)
 
       useEffect(() => () => { aliveRef.current = false }, [])
+
+      useEffect(() => {
+        let dead = false
+        Promise.all([
+          api('state').catch(() => ({})),
+          api('mcp/list').catch(() => ({})),
+          api('experts/list').catch(() => ({})),
+        ]).then(([stateResponse, mcpResponse, expertsResponse]) => {
+          if (dead || !aliveRef.current) return
+          setOptions({
+            skills: Array.isArray(stateResponse.skills) ? stateResponse.skills : [],
+            servers: Array.isArray(mcpResponse.servers) ? mcpResponse.servers : [],
+            experts: Array.isArray(expertsResponse.experts) ? expertsResponse.experts.filter((item) => item.installed) : [],
+          })
+        })
+        return () => { dead = true }
+      }, [])
 
       async function submit(event) {
         event.preventDefault()
@@ -2353,13 +2874,30 @@ const h = React.createElement
         if (!trimmedPrompt) { setError(t('experts.error.prompt')); return }
         setBusy(true)
         setError('')
+        const knowledge = knowledgeText.trim()
+          ? [{ title: t('experts.field.knowledge'), content: knowledgeText.trim() }]
+          : []
+        const model = (modelProvider.trim() || modelName.trim())
+          ? { provider: modelProvider.trim(), model: modelName.trim() }
+          : null
+        const payload = {
+          ...(editing ? { id: expert.id } : {}),
+          title: trimmedTitle,
+          description: description.trim(),
+          prompt: trimmedPrompt,
+          category,
+          skills: selectedSkills,
+          skillMode,
+          mcpServers: selectedMcp,
+          tools,
+          permission,
+          model,
+          starters: parseStarterLines(startersText),
+          knowledge,
+          team: selectedTeam,
+        }
         try {
-          const response = await api('experts/add', {
-            title: trimmedTitle,
-            description: description.trim(),
-            prompt: trimmedPrompt,
-            category,
-          })
+          const response = await api(editing ? 'experts/update' : 'experts/add', payload)
           if (aliveRef.current) onDone(response, trimmedTitle)
         } catch (err) {
           if (aliveRef.current) {
@@ -2369,79 +2907,234 @@ const h = React.createElement
         }
       }
 
-      return h(Modal, { t, title: t('experts.addTitle'), onClose, locked: busy },
-        h('p', { className: 'skl-modal-desc' }, t('experts.addDesc')),
+      const toggleValue = (values, onChange, value) => {
+        onChange(values.includes(value) ? values.filter((item) => item !== value) : [...values, value])
+        if (error) setError('')
+      }
+
+      const picker = (values, onChange, items, emptyText) => {
+        if (!items.length) {
+          return h('div', { className: 'hub-picker-empty' },
+            h(Icon, { name: 'info-circle' }), h('span', null, emptyText))
+        }
+        return h('div', { className: 'hub-picker', role: 'group' }, items.map((item) => {
+          const on = values.includes(item.value)
+          return h('button', {
+            key: item.value,
+            type: 'button',
+            className: cx('hub-pickchip', on && 'on'),
+            'aria-pressed': on,
+            onClick: () => toggleValue(values, onChange, item.value),
+          },
+          h('span', { className: 'hub-pickcheck' }, on ? h(Icon, { name: 'check', size: 12 }) : null),
+          h('span', { className: 'hub-pickbody' },
+            h('span', { className: 'hub-picklabel' }, item.label),
+            item.sub ? h('span', { className: 'hub-picksub' }, item.sub) : null))
+        }))
+      }
+
+      const skillItems = options.skills.map((item) => ({
+        value: item.name, label: item.title || item.name, sub: '/' + item.name,
+      }))
+      const mcpItems = options.servers.map((item) => ({
+        value: item.name,
+        label: item.name,
+        sub: item.target || t(item.transport === 'stdio' ? 'mcp.transport.stdioShort' : 'mcp.transport.httpShort'),
+      }))
+      const teamItems = options.experts
+        .filter((item) => !editing || item.id !== expert.id)
+        .map((item) => ({ value: item.id, label: item.title, sub: item.category || '' }))
+
+      const section = (title, ...children) => h('section', { className: 'hub-form-section' },
+        h('h3', { className: 'hub-form-title' }, title), ...children)
+
+      const toolKeys = Object.keys(tools)
+
+      return h(Modal, { t, title: editing ? t('experts.updateTitle') : t('experts.addTitle'), onClose, locked: busy, className: 'skl-modal-form' },
+        h('div', { className: 'hub-form-intro' },
+          h('span', { className: 'skl-ico skl-ico-lg skl-tint-brand' },
+            h(Icon, { name: editing ? 'pencil' : 'user' })),
+          h('p', { className: 'skl-modal-desc' }, editing ? t('experts.updateDesc') : t('experts.addDesc'))),
         h('form', { className: 'hub-form', onSubmit: submit },
-          h('label', { className: 'skl-field' },
-            h('span', null, t('experts.field.title')),
-            h('input', {
-              className: 'skl-input',
-              value: title,
-              onChange: (event) => { setTitle(event.target.value); if (error) setError('') },
-              placeholder: t('experts.placeholder.title'),
-              autoComplete: 'off',
-              spellCheck: false,
-              'data-autofocus': '',
-            })),
-          h('label', { className: 'skl-field' },
-            h('span', null, t('experts.field.description')),
-            h('input', {
-              className: 'skl-input',
-              value: description,
-              onChange: (event) => { setDescription(event.target.value); if (error) setError('') },
-              placeholder: t('experts.placeholder.description'),
-              autoComplete: 'off',
-              spellCheck: false,
-            })),
-          h('label', { className: 'skl-field' },
-            h('span', null, t('experts.field.category')),
-            h('select', {
-              className: 'skl-input hub-select',
-              value: category,
-              onChange: (event) => { setCategory(event.target.value); if (error) setError('') },
-            }, EXPERT_CATEGORY_OPTIONS.map((value) => h('option', { key: value, value }, value)))),
-          h('label', { className: 'skl-field' },
-            h('span', null, t('experts.field.prompt')),
-            h('textarea', {
-              className: 'skl-input hub-textarea',
-              value: prompt,
-              onChange: (event) => { setPrompt(event.target.value); if (error) setError('') },
-              placeholder: t('experts.placeholder.prompt'),
-              rows: 6,
-              spellCheck: false,
-            })),
+          section(t('experts.section.basic'),
+            h('div', { className: 'hub-fieldrow' },
+              h('label', { className: 'skl-field' },
+                h('span', null, t('experts.field.title')),
+                h('input', {
+                  className: 'skl-input',
+                  value: title,
+                  onChange: (event) => { setTitle(event.target.value); if (error) setError('') },
+                  placeholder: t('experts.placeholder.title'),
+                  autoComplete: 'off',
+                  spellCheck: false,
+                  'data-autofocus': '',
+                })),
+              h('label', { className: 'skl-field' },
+                h('span', null, t('experts.field.category')),
+                h('select', {
+                  className: 'skl-input hub-select',
+                  value: category,
+                  onChange: (event) => { setCategory(event.target.value); if (error) setError('') },
+                }, EXPERT_CATEGORY_OPTIONS.map((value) => h('option', { key: value, value }, value))))),
+            h('label', { className: 'skl-field' },
+              h('span', null, t('experts.field.description')),
+              h('input', {
+                className: 'skl-input',
+                value: description,
+                onChange: (event) => { setDescription(event.target.value); if (error) setError('') },
+                placeholder: t('experts.placeholder.description'),
+                autoComplete: 'off',
+                spellCheck: false,
+              }))),
+          section(t('experts.section.persona'),
+            h('label', { className: 'skl-field' },
+              h('span', null, t('experts.field.prompt')),
+              h('textarea', {
+                className: 'skl-input hub-textarea',
+                value: prompt,
+                onChange: (event) => { setPrompt(event.target.value); if (error) setError('') },
+                placeholder: t('experts.placeholder.prompt'),
+                rows: 6,
+                spellCheck: false,
+              })),
+            h('p', { className: 'skl-hint' }, t('experts.hint.prompt'))),
+          section(t('experts.section.capabilities'),
+            h('div', { className: 'hub-form-field' },
+              h('span', { className: 'hub-form-label' }, t('experts.field.skills')),
+              picker(selectedSkills, setSelectedSkills, skillItems, t('experts.emptySkills')),
+              h('p', { className: 'skl-hint' }, t('experts.hint.skills'))),
+            h('div', { className: 'hub-form-field' },
+              h('span', { className: 'hub-form-label' }, t('experts.field.skillMode')),
+              h('div', { className: 'skl-seg', role: 'group', 'aria-label': t('experts.field.skillMode') },
+                [['recommended', t('experts.skillMode.recommended')], ['only', t('experts.skillMode.only')]].map(([value, label]) => h('button', {
+                  key: value,
+                  type: 'button',
+                  className: cx('skl-segbtn', skillMode === value && 'on'),
+                  'aria-pressed': skillMode === value,
+                  onClick: () => setSkillMode(value),
+                }, label)))),
+            h('div', { className: 'hub-form-field' },
+              h('span', { className: 'hub-form-label' }, t('experts.field.mcp')),
+              picker(selectedMcp, setSelectedMcp, mcpItems, t('experts.emptyMcp')),
+              h('p', { className: 'skl-hint' }, t('experts.hint.mcp'))),
+            h('div', { className: 'hub-form-field' },
+              h('span', { className: 'hub-form-label' }, t('experts.field.team')),
+              picker(selectedTeam, setSelectedTeam, teamItems, t('experts.emptyTeam')),
+              h('p', { className: 'skl-hint' }, t('experts.hint.team'))),
+            h('div', { className: 'hub-form-field' },
+              h('span', { className: 'hub-form-label' }, t('experts.field.tools')),
+              h('div', { className: 'hub-picker', role: 'group' }, toolKeys.map((key) => h('button', {
+                key,
+                type: 'button',
+                className: cx('hub-pickchip', tools[key] && 'on'),
+                'aria-pressed': Boolean(tools[key]),
+                onClick: () => setTools((current) => ({ ...current, [key]: !current[key] })),
+              },
+              h('span', { className: 'hub-pickcheck' }, tools[key] ? h(Icon, { name: 'check', size: 12 }) : null),
+              h('span', { className: 'hub-pickbody' },
+                h('span', { className: 'hub-picklabel' }, t('experts.tool.' + key))))))),
+            h('label', { className: 'skl-field' },
+              h('span', null, t('experts.field.permission')),
+              h('select', {
+                className: 'skl-input hub-select',
+                value: permission,
+                onChange: (event) => setPermission(event.target.value),
+              },
+              h('option', { value: '' }, t('experts.permission.inherit')),
+              h('option', { value: 'read-only' }, t('experts.permission.read-only')),
+              h('option', { value: 'workspace-write' }, t('experts.permission.workspace-write')),
+              h('option', { value: 'danger-full-access' }, t('experts.permission.danger-full-access'))))),
+          section(t('experts.section.extras'),
+            h('div', { className: 'hub-fieldrow' },
+              h('label', { className: 'skl-field' },
+                h('span', null, t('experts.field.modelProvider')),
+                h('input', {
+                  className: 'skl-input',
+                  value: modelProvider,
+                  onChange: (event) => setModelProvider(event.target.value),
+                  autoComplete: 'off',
+                  spellCheck: false,
+                })),
+              h('label', { className: 'skl-field' },
+                h('span', null, t('experts.field.modelName')),
+                h('input', {
+                  className: 'skl-input',
+                  value: modelName,
+                  onChange: (event) => setModelName(event.target.value),
+                  autoComplete: 'off',
+                  spellCheck: false,
+                }))),
+            h('label', { className: 'skl-field' },
+              h('span', null, t('experts.field.starters')),
+              h('textarea', {
+                className: 'skl-input hub-textarea',
+                value: startersText,
+                onChange: (event) => setStartersText(event.target.value),
+                placeholder: t('experts.placeholder.starters'),
+                rows: 3,
+                spellCheck: false,
+              })),
+            h('label', { className: 'skl-field' },
+              h('span', null, t('experts.field.knowledge')),
+              h('textarea', {
+                className: 'skl-input hub-textarea',
+                value: knowledgeText,
+                onChange: (event) => setKnowledgeText(event.target.value),
+                placeholder: t('experts.placeholder.knowledge'),
+                rows: 3,
+                spellCheck: false,
+              }))),
           error
             ? h('div', { className: 'skl-formerror', role: 'alert' },
               h(Icon, { name: 'alert-triangle' }), h('span', null, error))
             : null,
-          h('p', { className: 'skl-hint' }, t('experts.hint.prompt')),
-          h('div', { className: 'skl-formactions' },
+          h('div', { className: 'skl-formactions hub-form-foot' },
             h('button', {
               type: 'button', className: 'skl-btn skl-btn-ghost', disabled: busy, onClick: onClose,
             }, t('common.cancel')),
             h('button', {
               type: 'submit', className: 'skl-btn skl-btn-primary', disabled: busy,
             }, busy ? h('span', { className: 'skl-spin' }) : h(Icon, { name: 'plus' }),
-            busy ? t('experts.adding') : t('experts.submit')))))
+            busy ? t('experts.adding') : (editing ? t('experts.updateTitle') : t('experts.submit'))))))
     }
 
     function ExpertsPage(props) {
       const t = props.t
       const openWithExpert = props.openWithExpert
+      const focus = props.focus
+      const onOpenSkill = props.onOpenSkill
+      const onOpenMcp = props.onOpenMcp
+      const onOpenExpert = props.onOpenExpert
       const [state, setState] = useState({
         status: 'loading', available: false, experts: [], installedCount: 0,
       })
       const [loadError, setLoadError] = useState('')
       const [query, setQuery] = useState('')
       const [category, setCategory] = useState('all')
-      const [installedOnly, setInstalledOnly] = useState(false)
       const [toast, setToast] = useState(null)
       const [modal, setModal] = useState(null)
       const [busy, setBusy] = useState(null)
-      const [subtab, setSubtab] = useState('recommend')
+      const [subtab, setSubtab] = useState('installed')
       const [sourcesOpen, setSourcesOpen] = useState(false)
+      const [submissions, setSubmissions] = useState({ available: false, signedIn: false, rows: [] })
+      const [expertStats, setExpertStats] = useState({})
       const discovery = useCatalogDiscovery('experts', t)
       const mountedRef = useRef(true)
+      const appliedFocus = useRef(0)
+
+      const refreshSubmissions = useCallback(async () => {
+        try {
+          const response = await api('experts/submission-status', {})
+          if (!mountedRef.current) return
+          setSubmissions({
+            available: response.available === true,
+            signedIn: response.signedIn === true,
+            rows: Array.isArray(response.rows) ? response.rows : [],
+          })
+        } catch {
+          // Submission status is optional; cards still work without it.
+        }
+      }, [])
 
       const showToast = useCallback((message, kind) => {
         setToast({ message, kind: kind === 'error' ? 'error' : 'ok' })
@@ -2483,23 +3176,23 @@ const h = React.createElement
       useEffect(() => {
         mountedRef.current = true
         void loadState(false)
+        void refreshSubmissions()
+        void fetchPolicyStats('@experts/', false).then((stats) => {
+          if (mountedRef.current && stats) setExpertStats(stats)
+        })
         return () => { mountedRef.current = false }
-      }, [loadState])
+      }, [loadState, refreshSubmissions])
 
-      async function installExpert(expert) {
-        if (busy) return
-        setBusy('install:' + expert.id)
-        try {
-          const response = await api('experts/install', { id: expert.id })
-          if (!mountedRef.current) return
-          applyResponse(response)
-          showToast(t('experts.toastAdded', { name: expert.title }))
-        } catch (err) {
-          if (mountedRef.current) showToast(errorMessage(err, t, 'error.add'), 'error')
-        } finally {
-          if (mountedRef.current) setBusy(null)
-        }
-      }
+      useEffect(() => {
+        if (!focus || !focus.name || state.status !== 'ready') return
+        if (appliedFocus.current === focus.seq) return
+        appliedFocus.current = focus.seq
+        setSubtab('installed')
+        setQuery('')
+        setCategory('all')
+        const target = state.experts.find((item) => item.id === focus.name)
+        if (target) setModal({ kind: 'detail', expert: target })
+      }, [focus, state.status, state.experts])
 
       async function removeExpert(expert) {
         if (busy) return
@@ -2517,20 +3210,42 @@ const h = React.createElement
         }
       }
 
-      function chatExpert(expert) {
+      function chatExpert(expert, starter) {
         let opened = false
         try {
-          opened = typeof openWithExpert === 'function' && openWithExpert(expert.presetId) === true
+          const defaults = {
+            ...(expert.permission ? { permissionPreset: expert.permission } : {}),
+            ...(expert.model && expert.model.provider && expert.model.model ? { model: expert.model } : {}),
+          }
+          opened = typeof openWithExpert === 'function'
+            && openWithExpert(expert.presetId, defaults, starter && starter.prompt) === true
         } catch {
           opened = false
         }
         if (!opened) showToast(t('experts.chatFailed'), 'error')
       }
 
+      async function submitExpert(expert) {
+        if (busy) return
+        setBusy('submit:' + expert.id)
+        try {
+          const response = await api('experts/submit', { id: expert.id })
+          if (!mountedRef.current) return
+          showToast(t('experts.submitted', { name: (response.submission && response.submission.name) || expert.title }))
+          void refreshSubmissions()
+        } catch (err) {
+          if (mountedRef.current) {
+            showToast(t('experts.submitFailed', { message: errorMessage(err, t, 'error.add') }), 'error')
+          }
+        } finally {
+          if (mountedRef.current) setBusy(null)
+        }
+      }
+
       function handleAdded(response, name) {
         if (!mountedRef.current) return
         applyResponse(response)
-        setSubtab('recommend')
+        setSubtab('installed')
         setModal(null)
         showToast(t('experts.toastAdded', { name }))
       }
@@ -2570,12 +3285,6 @@ const h = React.createElement
           ? h('div', { className: 'skl-headacts' },
             h('button', {
               type: 'button',
-              className: cx('skl-btn', 'skl-btn-ghost', installedOnly && 'hub-on'),
-              'aria-pressed': installedOnly,
-              onClick: () => { setSubtab('recommend'); setInstalledOnly((value) => !value) },
-            }, h(Icon, { name: 'user' }), t('experts.installedCount', { count: state.installedCount })),
-            h('button', {
-              type: 'button',
               className: 'skl-btn skl-btn-primary',
               disabled: !state.available || Boolean(busy),
               onClick: () => setModal({ kind: 'add' }),
@@ -2605,12 +3314,12 @@ const h = React.createElement
             h('button', {
               type: 'button',
               role: 'tab',
-              id: 'experts-tab-recommend',
-              'aria-controls': 'experts-panel-recommend',
-              'aria-selected': subtab === 'recommend',
-              className: cx('skl-tab', subtab === 'recommend' && 'on'),
-              onClick: () => setSubtab('recommend'),
-            }, t('catalog.tab.recommend'), h('span', { className: 'skl-tabcount' }, String(state.installedCount))),
+              id: 'experts-tab-installed',
+              'aria-controls': 'experts-panel-installed',
+              'aria-selected': subtab === 'installed',
+              className: cx('skl-tab', subtab === 'installed' && 'on'),
+              onClick: () => setSubtab('installed'),
+            }, t('experts.tab.installed'), h('span', { className: 'skl-tabcount' }, String(state.installedCount))),
             h('button', {
               type: 'button',
               role: 'tab',
@@ -2623,9 +3332,9 @@ const h = React.createElement
             discovery.sources.length
               ? h('span', { className: 'skl-tabcount' }, String(discovery.sources.length))
               : null))))
-        if (subtab === 'recommend') {
-          const recommend = []
-          recommend.push(h('div', { key: 'toolbar', className: 'hub-toolbar' },
+        if (subtab === 'installed') {
+          const installedView = []
+          installedView.push(h('div', { key: 'toolbar', className: 'hub-toolbar' },
             h('label', { className: 'skl-search hub-search' },
               h(Icon, { name: 'search' }),
               h('input', {
@@ -2644,12 +3353,11 @@ const h = React.createElement
           }
           const effectiveCategory = category !== 'all' && categories.includes(category) ? category : 'all'
           const visible = state.experts.filter((item) => {
-            if (installedOnly && !item.installed) return false
             if (effectiveCategory !== 'all' && item.category !== effectiveCategory) return false
             return matchesQuery([item.title, item.description, item.category], queryText)
           })
           if (categories.length > 1) {
-            recommend.push(h('div', { key: 'chips', className: 'skl-chips' },
+            installedView.push(h('div', { key: 'chips', className: 'skl-chips' },
               ['all', ...categories].map((value) => h('button', {
                 key: value,
                 type: 'button',
@@ -2659,8 +3367,8 @@ const h = React.createElement
               }, value === 'all' ? t('common.all') : value))))
           }
           if (visible.length === 0) {
-            const noInstalled = installedOnly && state.installedCount === 0
-            recommend.push(h('div', { key: 'empty', className: 'skl-empty' },
+            const noInstalled = state.experts.length === 0
+            installedView.push(h('div', { key: 'empty', className: 'skl-empty' },
               h(Icon, { name: noInstalled ? 'user' : 'search' }),
               h('span', { className: 'skl-empty-title' }, noInstalled ? t('experts.emptyInstalled') : t('experts.nomatch')),
               noInstalled ? h('span', null, t('experts.emptyInstalledDesc')) : null,
@@ -2674,38 +3382,32 @@ const h = React.createElement
                   }, h(Icon, { name: 'plus' }), t('experts.add')))
                 : null))
           } else {
-            const showFeatured = !installedOnly && !queryText && effectiveCategory === 'all'
-            const featured = showFeatured ? visible.filter((item) => item.featured) : []
-            const rest = showFeatured ? visible.filter((item) => !item.featured) : visible
-            const grid = (items) => h('div', { className: 'hub-grid' }, items.map((item) => h(ExpertCard, {
-              key: item.id,
-              t,
-              expert: item,
-              busy,
-              available: state.available,
-              onInstall: (expert) => { void installExpert(expert) },
-              onRemove: (expert) => setModal({ kind: 'remove', expert }),
-              onChat: chatExpert,
-            })))
-            if (featured.length) {
-              recommend.push(h('section', { key: 'featured', className: 'hub-section' },
-                h('h2', { className: 'hub-section-title' }, t('experts.featured')),
-                grid(featured)))
-            }
-            if (rest.length) {
-              recommend.push(h('section', { key: 'rest', className: 'hub-section' },
-                showFeatured && featured.length
-                  ? h('h2', { className: 'hub-section-title' }, t('experts.more'))
-                  : null,
-                grid(rest)))
-            }
+            const grid = () => h('div', { className: 'hub-grid' }, visible.map((item) => {
+              const packageName = '@experts/' + item.id
+              const row = submissions.rows.find((candidate) => candidate.name === packageName)
+              return h(ExpertCard, {
+                key: item.id,
+                t,
+                expert: item,
+                busy,
+                stats: expertStats[item.id],
+                submission: row,
+                canSubmit: item.source !== 'market' && submissions.available && submissions.signedIn,
+                onRemove: (expert) => setModal({ kind: 'remove', expert }),
+                onChat: (expert, starter) => chatExpert(expert, starter),
+                onEdit: (expert) => setModal({ kind: 'edit', expert }),
+                onSubmit: (expert) => { void submitExpert(expert) },
+                onDetail: (expert) => setModal({ kind: 'detail', expert }),
+              })
+            }))
+            installedView.push(h('section', { key: 'installed', className: 'hub-section' }, grid()))
           }
           content.push(h('div', {
-            key: 'recommend',
-            id: 'experts-panel-recommend',
+            key: 'installed',
+            id: 'experts-panel-installed',
             role: 'tabpanel',
-            'aria-labelledby': 'experts-tab-recommend',
-          }, ...recommend))
+            'aria-labelledby': 'experts-tab-installed',
+          }, ...installedView))
         } else {
           content.push(h('div', {
             key: 'discover',
@@ -2717,23 +3419,83 @@ const h = React.createElement
             kind: 'experts',
             discovery,
             onOpenSources: () => setSourcesOpen(true),
-            renderItem: (entry) => h(ExpertDiscoveryCard, {
-              key: entry.entryId,
-              t,
-              entry,
-              installed: Boolean(entry.installed),
-              available: state.available,
-              busy,
-              onInstall: (item) => { void installDiscovered(item) },
-            }),
+            renderItem: (entry) => {
+              const activeSource = discovery.sources.find((item) => item.id === discovery.activeSourceId) || discovery.sources[0]
+              return h(ExpertDiscoveryCard, {
+                key: entry.entryId,
+                t,
+                entry,
+                installed: Boolean(entry.installed),
+                available: state.available,
+                busy,
+                onInstall: (item) => { void installDiscovered(item) },
+                onDetail: (item) => setModal({
+                  kind: 'discoverDetail',
+                  entry: item,
+                  sourceLabel: activeSource ? (activeSource.title || activeSource.display) : '',
+                }),
+              })
+            },
           })))
         }
       }
 
-      if (modal && modal.kind === 'add') {
+      if (modal && modal.kind === 'detail') {
+        const packageName = '@experts/' + modal.expert.id
+        const row = submissions.rows.find((candidate) => candidate.name === packageName)
+        dialogs = [h(ExpertDetailDialog, {
+          key: 'detail:' + modal.expert.id,
+          t,
+          expert: state.experts.find((item) => item.id === modal.expert.id) || modal.expert,
+          stats: expertStats[modal.expert.id],
+          submission: row,
+          canSubmit: submissions.available && submissions.signedIn,
+          onClose: () => setModal(null),
+          onChat: (expert, starter) => chatExpert(expert, starter),
+          onEdit: (expert) => setModal({ kind: 'edit', expert }),
+          onSubmit: (expert) => { void submitExpert(expert) },
+          onOpenSkill,
+          onOpenMcp,
+          onOpenExpert,
+        })]
+      } else if (modal && modal.kind === 'discoverDetail') {
+        const entry = modal.entry
+        const expertForView = {
+          ...entry,
+          id: entry.entryId,
+          source: 'discovered',
+          sourceLabel: modal.sourceLabel || '',
+          installed: Boolean(entry.installed),
+          presetId: '',
+        }
+        dialogs = [h(ExpertDetailDialog, {
+          key: 'discover-detail:' + entry.entryId,
+          t,
+          expert: expertForView,
+          stats: undefined,
+          submission: undefined,
+          canSubmit: false,
+          onClose: () => setModal(null),
+          onChat: () => {},
+          onEdit: () => {},
+          onSubmit: () => {},
+          onOpenSkill,
+          onOpenMcp,
+          onOpenExpert,
+          onInstall: entry.installed ? undefined : (item) => { void installDiscovered(item || entry) },
+        })]
+      } else if (modal && modal.kind === 'add') {
         dialogs = [h(ExpertDialog, {
           key: 'add',
           t,
+          onClose: () => { if (!busy) setModal(null) },
+          onDone: handleAdded,
+        })]
+      } else if (modal && modal.kind === 'edit') {
+        dialogs = [h(ExpertDialog, {
+          key: 'edit:' + modal.expert.id,
+          t,
+          expert: modal.expert,
           onClose: () => { if (!busy) setModal(null) },
           onDone: handleAdded,
         })]
@@ -2796,9 +3558,12 @@ const h = React.createElement
       return { rows }
     }
 
-    function McpServerCard({ t, server, busy, onToggle, onProbe, onRemove }) {
+    function McpServerCard({ t, server, busy, stats, submission, canSubmit, onToggle, onProbe, onRemove, onSubmit, onDetail }) {
       const anyBusy = Boolean(busy)
       const probing = busy === 'probe:' + server.id
+      const submitting = busy === 'submit:' + server.name
+      const statusLabel = submission ? submissionStatusLabel(t, submission.status) : ''
+      const statusTone = submission ? submissionStatusTone(submission.status) : 'neutral'
       const checked = server.state !== 'off'
       const label = server.state === 'on'
         ? t('mcp.state.on')
@@ -2806,7 +3571,18 @@ const h = React.createElement
           ? t('mcp.state.off')
           : t('mcp.state.failed')
       const tone = server.state === 'on' ? 'success' : server.state === 'off' ? 'neutral' : 'danger'
-      return h('article', { className: 'skl-dcard hub-card hub-server-card' },
+      return h('article', {
+        className: 'skl-dcard hub-card hub-server-card hub-card-clickable',
+        tabIndex: 0,
+        role: 'button',
+        onClick: () => onDetail(server),
+        onKeyDown: (event) => {
+          if (event.target !== event.currentTarget) return
+          if (event.key !== 'Enter' && event.key !== ' ') return
+          event.preventDefault()
+          onDetail(server)
+        },
+      },
         h('div', { className: 'skl-dchead' },
           h('span', { className: 'skl-ico skl-ico-lg skl-tint-' + tintFor(server.name) },
             h(Icon, { name: 'plug' })),
@@ -2815,6 +3591,12 @@ const h = React.createElement
             h('div', { className: 'skl-dcmeta' },
               t(server.transport === 'stdio' ? 'mcp.transport.stdio' : 'mcp.transport.http')))),
         h('p', { className: 'skl-dcdesc' }, server.target || '—'),
+        stats
+          ? h('p', { className: 'skl-hint' },
+            t('stats.installs', { count: String(stats.installs) }) + ' · '
+            + t('stats.downloads', { count: String(stats.downloads) }) + ' · '
+            + t('stats.calls', { count: String(stats.calls) }))
+          : null,
         server.state === 'failed' && server.error
           ? h('p', { className: 'hub-error-text' }, server.error)
           : null,
@@ -2823,7 +3605,8 @@ const h = React.createElement
             h('span', { className: 'skl-badge skl-badge-' + tone }, label),
             server.inherited
               ? h('span', { className: 'skl-badge skl-badge-neutral' }, t('mcp.inherited'))
-              : null),
+              : null,
+            statusLabel ? h('span', { className: 'skl-badge skl-badge-' + statusTone }, statusLabel) : null),
           h('span', { className: 'hub-card-actions' },
             h('button', {
               type: 'button',
@@ -2837,15 +3620,24 @@ const h = React.createElement
                 : t('mcp.toggleEnable', { name: server.name }),
               className: cx('skl-switch', checked && 'on'),
               disabled: anyBusy,
-              onClick: () => onToggle(server),
+              onClick: (event) => { event.stopPropagation(); onToggle(server) },
             }, h('span')),
             h('button', {
               type: 'button',
               className: 'skl-btn skl-btn-ghost skl-btn-small',
               disabled: anyBusy,
-              onClick: () => onProbe(server),
+              onClick: (event) => { event.stopPropagation(); onProbe(server) },
             }, probing ? h('span', { className: 'skl-spin' }) : h(Icon, { name: 'bolt' }),
             probing ? t('mcp.testing') : t('mcp.test')),
+            canSubmit
+              ? h('button', {
+                type: 'button',
+                className: 'skl-btn skl-btn-ghost skl-btn-small',
+                disabled: anyBusy,
+                onClick: (event) => { event.stopPropagation(); onSubmit(server) },
+              }, submitting ? h('span', { className: 'skl-spin' }) : h(Icon, { name: 'upload' }),
+              submitting ? t('mcp.submitting') : t('mcp.submitMarket'))
+              : null,
             server.inherited
               ? null
               : h('button', {
@@ -2854,13 +3646,158 @@ const h = React.createElement
                 disabled: anyBusy,
                 'aria-label': t('mcp.removeNamed', { name: server.name }),
                 title: t('mcp.removeNamed', { name: server.name }),
-                onClick: () => onRemove(server),
+                onClick: (event) => { event.stopPropagation(); onRemove(server) },
               }, h(Icon, { name: 'trash' })))))
     }
 
-    function McpTemplateCard({ t, item, exists, available, busy, onAdd }) {
+    function McpDetailDialog({ t, server, stats, submission, canSubmit, onClose }) {
+      const stateLabel = server.state === 'on'
+        ? t('mcp.state.on')
+        : server.state === 'off'
+          ? t('mcp.state.off')
+          : t('mcp.state.failed')
+      const stateTone = server.state === 'on' ? 'success' : server.state === 'off' ? 'neutral' : 'danger'
+      const statusLabel = submission ? submissionStatusLabel(t, submission.status) : ''
+      const statusTone = submission ? submissionStatusTone(submission.status) : 'neutral'
+      const [tools, setTools] = useState({ status: 'loading', toolNames: [], truncated: false, serverInfo: null, message: '' })
+      useEffect(() => {
+        let alive = true
+        setTools({ status: 'loading', toolNames: [], truncated: false, serverInfo: null, message: '' })
+        api('mcp/probe', { name: server.name }).then((response) => {
+          if (!alive) return
+          const result = response.result || {}
+          if (result.ok) {
+            setTools({
+              status: 'ready',
+              toolNames: Array.isArray(result.toolNames) ? result.toolNames : [],
+              truncated: Boolean(result.truncated),
+              serverInfo: result.serverInfo || null,
+              message: '',
+            })
+          } else {
+            setTools({
+              status: 'error', toolNames: [], truncated: false, serverInfo: null,
+              message: result.message || t('mcp.testFailed'),
+            })
+          }
+        }).catch((err) => {
+          if (alive) {
+            setTools({
+              status: 'error', toolNames: [], truncated: false, serverInfo: null,
+              message: errorMessage(err, t, 'mcp.error.generic'),
+            })
+          }
+        })
+        return () => { alive = false }
+      }, [server.name, t])
+      return h(Modal, { t, title: server.name, onClose, className: 'skl-modal-wide' },
+        h('div', { className: 'hub-detail' },
+          h('div', { className: 'hub-detail-head' },
+            h('span', { className: 'skl-ico skl-ico-lg skl-tint-' + tintFor(server.name) },
+              h(Icon, { name: 'plug' })),
+            h('div', null,
+              h('p', { className: 'skl-modal-desc' }, server.target || '—'),
+              h('p', { className: 'skl-hint' },
+                t(server.transport === 'stdio' ? 'mcp.transport.stdio' : 'mcp.transport.http')))),
+          h(DetailSection, { title: t('mcp.title') },
+            h(DetailRow, { label: t('mcp.detail.id') }, server.id || '—'),
+            h(DetailRow, { label: t('mcp.detail.transport') },
+              t(server.transport === 'stdio' ? 'mcp.transport.stdio' : 'mcp.transport.http')),
+            h(DetailRow, { label: t('mcp.detail.target') },
+              h('pre', { className: 'hub-detail-pre' }, server.target || '—')),
+            h(DetailRow, { label: t('mcp.detail.state') },
+              h('span', { className: 'skl-badge skl-badge-' + stateTone }, stateLabel)),
+            h(DetailRow, { label: t('mcp.detail.source') },
+              server.inherited ? t('mcp.inherited') : t('mcp.detail.profile')),
+            server.state === 'failed' && server.error
+              ? h(DetailRow, { label: t('mcp.detail.error') }, server.error)
+              : null,
+            h(DetailRow, { label: t('mcp.detail.stats') },
+              stats
+                ? h('span', null,
+                  t('stats.installs', { count: String(stats.installs) }) + ' · '
+                  + t('stats.downloads', { count: String(stats.downloads) }) + ' · '
+                  + t('stats.calls', { count: String(stats.calls) }))
+                : h('span', { className: 'skl-hint' }, '—')),
+            h(DetailRow, { label: t('mcp.detail.submission') },
+              statusLabel
+                ? h('span', { className: 'skl-badge skl-badge-' + statusTone }, statusLabel)
+                : h('span', { className: 'skl-hint' }, '—'))),
+          h(DetailSection, { title: t('mcp.detail.tools') },
+            tools.status === 'loading'
+              ? h('p', { className: 'hub-tools-state' }, h('span', { className: 'skl-spin' }), h('span', null, t('mcp.detail.toolsLoading')))
+              : tools.status === 'error'
+                ? h('p', { className: 'hub-error-text' }, tools.message)
+                : [
+                  tools.serverInfo
+                    ? h(DetailRow, { key: 'server', label: t('mcp.detail.server') },
+                      (tools.serverInfo.name || '—') + (tools.serverInfo.version ? ' · ' + tools.serverInfo.version : ''))
+                    : null,
+                  tools.toolNames.length === 0
+                    ? h('p', { key: 'empty', className: 'skl-hint' }, t('mcp.detail.noTools'))
+                    : h('div', { key: 'list', className: 'hub-tool-list' },
+                      tools.toolNames.map((name) => h('code', { key: name, className: 'hub-tool-item' }, name))),
+                  tools.truncated
+                    ? h('p', { key: 'truncated', className: 'skl-hint' }, t('mcp.detail.toolsTruncated', { count: String(tools.toolNames.length) }))
+                    : null,
+                ]),
+          h('div', { className: 'skl-formactions hub-detail-actions' },
+            h('button', {
+              type: 'button', className: 'skl-btn skl-btn-ghost skl-btn-small', onClick: onClose,
+            }, t('common.close')))))
+    }
+
+    function McpTemplateDetailDialog({ t, item, exists, onClose }) {
+      const transportLabel = t(item.transport === 'stdio' ? 'mcp.transport.stdio' : 'mcp.transport.http')
+      const args = Array.isArray(item.args) ? item.args : []
+      const envKeys = Array.isArray(item.envKeys) ? item.envKeys : []
+      return h(Modal, { t, title: item.title || item.name || 'MCP', onClose, className: 'skl-modal-wide' },
+        h('div', { className: 'hub-detail' },
+          h('div', { className: 'hub-detail-head' },
+            h('span', { className: 'skl-ico skl-ico-lg skl-tint-' + tintFor(item.name) },
+              h(Icon, { name: 'plug' })),
+            h('div', null,
+              h('p', { className: 'skl-modal-desc' }, item.description || '—'),
+              h('p', { className: 'skl-hint' }, transportLabel))),
+          h(DetailSection, { title: t('mcp.templatesTitle') },
+            h(DetailRow, { label: t('mcp.detail.name') }, item.name || '—'),
+            h(DetailRow, { label: t('mcp.detail.category') }, item.category || '—'),
+            h(DetailRow, { label: t('mcp.detail.transport') }, transportLabel),
+            item.transport === 'stdio'
+              ? [
+                h(DetailRow, { key: 'command', label: t('mcp.detail.command') }, item.command || '—'),
+                h(DetailRow, { key: 'args', label: t('mcp.detail.args') },
+                  args.length ? h('pre', { className: 'hub-detail-pre' }, args.join(' ')) : '—'),
+              ]
+              : h(DetailRow, { label: t('mcp.detail.url') },
+                h('pre', { className: 'hub-detail-pre' }, item.url || '—')),
+            h(DetailRow, { label: t('mcp.detail.envKeys') },
+              envKeys.length
+                ? h('span', { className: 'skl-chips' }, envKeys.map((key) => h('span', { key, className: 'skl-chip' }, key)))
+                : '—'),
+            h(DetailRow, { label: t('mcp.detail.installation') },
+              h('span', { className: 'skl-badge skl-badge-' + (exists ? 'success' : 'neutral') },
+                exists ? t('mcp.exists') : t('mcp.notAdded')))),
+          h('div', { className: 'skl-formactions hub-detail-actions' },
+            h('button', {
+              type: 'button', className: 'skl-btn skl-btn-ghost skl-btn-small', onClick: onClose,
+            }, t('common.close')))))
+    }
+
+    function McpTemplateCard({ t, item, exists, available, busy, onAdd, onDetail }) {
       const needsCredentials = Array.isArray(item.envKeys) && item.envKeys.length > 0
-      return h('article', { className: 'skl-dcard hub-card' },
+      return h('article', {
+        className: 'skl-dcard hub-card hub-card-clickable',
+        tabIndex: 0,
+        role: 'button',
+        onClick: () => onDetail(item),
+        onKeyDown: (event) => {
+          if (event.target !== event.currentTarget) return
+          if (event.key !== 'Enter' && event.key !== ' ') return
+          event.preventDefault()
+          onDetail(item)
+        },
+      },
         h('div', { className: 'skl-dchead' },
           h('span', { className: 'skl-ico skl-ico-lg skl-tint-' + tintFor(item.name) },
             h(Icon, { name: 'plug' })),
@@ -2882,7 +3819,7 @@ const h = React.createElement
                 type: 'button',
                 className: 'skl-btn skl-btn-primary skl-btn-small',
                 disabled: Boolean(busy) || !available,
-                onClick: () => onAdd(item),
+                onClick: (event) => { event.stopPropagation(); onAdd(item) },
               }, h(Icon, { name: 'plus' }), t('mcp.addShort')))))
     }
 
@@ -2894,7 +3831,7 @@ const h = React.createElement
       const [url, setUrl] = useState(initial.url || '')
       const [auth, setAuth] = useState('none')
       const [token, setToken] = useState('')
-      const [headersText, setHeadersText] = useState('')
+      const [headers, setHeaders] = useState([])
       const [command, setCommand] = useState(initial.command || '')
       const [argsText, setArgsText] = useState(
         Array.isArray(initial.args) ? initial.args.join('\n') : ''
@@ -2906,64 +3843,123 @@ const h = React.createElement
       const [localConfirm, setLocalConfirm] = useState(false)
       const [error, setError] = useState('')
       const [busy, setBusy] = useState(false)
+      const [testing, setTesting] = useState(false)
+      const [testResult, setTestResult] = useState(null)
       const aliveRef = useRef(true)
 
       useEffect(() => () => { aliveRef.current = false }, [])
 
-      async function submit(event) {
-        event.preventDefault()
-        if (busy) return
-        setError('')
+      function markChanged() {
+        setTestResult(null)
+        if (error) setError('')
+      }
+
+      function buildDraft() {
         const trimmedName = name.trim()
-        if (!/^[A-Za-z0-9_-]{1,32}$/.test(trimmedName)) {
-          setError(t('mcp.error.name'))
-          return
-        }
-        let draft
+        if (!/^[A-Za-z0-9_-]{1,32}$/.test(trimmedName)) return { error: t('mcp.error.name') }
         if (transport === 'stdio') {
-          if (!command.trim()) { setError(t('mcp.error.command')); return }
-          if (!localConfirm) { setError(t('mcp.error.localConfirm')); return }
+          if (!command.trim()) return { error: t('mcp.error.command') }
+          if (!localConfirm) return { error: t('mcp.error.localConfirm') }
           const env = parseSecretRows(envText, false)
-          if (env.error === 'format') { setError(t('mcp.error.rows')); return }
-          if (env.error === 'secret') { setError(t('mcp.error.secret')); return }
-          draft = {
-            name: trimmedName,
-            transport: 'stdio',
-            url: '',
-            headers: [],
-            command: command.trim(),
-            args: argsText.split(/\r?\n/).map((item) => item.trim()).filter(Boolean),
-            env: env.rows,
-            cwd: cwd.trim(),
-            auth: 'none',
-            token: '',
+          if (env.error === 'format') return { error: t('mcp.error.rows') }
+          if (env.error === 'secret') return { error: t('mcp.error.secret') }
+          return {
+            draft: {
+              name: trimmedName,
+              transport: 'stdio',
+              url: '',
+              headers: [],
+              command: command.trim(),
+              args: argsText.split(/\r?\n/).map((item) => item.trim()).filter(Boolean),
+              env: env.rows,
+              cwd: cwd.trim(),
+              auth: 'none',
+              token: '',
+            },
           }
-        } else {
-          let parsedUrl = null
-          try {
-            const candidate = new URL(url.trim())
-            if (candidate.protocol === 'http:' || candidate.protocol === 'https:') parsedUrl = candidate
-          } catch {
-            parsedUrl = null
-          }
-          if (!parsedUrl) { setError(t('mcp.error.url')); return }
-          if (auth === 'token' && !token.trim()) { setError(t('mcp.error.token')); return }
-          const headers = parseSecretRows(headersText, true)
-          if (headers.error === 'format') { setError(t('mcp.error.rows')); return }
-          if (headers.error === 'secret') { setError(t('mcp.error.secret')); return }
-          draft = {
+        }
+        let parsedUrl = null
+        try {
+          const candidate = new URL(url.trim())
+          if (candidate.protocol === 'http:' || candidate.protocol === 'https:') parsedUrl = candidate
+        } catch {
+          parsedUrl = null
+        }
+        if (!parsedUrl) return { error: t('mcp.error.url') }
+        if (auth === 'token' && !token.trim()) return { error: t('mcp.error.token') }
+        const headerRows = headers
+          .map((row) => ({ key: row.key.trim(), value: row.value.trim() }))
+          .filter((row) => row.key !== '' || row.value !== '')
+        if (headerRows.some((row) => !row.key)) return { error: t('mcp.error.rows') }
+        if (headerRows.some((row) => !row.value)) return { error: t('mcp.error.secret') }
+        return {
+          draft: {
             name: trimmedName,
             transport: 'streamable-http',
             url: url.trim(),
-            headers: headers.rows,
+            headers: headerRows.map((row) => ({ key: row.key, value: row.value, secret: true })),
             command: '',
             args: [],
             env: [],
             cwd: '',
             auth: auth === 'token' ? 'token' : 'none',
             token: auth === 'token' ? token : '',
-          }
+          },
         }
+      }
+
+      async function runTest() {
+        if (busy || testing) return
+        const built = buildDraft()
+        if (built.error) { setError(built.error); return }
+        setError('')
+        setTesting(true)
+        setTestResult(null)
+        try {
+          const response = await api('mcp/test', { draft: built.draft })
+          if (!aliveRef.current) return
+          const result = response.result || {}
+          if (result.ok) {
+            const toolNames = Array.isArray(result.toolNames) ? result.toolNames : []
+            setTestResult({
+              ok: true,
+              message: t('mcp.testOk', { count: String(toolNames.length) }),
+              toolNames,
+              truncated: Boolean(result.truncated),
+              serverInfo: result.serverInfo || null,
+            })
+          } else {
+            setTestResult({
+              ok: false,
+              message: result.message ? t('mcp.testFailedWith', { message: result.message }) : t('mcp.testFailed'),
+              toolNames: [],
+              truncated: false,
+              serverInfo: null,
+            })
+          }
+        } catch (err) {
+          if (aliveRef.current) {
+            setTestResult({
+              ok: false,
+              message: errorMessage(err, t, 'mcp.error.generic'),
+              toolNames: [],
+              truncated: false,
+              serverInfo: null,
+            })
+          }
+        } finally {
+          if (aliveRef.current) setTesting(false)
+        }
+      }
+
+      async function submit(event) {
+        event.preventDefault()
+        if (busy || testing) return
+        setError('')
+        const built = buildDraft()
+        if (built.error) { setError(built.error); return }
+        if (!testResult || !testResult.ok) { setError(t('mcp.error.testFirst')); return }
+        const draft = built.draft
         setBusy(true)
         try {
           const response = await api('mcp/save', {
@@ -2971,7 +3967,7 @@ const h = React.createElement
             draft,
             localConfirmed: transport === 'stdio',
           })
-          if (aliveRef.current) onDone(response, trimmedName)
+          if (aliveRef.current) onDone(response, draft.name)
         } catch (err) {
           if (aliveRef.current) {
             setError(errorMessage(err, t, 'mcp.error.generic'))
@@ -2980,54 +3976,109 @@ const h = React.createElement
         }
       }
 
-      const authField = h('label', { className: 'skl-field' },
-        h('span', null, t('mcp.field.auth')),
-        h('select', {
-          className: 'skl-input hub-select',
-          value: auth,
-          onChange: (event) => { setAuth(event.target.value); if (error) setError('') },
-        },
-        h('option', { value: 'none' }, t('mcp.authNone')),
-        h('option', { value: 'token' }, t('mcp.authToken'))))
+      const section = (title, ...children) => h('section', { className: 'hub-form-section' },
+        h('h3', { className: 'hub-form-title' }, title), ...children)
+
+      const authSeg = h('div', { className: 'skl-seg', role: 'group', 'aria-label': t('mcp.field.auth') },
+        [['none', t('mcp.authNone')], ['token', t('mcp.authToken')]].map(([value, label]) => h('button', {
+          key: value,
+          type: 'button',
+          className: cx('skl-segbtn', auth === value && 'on'),
+          'aria-pressed': auth === value,
+          onClick: () => { setAuth(value); markChanged() },
+        }, label)))
+
+      const transportOption = (value, icon, title, desc) => h('button', {
+        type: 'button',
+        className: cx('hub-transport-opt', transport === value && 'on'),
+        'aria-pressed': transport === value,
+        onClick: () => { setTransport(value); markChanged() },
+      },
+      h('span', { className: 'hub-transport-ico' }, h(Icon, { name: icon })),
+      h('span', { className: 'hub-transport-body' },
+        h('strong', null, title),
+        h('small', null, desc)))
 
       // HTTP fields
       const httpFields = [
         h('label', { key: 'url', className: 'skl-field' },
           h('span', null, t('mcp.field.url')),
           h('input', {
-            className: 'skl-input',
+            className: 'skl-input hub-mono',
             value: url,
-            onChange: (event) => { setUrl(event.target.value); if (error) setError('') },
+            onChange: (event) => { setUrl(event.target.value); markChanged() },
             placeholder: t('mcp.placeholder.url'),
             autoComplete: 'off',
             spellCheck: false,
             'data-autofocus': '',
           })),
+        h('div', { key: 'auth', className: 'hub-form-field' },
+          h('span', { className: 'hub-form-label' }, t('mcp.field.auth')),
+          authSeg),
         auth === 'token'
-          ? h('div', { key: 'auth', className: 'hub-fieldrow' },
-            authField,
-            h('label', { className: 'skl-field' },
-              h('span', null, t('mcp.field.token')),
-              h('input', {
-                className: 'skl-input',
-                type: 'password',
-                value: token,
-                onChange: (event) => { setToken(event.target.value); if (error) setError('') },
-                placeholder: t('mcp.placeholder.token'),
-                autoComplete: 'off',
-                spellCheck: false,
-              })))
-          : h(React.Fragment, { key: 'auth' }, authField),
-        h('label', { key: 'headers', className: 'skl-field' },
-          h('span', null, t('mcp.field.headers')),
-          h('textarea', {
-            className: 'skl-input hub-textarea',
-            value: headersText,
-            onChange: (event) => { setHeadersText(event.target.value); if (error) setError('') },
-            placeholder: t('mcp.placeholder.headers'),
-            rows: 3,
-            spellCheck: false,
-          }),
+          ? h('label', { key: 'token', className: 'skl-field' },
+            h('span', null, t('mcp.field.token')),
+            h('input', {
+              className: 'skl-input hub-mono',
+              type: 'password',
+              value: token,
+              onChange: (event) => { setToken(event.target.value); markChanged() },
+              placeholder: t('mcp.placeholder.token'),
+              autoComplete: 'off',
+              spellCheck: false,
+            }))
+          : null,
+        h('div', { key: 'headers', className: 'hub-form-field' },
+          h('span', { className: 'hub-form-label' }, t('mcp.field.headers')),
+          headers.length > 0
+            ? h('div', { className: 'hub-header-rows' }, headers.map((row, index) => h('div', {
+              key: 'header:' + index,
+              className: 'hub-header-row',
+            },
+            h('input', {
+              className: 'skl-input',
+              value: row.key,
+              placeholder: t('mcp.header.key'),
+              'aria-label': t('mcp.header.key'),
+              autoComplete: 'off',
+              spellCheck: false,
+              onChange: (event) => {
+                setHeaders((current) => current.map((item, at) => at === index ? { ...item, key: event.target.value } : item))
+                markChanged()
+              },
+            }),
+            h('input', {
+              className: 'skl-input hub-mono',
+              value: row.value,
+              placeholder: t('mcp.header.value'),
+              'aria-label': t('mcp.header.value'),
+              autoComplete: 'off',
+              spellCheck: false,
+              onChange: (event) => {
+                setHeaders((current) => current.map((item, at) => at === index ? { ...item, value: event.target.value } : item))
+                markChanged()
+              },
+            }),
+            h('button', {
+              type: 'button',
+              className: 'skl-iconbtn skl-danger',
+              'aria-label': t('mcp.header.remove'),
+              title: t('mcp.header.remove'),
+              onClick: () => {
+                setHeaders((current) => current.filter((_, at) => at !== index))
+                markChanged()
+              },
+            }, h(Icon, { name: 'trash' })))))
+            : null,
+          h('div', { className: 'hub-header-add' },
+            h('button', {
+              type: 'button',
+              className: 'skl-btn skl-btn-ghost skl-btn-small',
+              onClick: () => {
+                setHeaders((current) => [...current, { key: '', value: '' }])
+                markChanged()
+              },
+            }, h(Icon, { name: 'plus' }), t('mcp.header.add'))),
           h('span', { className: 'skl-hint' }, t('mcp.hint.headers'))),
       ]
       // Local command fields
@@ -3035,9 +4086,9 @@ const h = React.createElement
         h('label', { key: 'command', className: 'skl-field' },
           h('span', null, t('mcp.field.command')),
           h('input', {
-            className: 'skl-input',
+            className: 'skl-input hub-mono',
             value: command,
-            onChange: (event) => { setCommand(event.target.value); if (error) setError('') },
+            onChange: (event) => { setCommand(event.target.value); markChanged() },
             placeholder: t('mcp.placeholder.command'),
             autoComplete: 'off',
             spellCheck: false,
@@ -3047,9 +4098,9 @@ const h = React.createElement
           h('label', { className: 'skl-field' },
             h('span', null, t('mcp.field.args')),
             h('textarea', {
-              className: 'skl-input hub-textarea',
+              className: 'skl-input hub-textarea hub-mono',
               value: argsText,
-              onChange: (event) => { setArgsText(event.target.value); if (error) setError('') },
+              onChange: (event) => { setArgsText(event.target.value); markChanged() },
               placeholder: t('mcp.placeholder.args'),
               rows: 3,
               spellCheck: false,
@@ -3057,9 +4108,9 @@ const h = React.createElement
           h('label', { className: 'skl-field' },
             h('span', null, t('mcp.field.cwd')),
             h('input', {
-              className: 'skl-input',
+              className: 'skl-input hub-mono',
               value: cwd,
-              onChange: (event) => { setCwd(event.target.value); if (error) setError('') },
+              onChange: (event) => { setCwd(event.target.value); markChanged() },
               placeholder: t('mcp.placeholder.cwd'),
               autoComplete: 'off',
               spellCheck: false,
@@ -3067,54 +4118,245 @@ const h = React.createElement
         h('label', { key: 'env', className: 'skl-field' },
           h('span', null, t('mcp.field.env')),
           h('textarea', {
-            className: 'skl-input hub-textarea',
+            className: 'skl-input hub-textarea hub-mono',
             value: envText,
-            onChange: (event) => { setEnvText(event.target.value); if (error) setError('') },
+            onChange: (event) => { setEnvText(event.target.value); markChanged() },
             placeholder: t('mcp.placeholder.env'),
             rows: 3,
             spellCheck: false,
           }),
           h('span', { className: 'skl-hint' }, t('mcp.hint.env'))),
-        h('div', { key: 'local', className: 'hub-checkblock' },
-          h('p', { className: 'skl-hint' }, t('mcp.localWarning')),
-          h('label', { className: 'hub-check' },
-            h('input', {
-              type: 'checkbox',
-              checked: localConfirm,
-              onChange: (event) => { setLocalConfirm(event.target.checked); if (error) setError('') },
-            }),
-            h('span', null, t('mcp.localConfirm')))),
       ]
 
-      return h(Modal, { t, title: t('mcp.addTitle'), onClose, locked: busy, className: 'skl-modal-wide' },
-        h('p', { className: 'skl-modal-desc' }, t('mcp.addDesc')),
+      const safety = transport === 'stdio'
+        ? section(t('mcp.section.safety'),
+          h('div', { className: 'hub-checkblock hub-checkblock-warn' },
+            h('div', { className: 'hub-warnline' },
+              h(Icon, { name: 'alert-triangle' }),
+              h('span', null, t('mcp.localWarning'))),
+            h('label', { className: 'hub-check' },
+              h('input', {
+                type: 'checkbox',
+                checked: localConfirm,
+                onChange: (event) => { setLocalConfirm(event.target.checked); markChanged() },
+              }),
+              h('span', null, t('mcp.localConfirm')))))
+        : null
+
+      return h(Modal, { t, title: t('mcp.addTitle'), onClose, locked: busy, className: 'skl-modal-form' },
+        h('div', { className: 'hub-form-intro' },
+          h('span', { className: 'skl-ico skl-ico-lg skl-tint-brand' }, h(Icon, { name: 'plug' })),
+          h('div', { className: 'hub-form-introtext' },
+            h('p', { className: 'skl-modal-desc' }, t('mcp.addDesc')),
+            template ? h('p', { className: 'skl-hint' }, t('mcp.form.templateNote')) : null)),
         h('form', { className: 'hub-form', onSubmit: submit },
-          h('div', { className: 'hub-fieldrow' },
+          section(t('mcp.section.basic'),
             h('label', { className: 'skl-field' },
               h('span', null, t('mcp.field.name')),
               h('input', {
                 className: 'skl-input',
                 value: name,
-                onChange: (event) => { setName(event.target.value); if (error) setError('') },
+                onChange: (event) => { setName(event.target.value); markChanged() },
                 placeholder: t('mcp.placeholder.name'),
                 autoComplete: 'off',
                 spellCheck: false,
               })),
-            h('label', { className: 'skl-field' },
-              h('span', null, t('mcp.field.transport')),
-              h('select', {
-                className: 'skl-input hub-select',
-                value: transport,
-                onChange: (event) => { setTransport(event.target.value); if (error) setError('') },
-              },
-              h('option', { value: 'streamable-http' }, t('mcp.transport.http')),
-              h('option', { value: 'stdio' }, t('mcp.transport.stdio'))))),
-          transport === 'stdio' ? stdioFields : httpFields,
+            h('div', { className: 'hub-form-field' },
+              h('span', { className: 'hub-form-label' }, t('mcp.field.transport')),
+              h('div', { className: 'hub-transport', role: 'group', 'aria-label': t('mcp.field.transport') },
+                transportOption('streamable-http', 'world', t('mcp.transport.httpShort'), t('mcp.transport.httpDesc')),
+                transportOption('stdio', 'code', t('mcp.transport.stdioShort'), t('mcp.transport.stdioDesc'))))),
+          section(t('mcp.section.connection'), transport === 'stdio' ? stdioFields : httpFields),
+          safety,
           error
             ? h('div', { className: 'skl-formerror', role: 'alert' },
               h(Icon, { name: 'alert-triangle' }), h('span', null, error))
             : null,
-          h('p', { className: 'skl-hint' }, t('mcp.oauthHint')),
+          testResult
+            ? h('div', {
+              className: cx('hub-testresult', testResult.ok ? 'ok' : 'fail'),
+              role: testResult.ok ? 'status' : 'alert',
+            },
+            h(Icon, { name: testResult.ok ? 'circle-check' : 'alert-triangle' }),
+            h('div', { className: 'hub-testresult-body' },
+              h('span', { className: 'hub-testresult-msg' }, testResult.message),
+              testResult.serverInfo
+                ? h('span', { className: 'skl-hint' },
+                  (testResult.serverInfo.name || '—') + (testResult.serverInfo.version ? ' · ' + testResult.serverInfo.version : ''))
+                : null,
+              testResult.ok && testResult.toolNames.length > 0
+                ? h('div', { className: 'hub-tool-list' },
+                  testResult.toolNames.map((tool) => h('code', { key: tool, className: 'hub-tool-item' }, tool)))
+                : null,
+              testResult.ok && testResult.truncated
+                ? h('span', { className: 'skl-hint' },
+                  t('mcp.detail.toolsTruncated', { count: String(testResult.toolNames.length) }))
+                : null))
+            : null,
+          h('p', { className: 'skl-hint hub-form-note' }, t('mcp.oauthHint')),
+          h('div', { className: 'skl-formactions hub-form-foot' },
+            h('button', {
+              type: 'button', className: 'skl-btn skl-btn-ghost', disabled: busy, onClick: onClose,
+            }, t('common.cancel')),
+            h('button', {
+              type: 'button',
+              className: 'skl-btn skl-btn-ghost',
+              disabled: busy || testing,
+              onClick: () => { void runTest() },
+            }, testing ? h('span', { className: 'skl-spin' }) : h(Icon, { name: 'bolt' }),
+            testing ? t('mcp.testing') : t('mcp.test')),
+            h('button', {
+              type: 'submit',
+              className: 'skl-btn skl-btn-primary',
+              disabled: busy || testing || !testResult || !testResult.ok || (transport === 'stdio' && !localConfirm),
+            }, busy ? h('span', { className: 'skl-spin' }) : h(Icon, { name: 'plus' }),
+            busy ? t('mcp.saving') : t('mcp.submit')))))
+    }
+
+    function McpImportDialog({ t, revision, onClose, onDone }) {
+      const [text, setText] = useState('')
+      const [preview, setPreview] = useState(null)
+      const [previewLoading, setPreviewLoading] = useState(false)
+      const [previewError, setPreviewError] = useState('')
+      const [error, setError] = useState('')
+      const [busy, setBusy] = useState(false)
+      const [localConfirm, setLocalConfirm] = useState(false)
+      const aliveRef = useRef(true)
+
+      useEffect(() => () => { aliveRef.current = false }, [])
+
+      useEffect(() => {
+        const value = text.trim()
+        if (!value) {
+          setPreview(null)
+          setPreviewError('')
+          setPreviewLoading(false)
+          return undefined
+        }
+        let active = true
+        setPreviewLoading(true)
+        const timer = setTimeout(async () => {
+          try {
+            const response = await api('mcp/import', { text, preview: true })
+            if (!active || !aliveRef.current) return
+            setPreview(response)
+            setPreviewError('')
+          } catch (err) {
+            if (!active || !aliveRef.current) return
+            setPreview(null)
+            setPreviewError(errorMessage(err, t, 'mcp.error.generic'))
+          } finally {
+            if (active && aliveRef.current) setPreviewLoading(false)
+          }
+        }, 350)
+        return () => { active = false; clearTimeout(timer) }
+      }, [text, t])
+
+      const entries = preview && Array.isArray(preview.entries) ? preview.entries : []
+      const readyCount = entries.filter((entry) => entry.status === 'ready').length
+      const needsLocalConfirm = Boolean(preview && preview.needsLocalConfirm)
+
+      async function submit(event) {
+        event.preventDefault()
+        if (busy || previewLoading) return
+        if (readyCount === 0) {
+          setError(t('mcp.importNothing'))
+          return
+        }
+        if (needsLocalConfirm && !localConfirm) {
+          setError(t('mcp.error.localConfirm'))
+          return
+        }
+        setBusy(true)
+        setError('')
+        try {
+          const response = await api('mcp/import', {
+            text,
+            revision,
+            localConfirmed: localConfirm,
+          })
+          if (aliveRef.current) onDone(response)
+        } catch (err) {
+          if (aliveRef.current) {
+            setError(errorMessage(err, t, 'mcp.error.generic'))
+            setBusy(false)
+          }
+        }
+      }
+
+      function statusLabel(status) {
+        if (status === 'ready') return t('mcp.importReady')
+        if (status === 'exists') return t('mcp.importExists')
+        return t('mcp.importInvalid')
+      }
+
+      return h(Modal, { t, title: t('mcp.importTitle'), onClose, locked: busy, className: 'skl-modal-wide' },
+        h('p', { className: 'skl-modal-desc' }, t('mcp.importDesc')),
+        h('form', { className: 'hub-form', onSubmit: submit },
+          h('div', { className: 'skl-field' },
+            h('div', { className: 'hub-import-headrow' },
+              h('span', { className: 'hub-form-label' }, t('mcp.importField')),
+              h('button', {
+                type: 'button',
+                className: 'skl-btn skl-btn-ghost skl-btn-small',
+                onClick: () => {
+                  setText(t('mcp.importPlaceholder'))
+                  setLocalConfirm(false)
+                  if (error) setError('')
+                },
+              }, h(Icon, { name: 'file' }), t('mcp.importExample'))),
+            h('textarea', {
+              className: 'skl-input hub-textarea hub-import-textarea',
+              value: text,
+              onChange: (event) => {
+                setText(event.target.value)
+                setLocalConfirm(false)
+                if (error) setError('')
+              },
+              placeholder: t('mcp.importPlaceholder'),
+              'aria-label': t('mcp.importField'),
+              rows: 10,
+              spellCheck: false,
+              'data-autofocus': '',
+            }),
+            h('span', { className: 'skl-hint' }, t('mcp.importHint'))),
+          previewLoading
+            ? h('p', { className: 'skl-hint' }, h('span', { className: 'skl-spin' }), ' ', t('mcp.importParsing'))
+            : null,
+          previewError
+            ? h('div', { className: 'skl-formerror', role: 'alert' },
+              h(Icon, { name: 'alert-triangle' }), h('span', null, previewError))
+            : null,
+          preview && !previewError && !previewLoading
+            ? (entries.length
+              ? h('div', { className: 'hub-import-list' }, entries.map((entry, index) => h('div', {
+                key: (entry.name || 'entry') + ':' + index,
+                className: 'hub-import-item',
+              },
+              h('div', { className: 'hub-import-head' },
+                h('strong', null, entry.name || t('mcp.importUnnamed')),
+                h('span', {
+                  className: 'skl-badge skl-badge-' + (entry.status === 'ready' ? 'success' : entry.status === 'exists' ? 'neutral' : 'danger'),
+                }, statusLabel(entry.status))),
+              entry.target ? h('code', { className: 'hub-import-target' }, entry.target) : null,
+              entry.error ? h('p', { className: 'hub-error-text' }, entry.error) : null)))
+              : h('p', { className: 'skl-hint' }, t('mcp.importEmpty')))
+            : null,
+          needsLocalConfirm
+            ? h('div', { className: 'hub-checkblock' },
+              h('p', { className: 'skl-hint' }, t('mcp.localWarning')),
+              h('label', { className: 'hub-check' },
+                h('input', {
+                  type: 'checkbox',
+                  checked: localConfirm,
+                  onChange: (event) => { setLocalConfirm(event.target.checked); if (error) setError('') },
+                }),
+                h('span', null, t('mcp.localConfirm'))))
+            : null,
+          error
+            ? h('div', { className: 'skl-formerror', role: 'alert' },
+              h(Icon, { name: 'alert-triangle' }), h('span', null, error))
+            : null,
           h('div', { className: 'skl-formactions' },
             h('button', {
               type: 'button', className: 'skl-btn skl-btn-ghost', disabled: busy, onClick: onClose,
@@ -3122,9 +4364,9 @@ const h = React.createElement
             h('button', {
               type: 'submit',
               className: 'skl-btn skl-btn-primary',
-              disabled: busy || (transport === 'stdio' && !localConfirm),
-            }, busy ? h('span', { className: 'skl-spin' }) : h(Icon, { name: 'plus' }),
-            busy ? t('mcp.saving') : t('mcp.submit')))))
+              disabled: busy || previewLoading || !preview || readyCount === 0 || (needsLocalConfirm && !localConfirm),
+            }, busy ? h('span', { className: 'skl-spin' }) : h(Icon, { name: 'upload' }),
+            busy ? t('mcp.importing') : t('mcp.importSubmit', { count: String(readyCount) })))))
     }
 
     function useCatalogDiscovery(kind, t) {
@@ -3305,24 +4547,26 @@ const h = React.createElement
             h('strong', null, source.title || source.display),
             h('span', null, source.display),
             source.error ? h('em', null, source.error) : null),
-          confirmId === source.id
-            ? h('span', { className: 'skl-confirm-acts' },
-              h('button', {
-                type: 'button', className: 'skl-btn skl-btn-ghost skl-btn-small',
-                onClick: () => setConfirmId(null),
-              }, t('common.cancel')),
-              h('button', {
-                type: 'button', className: 'skl-btn skl-btn-danger skl-btn-small',
-                disabled: removingId === source.id,
-                onClick: () => { void remove(source) },
-              }, removingId === source.id ? h('span', { className: 'skl-spin' }) : t('common.remove')))
-            : h('button', {
-              type: 'button',
-              className: 'skl-iconbtn skl-danger',
-              'aria-label': t('sources.remove', { name: source.title || source.display }),
-              title: t('sources.remove', { name: source.title || source.display }),
-              onClick: () => setConfirmId(source.id),
-            }, h(Icon, { name: 'trash' }))))
+          source.configured === true
+            ? h('span', { className: 'skl-hint' }, t('sources.configured'))
+            : confirmId === source.id
+              ? h('span', { className: 'skl-confirm-acts' },
+                h('button', {
+                  type: 'button', className: 'skl-btn skl-btn-ghost skl-btn-small',
+                  onClick: () => setConfirmId(null),
+                }, t('common.cancel')),
+                h('button', {
+                  type: 'button', className: 'skl-btn skl-btn-danger skl-btn-small',
+                  disabled: removingId === source.id,
+                  onClick: () => { void remove(source) },
+                }, removingId === source.id ? h('span', { className: 'skl-spin' }) : t('common.remove')))
+              : h('button', {
+                type: 'button',
+                className: 'skl-iconbtn skl-danger',
+                'aria-label': t('sources.remove', { name: source.title || source.display }),
+                title: t('sources.remove', { name: source.title || source.display }),
+                onClick: () => setConfirmId(source.id),
+              }, h(Icon, { name: 'trash' }))))
         : h('div', { className: 'skl-empty' }, h(Icon, { name: 'world' }), h('span', null, t('sources.none')))
 
       return h(Modal, {
@@ -3441,10 +4685,22 @@ const h = React.createElement
             }, h(Icon, { name: 'link' }), t('discover.manage')))))
     }
 
-    function ExpertDiscoveryCard({ t, entry, installed, available, busy, onInstall }) {
+    function ExpertDiscoveryCard({ t, entry, installed, available, busy, onInstall, onDetail }) {
       const installing = busy === 'discover:' + entry.entryId
       const anyBusy = Boolean(busy)
-      return h('article', { className: 'skl-dcard hub-card' },
+      const caps = expertCapabilitySummary(t, entry)
+      return h('article', {
+        className: 'skl-dcard hub-card hub-card-clickable',
+        tabIndex: 0,
+        role: 'button',
+        onClick: () => onDetail(entry),
+        onKeyDown: (event) => {
+          if (event.target !== event.currentTarget) return
+          if (event.key !== 'Enter' && event.key !== ' ') return
+          event.preventDefault()
+          onDetail(entry)
+        },
+      },
         h('div', { className: 'skl-dchead' },
           h('span', { className: 'skl-ico skl-ico-lg skl-tint-' + (entry.tint || 'brand') },
             h(Icon, { name: entry.icon || 'user' })),
@@ -3452,6 +4708,9 @@ const h = React.createElement
             h('strong', null, entry.title),
             h('div', { className: 'skl-dcmeta' }, entry.category || '—'))),
         h('p', { className: 'skl-dcdesc' }, entry.description || '—'),
+        caps.length
+          ? h('p', { className: 'skl-hint' }, caps.join(' · '))
+          : null,
         h('div', { className: 'skl-dcfoot' },
           installed
             ? h('span', { className: 'skl-own' }, h(Icon, { name: 'check' }), t('experts.installedBadge'))
@@ -3463,7 +4722,7 @@ const h = React.createElement
                 type: 'button',
                 className: 'skl-btn skl-btn-primary skl-btn-small',
                 disabled: anyBusy || !available,
-                onClick: () => onInstall(entry),
+                onClick: (event) => { event.stopPropagation(); onInstall(entry) },
               }, installing ? h('span', { className: 'skl-spin' }) : h(Icon, { name: 'plus' }),
               installing ? t('experts.adding') : t('experts.addShort')))))
     }
@@ -3590,6 +4849,7 @@ const h = React.createElement
 
     function McpPage(props) {
       const t = props.t
+      const focus = props.focus
       const [state, setState] = useState({
         status: 'loading', available: false, servers: [], catalog: [], revision: '',
       })
@@ -3602,8 +4862,25 @@ const h = React.createElement
       const [refreshing, setRefreshing] = useState(false)
       const [subtab, setSubtab] = useState('recommend')
       const [sourcesOpen, setSourcesOpen] = useState(false)
+      const [submissions, setSubmissions] = useState({ available: false, signedIn: false, rows: [] })
+      const [mcpStats, setMcpStats] = useState({})
       const discovery = useCatalogDiscovery('mcp', t)
       const mountedRef = useRef(true)
+      const appliedFocus = useRef(0)
+
+      const refreshSubmissions = useCallback(async () => {
+        try {
+          const response = await api('mcp/submission-status', {})
+          if (!mountedRef.current) return
+          setSubmissions({
+            available: response.available === true,
+            signedIn: response.signedIn === true,
+            rows: Array.isArray(response.rows) ? response.rows : [],
+          })
+        } catch {
+          // Submission status is optional.
+        }
+      }, [])
 
       const showToast = useCallback((message, kind) => {
         setToast({ message, kind: kind === 'error' ? 'error' : 'ok' })
@@ -3646,8 +4923,42 @@ const h = React.createElement
       useEffect(() => {
         mountedRef.current = true
         void loadState(false)
+        void refreshSubmissions()
+        void fetchPolicyStats('@mcp/', false).then((stats) => {
+          if (mountedRef.current && stats) setMcpStats(stats)
+        })
         return () => { mountedRef.current = false }
-      }, [loadState])
+      }, [loadState, refreshSubmissions])
+
+      useEffect(() => {
+        if (!focus || !focus.name || state.status !== 'ready') return
+        if (appliedFocus.current === focus.seq) return
+        appliedFocus.current = focus.seq
+        setSubtab('recommend')
+        setInstalledOnly(false)
+        setQuery('')
+        const wanted = String(focus.name).toLowerCase()
+        const target = state.servers.find((server) => String(server.name).toLowerCase() === wanted)
+        if (target) setModal({ kind: 'detail', server: target })
+        else setQuery(focus.name)
+      }, [focus, state.status, state.servers])
+
+      async function submitServer(server) {
+        if (busy) return
+        setBusy('submit:' + server.name)
+        try {
+          const response = await api('mcp/submit', { name: server.name })
+          if (!mountedRef.current) return
+          showToast(t('mcp.submitted', { name: (response.submission && response.submission.name) || server.name }))
+          void refreshSubmissions()
+        } catch (err) {
+          if (mountedRef.current) {
+            showToast(t('mcp.submitFailed', { message: errorMessage(err, t, 'mcp.error.generic') }), 'error')
+          }
+        } finally {
+          if (mountedRef.current) setBusy(null)
+        }
+      }
 
       async function refresh() {
         if (refreshing || busy) return
@@ -3744,6 +5055,26 @@ const h = React.createElement
         showToast(t('mcp.toastAdded', { name }))
       }
 
+      function handleImported(response) {
+        if (!mountedRef.current) return
+        applyResponse(response)
+        setModal(null)
+        const imported = Array.isArray(response.imported) ? response.imported : []
+        const failed = Array.isArray(response.failed) ? response.failed : []
+        if (failed.length > 0) {
+          const first = failed[0] && failed[0].error ? failed[0].error : ''
+          showToast(t('mcp.importPartial', {
+            imported: String(imported.length),
+            failed: String(failed.length),
+            message: first,
+          }), 'error')
+        } else if (imported.length > 0) {
+          showToast(t('mcp.imported', { count: String(imported.length) }))
+        } else {
+          showToast(t('mcp.importNothing'), 'error')
+        }
+      }
+
       function openDiscovery() {
         setSubtab('discover')
         if (discovery.activeSourceId) void discovery.loadDiscover(discovery.activeSourceId, false)
@@ -3763,6 +5094,12 @@ const h = React.createElement
               disabled: !state.available,
               onClick: () => { setSubtab('recommend'); setInstalledOnly((value) => !value) },
             }, h(Icon, { name: 'plug' }), t('mcp.installedCount', { count: state.servers.length })),
+            h('button', {
+              type: 'button',
+              className: 'skl-btn skl-btn-ghost',
+              disabled: !state.available || Boolean(busy),
+              onClick: () => setModal({ kind: 'import' }),
+            }, h(Icon, { name: 'upload' }), t('mcp.import')),
             h('button', {
               type: 'button',
               className: 'skl-btn skl-btn-primary',
@@ -3842,15 +5179,24 @@ const h = React.createElement
             item.title, item.description, item.category, item.name, item.transport,
             item.command, item.args, item.envKeys,
           ], queryText))
-          const serverGrid = (items) => h('div', { className: 'hub-grid' }, items.map((server) => h(McpServerCard, {
-            key: server.id,
-            t,
-            server,
-            busy,
-            onToggle: requestToggle,
-            onProbe: (value) => { void probeServer(value) },
-            onRemove: (value) => setModal({ kind: 'remove', server: value }),
-          })))
+          const serverGrid = (items) => h('div', { className: 'hub-grid' }, items.map((server) => {
+            const packageName = '@mcp/' + server.name
+            const row = submissions.rows.find((candidate) => candidate.name === packageName)
+            return h(McpServerCard, {
+              key: server.id,
+              t,
+              server,
+              busy,
+              stats: mcpStats[server.name],
+              submission: row,
+              canSubmit: submissions.available && submissions.signedIn,
+              onToggle: requestToggle,
+              onProbe: (value) => { void probeServer(value) },
+              onRemove: (value) => setModal({ kind: 'remove', server: value }),
+              onSubmit: (value) => { void submitServer(value) },
+              onDetail: (value) => setModal({ kind: 'detail', server: value }),
+            })
+          }))
           const templateGrid = (items) => h('div', { className: 'hub-grid' }, items.map((item) => h(McpTemplateCard, {
             key: item.id,
             t,
@@ -3859,6 +5205,7 @@ const h = React.createElement
             available: state.available,
             busy,
             onAdd: (value) => setModal({ kind: 'add', template: value }),
+            onDetail: (value) => setModal({ kind: 'templateDetail', item: value }),
           })))
           if (installedOnly) {
             if (servers.length) {
@@ -3920,12 +5267,35 @@ const h = React.createElement
               available: state.available,
               busy,
               onAdd: (value) => setModal({ kind: 'add', template: value }),
+              onDetail: (value) => setModal({ kind: 'templateDetail', item: value }),
             }),
           })))
         }
       }
 
-      if (modal && modal.kind === 'add') {
+      if (modal && modal.kind === 'detail') {
+        const packageName = '@mcp/' + modal.server.name
+        const row = submissions.rows.find((candidate) => candidate.name === packageName)
+        dialogs = [h(McpDetailDialog, {
+          key: 'mcp-detail:' + modal.server.id,
+          t,
+          server: state.servers.find((item) => item.id === modal.server.id) || modal.server,
+          stats: mcpStats[modal.server.name],
+          submission: row,
+          canSubmit: submissions.available && submissions.signedIn,
+          onClose: () => setModal(null),
+        })]
+      } else if (modal && modal.kind === 'templateDetail') {
+        const item = modal.item
+        const exists = state.servers.some((server) => server.name.toLowerCase() === String(item.name || '').toLowerCase())
+        dialogs = [h(McpTemplateDetailDialog, {
+          key: 'mcp-template-detail:' + (item.id || item.name),
+          t,
+          item,
+          exists,
+          onClose: () => setModal(null),
+        })]
+      } else if (modal && modal.kind === 'add') {
         dialogs = [h(McpDialog, {
           key: 'mcp-add:' + (modal.template ? modal.template.id : 'blank'),
           t,
@@ -3933,6 +5303,14 @@ const h = React.createElement
           revision: state.revision,
           onClose: () => { if (!busy) setModal(null) },
           onDone: handleAdded,
+        })]
+      } else if (modal && modal.kind === 'import') {
+        dialogs = [h(McpImportDialog, {
+          key: 'mcp-import',
+          t,
+          revision: state.revision,
+          onClose: () => { if (!busy) setModal(null) },
+          onDone: handleImported,
         })]
       } else if (modal && modal.kind === 'remove') {
         dialogs = [h(ConfirmDialog, {
@@ -3989,7 +5367,14 @@ const h = React.createElement
       const t = props.t
       const openWithSkill = props.openWithSkill
       const openWithExpert = props.openWithExpert
-      const [tab, setTab] = useState('skills')
+      const [tab, setTab] = useState('experts')
+      const [focus, setFocus] = useState(null)
+      const navigate = useCallback((kind, name) => {
+        setFocus((current) => ({ kind, name, seq: (current && current.seq ? current.seq : 0) + 1 }))
+        if (kind === 'skill') setTab('skills')
+        else if (kind === 'mcp') setTab('mcp')
+        else if (kind === 'expert') setTab('experts')
+      }, [])
       const tabs = [
         { key: 'experts', label: t('hub.tab.experts'), icon: 'user' },
         { key: 'skills', label: t('hub.tab.skills'), icon: 'book' },
@@ -4012,10 +5397,17 @@ const h = React.createElement
       }
 
       const view = tab === 'skills'
-        ? h(SkillsPage, { t, openWithSkill })
+        ? h(SkillsPage, { t, openWithSkill, focus: focus && focus.kind === 'skill' ? focus : null })
         : tab === 'experts'
-          ? h(ExpertsPage, { t, openWithExpert })
-          : h(McpPage, { t })
+          ? h(ExpertsPage, {
+            t,
+            openWithExpert,
+            focus: focus && focus.kind === 'expert' ? focus : null,
+            onOpenSkill: (name) => navigate('skill', name),
+            onOpenMcp: (name) => navigate('mcp', name),
+            onOpenExpert: (id) => navigate('expert', id),
+          })
+          : h(McpPage, { t, focus: focus && focus.kind === 'mcp' ? focus : null })
 
       return h('div', { className: 'skl-root hub-root' },
         tab === 'skills' ? null : h('style', { key: 'css' }, CSS),
@@ -4082,12 +5474,17 @@ export function apply(ctx) {
           }
         }
 
-        const openWithExpert = (presetId) => {
+        const openWithExpert = (presetId, defaults, prompt) => {
           if (!presetId) return false
           const workspace = ctx.uiWorkspace || ctx.get('uiWorkspace')
           if (!workspace || typeof workspace.startSession !== 'function') return false
           try {
-            workspace.startSession(undefined, { agentPreset: presetId })
+            workspace.startSession(undefined, {
+              agentPreset: presetId,
+              ...(defaults && defaults.permissionPreset ? { permissionPreset: defaults.permissionPreset } : {}),
+              ...(defaults && defaults.model ? { model: defaults.model } : {}),
+              ...(prompt ? { prompt, whenDraftExists: 'append' } : {}),
+            })
             return true
           } catch {
             return false

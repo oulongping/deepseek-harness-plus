@@ -1,0 +1,16 @@
+{
+  "title": "专家 Demo MCP 模板",
+  "description": "专家 Demo 使用的无凭据 MCP 模板，供 MCP 页的发现源加载。",
+  "servers": [
+    {
+      "name": "memory",
+      "title": "Memory MCP",
+      "description": "为对话提供持久化记忆，保存并检索关键信息；无需额外凭据。",
+      "category": "效率工具",
+      "transport": "stdio",
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-memory"],
+      "envKeys": []
+    }
+  ]
+}

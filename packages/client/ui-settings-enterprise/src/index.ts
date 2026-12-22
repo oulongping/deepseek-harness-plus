@@ -24,7 +24,9 @@ import {
   DeviceIdentity, HeartbeatReporter, collectInstalledReports, hostDeviceEnvironment,
   type DeviceEnvironment, type InstalledPluginReport,
 } from './heartbeat.ts'
-import { PluginUsageReporter, skillInvocationName, skillToolName } from './plugin-usage.ts'
+import {
+  expertPresetPackageName, mcpToolPackageName, PluginUsageReporter, skillInvocationName, skillToolName,
+} from './plugin-usage.ts'
 import { EnterprisePluginSync } from './plugin-sync.ts'
 import { PolicyReader } from './policy.ts'
 import { PluginSubmissionError, listPluginSubmissions, submitInstalledPlugin } from './submission.ts'
@@ -322,10 +324,21 @@ export function apply(ctx: Context, config: Config): void {
   }
   // The latest request header names the model each settled assistant message billed.
   const models = new Map<string, string>()
+  const expertPackages = new Map<string, string>()
   const telemetryEnabled = (): boolean => policies.current()?.clientPolicy.telemetryEnabled === true
   ctx.on('session/event', (session, event) => {
     if (event.type === 'request/header') {
       models.set(String(session.id), event.data.header.config.model)
+      return
+    }
+    if ((event.type as string) === 'agent-preset/selected') {
+      const data: unknown = 'data' in event ? (event as { data?: unknown }).data : undefined
+      const presetId = typeof data === 'object' && data !== null && 'agentPreset' in data
+        ? (data as { agentPreset?: unknown }).agentPreset
+        : undefined
+      const expert = expertPresetPackageName(presetId)
+      if (expert === undefined) expertPackages.delete(String(session.id))
+      else expertPackages.set(String(session.id), expert)
       return
     }
     if (event.type === 'assistant/message') {
@@ -337,6 +350,8 @@ export function apply(ctx: Context, config: Config): void {
     if (event.type === 'user/message') {
       const skill = skillInvocationName(event.data.source)
       if (skill !== undefined) callUsage.record(`@skills/${skill}`)
+      const expert = expertPackages.get(String(session.id))
+      if (expert !== undefined) callUsage.record(expert)
       return
     }
     if (event.type === 'turn/end') {
@@ -344,12 +359,17 @@ export function apply(ctx: Context, config: Config): void {
       void callUsage.flush(telemetryEnabled())
     }
   })
-  ctx.on('session/disposed', (session) => { models.delete(String(session.id)) })
+  ctx.on('session/disposed', (session) => {
+    models.delete(String(session.id))
+    expertPackages.delete(String(session.id))
+  })
   ctx.on('tools/result', (exec, result) => {
     if (exec.name === 'skill' && !result.isError) {
       const skill = skillToolName(exec.arguments)
       if (skill !== undefined) callUsage.record(`@skills/${skill}`)
     }
+    const mcp = mcpToolPackageName(exec.name)
+    if (mcp !== undefined && !result.isError) callUsage.record(mcp)
     const owner = ctx.get('tools')?.ownerOf(exec.definition)
     if (owner !== undefined) callUsage.record(owner)
     return undefined
@@ -461,12 +481,12 @@ export function apply(ctx: Context, config: Config): void {
         })
         return json(rows, 200)
       } catch (error) {
-        const message = error instanceof Error ? error.message : '读取提交状态失败'
+        const detail = error instanceof Error ? error.message : 'Submission status could not be read'
         if (!(error instanceof PluginSubmissionError)) {
           ctx.logger.warn('enterprise-policy: reading plugin submissions failed', error)
-          return json({ error: '读取提交状态失败' }, 500)
+          return json({ error: 'Submission status could not be read' }, 500)
         }
-        return json({ error: message, code: error.code }, 502)
+        return json({ error: detail, code: error.code }, 502)
       }
     },
   }), `enterprise-policy: ${SUBMISSION_STATUS_PATH}`)

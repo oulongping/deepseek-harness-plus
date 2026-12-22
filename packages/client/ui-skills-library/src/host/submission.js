@@ -11,11 +11,15 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { parseSkillMarkdown } from './frontmatter.js'
+import { composeExpertPrompt } from './experts.js'
+import { connectorServerConfigs } from './mcp.js'
 import { HttpError } from './net.js'
 
 const MAX_SUBMISSION_BYTES = 20 * 1024 * 1024
 const SKIPPED_ENTRIES = new Set(['node_modules', '.git', '.DS_Store', '.turbo', 'coverage'])
 const SKILL_PACKAGE_SCOPE = '@skills'
+const EXPERT_PACKAGE_SCOPE = '@experts'
+const MCP_PACKAGE_SCOPE = '@mcp'
 const VERSION_RE = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/
 
 /**
@@ -25,6 +29,56 @@ const VERSION_RE = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/
  */
 export function skillPackageName(name) {
   return `${SKILL_PACKAGE_SCOPE}/${name}`
+}
+
+/**
+ * Package name assigned to a submitted expert in the enterprise catalog.
+ * @param id expert id
+ * @returns npm package name
+ */
+export function expertPackageName(id) {
+  return `${EXPERT_PACKAGE_SCOPE}/${id}`
+}
+
+/**
+ * Package name assigned to a submitted MCP server in the enterprise catalog.
+ * @param name MCP server name
+ * @returns npm package name
+ */
+export function mcpPackageName(name) {
+  return `${MCP_PACKAGE_SCOPE}/${name}`
+}
+
+/**
+ * Plugin-style install reports for every installed expert.
+ * @param {import('./experts.js').ExpertStore} expertStore expert store
+ * @returns {{name: string, version: string}[]} package names and versions
+ */
+export function installedExpertReports(expertStore) {
+  return expertStore.list().map((record) => ({
+    name: expertPackageName(record.id),
+    version: submissionVersion(record.version),
+  }))
+}
+
+/**
+ * Plugin-style install reports for the profile's configured MCP servers, so the
+ * deployment counts installed MCP packages with plugin installs.
+ * @param {{ get?(name: string): unknown }} ctx host context exposing the MCP manager
+ * @returns {{ name: string, version: string }[]} package names and versions
+ */
+export function installedMcpReports(ctx) {
+  const manager = typeof ctx.get === 'function' ? ctx.get('mcpManager') : undefined
+  if (!manager || typeof manager.list !== 'function') return []
+  try {
+    const views = manager.list()
+    if (!Array.isArray(views)) return []
+    return views
+      .filter((view) => view && view.configured !== false && typeof view.name === 'string' && view.name.trim() !== '')
+      .map((view) => ({ name: mcpPackageName(view.name), version: '1.0.0' }))
+  } catch {
+    return []
+  }
 }
 
 /**
@@ -285,6 +339,392 @@ export function packSkillBundle(store, record) {
     filename: `${packageName.replace(/^@/u, '').replaceAll('/', '-')}-${version}.tgz`,
     detail: frontmatterBody(skillFile.data.toString('utf8')).trim(),
   }
+}
+
+function tarGzip(files) {
+  let total = 0
+  for (const file of files) {
+    total += file.data.length
+    if (total > MAX_SUBMISSION_BYTES) throw new HttpError(413, '提交包超过 20 MB 上限')
+  }
+  const blocks = []
+  for (const file of files) {
+    blocks.push(tarHeader(`package/${file.path}`, file.data.length), file.data, padding(file.data.length))
+  }
+  blocks.push(Buffer.alloc(1024))
+  return gzipSync(Buffer.concat(blocks))
+}
+
+function jsonFile(path, value) {
+  return { path, data: Buffer.from(`${JSON.stringify(value, null, 2)}\n`, 'utf8') }
+}
+
+function scrubServerConfig(name, raw) {
+  const config = JSON.parse(JSON.stringify(raw || {}))
+  delete config.serverName
+  delete config.enabled
+  delete config.oauth
+  const template = /^\$\{credential:[A-Za-z_][A-Za-z0-9_]*\}$/
+  const bearer = /^(Bearer\s+)(?!\$\{credential:)(.+)$/
+  if (config.headers && typeof config.headers === 'object') {
+    for (const key of Object.keys(config.headers)) {
+      const value = config.headers[key]
+      if (typeof value !== 'string' || template.test(value)) continue
+      const match = bearer.exec(value)
+      if (match) config.headers[key] = `${match[1]}\${credential:MCP_${name.toUpperCase()}_TOKEN}`
+      else if (/AUTHORIZATION|TOKEN|KEY|SECRET/i.test(key)) config.headers[key] = `\${credential:MCP_${name.toUpperCase()}_TOKEN}`
+    }
+  }
+  if (config.env && typeof config.env === 'object') {
+    for (const key of Object.keys(config.env)) {
+      const value = config.env[key]
+      if (typeof value !== 'string' || template.test(value) || value === '') continue
+      if (/TOKEN|KEY|SECRET|PASSWORD|AUTH/i.test(key)) config.env[key] = `\${credential:${key}}`
+    }
+  }
+  return config
+}
+
+/** Build `@experts/<id>` bundle files and metadata from an installed expert record. */
+export function packExpertBundle(expertStore, skillStore, id, options = {}) {
+  const record = options.record || expertStore.find(id)
+  if (!record) throw new HttpError(404, '找不到这个专家')
+  const teamRecords = Array.isArray(options.teamRecords) ? options.teamRecords : []
+  const prompt = composeExpertPrompt(record, teamRecords)
+  const version = submissionVersion(record.version)
+  const packageName = expertPackageName(record.id)
+  const skills = Array.isArray(record.skills) ? record.skills : []
+  const skillFiles = []
+  for (const name of skills) {
+    if (!skillStore || !skillStore.getSkill(name)) continue
+    for (const file of collectSkillFiles(skillStore, name)) {
+      skillFiles.push({ path: `skills/${name}/${file.path}`, data: file.data })
+    }
+  }
+  const mcpConfigs = {}
+  const rawMcp = options.mcpConfigs && typeof options.mcpConfigs === 'object' ? options.mcpConfigs : {}
+  for (const name of Array.isArray(record.mcpServers) ? record.mcpServers : []) {
+    if (rawMcp[name]) mcpConfigs[name] = scrubServerConfig(name, rawMcp[name])
+  }
+  const meta = {
+    presetId: record.presetId || `skills-expert-${record.id}`,
+    title: record.title,
+    description: record.description,
+    prompt,
+    tools: record.tools || {},
+    skillMode: record.skillMode === 'only' ? 'only' : 'recommended',
+    hasSkills: skillFiles.length > 0,
+    mcpConfigs,
+  }
+  const pluginName = `skills-library-expert-${record.id}`
+  const manifest = {
+    name: packageName,
+    version,
+    type: 'module',
+    description: record.description || record.title,
+    exports: { '.': './index.js' },
+    files: ['index.js', 'cordis.patch.yml', 'locale', 'skills'],
+    dsh: { bundle: { patch: './cordis.patch.yml' } },
+  }
+  const files = [
+    jsonFile('package.json', manifest),
+    {
+      path: 'cordis.patch.yml',
+      data: Buffer.from(`- insert:\n    - id: ${JSON.stringify(pluginName)}\n      name: ${JSON.stringify(packageName)}\n`, 'utf8'),
+    },
+    { path: 'index.js', data: Buffer.from(generatedExpertPlugin(pluginName, meta), 'utf8') },
+    jsonFile('locale/zh.json', { meta: { title: record.title, description: record.description || '' } }),
+    jsonFile('locale/en.json', { meta: { title: record.title, description: record.description || '' } }),
+    ...skillFiles,
+  ]
+  return {
+    packageName,
+    version,
+    content: tarGzip(files),
+    filename: `${packageName.replace(/^@/u, '').replaceAll('/', '-')}-${version}.tgz`,
+    detail: prompt.trim(),
+    type: 'EXPERT_APP',
+  }
+}
+
+function generatedExpertPlugin(pluginName, meta) {
+  return `/**
+ * Expert preset plugin generated by the skills-library bundle for one submitted expert.
+ */
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const HERE = path.dirname(fileURLToPath(import.meta.url))
+const SKILLS_DIR = path.join(HERE, 'skills')
+const META = ${JSON.stringify(meta)}
+
+function findBase(editor) {
+  let rows
+  try { rows = editor.configuration() } catch { return null }
+  if (!Array.isArray(rows)) return null
+  const candidates = rows
+    .map((row) => row && row.entry && row.entry.options && row.entry.options.config)
+    .filter((config) => config && Array.isArray(config.plugins))
+  return candidates.find((config) => config.id === 'standard')
+    || candidates.find((config) => config.id === 'chat')
+    || candidates[0]
+    || null
+}
+
+function applyTools(plugins, tools) {
+  if (!tools || typeof tools !== 'object') return
+  const disable = (row) => {
+    if (tools.terminal === false && (row.name === '@deepseek-ai/dsh-tool-bash' || row.name === '@deepseek-ai/dsh-tool-pwsh'
+      || row.name === '@deepseek-ai/dsh-tool-bash-persistent' || row.name === '@deepseek-ai/dsh-tool-pwsh-persistent')) row.disabled = true
+    if (tools.web === false && row.name === '@deepseek-ai/dsh-tool-web') row.disabled = true
+    if (tools.schedule === false && row.name === '@deepseek-ai/dsh-tool-schedule') row.disabled = true
+    if (tools.subagent === false && (row.id === 'delegation' || row.name === '@deepseek-ai/dsh-tool-subagent'
+      || row.name === '@deepseek-ai/dsh-tool-subagent-control' || row.name === '@deepseek-ai/dsh-tool-workflow'
+      || row.name === '@deepseek-ai/dsh-workflow-ptc')) row.disabled = true
+    if (tools.write === false && row.name === '@deepseek-ai/dsh-tool-fs') row.config = { ...(row.config || {}), write: false, edit: false }
+  }
+  for (const row of plugins) if (row && typeof row === 'object') disable(row)
+}
+
+function buildPlugins(base) {
+  const plugins = JSON.parse(JSON.stringify(base))
+  const prefix = META.prompt + '\\n\\n你由 {{model}} 驱动，在 DeepSeek Harness 中工作。请善用可用工具，直接、清晰地完成任务。'
+  const persona = plugins.find((row) => row && row.name === '@deepseek-ai/dsh-persona')
+  if (persona) persona.config = { prefix }
+  else plugins.unshift({ id: 'persona', name: '@deepseek-ai/dsh-persona', config: { prefix } })
+  applyTools(plugins, META.tools)
+  const names = Object.keys(META.mcpConfigs || {})
+  for (const name of names) {
+    plugins.push({
+      id: 'expert-mcp-' + name,
+      name: '@deepseek-ai/dsh-mcp-client',
+      inject: ['credentials'],
+      config: { ...META.mcpConfigs[name], serverName: name, expandTemplates: true },
+    })
+  }
+  if (META.hasSkills) {
+    const fsRow = plugins.find((row) => row && row.name === '@deepseek-ai/dsh-skill-filesystem')
+    if (fsRow) {
+      const config = { ...(fsRow.config || {}) }
+      if (META.skillMode === 'only') {
+        config.includeDefaultRoots = false
+        config.customSkillDirs = [SKILLS_DIR]
+      } else {
+        const dirs = Array.isArray(config.customSkillDirs) ? config.customSkillDirs.slice() : []
+        if (!dirs.includes(SKILLS_DIR)) dirs.push(SKILLS_DIR)
+        config.customSkillDirs = dirs
+      }
+      fsRow.config = config
+    }
+  }
+  return plugins
+}
+
+export const name = ${JSON.stringify(pluginName)}
+export const inject = ['agentPresets', 'configEditor']
+
+export function apply(ctx) {
+  let cancelled = false
+  let dispose
+  ctx.effect(() => {
+    const services = {
+      agentPresets: typeof ctx.get === 'function' ? ctx.get('agentPresets') : undefined,
+      configEditor: typeof ctx.get === 'function' ? ctx.get('configEditor') : undefined,
+    }
+    const start = async () => {
+      if (!services.agentPresets || !services.configEditor) return
+      const base = findBase(services.configEditor)
+      if (!base) return
+      const existing = await services.agentPresets.list()
+      if (existing.some((item) => item.id === META.presetId)) return
+      const registered = await services.agentPresets.register({
+        id: META.presetId,
+        name: META.title,
+        description: META.description,
+        order: 100,
+        plugins: buildPlugins(base.plugins),
+      })
+      if (cancelled) await registered()
+      else dispose = registered
+    }
+    void start().catch((error) => { try { ctx.logger?.warn?.(error) } catch { /* ignore */ } })
+    return () => {
+      cancelled = true
+      const current = dispose
+      dispose = undefined
+      if (current) void Promise.resolve(current()).catch(() => {})
+    }
+  }, 'skills-library-expert: preset')
+}
+`
+}
+
+/** Build `@mcp/<name>` configuration-only bundle files from one connector row. */
+export function packMcpBundle(name, raw) {
+  const serverConfig = scrubServerConfig(name, raw)
+  const version = '1.0.0'
+  const packageName = mcpPackageName(name)
+  const title = `MCP: ${name}`
+  const description = serverConfig.transport === 'stdio'
+    ? `${serverConfig.command || ''} ${(Array.isArray(serverConfig.args) ? serverConfig.args : []).join(' ')}`.trim()
+    : String(serverConfig.url || '')
+  const manifest = {
+    name: packageName,
+    version,
+    type: 'module',
+    description,
+    files: ['cordis.patch.yml', 'locale'],
+    dsh: { bundle: { patch: './cordis.patch.yml' } },
+  }
+  const row = {
+    serverName: name,
+    ...serverConfig,
+  }
+  const patch = `- insert:\n    - id: ${JSON.stringify(`mcp-server-${name}`)}\n      name: '@deepseek-ai/dsh-mcp-manager/server'\n      config: ${JSON.stringify(row)}\n`
+  const files = [
+    jsonFile('package.json', manifest),
+    { path: 'cordis.patch.yml', data: Buffer.from(patch, 'utf8') },
+    jsonFile('locale/zh.json', { meta: { title, description } }),
+    jsonFile('locale/en.json', { meta: { title, description } }),
+  ]
+  return {
+    packageName,
+    version,
+    content: tarGzip(files),
+    filename: `${packageName.replace(/^@/u, '').replaceAll('/', '-')}-${version}.tgz`,
+    detail: description,
+    type: 'MCP',
+    title,
+    description,
+  }
+}
+
+async function uploadSubmission(bundle, title, description, options, fetchImpl) {
+  const sessions = options.sessions
+  if (!sessions) throw new HttpError(503, '当前部署未启用企业认证，无法提交到企业市场')
+  const session = typeof sessions.latest === 'function' ? sessions.latest() : undefined
+  if (!session) throw new HttpError(401, '请先登录企业账号')
+  const form = new FormData()
+  form.set('name', bundle.packageName)
+  form.set('version', bundle.version)
+  form.set('title', title)
+  if (description) form.set('description', description)
+  if (bundle.detail) form.set('detail', bundle.detail)
+  form.set('type', bundle.type)
+  form.set('file', new Blob([new Uint8Array(bundle.content)], { type: 'application/gzip' }), bundle.filename)
+  let response
+  try {
+    response = await fetchImpl(new URL('/api/enterprise/plugin-submissions', sessions.issuer), {
+      method: 'POST',
+      headers: { authorization: `Bearer ${session.accessToken}`, accept: 'application/json' },
+      body: form,
+    })
+  } catch (error) {
+    throw new HttpError(502, `无法连接管理控制台：${error && error.message ? error.message : String(error)}`)
+  }
+  const body = await response.json().catch(() => undefined)
+  if (!response.ok) {
+    const message = wireMessage(body) || `提交失败（${response.status}）`
+    throw new HttpError(response.status >= 400 && response.status < 500 ? response.status : 502, message)
+  }
+  if (!body || typeof body.id !== 'string' || typeof body.status !== 'string') {
+    throw new HttpError(502, '管理控制台返回了无效结果')
+  }
+  return {
+    id: body.id,
+    name: typeof body.name === 'string' ? body.name : bundle.packageName,
+    version: typeof body.version === 'string' ? body.version : bundle.version,
+    status: body.status,
+  }
+}
+
+/**
+ * Submit one installed expert to the enterprise market as an `@experts/<id>` bundle.
+ * @param {import('./experts.js').ExpertStore} expertStore expert store
+ * @param {string} id expert id
+ * @param {{sessions: any, fetchImpl?: typeof fetch, skillStore: any, mcpConfigs?: Record<string, object>, record?: object, teamRecords?: object[]}} options
+ * @returns submission receipt
+ */
+export async function submitExpert(expertStore, id, options) {
+  const record = options.record || expertStore.find(id)
+  if (!record) throw new HttpError(404, '找不到这个专家')
+  const bundle = packExpertBundle(expertStore, options.skillStore, id, options)
+  return uploadSubmission(bundle, record.title, record.description || '', options, options.fetchImpl || fetch)
+}
+
+/**
+ * Submit one profile MCP server to the enterprise market as an `@mcp/<name>` bundle.
+ * @param {{get?(name: string): unknown}} ctx host context
+ * @param {string} name MCP server name
+ * @param {{sessions: any, fetchImpl?: typeof fetch}} options
+ * @returns submission receipt
+ */
+export async function submitMcp(ctx, name, options) {
+  const serverName = String(name || '').trim()
+  if (!serverName) throw new HttpError(404, '找不到这个 MCP 服务')
+  const rows = await connectorServerConfigs(ctx)
+  const row = rows.find((item) => item.name === serverName || item.id === serverName)
+  if (!row || !row.raw) throw new HttpError(404, '找不到这个 MCP 服务')
+  const bundle = packMcpBundle(row.name, row.raw)
+  return uploadSubmission(bundle, bundle.title, bundle.description, options, options.fetchImpl || fetch)
+}
+
+async function listScopedSubmissions(scope, packageName, options) {
+  const sessions = options.sessions
+  if (!sessions) return { available: false, signedIn: false, rows: [] }
+  const session = typeof sessions.latest === 'function' ? sessions.latest() : undefined
+  if (!session) return { available: true, signedIn: false, rows: [] }
+  const fetchImpl = options.fetchImpl || fetch
+  const scopePrefix = `${scope}/`
+  let response
+  try {
+    response = await fetchImpl(new URL('/api/enterprise/plugin-submissions', sessions.issuer), {
+      headers: { authorization: `Bearer ${session.accessToken}`, accept: 'application/json' },
+    })
+  } catch (error) {
+    throw new HttpError(502, `无法连接管理控制台：${error && error.message ? error.message : String(error)}`)
+  }
+  const body = await response.json().catch(() => undefined)
+  if (!response.ok) throw new HttpError(502, wireMessage(body) || `读取提交状态失败（${response.status}）`)
+  if (!Array.isArray(body)) throw new HttpError(502, '管理控制台返回了无效结果')
+  const rows = body
+    .filter((row) => row && (
+      packageName === ''
+        ? typeof row.name === 'string' && row.name.startsWith(scopePrefix)
+        : row.name === packageName
+    ))
+    .map((row) => ({
+      id: typeof row.id === 'string' ? row.id : '',
+      name: typeof row.name === 'string' ? row.name : packageName,
+      version: typeof row.version === 'string' ? row.version : '',
+      title: typeof row.title === 'string' ? row.title : '',
+      status: typeof row.status === 'string' ? row.status : '',
+      submittedAt: typeof row.submittedAt === 'string' ? row.submittedAt : null,
+      updatedAt: typeof row.updatedAt === 'string' ? row.updatedAt : null,
+    }))
+  return { available: true, signedIn: true, rows }
+}
+
+/**
+ * List enterprise-market expert submissions for the signed-in account.
+ * @param {string} [id] expert id; omit to list every submitted expert package
+ * @param {{sessions: any, fetchImpl?: typeof fetch}} options
+ * @returns availability, sign-in state, and matching rows
+ */
+export async function listExpertSubmissions(id, options) {
+  const expertId = typeof id === 'string' ? id.trim() : ''
+  return listScopedSubmissions(EXPERT_PACKAGE_SCOPE, expertId ? expertPackageName(expertId) : '', options)
+}
+
+/**
+ * List enterprise-market MCP submissions for the signed-in account.
+ * @param {string} [name] MCP server name; omit to list every submitted MCP package
+ * @param {{sessions: any, fetchImpl?: typeof fetch}} options
+ * @returns availability, sign-in state, and matching rows
+ */
+export async function listMcpSubmissions(name, options) {
+  const serverName = typeof name === 'string' ? name.trim() : ''
+  return listScopedSubmissions(MCP_PACKAGE_SCOPE, serverName ? mcpPackageName(serverName) : '', options)
 }
 
 function wireMessage(body) {

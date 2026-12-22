@@ -33,7 +33,7 @@ describe('private root configuration', () => {
   it('keeps the surface pre-commit check and post-merge report hooks', () => {
     const hooks = read('lefthook.yml')
     expect(hooks).toContain('enterprise/tools/verify-upstream-surface.ts --cached')
-    expect(hooks).toContain('enterprise/tools/post-merge.ts')
+    expect(hooks).toContain('enterprise/tools/post-merge.ts --hook')
   })
 
   it('keeps the Chinese-only documentation projection switch', () => {
@@ -42,8 +42,8 @@ describe('private root configuration', () => {
 
   it('keeps merge drivers and private ignores configured', () => {
     const attributes = read('.gitattributes')
-    expect(attributes).toContain('README.md merge=ours')
-    expect(attributes).toContain('tsconfig.base.json merge=ours')
+    expect(attributes).toContain('/README.md merge=ours')
+    expect(attributes).toContain('/tsconfig.base.json merge=ours')
     expect(attributes).toContain('merge=brand')
     const ignore = read('.gitignore')
     expect(ignore).toContain('/.trae/')

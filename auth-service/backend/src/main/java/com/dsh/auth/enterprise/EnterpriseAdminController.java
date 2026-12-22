@@ -743,8 +743,9 @@ public class EnterpriseAdminController {
    * @return rollout data
    */
   @GetMapping("/updates/rollout")
-  public UpdateRolloutResponse updateRollout() {
-    return enterprise.updateRollout();
+  public UpdateRolloutResponse updateRollout(
+      @RequestParam(required = false) String target) {
+    return enterprise.updateRollout(target);
   }
 
   /**

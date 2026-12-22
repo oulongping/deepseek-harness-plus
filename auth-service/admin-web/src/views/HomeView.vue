@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import DesktopDemo from '../components/DesktopDemo.vue'
 import { markdownToText, renderMarkdown } from '../markdown'
+import { currentClaims, getAccessToken, type IdTokenClaims } from '../oidc'
 import {
   desktopUpdateDownloadUrl,
   fetchPublicDesktopUpdatePackages,
@@ -57,6 +58,29 @@ interface PlatformGroup {
   target: string
   versions: PublicDesktopUpdatePackageRow[]
 }
+
+const signedIn = ref(false)
+const account = ref<IdTokenClaims | null>(null)
+const consoleTarget = computed(() => (signedIn.value ? '/overview' : '/login'))
+const accountName = computed(
+  () =>
+    (typeof account.value?.name === 'string' ? account.value.name : undefined) ??
+    (typeof account.value?.preferred_username === 'string'
+      ? account.value.preferred_username
+      : undefined) ??
+    '管理员',
+)
+const avatarInitial = computed(() => (accountName.value || 'A').slice(0, 1).toUpperCase())
+const accountRole = computed(() => {
+  const roles = Array.isArray(account.value?.roles) ? account.value.roles : []
+  const labels: Record<string, string> = { ADMIN: '系统管理员', USER: '成员', AUDITOR: '审计员' }
+  if (roles.includes('ADMIN')) return '系统管理员'
+  if (roles.includes('AUDITOR')) return '审计员'
+  if (roles.length > 0) return roles.map((role) => labels[role] ?? role).join(' · ')
+  return typeof account.value?.preferred_username === 'string'
+    ? `@${account.value.preferred_username}`
+    : '管理员'
+})
 
 const packages = ref<PublicDesktopUpdatePackageRow[]>([])
 const packagesLoading = ref(true)
@@ -160,6 +184,15 @@ onMounted(() => {
   currentPlatform.value = detectPlatform()
   void loadPackages()
   void loadPlugins()
+  getAccessToken()
+    .then((token) => {
+      signedIn.value = token !== null
+      account.value = token !== null ? currentClaims() : null
+    })
+    .catch(() => {
+      signedIn.value = false
+      account.value = null
+    })
 })
 
 function targetLabel(target: string): string {
@@ -168,6 +201,17 @@ function targetLabel(target: string): string {
   if (target === 'mac-x64') return 'macOS · x64'
   if (target === 'linux-x64') return 'Linux · x64'
   return target
+}
+
+function targetFamily(target: string): string {
+  if (target.startsWith('win')) return 'win'
+  if (target.startsWith('mac')) return 'mac'
+  if (target.startsWith('linux')) return 'linux'
+  return 'other'
+}
+
+function targetSystemRequirement(pkg: PublicDesktopUpdatePackageRow): string {
+  return (pkg.supportedSystems ?? []).join(' · ')
 }
 
 function targetPlatformName(target: string): string {
@@ -359,7 +403,20 @@ function pluginTone(plugin: PublicPluginRow): number {
           <a href="#workflow">工作方式</a>
         </nav>
 
-        <RouterLink to="/login" class="header-login">
+        <RouterLink
+          v-if="signedIn"
+          :to="consoleTarget"
+          class="header-account"
+          :title="`${accountName} · 进入管理控制台`"
+        >
+          <span class="header-account-avatar">{{ avatarInitial }}</span>
+          <span class="header-account-text">
+            <strong>{{ accountName }}</strong>
+            <small>{{ accountRole }}</small>
+          </span>
+          <svg aria-hidden="true"><use href="#hl-arrow" /></svg>
+        </RouterLink>
+        <RouterLink v-else to="/login" class="header-login">
           登录
           <svg aria-hidden="true"><use href="#hl-arrow" /></svg>
         </RouterLink>
@@ -379,8 +436,8 @@ function pluginTone(plugin: PublicPluginRow): number {
               统一管理组织成员、身份认证、客户端分发与模型额度，让企业 AI 工作空间可控、可审计、可持续。
             </p>
             <div class="hero-actions">
-              <RouterLink to="/login" class="hero-login">
-                登录管理控制台
+              <RouterLink :to="consoleTarget" class="hero-login">
+                {{ signedIn ? '进入管理控制台' : '登录管理控制台' }}
                 <svg aria-hidden="true"><use href="#hl-arrow" /></svg>
               </RouterLink>
               <a href="#downloads" class="hero-more">
@@ -522,39 +579,58 @@ function pluginTone(plugin: PublicPluginRow): number {
               v-for="group in platformGroups"
               :key="group.target"
               class="download-tile"
-              :class="{ current: isCurrentTarget(group.target) }"
+              :class="[`family-${targetFamily(group.target)}`, { current: isCurrentTarget(group.target) }]"
             >
-              <span v-if="isCurrentTarget(group.target)" class="download-current">当前设备</span>
-              <a
-                class="download-tile-main"
-                :href="desktopUpdateDownloadUrl(group.versions[0]!.downloadUrl)"
-                :download="group.versions[0]!.filename"
-                :aria-label="`下载 ${targetLabel(group.target)} v${group.versions[0]!.version}`"
-              >
+              <header class="download-tile-head">
                 <span class="download-platform-icon" aria-hidden="true">
                   <svg><use :href="`#hl-${targetIcon(group.target)}`" /></svg>
                 </span>
-                <span class="download-tile-idle">
+                <span class="download-tile-title">
                   <strong>{{ targetPlatformName(group.target) }}</strong>
                   <small>{{ targetArchLabel(group.target) }}</small>
                 </span>
-                <span class="download-tile-hover">
-                  <span class="download-hover-icon" aria-hidden="true">
-                    <svg><use href="#hl-arrow-down" /></svg>
-                  </span>
-                  <strong>下载 v{{ group.versions[0]!.version }}</strong>
-                  <small>{{ formatSize(group.versions[0]!.size) }} · {{ formatDay(group.versions[0]!.uploadedAt) }}</small>
+                <span v-if="isCurrentTarget(group.target)" class="download-current">当前设备</span>
+              </header>
+
+              <div class="download-tile-badges">
+                <span class="download-version-pill">v{{ group.versions[0]!.version }}</span>
+                <span class="download-channel-pill">{{ channelLabel(group.versions[0]!.channel) }}</span>
+              </div>
+
+              <div
+                class="download-requirement"
+                :class="{ 'is-muted': targetSystemRequirement(group.versions[0]!) === '' }"
+              >
+                <span class="download-requirement-label">系统要求</span>
+                <span class="download-requirement-value">
+                  {{ targetSystemRequirement(group.versions[0]!) || '未注明' }}
                 </span>
-              </a>
-              <div class="download-tile-foot">
-                <span>{{ channelLabel(group.versions[0]!.channel) }} · {{ formatSize(group.versions[0]!.size) }}</span>
+              </div>
+
+              <div class="download-tile-meta">
+                <span>{{ formatSize(group.versions[0]!.size) }}</span>
+                <span aria-hidden="true">·</span>
+                <span>{{ formatDay(group.versions[0]!.uploadedAt) }}</span>
+              </div>
+
+              <div class="download-tile-actions">
+                <a
+                  class="download-primary"
+                  :href="desktopUpdateDownloadUrl(group.versions[0]!.downloadUrl)"
+                  :download="group.versions[0]!.filename"
+                  :aria-label="`下载 ${targetLabel(group.target)} v${group.versions[0]!.version}`"
+                >
+                  <svg aria-hidden="true"><use href="#hl-arrow-down" /></svg>
+                  下载安装包
+                </a>
                 <button
                   v-if="group.versions.length > 1"
                   type="button"
                   class="download-more"
                   @click="selectedTarget = group.target"
                 >
-                  更多版本（{{ group.versions.length }}）
+                  更多版本
+                  <span>{{ group.versions.length }}</span>
                 </button>
               </div>
             </article>
@@ -661,7 +737,7 @@ function pluginTone(plugin: PublicPluginRow): number {
               <p>
                 管理员在控制台完成配置，认证服务签发令牌，DSH Host 与客户端按策略运行，行为与用量沉淀为可查记录。
               </p>
-              <RouterLink to="/login" class="workflow-link">
+              <RouterLink :to="consoleTarget" class="workflow-link">
                 进入管理控制台
                 <svg aria-hidden="true"><use href="#hl-arrow" /></svg>
               </RouterLink>
@@ -701,8 +777,8 @@ function pluginTone(plugin: PublicPluginRow): number {
               <h2>登录管理控制台，开始配置你的工作空间</h2>
               <p>使用组织管理员分配的账号，通过统一身份认证进入。</p>
             </div>
-            <RouterLink to="/login" class="cta-button">
-              登录管理控制台
+            <RouterLink :to="consoleTarget" class="cta-button">
+              {{ signedIn ? '进入管理控制台' : '登录管理控制台' }}
               <svg aria-hidden="true"><use href="#hl-arrow" /></svg>
             </RouterLink>
           </div>
@@ -797,6 +873,9 @@ function pluginTone(plugin: PublicPluginRow): number {
                 <div class="download-meta">
                   <span>{{ formatSize(pkg.size) }}</span>
                   <span>{{ formatDay(pkg.uploadedAt) }}</span>
+                  <span v-if="pkg.supportedSystems?.length">
+                    支持 {{ pkg.supportedSystems.join(' / ') }}
+                  </span>
                 </div>
               </div>
               <a
@@ -950,7 +1029,64 @@ function pluginTone(plugin: PublicPluginRow): number {
   transition: background 0.14s ease, border-color 0.14s ease, transform 0.14s ease;
 }
 
+.header-account {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  height: 40px;
+  padding: 0 12px 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-sm);
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.header-account:hover {
+  border-color: var(--brand-line);
+  box-shadow: var(--shadow-md);
+}
+
+.header-account-avatar {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.header-account-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.2;
+  text-align: left;
+}
+
+.header-account-text strong {
+  max-width: 140px;
+  overflow: hidden;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.header-account-text small {
+  margin-top: 2px;
+  color: var(--ink-3);
+  font-size: 10.5px;
+}
+
 .header-login svg,
+.header-account svg,
 .hero-login svg,
 .hero-more svg,
 .workflow-link svg,
@@ -1509,131 +1645,260 @@ function pluginTone(plugin: PublicPluginRow): number {
 .download-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px;
+  gap: 16px;
 }
 
 .download-tile {
+  --tile-accent: var(--brand-ink);
+  --tile-soft: var(--brand-soft);
   position: relative;
   display: flex;
   flex-direction: column;
+  gap: 12px;
+  padding: 20px;
+  overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: 16px;
-  background: var(--surface);
+  border-radius: 18px;
+  background:
+    radial-gradient(circle at 100% 0%, var(--tile-soft), transparent 56%),
+    var(--surface);
   box-shadow: var(--shadow-sm);
-  transition: border-color 0.14s ease, box-shadow 0.14s ease, transform 0.14s ease;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
+}
+
+.download-tile::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  background: linear-gradient(90deg, var(--tile-accent), transparent);
+  opacity: 0.78;
 }
 
 .download-tile:hover {
   border-color: var(--brand-line);
-  transform: translateY(-2px);
+  transform: translateY(-3px);
+  box-shadow: var(--shadow-md);
 }
 
 .download-tile.current {
   border-color: var(--brand);
-  box-shadow: 0 0 0 1px var(--brand), var(--shadow-sm);
+  background:
+    radial-gradient(circle at 100% 0%, var(--brand-soft), transparent 58%),
+    linear-gradient(155deg, var(--brand-soft) 0%, var(--surface) 58%);
+  box-shadow:
+    0 0 0 1px var(--brand),
+    0 16px 34px -20px rgba(79, 70, 229, 0.5),
+    var(--shadow-sm);
+}
+
+.download-tile.current::before {
+  height: 4px;
+  background: var(--brand);
+  opacity: 1;
+}
+
+.download-tile.current:hover {
+  box-shadow:
+    0 0 0 1px var(--brand),
+    0 20px 40px -20px rgba(79, 70, 229, 0.55),
+    var(--shadow-md);
+}
+
+.download-tile.current .download-requirement {
+  border-color: var(--brand-line);
+  background: rgba(255, 255, 255, 0.78);
+}
+
+.download-tile.current .download-channel-pill {
+  border-color: var(--brand-line);
+  background: rgba(255, 255, 255, 0.82);
+}
+
+.download-tile.family-win {
+  --tile-accent: #2563eb;
+  --tile-soft: rgba(37, 99, 235, 0.1);
+}
+
+.download-tile.family-mac {
+  --tile-accent: #475569;
+  --tile-soft: rgba(71, 85, 105, 0.1);
+}
+
+.download-tile.family-linux {
+  --tile-accent: #d97706;
+  --tile-soft: rgba(217, 119, 6, 0.1);
+}
+
+.download-tile-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.download-platform-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: var(--tile-soft);
+  color: var(--tile-accent);
+}
+
+.download-platform-icon svg {
+  width: 26px;
+  height: 26px;
+  fill: currentColor;
+  stroke: none;
+}
+
+.download-tile-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.download-tile-title strong {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.download-tile-title small {
+  color: var(--ink-3);
+  font-size: 11.5px;
 }
 
 .download-current {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  z-index: 2;
   display: inline-flex;
   align-items: center;
-  height: 20px;
-  padding: 0 8px;
+  flex: 0 0 auto;
+  margin-left: auto;
+  height: 22px;
+  padding: 0 9px;
   border-radius: var(--r-pill);
   background: var(--brand);
   color: #fff;
   font-size: 10.5px;
   font-weight: 600;
   letter-spacing: 0.02em;
+  box-shadow: 0 4px 12px -6px rgba(79, 70, 229, 0.7);
 }
 
-.download-tile-main {
-  position: relative;
+.download-current::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.85;
+}
+
+.download-tile-badges {
   display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
-  gap: 12px;
-  min-height: 142px;
-  padding: 24px 16px 18px;
-  border-radius: 16px 16px 0 0;
-  color: var(--ink);
-  text-decoration: none;
-  overflow: hidden;
+  gap: 6px;
 }
 
-.download-platform-icon {
-  display: grid;
-  place-items: center;
-  width: 52px;
-  height: 52px;
-  border-radius: 14px;
-  background: var(--brand-soft);
-  color: var(--brand-ink);
-}
-
-.download-platform-icon svg {
-  width: 28px;
-  height: 28px;
-  fill: currentColor;
-  stroke: none;
-}
-
-.download-tile-idle {
-  display: flex;
-  flex-direction: column;
+.download-version-pill,
+.download-channel-pill {
+  display: inline-flex;
   align-items: center;
-  gap: 4px;
-  text-align: center;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: var(--r-pill);
+  font-size: 11px;
 }
 
-.download-tile-idle strong {
-  font-size: 15px;
+.download-version-pill {
+  background: var(--tile-soft);
+  color: var(--tile-accent);
+  font-family: var(--font-mono);
   font-weight: 600;
 }
 
-.download-tile-idle small {
+.download-channel-pill {
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--ink-2);
+}
+
+.download-requirement {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+
+.download-requirement-label {
+  color: var(--ink-3);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+.download-requirement-value {
+  color: var(--ink-2);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+.download-requirement.is-muted .download-requirement-value {
+  color: var(--ink-3);
+  font-weight: 400;
+}
+
+.download-tile-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
   color: var(--ink-3);
   font-size: 11.5px;
 }
 
-.download-tile-hover {
-  position: absolute;
-  inset: 0;
+.download-tile-actions {
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 2px;
+}
+
+.download-primary {
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  padding: 16px;
+  gap: 6px;
+  flex: 1 1 auto;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 11px;
   background: var(--brand);
   color: #fff;
-  text-align: center;
-  opacity: 0;
-  transition: opacity 0.14s ease;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: filter 0.14s ease, transform 0.14s ease;
 }
 
-.download-tile-main:hover .download-tile-hover,
-.download-tile-main:focus-visible .download-tile-hover {
-  opacity: 1;
+.download-primary:hover,
+.download-primary:focus-visible {
+  filter: brightness(0.94);
 }
 
-.download-hover-icon {
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.18);
-}
-
-.download-hover-icon svg {
-  width: 17px;
-  height: 17px;
+.download-primary svg {
+  width: 15px;
+  height: 15px;
   fill: none;
   stroke: currentColor;
   stroke-width: 2;
@@ -1641,25 +1906,39 @@ function pluginTone(plugin: PublicPluginRow): number {
   stroke-linejoin: round;
 }
 
-.download-tile-hover strong {
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.download-tile-hover small {
-  font-size: 11px;
-  opacity: 0.85;
-}
-
-.download-tile-foot {
-  display: flex;
+.download-more {
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 10px 14px 12px;
-  border-top: 1px solid var(--line);
-  color: var(--ink-3);
-  font-size: 11.5px;
+  gap: 5px;
+  flex: 0 0 auto;
+  height: 38px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 0.14s ease, color 0.14s ease;
+}
+
+.download-more:hover {
+  border-color: var(--brand-line);
+  color: var(--brand-ink);
+}
+
+.download-more span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: var(--r-pill);
+  background: var(--surface-3);
+  color: var(--ink-2);
+  font-size: 10px;
+  font-weight: 600;
 }
 
 .download-head {
@@ -2478,7 +2757,8 @@ function pluginTone(plugin: PublicPluginRow): number {
     display: none;
   }
 
-  .header-login {
+  .header-login,
+  .header-account {
     margin-left: auto;
   }
 
@@ -2595,6 +2875,10 @@ function pluginTone(plugin: PublicPluginRow): number {
 
 @media (max-width: 520px) {
   .brand-copy small {
+    display: none;
+  }
+
+  .header-account-text {
     display: none;
   }
 

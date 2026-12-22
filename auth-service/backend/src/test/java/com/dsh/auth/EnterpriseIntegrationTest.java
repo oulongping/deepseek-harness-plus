@@ -1658,6 +1658,101 @@ class EnterpriseIntegrationTest {
         .andExpect(status().isNotFound());
   }
 
+  /** Publishes one release per platform target without replacing another target's current version. */
+  @Test
+  void isolatesPlatformUpdateReleases() throws Exception {
+    mockMvc
+        .perform(
+            post("/api/admin/enterprise/updates/publish")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    objectMapper.writeValueAsString(
+                        Map.of(
+                            "channel", "stable",
+                            "version", "0.2.5",
+                            "target", "win-x64",
+                            "supportedSystems", List.of("Windows 10", "Windows 11"),
+                            "rolloutPercent", 100,
+                            "mandatory", false,
+                            "paused", false,
+                            "publishedAt", "2026-12-06",
+                            "notes", "Windows 版本",
+                            "releaseNotes", List.of("Windows 修复")))))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.target").value("win-x64"))
+        .andExpect(jsonPath("$.supportedSystems[0]").value("Windows 10"))
+        .andExpect(jsonPath("$.supportedSystems[1]").value("Windows 11"));
+
+    mockMvc
+        .perform(
+            post("/api/admin/enterprise/updates/publish")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    objectMapper.writeValueAsString(
+                        Map.of(
+                            "channel", "stable",
+                            "version", "0.2.6",
+                            "target", "mac-arm64",
+                            "supportedSystems", List.of("macOS 13 及以上"),
+                            "rolloutPercent", 100,
+                            "mandatory", false,
+                            "paused", false,
+                            "publishedAt", "2026-12-07",
+                            "notes", "macOS 版本",
+                            "releaseNotes", List.of("macOS 修复")))))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.target").value("mac-arm64"));
+
+    registerClient("client-win", "Windows", "x64", "0.2.4");
+    registerClient("client-mac", "macOS", "arm64", "0.2.4");
+
+    assertThat(readClientConfig("client-win").get("updateChannel").get("version").asText())
+        .isEqualTo("0.2.5");
+    assertThat(readClientConfig("client-win").get("updateChannel").get("target").asText())
+        .isEqualTo("win-x64");
+    assertThat(readClientConfig("client-mac").get("updateChannel").get("version").asText())
+        .isEqualTo("0.2.6");
+    assertThat(readClientConfig("client-mac").get("updateChannel").get("target").asText())
+        .isEqualTo("mac-arm64");
+
+    mockMvc
+        .perform(get("/api/admin/enterprise/updates/rollout").param("target", "win-x64").with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.update.version").value("0.2.5"))
+        .andExpect(jsonPath("$.update.target").value("win-x64"))
+        .andExpect(jsonPath("$.update.supportedSystems[0]").value("Windows 10"));
+    mockMvc
+        .perform(get("/api/admin/enterprise/updates/rollout").param("target", "mac-arm64").with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.update.version").value("0.2.6"))
+        .andExpect(jsonPath("$.update.target").value("mac-arm64"));
+
+    mockMvc
+        .perform(post("/api/admin/enterprise/updates/publish").with(admin())
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(objectMapper.writeValueAsString(Map.of("channel", "stable", "version", "0.2.7", "target", "tvos"))))
+        .andExpect(status().isBadRequest());
+  }
+
+  private void registerClient(String deviceId, String platform, String arch, String version)
+      throws Exception {
+    mockMvc
+        .perform(
+            post("/api/enterprise/heartbeat")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    objectMapper.writeValueAsString(
+                        Map.of(
+                            "deviceId", deviceId,
+                            "platform", platform,
+                            "arch", arch,
+                            "appVersion", version))))
+        .andExpect(status().isOk());
+  }
+
   /** Exports usage totals as a UTF-8 CSV attachment. */
   @Test
   void exportsUsageCsv() throws Exception {
