@@ -36,6 +36,13 @@ describe('private root configuration', () => {
     expect(hooks).toContain('enterprise/tools/post-merge.ts --hook')
   })
 
+  it('keeps repository reference and guarded snapshot checks in the post-merge report', () => {
+    const postMerge = read('enterprise/tools/post-merge.ts')
+    expect(postMerge).toContain("'scripts/verify-repository-references.ts'")
+    expect(postMerge).toContain('guardedSnapshots')
+    expect(postMerge).toContain('versionOnlyManifestResolution')
+  })
+
   it('keeps the Chinese-only documentation projection switch', () => {
     expect(read('website/.vitepress/config.ts')).toContain("process.env.DOCS_LOCALE === 'zh'")
   })

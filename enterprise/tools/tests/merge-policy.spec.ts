@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
@@ -7,6 +7,7 @@ import {
   branchStartErrors,
   brandText,
   deriveBranchName,
+  guardedSnapshots,
   guardedSpecs,
   isManagedSurfacePath,
   isProtectedPath,
@@ -26,6 +27,7 @@ import {
   unregisteredPrivateTrees,
   validateBrandManifest,
   validateProtectedPolicy,
+  versionOnlyManifestResolution,
   type BrandManifest,
   type MergeReviewRecord,
 } from '../merge-policy.ts'
@@ -338,6 +340,42 @@ describe('guarded patches', () => {
       expect(patch.specs.length, patch.package).toBeGreaterThan(0)
     }
     expect(guardedSpecs()).toEqual([...new Set(GUARDED_PATCHES.flatMap(patch => [...patch.specs]))].sort())
+  })
+
+  it('lists existing recorded-session scenarios for guarded snapshots', () => {
+    const scenarios = guardedSnapshots()
+    expect(scenarios.length).toBeGreaterThan(0)
+    for (const snapshot of scenarios) {
+      expect(snapshot.guards.length, snapshot.scenario).toBeGreaterThan(0)
+      expect(snapshot.package.length, snapshot.scenario).toBeGreaterThan(0)
+      expect(existsSync(join(root, 'snapshots/session', snapshot.scenario)), snapshot.scenario).toBe(true)
+    }
+    const names = scenarios.map(snapshot => snapshot.scenario)
+    expect(new Set(names).size).toBe(names.length)
+    expect(names).toContain('cordis-inspect-jsdoc')
+  })
+
+  it('verifies a manifest whose only upstream change is its version', () => {
+    const base = JSON.stringify({ name: '@deepseek-ai/dsh-root', version: '0.3.0-rc.4', scripts: { build: 'tsc' } }, null, 2)
+    const upstream = JSON.stringify({ name: '@deepseek-ai/dsh-root', version: '0.3.0-rc.5', scripts: { build: 'tsc' } }, null, 2)
+    const merged = JSON.stringify({
+      name: '@deepseek-ai/dsh-root',
+      version: '0.3.0-rc.5',
+      scripts: { build: 'tsc', enterprise: 'tsx enterprise/tools/cli.ts' },
+    }, null, 2)
+    expect(versionOnlyManifestResolution(base, upstream, merged)).toBe(true)
+    expect(versionOnlyManifestResolution(undefined, upstream, merged)).toBe(false)
+    expect(versionOnlyManifestResolution(base, upstream, base)).toBe(false)
+    expect(versionOnlyManifestResolution(base, base, merged)).toBe(false)
+    expect(versionOnlyManifestResolution('{', upstream, merged)).toBe(false)
+    expect(versionOnlyManifestResolution(base, upstream, '[]')).toBe(false)
+  })
+
+  it('keeps manual review when upstream changed more than the manifest version', () => {
+    const base = JSON.stringify({ name: '@deepseek-ai/dsh-root', version: '0.3.0-rc.4', scripts: { build: 'tsc' } })
+    const upstream = JSON.stringify({ name: '@deepseek-ai/dsh-root', version: '0.3.0-rc.5', scripts: { build: 'tsc --pretty' } })
+    const merged = JSON.stringify({ name: '@deepseek-ai/dsh-root', version: '0.3.0-rc.5', scripts: { build: 'tsc' } })
+    expect(versionOnlyManifestResolution(base, upstream, merged)).toBe(false)
   })
 
   it('reports production packages without a guard or exemption', () => {

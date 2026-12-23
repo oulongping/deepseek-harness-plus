@@ -23,7 +23,11 @@
  * production package the fork changed must carry a guard or an explicit
  * exemption, so an upstream refactor cannot reach an unguarded private patch;
  * the report checks both the packages upstream touched in this merge and the
- * packages that currently differ from upstream.
+ * packages that currently differ from upstream. Recorded-session scenarios
+ * registered on a guarded patch replay with those specs, and the report runs the
+ * repository-reference gate the docs checks use. A locally kept manifest whose
+ * only upstream change is `version` is verified automatically once the merged
+ * copy carries the upstream value.
  *
  * The merge drivers `.gitattributes` names are clone-local git configuration;
  * a clone without them would resolve protected files with a text merge, so this
@@ -56,6 +60,7 @@ import {
   GUARDED_PATCHES,
   MERGE_DRIVERS,
   PROTECTED_GROUPS,
+  guardedSnapshots,
   guardedSpecs,
   isManagedSurfacePath,
   isPrivateOwnedPath,
@@ -68,6 +73,7 @@ import {
   serializeMergeReview,
   tsconfigUpstreamDriftErrors,
   unguardedProductionPackages,
+  versionOnlyManifestResolution,
   type BrandManifest,
   type MergeReviewRecord,
 } from './merge-policy.ts'
@@ -139,6 +145,38 @@ function run(bin: string, binArgs: readonly string[]): boolean {
  */
 function gate(script: string, args: readonly string[]): boolean {
   return run(TSX, [script, ...args])
+}
+
+/**
+ * @param ref - commit-ish to read.
+ * @param path - repository-relative file path.
+ * @returns file content at the commit, or undefined when the path is absent there.
+ */
+function gitFileAt(ref: string, path: string): string | undefined {
+  try {
+    return execFileSync('git', ['show', `${ref}:${path}`], { cwd: root, encoding: 'utf8' })
+  } catch (error) {
+    // A path absent from a merge stage cannot be a version-only manifest change.
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw error
+    return undefined
+  }
+}
+
+/**
+ * @param path - repository-relative path.
+ * @returns whether upstream only changed this manifest's version and the merged copy carries it.
+ */
+function versionOnlyResolvedManifest(path: string): boolean {
+  if (path !== 'package.json' && !path.endsWith('/package.json')) return false
+  let merged: string
+  try {
+    merged = readFileSync(join(root, path), 'utf8')
+  } catch (error) {
+    // A manifest absent from the merged working tree stays in the manual review list.
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false
+    throw error
+  }
+  return versionOnlyManifestResolution(gitFileAt(mergeBase, path), gitFileAt(upstream, path), merged)
 }
 
 /**
@@ -302,9 +340,15 @@ if (gateProtectedPaths.length > 0) {
 const resolvedLocally = upstreamChanged.filter(path => (
   forkChanged.has(path) && !isManagedSurfacePath(path, BRAND_MANIFEST) && differsFromUpstream.has(path)
 ))
-if (resolvedLocally.length > 0) {
-  process.stdout.write(`\nresolved locally rather than taking upstream (${String(resolvedLocally.length)}):\n`)
-  for (const path of resolvedLocally) process.stdout.write(`  ${path}\n`)
+const versionOnlyResolved = resolvedLocally.filter(versionOnlyResolvedManifest)
+const unresolvedLocally = resolvedLocally.filter(path => !versionOnlyResolved.includes(path))
+if (versionOnlyResolved.length > 0) {
+  process.stdout.write(`\nresolved locally with upstream version verified (${String(versionOnlyResolved.length)}):\n`)
+  for (const path of versionOnlyResolved) process.stdout.write(`  ${path} (version-only upstream change)\n`)
+}
+if (unresolvedLocally.length > 0) {
+  process.stdout.write(`\nresolved locally rather than taking upstream — review (${String(unresolvedLocally.length)}):\n`)
+  for (const path of unresolvedLocally) process.stdout.write(`  ${path}\n`)
 }
 
 const newBrandCandidates: string[] = []
@@ -389,6 +433,7 @@ const gates = [
   ['bilingual pairing records match the merged prose', 'scripts/verify-translation-pairing.ts', []],
   ['workspace constraints cover private packages', 'scripts/check-workspace-constraints.ts', []],
   ['package README model-experience contract covers private packages', 'scripts/verify-package-readme-model-experience.ts', []],
+  ['maintained files carry no prohibited repository references', 'scripts/verify-repository-references.ts', []],
 ] as const
 
 if (skipDeployCheck) {
@@ -464,6 +509,31 @@ if (absent.length > 0) {
   if (!passed) {
     failed++
     process.stdout.write('  A guarded patch no longer behaves as this distribution requires; the specs above name it.\n')
+  }
+}
+
+const snapshotScenarios = guardedSnapshots()
+if (snapshotScenarios.length > 0) {
+  const absentSnapshots = snapshotScenarios.filter(snapshot =>
+    !existsSync(join(root, 'snapshots/session', snapshot.scenario)))
+  for (const snapshot of absentSnapshots) {
+    process.stdout.write(`FAIL guarded snapshot scenario is gone: snapshots/session/${snapshot.scenario}\n`)
+  }
+  if (absentSnapshots.length > 0) {
+    failed++
+  } else {
+    const filter = snapshotScenarios
+      .map(snapshot => snapshot.scenario.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'))
+      .join('|')
+    const passed = run('node_modules/.bin/vitest', [
+      'run', '--config', 'vitest.snapshot.config.ts', '-t', filter,
+    ])
+    process.stdout.write(`${passed ? 'ok  ' : 'FAIL'} guarded snapshot scenarios replay: `
+      + `${snapshotScenarios.map(snapshot => snapshot.scenario).join(', ')}\n`)
+    if (!passed) {
+      failed++
+      process.stdout.write('  A guarded recorded-session expectation no longer matches the merged sources; refresh the scenario and review the diff.\n')
+    }
   }
 }
 

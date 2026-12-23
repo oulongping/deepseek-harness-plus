@@ -7,6 +7,7 @@
  * `post-merge.ts`, and the CI gates agree on one rule set, and unit tests
  * exercise the pure decisions without touching the repository.
  */
+import { isDeepStrictEqual } from 'node:util'
 
 /** One replacement rule serialized in the brand manifest. */
 export interface BrandRule {
@@ -475,6 +476,14 @@ export function branchStartErrors(facts: BranchStartFacts): string[] {
   return errors
 }
 
+/** One recorded-session snapshot scenario whose expectation pins a guarded patch. */
+export interface GuardedSnapshot {
+  /** Scenario directory name under `snapshots/session`. */
+  readonly scenario: string
+  /** Behavior the recorded expectation keeps visible. */
+  readonly guards: string
+}
+
 /** One upstream package whose patched behavior a clean merge can still drop. */
 export interface GuardedPatch {
   /** Package directory the patch lives in; a merge touching it re-runs the specs. */
@@ -483,6 +492,8 @@ export interface GuardedPatch {
   readonly guards: string
   /** Specs that fail when it does. */
   readonly specs: readonly string[]
+  /** Recorded-session scenarios that replay alongside the specs when the patch changes model-visible output. */
+  readonly snapshots?: readonly GuardedSnapshot[]
 }
 
 /**
@@ -554,6 +565,12 @@ export const GUARDED_PATCHES: readonly GuardedPatch[] = [
     package: 'packages/core/tools/',
     guards: 'the tool service names the Loader entry that registered each tool so deployments attribute calls to packages',
     specs: ['packages/core/tools/tests/owner.spec.ts'],
+    snapshots: [
+      {
+        scenario: 'cordis-inspect-jsdoc',
+        guards: 'the recorded Cordis inspection lists the ToolsService ownerOf contract',
+      },
+    ],
   },
   {
     package: 'packages/host/frontend-static/',
@@ -724,6 +741,21 @@ export const GUARDED_PATCHES: readonly GuardedPatch[] = [
  */
 export function guardedSpecs(): string[] {
   return [...new Set(GUARDED_PATCHES.flatMap(patch => [...patch.specs]))].sort()
+}
+
+/** One recorded-session snapshot scenario pinned to a guarded package. */
+export interface GuardedSnapshotScenario extends GuardedSnapshot {
+  /** Package key whose patch the scenario guards. */
+  readonly package: string
+}
+
+/**
+ * @returns every recorded-session snapshot scenario registered on a guarded patch, sorted by scenario name.
+ */
+export function guardedSnapshots(): GuardedSnapshotScenario[] {
+  return GUARDED_PATCHES
+    .flatMap(patch => (patch.snapshots ?? []).map(snapshot => ({ ...snapshot, package: patch.package })))
+    .sort((left, right) => left.scenario.localeCompare(right.scenario))
 }
 
 /** Production packages whose fork change needs no contract spec because a generator owns the file. */
@@ -988,6 +1020,62 @@ export function tsconfigUpstreamDriftErrors(input: {
       : 'tsconfig.base.json differs from upstream outside the generated package aliases; align it with the merged upstream file')
   }
   return { upstreamChanged, errors }
+}
+
+/**
+ * @param manifest - manifest object to copy without its `version` member.
+ * @returns a shallow copy without `version`.
+ */
+function withoutVersion(manifest: Readonly<Record<string, unknown>>): Record<string, unknown> {
+  const rest = { ...manifest }
+  delete rest.version
+  return rest
+}
+
+/**
+ * @param text - manifest content to parse.
+ * @returns the parsed top-level object, or undefined when the content is absent or not valid JSON.
+ */
+function parseManifestObject(text: string | undefined): Readonly<Record<string, unknown>> | undefined {
+  if (text === undefined) return undefined
+  let value: unknown
+  try {
+    value = JSON.parse(text)
+  } catch (error) {
+    // Non-JSON manifest content remains a manual review item.
+    if (error instanceof SyntaxError) return undefined
+    throw error
+  }
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
+  return value as Record<string, unknown>
+}
+
+/**
+ * Check whether an upstream manifest change only moves `version` and the merged manifest carries the new value.
+ *
+ * Files both sides touched are listed as resolved locally; a manifest whose
+ * only upstream delta is its version needs no manual comparison once the merged
+ * copy carries the upstream version and no other upstream field changed.
+ *
+ * @param mergeBaseText - manifest content at the merge base.
+ * @param upstreamText - manifest content at the upstream parent.
+ * @param mergedText - manifest content in the merged result.
+ * @returns true when `version` is the only upstream field that changed and the merged manifest carries it.
+ */
+export function versionOnlyManifestResolution(
+  mergeBaseText: string | undefined,
+  upstreamText: string | undefined,
+  mergedText: string | undefined,
+): boolean {
+  const base = parseManifestObject(mergeBaseText)
+  const upstream = parseManifestObject(upstreamText)
+  const merged = parseManifestObject(mergedText)
+  if (base === undefined || upstream === undefined || merged === undefined) return false
+  const baseVersion = base.version
+  const upstreamVersion = upstream.version
+  if (typeof baseVersion !== 'string' || typeof upstreamVersion !== 'string') return false
+  if (baseVersion === upstreamVersion || merged.version !== upstreamVersion) return false
+  return isDeepStrictEqual(withoutVersion(base), withoutVersion(upstream))
 }
 
 /** Committed record that an operator reviewed protected-tree drift for one merge commit. */

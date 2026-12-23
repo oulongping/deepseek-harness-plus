@@ -113,7 +113,7 @@ pnpm enterprise reconcile
 4. 重新生成 tsconfig 包别名、客户端目录、Cordis 目录与 API 页、配置目录、架构图文档和工具目录。
 5. 运行 [sync-translation-pairing.ts](tools/sync-translation-pairing.ts) 检查双语配对：只有英文和中文在本次合并中都发生变化的 pair 才会自动重录哈希；如果合并后只有一侧变化，脚本会列出该 pair 并阻塞，必须先补齐另一侧语言再重跑，避免 `--write --all` 把未翻译的旧内容直接确认通过。
 6. 按合并提交的上游父提交重写 [upstream-surface.json](tools/upstream-surface.json)：上游 tag 直接指向该提交时记录 tag，否则记录上游 ref；同时写入 `upstream.ref`（commit 在分支启动检查时由 ref 解析，不把字面 commit hash 写进受管文件）。surface 只记录手工补丁路径；品牌清单文件和 `merge=ours` 受保护生成树由各自清单与门禁负责，不再进入 surface 条目。扫描范围覆盖整棵工作树相对基线 tag 的差异，包括分叉新增的根文件（例如 `README.en.md`）和新增顶层目录：新增顶层目录必须登记到 `PRIVATE_TREES` 或 `PRIVATE_ROOTS`，否则校验失败；新增或变化的手改文件条目在写入前必须在 `reasons` 中补充原因，否则 `--write` 拒绝落盘。需要按上游近期修改频率排列手改冲突热区时运行 `pnpm enterprise surface --hot`（默认统计基线最近 300 个上游非合并提交，可用 `--hot-commits <n>` 调整，同时给出按包分组的聚合、分叉改动行数与守卫状态）。
-7. 运行 `pnpm enterprise post-merge` 报告与漂移检查（包含 `tsconfig.base.json` 非生成区漂移检查和全量未守卫生产包检查）。
+7. 运行 `pnpm enterprise post-merge` 报告与漂移检查（包含 `tsconfig.base.json` 非生成区漂移检查、全量未守卫生产包检查、仓库引用检查和守卫快照定向回放）。
 
 <a id="6-复核报告与补生成"></a>
 
@@ -123,13 +123,14 @@ pnpm enterprise reconcile
 
 - **受保护路径（人工复核）**：`PROTECTED_GROUPS` 中 `verification: 'review'` 的组（根 README、品牌图标、`snapshots/`、桌面/Web expected 等）在 `merge=ours` 静默保留本地副本或上游新增时，会进入人工复核清单，并打印与上游父提交相比的增删行数；按组内命令重新生成并复核差异（快照、桌面期望和 Web 期望可运行 `pnpm enterprise protected:refresh`，可用 `--dry-run` 先看命令）。该清单存在时检查保持失败，直到复核后运行 `pnpm enterprise post-merge --accept-protected`，把复核记录写入 `enterprise/merge-reviews/<merge-sha>.json` 并随对账产物一起提交；记录包含合并提交、上游 ref/commit、人工复核路径与每个路径合并后内容的 SHA-256 摘要，后续文件内容变化或记录被改写都会让记录失效，CI 会对最近一次 first-parent 合并校验该记录。
 - **受保护路径（门禁自动验证）**：`verification: 'gate'` 的组（根 lockfile、`*.i18n.yaml`、生成的 catalog、整页生成文档、生成的插件包参考、根 `tsconfig.base.json`）由 `pnpm install --frozen-lockfile`、配对校验和对应 `gen-* --check` 门禁证明新鲜度，报告只做汇总提示，不进入人工复核清单。
-- **本地裁决路径**：合并时主动保留本地版本的上游改动（已排除品牌驱动文件和受保护路径），确认这不是误丢上游能力。
+- **本地裁决路径**：合并时主动保留本地版本的上游改动（已排除品牌驱动文件和受保护路径），确认这不是误丢上游能力。若上游改动只是移动了 `package.json` 的 `version` 且合并副本带有上游版本，报告会单独列为已自动验证，不进入人工复核清单。
 - **未守卫的生产包**：上游改动了某个包含分叉改动的生产包，或分叉当前存在任何没有守卫的生产包，而该包没有在 [merge-policy.ts](tools/merge-policy.ts) 的 `GUARDED_PATCHES` 中登记契约测试或 `GUARD_EXEMPT_PACKAGES` 豁免。必须补充守卫测试或说明豁免原因，再继续；`pnpm enterprise guards` 在 CI 中也会先做同样的全量静态检查。
 - **守卫补丁**：post-merge 会运行全部 `GUARDED_PATCHES` 契约测试（不再只筛选本次上游直接改动的包），避免共享依赖重构间接破坏私有补丁；失败表示私有行为在上游重构后丢失或改变，必须修复源码或测试后再提交。
+- **守卫快照**：`GUARDED_PATCHES` 条目的 `snapshots` 登记受私有 API 影响的录制快照场景（当前 `packages/core/tools/` 映射到 `cordis-inspect-jsdoc`），post-merge 会定向回放这些场景；期望过期时检查失败，需要刷新快照并复核差异。
 - **新上游文件品牌名**：上游本次改动新增的行中如果引入未加 Plus 的 `DeepSeek Harness`，报告会列出对应路径并**使检查失败**；把需要品牌化的文件加入 `brand-files.json` 的规则，或在确认保留上游名时写入 `keepUpstreamName` 列表。
 - **tsconfig 非生成区漂移**：上游若在 `tsconfig.base.json` 生成别名区域之外改动了 `compilerOptions` 等其他字段，合并保留本地副本后报告会失败并提示把上游改动并入分叉副本；分叉自有的手写别名行在比较时被排除，不影响这项检查。
 
-post-merge 同时把 merge 驱动配置、`pnpm enterprise policy` 清单一致性、`pnpm enterprise brand --check`（清单中文件被上游移动/删除时会失败）、生成物新鲜度（含 `verify-tsconfig-paths`）、双语配对、工作区约束、README 模型体验契约以及 `pnpm-lock.yaml --frozen-lockfile` 纳入检查。`auth-service/.env` 缺失时本地对账仍会失败；CI 通过 `--skip-deploy-check` 显式跳过该行。对账完成后若仍停在受保护路径确认，执行：
+post-merge 同时把 merge 驱动配置、`pnpm enterprise policy` 清单一致性、`pnpm enterprise brand --check`（清单中文件被上游移动/删除时会失败）、生成物新鲜度（含 `verify-tsconfig-paths`）、双语配对、工作区约束、README 模型体验契约、[verify-repository-references.ts](../scripts/verify-repository-references.ts)（拒绝维护文件里的 commit hash 引用，`enterprise/merge-reviews/` 机器记录除外）以及 `pnpm-lock.yaml --frozen-lockfile` 纳入检查。`auth-service/.env` 缺失时本地对账仍会失败；CI 通过 `--skip-deploy-check` 显式跳过该行。对账完成后若仍停在受保护路径确认，执行：
 
 ```sh
 pnpm enterprise post-merge --accept-protected
@@ -219,7 +220,7 @@ git commit -m "build(enterprise): reconcile <上游tag> merge artifacts"
 
 每次上游合并后按以下顺序维护分叉面，避免下一次合并的冲突与静默覆盖：
 
-1. 运行 `pnpm enterprise post-merge` 查看受保护路径（人工复核与门禁验证两类）、本地裁决路径、未守卫生产包与守卫补丁结果，按报告处理并提交带内容摘要的复核记录。
+1. 运行 `pnpm enterprise post-merge` 查看受保护路径（人工复核与门禁验证两类）、本地裁决路径、未守卫生产包、守卫补丁与守卫快照结果，按报告处理并提交带内容摘要的复核记录；私有 API 改动影响录制快照时，同步登记到对应 `GUARDED_PATCHES` 条目的 `snapshots`。
 2. 用 `pnpm enterprise surface` 确认分叉面没有无记录的扩张；新增的手改文件条目必须在 `reasons` 中说明原因。用 `pnpm enterprise surface --hot` 查看按上游近期修改频率排序的冲突热区，优先把高 churn 的手改上游文件迁入私有包、扩展点或私有测试文件；私有流程的 e2e 优先新增到私有测试文件，避免继续改写上游 `apps/web/tests/*.e2e.ts`。私有能力优先落在既有扩展点或 `PRIVATE_ROOTS`/`PRIVATE_TREES` 中。
    - `surface --hot` 默认统计基线最近 300 个上游非合并提交（用 `--hot-commits <n>` 调整；合并前可先 `git fetch upstream --tags` 再运行 `pnpm enterprise surface --base <上游tag> --hot` 预览），输出每个手改文件的 `commits / forkΔ / kind / guard`，以及按 `packages/*/*`、`apps/*` 聚合的上游提交数、手改文件数与未守卫文件数。优先处理 `guard` 为 `UNGUARDED` 或 `commits × forkΔ` 高的条目。
    - 收敛时按归属迁移而不是逐个解冲突：纯品牌改动迁入 `brand-files.json` 的规则、`rebrand`/`merge` 清单与 `merge=brand`（例如 `apps/web/public/manifest.webmanifest`）；整文件生成的文档或清单迁入 `PROTECTED_GROUPS` 的 `gate` 组并声明 `merge=ours`，同时接入对应 `--check` 门禁（例如 `packages/preset/agent-preset/skills/dsh-doc/references/packages.md`）；行为适配优先落到既有扩展点或私有包，剩余手改保持 `GUARDED_PATCHES` 契约测试与最小改动行数；测试和文档类手改优先减少改动文件数与行数，文档中的私有段落集中在专门章节，减少与上游正文的重叠。
