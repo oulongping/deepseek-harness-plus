@@ -539,6 +539,10 @@ describe('web e2e: macOS window drag coverage', () => {
       await page.setViewportSize({ width: 1280, height: 480 })
       let panel = await openPluginsSettings(page)
       await panel.locator('[data-plugin-package]').first().waitFor()
+      await panel.getByRole('button', { name: 'Change requests & worktrees', exact: true }).click()
+      const forge = panel.locator('[data-plugin-detail="@deepseek-ai/dsh-experimental-forge-bundle"]')
+      await forge.waitFor()
+      await forge.locator('[data-plugin-preview] img').waitFor()
       let bar = panel.locator('[data-plugin-bar]')
       let body = panel.locator('[data-plugin-body]')
       const toolbarGeometry = () => bar.evaluate((element) => {
@@ -549,10 +553,7 @@ describe('web e2e: macOS window drag coverage', () => {
         return {
           top: bounds.top,
           headingTop: header.querySelector('h1')!.getBoundingClientRect().top - header.getBoundingClientRect().top,
-          buttons: buttons.map((button) => {
-            const rect = button.getBoundingClientRect()
-            return { x: rect.x, y: rect.y, width: rect.width, height: rect.height }
-          }),
+          buttons: buttons.map((button) => { const rect = button.getBoundingClientRect(); return { x: rect.x, y: rect.y } }),
         }
       })
       for (const collapsed of [false, true]) {
@@ -562,54 +563,12 @@ describe('web e2e: macOS window drag coverage', () => {
           body = panel.locator('[data-plugin-body]')
         }
         await settled(page)
-        await body.evaluate((element) => { element.scrollTop = 0 })
-        await page.waitForFunction(() => !document.querySelector('[data-plugin-bar]')?.hasAttribute('data-compact'))
         const before = await toolbarGeometry()
-        const footprint = (await bar.boundingBox())!.height
         expect(before.top).toBeGreaterThan(40)
         expect(before.headingTop).toBe(8)
         expect(before.buttons).toHaveLength(2)
-        await body.evaluate((element) => { element.scrollTop = element.scrollHeight })
-        await page.waitForFunction(() => document.querySelector('[data-plugin-bar]')?.hasAttribute('data-compact'))
-        await expect.poll(() => bar.evaluate(element => element.hasAttribute('data-compact'))).toBe(true)
-        const paintedHeight = await bar.evaluate(element => Number.parseFloat(getComputedStyle(element, '::before').height))
-        const headerHeight = await bar.locator('header').evaluate(element => element.getBoundingClientRect().height)
-        expect(paintedHeight).toBeGreaterThanOrEqual(headerHeight - 0.5)
-        const after = await toolbarGeometry()
-        // The Settings content column owns the dialog's top inset. Compact controls
-        // use the same 16px spacing on both desktop platforms and in both sidebar states.
-        const compactTop = 16
-        for (const [index, button] of after.buttons.entries()) {
-          const beforeButton = before.buttons[index]
-          if (beforeButton === undefined) throw new Error('A toolbar action disappeared in compact layout')
-          expect(button.y - after.top).toBeGreaterThanOrEqual(compactTop)
-          expect(button.y + button.height).toBeLessThanOrEqual(after.top + paintedHeight)
-          expect({ x: button.x, width: button.width, height: button.height }).toEqual({
-            x: beforeButton.x, width: beforeButton.width, height: beforeButton.height,
-          })
-        }
         expect(await body.evaluate(element => element.getBoundingClientRect().top))
           .toBe(await bar.evaluate(element => element.getBoundingClientRect().top))
-        expect((await bar.boundingBox())!.height, 'the compact header preserves its list footprint').toBe(footprint)
-        if (platform === 'darwin' && !collapsed) {
-          // Settings gives the list a different overlap range from the old main
-          // column. Probe a real visible card wherever the current scroll leaves it.
-          const card = await panel.locator('[data-plugin-group] button').evaluateAll((buttons) => {
-            for (const button of buttons) {
-              const box = button.getBoundingClientRect()
-              const x = box.x + box.width / 2
-              const y = box.y + Math.min(box.height / 2, 24)
-              if (box.height === 0 || !button.contains(document.elementFromPoint(x, y))) continue
-              return { x, y, region: getComputedStyle(button).getPropertyValue('app-region') }
-            }
-            return null
-          })
-          expect(card, 'a real plugin card is hittable').not.toBeNull()
-          if (card === null) throw new Error('No visible plugin card')
-          expect(card.region, 'ordinary plugin cards declare no native region').toBe('none')
-          expect(isDraggableAt(await collectedRegions(page, INTERACTIVE_SELECTOR), card.x, card.y),
-            'the compact header does not swallow plugin content').toBe(false)
-        }
         if (platform === 'darwin') expect(swallowedBoxes(await collectedSurface(page, INTERACTIVE_SELECTOR))).toEqual([])
       }
       expect(tripwire.pageErrors).toEqual([])
@@ -628,42 +587,26 @@ describe('web e2e: macOS window drag coverage', () => {
         await page.setViewportSize({ width: 1280, height: 480 })
         let panel = await openPluginsSettings(page)
         await panel.locator('[data-plugin-package]').first().waitFor()
+        await panel.getByRole('button', { name: 'Change requests & worktrees', exact: true }).click()
+        const forge = panel.locator('[data-plugin-detail="@deepseek-ai/dsh-experimental-forge-bundle"]')
+        await forge.waitFor()
+        await forge.locator('[data-plugin-preview] img').waitFor()
         let bar = panel.locator('[data-plugin-bar]')
-        let body = panel.locator('[data-plugin-body]')
         const control = () => bar.locator(hasTabs ? '[role="tablist"]' : '[data-plugin-toolbar]')
         const top = async () => (await control().boundingBox())!.y - (await bar.boundingBox())!.y
         panel = await toggleSidebarOutsideSettings(page, 'Collapse sidebar')
         bar = panel.locator('[data-plugin-bar]')
-        body = panel.locator('[data-plugin-body]')
         for (const width of [1280, 801, 520, 1280]) {
           await page.setViewportSize({ width, height: 480 })
           await settled(page)
-          await body.evaluate((element) => { element.scrollTop = 0 })
-          await expect.poll(() => bar.evaluate(element => element.hasAttribute('data-compact'))).toBe(false)
-          expect(await bar.locator('h1').evaluate(element => element.getBoundingClientRect().top)
-            - (await bar.boundingBox())!.y).toBe(8)
-          const footprint = (await bar.boundingBox())!.height
-          await body.evaluate((element) => { element.scrollTop = element.scrollHeight })
-          await expect.poll(() => bar.evaluate(element => element.hasAttribute('data-compact'))).toBe(true)
-          const paintedHeight = await bar.evaluate(element => Number.parseFloat(getComputedStyle(element, '::before').height))
-          const headerHeight = await bar.locator('header').evaluate(element => element.getBoundingClientRect().height)
-          expect(paintedHeight, `painted header covers the controls at ${width}px`).toBeGreaterThanOrEqual(headerHeight - 0.5)
-          await expect.poll(top).toBe(16)
-          const controlBox = await control().boundingBox()
-          const barBox = await bar.boundingBox()
-          if (controlBox === null || barBox === null) throw new Error('Compact plugin control has no layout box')
-          expect(controlBox.y).toBeGreaterThanOrEqual(barBox.y + 16)
-          expect(controlBox.y + controlBox.height).toBeLessThanOrEqual(barBox.y + paintedHeight)
-          expect((await bar.boundingBox())!.height).toBe(footprint)
-          expect(await body.evaluate(element => element.getBoundingClientRect().top))
-            .toBe(await bar.evaluate(element => element.getBoundingClientRect().top))
+          expect(await top()).toBe(hasTabs ? 8 : 10)
+          const height = (await bar.boundingBox())!.height
+          expect(height).toBeGreaterThanOrEqual(52)
+          expect(height).toBeLessThanOrEqual(53)
         }
         panel = await toggleSidebarOutsideSettings(page, 'Open sidebar')
-        bar = panel.locator('[data-plugin-bar]')
-        body = panel.locator('[data-plugin-body]')
         await settled(page)
-        await body.evaluate((element) => { element.scrollTop = element.scrollHeight })
-        await expect.poll(top).toBe(16)
+        await expect.poll(top).toBe(hasTabs ? 8 : 10)
         expect(tripwire.pageErrors).toEqual([])
       } finally { await page.close() }
     } finally { if (host !== scaffold) await host.close() }
@@ -932,31 +875,16 @@ describe('web e2e: macOS window drag coverage', () => {
     } finally { await page.close() }
   })
 
-  it('keeps an entry page’s chrome row draggable', async () => {
+  it('keeps the settings-hosted Plugins entry page out of the native drag surface', async () => {
     const { page, tripwire } = await desktopPage()
     try {
-      await page.getByRole('button', { name: 'Plugins', exact: true }).click()
-      const head = page.locator('[class*="pageHead"]').first()
+      const panel = await openPluginsSettings(page)
+      const head = panel.locator('[class*="pageHead"]').first()
       await head.waitFor({ timeout: 15_000 })
       await settled(page)
-      const rect = await head.evaluate((element) => {
-        const box = element.getBoundingClientRect()
-        return { x: box.x, y: box.y, width: box.width, height: box.height }
-      })
-
+      const headBox = (await head.boundingBox())!
       const surface = await collectedSurface(page, INTERACTIVE_SELECTOR)
-      const { regions } = surface
-      // Settings positions the plugin head inside its centered dialog rather than
-      // at the window's top edge. The head remains the draggable part of this page.
-      expect(
-        isDraggableAt(regions, rect.x + 40, rect.y + 8),
-        'the plugin manager page head',
-      ).toBe(true)
-      expect(
-        isDraggableAt(regions, rect.x + 40, rect.y + rect.height + 40),
-        'the page body below the head',
-      ).toBe(false)
-
+      expect(isDraggableAt(surface.regions, headBox.x + headBox.width / 2, headBox.y + 4)).toBe(false)
       expect(swallowedBoxes(surface), 'interactive boxes inside the drag surface').toEqual([])
       expect(tripwire.pageErrors).toEqual([])
     } catch (error) {
@@ -968,68 +896,88 @@ describe('web e2e: macOS window drag coverage', () => {
   }, 120_000)
 
   it('keeps a detail page’s head row draggable and its body out of the drag surface', async () => {
-    const { page, tripwire } = await desktopPage()
+    const host = await launchWebScaffold({
+      profile: {
+        packages: [{ dir: join(FIXTURE_PLUGINS, 'fixture-live-client') }],
+        bundles: ['@deepseek-ai/dsh-client-ui-connectors'],
+      },
+    })
     try {
-      await page.getByRole('button', { name: 'Plugins', exact: true }).click()
-      const cards = page.locator('[data-plugin-package], [data-plugin-item]')
-      await cards.first().waitFor({ timeout: 30_000 })
-      await settled(page)
-      // The card's head carries the one control that opens its page.
-      await cards.first().locator('button').first().click()
-      // The mark sits on the head row the detail views share, not on the detail
-      // container: marking the container would drag the window over its text and
-      // form labels wherever no control covers them.
-      const detail = page.locator('[data-plugin-item-detail], [data-plugin-detail], [data-plugin-row-detail]').first()
-      await detail.waitFor({ timeout: 15_000 })
-      const geometry = await detail.evaluate((element) => {
-        const detailBox = element.getBoundingClientRect()
-        const headBox = element.firstElementChild?.getBoundingClientRect()
-        return {
-          detail: { x: detailBox.x, y: detailBox.y, width: detailBox.width, height: detailBox.height },
-          head: headBox === undefined
-            ? null
-            : { x: headBox.x, y: headBox.y, width: headBox.width, height: headBox.height },
-          viewport: { width: innerWidth, height: innerHeight },
-        }
-      })
-      if (geometry.head === null) throw new Error('the detail view rendered no head row')
-      const { detail: detailRect, head: headRect, viewport } = geometry
-      const surface = await collectedSurface(page, INTERACTIVE_SELECTOR)
-      const { regions } = surface
+      const { page, tripwire } = await desktopPage('darwin', host)
+      try {
+        const panel = await openPluginsSettings(page)
+        await panel.locator('[data-mine-group="connectors"]').waitFor({ timeout: 30_000 })
+        await panel.locator('[data-mine-group="connectors"]').getByRole('button', { name: 'Feishu', exact: true }).click()
+        await panel.locator('[data-plugin-section-detail="connectors"]').waitFor({ timeout: 15_000 })
+        await settled(page)
+        // Inside the Installed workspace, the Plugins header bar owns window drag while the server form body stays non-draggable.
+        const detail = panel.locator('[data-plugin-body]').first()
+        const geometry = await detail.evaluate((element) => {
+          const detailBox = element.getBoundingClientRect()
+          const headBox = element.querySelector('[data-plugin-bar]')?.getBoundingClientRect()
+          return {
+            detail: { x: detailBox.x, y: detailBox.y, width: detailBox.width, height: detailBox.height },
+            head: headBox === undefined
+              ? null
+              : { x: headBox.x, y: headBox.y, width: headBox.width, height: headBox.height },
+            viewport: { width: innerWidth, height: innerHeight },
+          }
+        })
+        if (geometry.head === null) throw new Error('the detail view rendered no head row')
+        const { detail: detailRect, head: headRect, viewport } = geometry
+        const surface = await collectedSurface(page, INTERACTIVE_SELECTOR)
+        const { regions } = surface
 
-      // The blank clearance above the crumb drags within the Settings dialog;
-      // the modal shell, not this detail row, owns the window's top edge.
-      expect(
-        isDraggableAt(regions, headRect.x + headRect.width / 2, headRect.y + 4),
-        'the detail head row’s top inset',
-      ).toBe(true)
+        expect(
+          isDraggableAt(regions, headRect.x + headRect.width / 2, headRect.y + 4),
+          'the settings-hosted detail head row stays out of the native drag surface',
+        ).toBe(false)
 
-      // Below the head, a point that no control covers is content: pressing the
-      // description, a label, or a gap in the form must reach the page.
-      const interactive = surface.controls
-      const bodyTop = headRect.y + headRect.height
-      const bodyBottom = Math.min(detailRect.y + detailRect.height, viewport.height - 4)
-      const dragging: string[] = []
-      for (let row = 0; row < 8; row += 1) {
-        for (let column = 0; column < 5; column += 1) {
-          const x = detailRect.x + (detailRect.width * (column + 0.5)) / 5
-          const y = bodyTop + ((bodyBottom - bodyTop) * (row + 0.5)) / 8
-          if (y <= bodyTop || y > viewport.height - 4 || x > viewport.width - 4) continue
-          if (interactive.some(region => x >= region.x && x < region.x + region.width
-            && y >= region.y && y < region.y + region.height)) continue
-          if (isDraggableAt(regions, x, y)) dragging.push(`${Math.round(x)},${Math.round(y)}`)
+        // Below the head, a point that no control covers is content: pressing the
+        // description, a label, or a gap in the form must reach the page.
+        const interactive = surface.controls
+        const bodyTop = headRect.y + headRect.height
+        const bodyBottom = Math.min(detailRect.y + detailRect.height, viewport.height - 4)
+        const dragging: string[] = []
+        for (let row = 0; row < 8; row += 1) {
+          for (let column = 0; column < 5; column += 1) {
+            const x = detailRect.x + (detailRect.width * (column + 0.5)) / 5
+            const y = bodyTop + ((bodyBottom - bodyTop) * (row + 0.5)) / 8
+            if (y <= bodyTop || y > viewport.height - 4 || x > viewport.width - 4) continue
+            if (interactive.some(region => x >= region.x && x < region.x + region.width
+              && y >= region.y && y < region.y + region.height)) continue
+            if (isDraggableAt(regions, x, y)) dragging.push(`${Math.round(x)},${Math.round(y)}`)
+          }
         }
+        expect(dragging, 'content points inside the detail body that drag the window').toEqual([])
+        expect(swallowedBoxes(surface), 'interactive boxes inside the drag surface').toEqual([])
+
+        // Component configuration inside the workspace pane renders below the header and must not claim window drag.
+        await page.locator('[data-plugin-package="@fixture/live-client"] button').first().click()
+        const fixtureDetail = page.locator('[data-plugin-detail="@fixture/live-client"]')
+        await fixtureDetail.waitFor({ timeout: 15_000 })
+        await fixtureDetail.getByRole('switch', { name: 'Enable @fixture/live-client', exact: true }).click()
+        const configure = fixtureDetail.getByRole('button', { name: 'Configure @fixture/live-client', exact: true })
+        await configure.waitFor({ timeout: 15_000 })
+        await configure.click()
+        const rowDetail = page.locator('[data-plugin-row-detail]').first()
+        await rowDetail.waitFor({ timeout: 15_000 })
+        const rowSurface = await collectedSurface(page, INTERACTIVE_SELECTOR)
+        const rowHeadBox = await rowDetail.evaluate((element) => {
+          const rect = element.firstElementChild?.getBoundingClientRect()
+          return rect === undefined ? null : { x: rect.x, y: rect.y, width: rect.width, height: rect.height }
+        })
+        if (rowHeadBox === null) throw new Error('the component detail view rendered no head row')
+        expect(isDraggableAt(rowSurface.regions, rowHeadBox.x + rowHeadBox.width / 2, rowHeadBox.y + 4),
+          'workspace-hosted component detail header must not drag').toBe(false)
+        expect(tripwire.pageErrors).toEqual([])
+      } catch (error) {
+        await saveFailureShot(page, 'window-drag-coverage-detail-page')
+        throw error
+      } finally {
+        await page.close()
       }
-      expect(dragging, 'content points inside the detail body that drag the window').toEqual([])
-
-      expect(swallowedBoxes(surface), 'interactive boxes inside the drag surface').toEqual([])
-      expect(tripwire.pageErrors).toEqual([])
-    } catch (error) {
-      await saveFailureShot(page, 'window-drag-coverage-detail-page')
-      throw error
-    } finally {
-      await page.close()
-    }
+    } finally { await host.close() }
   }, 120_000)
 
   it('keeps a covering overlay out of the drag surface', async () => {

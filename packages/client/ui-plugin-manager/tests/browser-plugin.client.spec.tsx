@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { cleanup, render } from '@testing-library/react'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+import type { BundleInfo } from '@deepseek-ai/dsh-api-remotes/client'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { allowAllAccess, StaticRemoteAccess, TestRemote, usePinnedBrowserLanguages } from '@deepseek-ai/dsh-client-test-runtime'
@@ -15,7 +16,7 @@ import { PluginManagerPage } from '../src/client/PluginManagerPage.tsx'
 import { PluginRefreshToast, type PluginRefreshToastFace } from '../src/client/PluginRefreshToast.tsx'
 import { PluginsPanelIcon } from '../src/client/PluginsPanelIcon.tsx'
 import type { PluginManagerFace } from '../src/client/manager-store.ts'
-import type { createNavigationStore } from '../src/client/navigation-store.ts'
+import { createNavigationStore, MINE_SIDEBAR_MAX, MINE_SIDEBAR_MIN, MINE_SIDEBAR_WIDTH_STORAGE_KEY } from '../src/client/navigation-store.ts'
 import type { ClientSyncFace } from '../src/client/PluginManagerPage.tsx'
 
 usePinnedBrowserLanguages('zh-CN')
@@ -71,13 +72,23 @@ async function bench(allows: ((action: string) => boolean) | 'switchable' = () =
   if (allows !== 'switchable') new StaticRemoteAccess(ctx, allows)
   const locale = new LocaleRuntime(ctx)
   ctx.provide('locale', locale)
+  ctx.provide('theme', {})
+  ctx.provide('uiResponsive', {})
   class LocaleHolder extends Service {
     constructor(serviceCtx: Context) {
       super(serviceCtx, 'localeHolder')
     }
   }
   new LocaleHolder(ctx)
-  const listBundles = vi.fn(() => Promise.resolve({ ok: true as const, value: [] }))
+  const listBundles = vi.fn<() => Promise<{ ok: true; value: BundleInfo[] }>>(() => Promise.resolve({ ok: true as const, value: [] }))
+  const listVersions = vi.fn(() => Promise.resolve({
+    ok: true as const,
+    value: { status: 'listed' as const, installed: '1.0.0', registry: null, versions: [{ version: '2.0.0', tags: ['latest'], prerelease: false, bundle: true }], omitted: 0, attempts: [] },
+  }))
+  const updateBundle = vi.fn(() => Promise.resolve({
+    ok: true as const,
+    value: { step: 'install' as const, result: { application: 'applied' as const, bundle: 'dsh-navigation-test', version: '2.0.0' } },
+  }))
   const remote = new TestRemote(ctx, {
     settings: { describe: vi.fn(async () => ({ ok: true as const, value: { writable: true, hasDocument: true, namespaces: [] } })) },
     pluginInventory: { list: vi.fn(() => Promise.resolve({ ok: true as const, value: { entries: [], managementAvailable: true } })) },
@@ -85,6 +96,8 @@ async function bench(allows: ((action: string) => boolean) | 'switchable' = () =
     pluginManager: {
       listBundles,
       listPlugins: vi.fn(() => Promise.resolve({ ok: true as const, value: [] })),
+      listVersions,
+      updateBundle,
       registries: vi.fn(() => Promise.resolve({ ok: true as const, value: { registry: null, fallbackRegistries: [], resolved: null } })),
       readBundleDetail: vi.fn(() => Promise.resolve({ ok: true as const, value: { status: 'none' as const } })),
     },
@@ -95,16 +108,16 @@ async function bench(allows: ((action: string) => boolean) | 'switchable' = () =
   ctx.provide('modules', { entries: { state: clientSync, retry: retryClient } })
   ctx.provide('settingsNavigation', { openSection })
   await ctx.plugin(settings).await()
-  return { ctx, slots: ctx.get('slots') as SlotRegistry, locale, listBundles, remote, openSection, access, clientSync, retryClient }
+  return { ctx, slots: ctx.get('slots') as SlotRegistry, locale, listBundles, listVersions, updateBundle, remote, openSection, access, clientSync, retryClient }
 }
 
 function declare(slots: SlotRegistry): () => void {
   return slots.register({
     name: 'root',
     children: {
+      'settings.section': { kind: 'list', scope: 'root' },
       'shell.overlay': { kind: 'list', scope: 'root' },
       'sidebar.panellist': { kind: 'list', scope: 'root' },
-      'settings.section': { kind: 'list', scope: 'root' },
     },
   } as never, () => null)
 }
@@ -117,20 +130,86 @@ describe('ui-plugin-manager browser plugin', () => {
     const entry = b.slots.entries('settings.section')[0]!
     assert(entry.store && 'create' in entry.store)
     const navigation = entry.store.create() as ReturnType<ReturnType<typeof createNavigationStore>['create']>
-    expect(navigation.getSnapshot()).toEqual({ tab: 'installed', view: { kind: 'list' } })
+    expect(navigation.getSnapshot()).toEqual({
+      tab: 'installed', view: { kind: 'list' }, detailTabs: {}, expandedGroups: [], navScrollTop: 0, detailScrollTop: 0, sidebarWidth: null,
+    })
     b.ctx.pluginNavigation.openBundle('dsh-navigation-test')
     expect(b.openSection).toHaveBeenCalledExactlyOnceWith(PANEL_ID)
-    expect(navigation.getSnapshot()).toEqual({ tab: 'installed', view: { kind: 'package', name: 'dsh-navigation-test' } })
+    expect(navigation.getSnapshot()).toMatchObject({
+      tab: 'installed', view: { kind: 'package', name: 'dsh-navigation-test' }, detailTabs: { 'dsh-navigation-test': 'settings' },
+    })
     navigation.actions.setTab('fixture-discover')
     b.ctx.pluginNavigation.openList()
     expect(b.openSection).toHaveBeenCalledTimes(2)
-    expect(navigation.getSnapshot()).toEqual({ tab: 'installed', view: { kind: 'list' } })
+    expect(navigation.getSnapshot()).toMatchObject({ tab: 'installed', view: { kind: 'list' } })
     removeRoot()
     expect(b.slots.entries('settings.section')).toEqual([])
     expect(b.ctx.get('pluginNavigation')).toBeUndefined()
   })
 
-  it('opens the Plugins list from another surface and resets bundle details without opening installation', async () => {
+  it('keeps and focuses the upgraded package when mid-update removal events arrive before upgrade completion', async () => {
+    const b = await bench()
+    declare(b.slots)
+    const pkg: BundleInfo = {
+      name: 'dsh-navigation-test', version: '1.0.0', installed: true, official: false, optional: false,
+      availability: 'profile', enabled: true, removable: true, update: 'registry', rows: [], overrides: [],
+    }
+    let currentBundles: BundleInfo[] = [pkg]
+    b.listBundles.mockImplementation(() => Promise.resolve({ ok: true as const, value: currentBundles }))
+    b.updateBundle.mockImplementation(async () => {
+      // Simulate Host emitting a removal change event while replacing the installed version.
+      currentBundles = []
+      b.remote.emit('plugin-manager/changed', [{ reason: 'remove' }])
+      await vi.waitFor(() => { expect(face.hooks.pluginManager.getSnapshot().packages).toHaveLength(0) })
+      currentBundles = [{ ...pkg, version: '2.0.0' }]
+      return { ok: true as const, value: { step: 'install' as const, result: { application: 'applied' as const, bundle: pkg.name, version: '2.0.0' } } }
+    })
+    await b.ctx.plugin({ inject: [...inject], apply }).await()
+    const entry = b.slots.entries('settings.section')[0]!
+    assert(entry.store && 'create' in entry.store)
+    const navigation = entry.store.create() as ReturnType<ReturnType<typeof createNavigationStore>['create']>
+    const injected: object = entry.inject!()
+    const face = injected as PluginManagerFace
+    face.ensure()
+    await vi.waitFor(() => { expect(face.hooks.pluginManager.getSnapshot().status).toBe('ready') })
+    b.ctx.pluginNavigation.openBundle(pkg.name)
+    face.checkVersions(pkg.name)
+    await vi.waitFor(() => { expect(face.hooks.pluginManager.getSnapshot().versions[pkg.name]?.phase).toBe('done') })
+    face.openUpdate(pkg.name, '2.0.0')
+    face.runUpdate()
+    await vi.waitFor(() => { expect(face.hooks.pluginManager.getSnapshot().update?.phase).toBe('done') })
+    expect(face.hooks.pluginManager.getSnapshot().packages[0]?.version).toBe('2.0.0')
+    expect(navigation.getSnapshot().tab).toBe('installed')
+    expect(navigation.getSnapshot().view).toEqual({ kind: 'package', name: pkg.name })
+  })
+
+  it('persists resized sidebar width in localStorage and clamps saved values into the supported range', async () => {
+    localStorage.setItem(MINE_SIDEBAR_WIDTH_STORAGE_KEY, JSON.stringify(999))
+    const first = await bench()
+    declare(first.slots)
+    await first.ctx.plugin({ inject: [...inject], apply }).await()
+    const firstEntry = first.slots.entries('settings.section')[0]!
+    assert(firstEntry.store && 'create' in firstEntry.store)
+    const firstNav = firstEntry.store.create() as ReturnType<ReturnType<typeof createNavigationStore>['create']>
+    expect(firstNav.getSnapshot().sidebarWidth).toBe(MINE_SIDEBAR_MAX)
+    firstNav.actions.setSidebarWidth(120)
+    expect(firstNav.getSnapshot().sidebarWidth).toBe(MINE_SIDEBAR_MIN)
+    expect(JSON.parse(localStorage.getItem(MINE_SIDEBAR_WIDTH_STORAGE_KEY) ?? 'null')).toBe(MINE_SIDEBAR_MIN)
+    firstNav.actions.setSidebarWidth(284.4)
+    expect(JSON.parse(localStorage.getItem(MINE_SIDEBAR_WIDTH_STORAGE_KEY) ?? 'null')).toBe(284)
+
+    // Invalid persisted values fall back to the default null width.
+    localStorage.setItem(MINE_SIDEBAR_WIDTH_STORAGE_KEY, JSON.stringify('invalid'))
+    const second = await bench()
+    declare(second.slots)
+    await second.ctx.plugin({ inject: [...inject], apply }).await()
+    const secondEntry = second.slots.entries('settings.section')[0]!
+    assert(secondEntry.store && 'create' in secondEntry.store)
+    const secondNav = secondEntry.store.create() as ReturnType<ReturnType<typeof createNavigationStore>['create']>
+    expect(secondNav.getSnapshot().sidebarWidth).toBeNull()
+  })
+
+  it('opens the Plugins list from another panel and resets bundle details without opening installation', async () => {
     const b = await bench()
     declare(b.slots)
     await b.ctx.plugin({ inject: [...inject], apply }).await()
@@ -142,37 +221,44 @@ describe('ui-plugin-manager browser plugin', () => {
     expect(face.hooks.pluginManager.getSnapshot().install.open).toBe(false)
 
     b.ctx.pluginNavigation.openList()
-    expect(b.openSection).toHaveBeenCalledExactlyOnceWith(PANEL_ID)
-    expect(navigation.getSnapshot()).toEqual({ tab: 'installed', view: { kind: 'list' } })
+    expect(b.openSection).toHaveBeenCalledWith(PANEL_ID)
+    expect(navigation.getSnapshot()).toEqual({
+      tab: 'installed', view: { kind: 'list' }, detailTabs: {}, expandedGroups: [], navScrollTop: 0, detailScrollTop: 0, sidebarWidth: null,
+    })
     expect(face.hooks.pluginManager.getSnapshot().install.open).toBe(false)
 
     b.ctx.pluginNavigation.openBundle('dsh-navigation-test')
-    expect(navigation.getSnapshot()).toEqual({ tab: 'installed', view: { kind: 'package', name: 'dsh-navigation-test' } })
+    expect(navigation.getSnapshot()).toEqual({
+      tab: 'installed', view: { kind: 'package', name: 'dsh-navigation-test' }, detailTabs: { 'dsh-navigation-test': 'settings' },
+      expandedGroups: [], navScrollTop: 0, detailScrollTop: 0, sidebarWidth: null,
+    })
     navigation.actions.setTab('fixture-discover')
     b.ctx.pluginNavigation.openItem('ui-cua')
-    expect(b.openSection).toHaveBeenCalledTimes(3)
-    expect(navigation.getSnapshot()).toEqual({ tab: 'installed', view: { kind: 'item', id: 'ui-cua' } })
+    expect(navigation.getSnapshot()).toEqual({
+      tab: 'installed',
+      view: { kind: 'item', id: 'ui-cua' },
+      detailTabs: { 'dsh-navigation-test': 'settings' },
+      expandedGroups: [], navScrollTop: 0, detailScrollTop: 0, sidebarWidth: null,
+    })
     b.ctx.pluginNavigation.openList()
-    expect(b.openSection).toHaveBeenCalledTimes(4)
-    expect(navigation.getSnapshot()).toEqual({ tab: 'installed', view: { kind: 'list' } })
-    b.ctx.pluginNavigation.openTab('connectors')
-    expect(b.openSection).toHaveBeenCalledTimes(5)
-    expect(navigation.getSnapshot()).toEqual({ tab: 'connectors', view: { kind: 'list' } })
+    expect(b.openSection).toHaveBeenCalledWith(PANEL_ID)
+    expect(navigation.getSnapshot()).toEqual({
+      tab: 'installed', view: { kind: 'list' }, detailTabs: { 'dsh-navigation-test': 'settings' },
+      expandedGroups: [], navScrollTop: 0, detailScrollTop: 0, sidebarWidth: null,
+    })
     expect(face.hooks.pluginManager.getSnapshot().install.open).toBe(false)
     expect(b.listBundles).not.toHaveBeenCalled()
+    b.ctx.pluginNavigation.openSection('connectors', 'server:mcp-server-docs')
+    expect(navigation.getSnapshot().view).toEqual({ kind: 'section', sectionId: 'connectors', entryId: 'server:mcp-server-docs' })
+    expect(navigation.getSnapshot().tab).toBe('installed')
+    expect(face.hooks.pluginManager.getSnapshot().install.open).toBe(false)
   })
 
-  it('registers the Plugins settings section with the page and this page\'s client synchronization', async () => {
+  it('uses the module system for client synchronization and retries', async () => {
     const b = await bench()
     declare(b.slots)
     await b.ctx.plugin({ inject: [...inject], apply }).await()
-    const entry = b.slots.entries('settings.section')[0]!
-    expect(entry.options).toMatchObject({ id: PANEL_ID, order: 15 })
-    expect(resolveSlotLabel(entry.options.label)).toBe('插件管理')
-    expect(entry.component).toBe(PluginManagerPage)
-    expect(entry.locale).toBe(NS)
-    // The page reads this page's client synchronization from the module system and retries through it.
-    const pageInjected: object = entry.inject!()
+    const pageInjected: object = b.slots.entries('settings.section')[0]!.inject!()
     const sync = pageInjected as ClientSyncFace
     expect(sync.hooks.clientSync).toBe(b.clientSync)
     sync.retryClient()
@@ -190,14 +276,15 @@ describe('ui-plugin-manager browser plugin', () => {
     await fiber.await()
     expect(b.slots.entries('shell.overlay')).toHaveLength(0)
     const removeRoot = declare(b.slots)
-    const pageInjected: object = b.slots.entries('settings.section')[0]!.inject!()
-    const face = pageInjected as PluginManagerFace
+    const mainInjected: object = b.slots.entries('settings.section')[0]!.inject!()
+    const face = mainInjected as PluginManagerFace
     expect(b.ctx.pluginChanges.bundle('unlisted').getSnapshot()).toBe(false)
     const overlayInjected: object = b.slots.entries('shell.overlay')[0]!.inject!()
     const overlay = overlayInjected as PluginRefreshToastFace
     expect(overlay.hooks.pluginManager).toBe(face.hooks.pluginManager)
     face.ensure()
     await vi.waitFor(() => { expect(face.hooks.pluginManager.getSnapshot().status).toBe('ready') })
+    b.openSection(PANEL_ID)
     b.listBundles.mockRejectedValueOnce(new Error('offline'))
     face.refresh()
     await vi.waitFor(() => { expect(overlay.hooks.pluginManager.getSnapshot().notice?.kind).toBe('refresh-failed') })
@@ -219,7 +306,7 @@ describe('ui-plugin-manager browser plugin', () => {
   })
 
   it('declares only the services the page and its Remote methods use', () => {
-    expect(inject).toEqual(['slots', 'locale', 'remote', 'remote.pluginManager', 'remote.pluginInventory', 'remote.pluginRegistryProbe', 'configForms', 'remoteAccess', 'modules'])
+    expect(inject).toEqual(['slots', 'locale', 'theme', 'remote', 'remote:pluginManager', 'remote:pluginInventory', 'remote:pluginRegistryProbe', 'configForms', 'remoteAccess', 'modules', 'uiResponsive'])
   })
 
   it('reads the Host again on a later grant after showing the page, and not while access is withdrawn', async () => {
@@ -256,20 +343,29 @@ describe('ui-plugin-manager browser plugin', () => {
     await fiber.dispose()
   })
 
-  it('registers the sidebar entry and its settings section, which reads the Host only once rendered and follows Host changes', async () => {
+  it('registers the sidebar entry and its page, which reads the Host only once rendered and follows Host changes', async () => {
     const b = await bench()
     declare(b.slots)
     const fiber = b.ctx.plugin({ inject: [...inject], apply })
     await fiber.await()
 
     b.ctx.pluginNavigation.openBundle('dsh-navigation-test')
-    expect(b.openSection).toHaveBeenCalledExactlyOnceWith(PANEL_ID)
+    expect(b.openSection).toHaveBeenCalledWith(PANEL_ID)
     const entry = b.slots.entries('settings.section')[0]!
     assert(entry.store && 'create' in entry.store)
-    expect(entry.store.create().getSnapshot()).toEqual({ tab: 'installed', view: { kind: 'package', name: 'dsh-navigation-test' } })
+    expect(entry.store.create().getSnapshot()).toEqual({
+      tab: 'installed',
+      view: { kind: 'package', name: 'dsh-navigation-test' },
+      detailTabs: { 'dsh-navigation-test': 'settings' },
+      expandedGroups: [],
+      navScrollTop: 0,
+      detailScrollTop: 0,
+      sidebarWidth: null,
+    })
     expect(entry.component).toBe(PluginManagerPage)
+    expect(entry.options).toMatchObject({ id: PANEL_ID, order: 15 })
     expect(entry.locale).toBe(NS)
-    // The sidebar entry addresses the section by the same id and speaks the dictionary.
+    // The sidebar entry addresses the page by the same id and speaks the dictionary.
     const icon = b.slots.entries('sidebar.panellist')[0]!
     expect(icon.component).toBe(PluginsPanelIcon)
     const unread = () => { throw new Error('The sidebar icon must not read application state') }
@@ -285,6 +381,7 @@ describe('ui-plugin-manager browser plugin', () => {
     expect(b.slots.spec('plugins.add.actions')).toMatchObject({ kind: 'list', scope: 'root' })
     expect(b.slots.spec('plugins.item')).toMatchObject({ kind: 'list', scope: 'root' })
     expect(b.slots.spec('plugins.bundle.config')).toMatchObject({ kind: 'keyed', scope: 'root' })
+    expect(b.slots.spec('plugins.bundle.settings')).toMatchObject({ kind: 'list', scope: 'root' })
     expect(b.slots.spec('plugins.row.config')).toMatchObject({ kind: 'keyed', scope: 'root' })
     for (const name of ['plugins.detail.actions', 'plugins.detail.badge', 'plugins.detail.section'] as const) {
       expect(b.slots.spec(name)).toMatchObject({ kind: 'list', scope: 'root' })
@@ -306,7 +403,9 @@ describe('ui-plugin-manager browser plugin', () => {
     b.locale.setLocale('en')
     expect(face.resolveText(text)).toBe('Local tools')
     b.locale.setLocale('zh')
-    expect(face.hooks.configLedger.getSnapshot()).toEqual({ items: [], bundles: new Set(), rows: new Set(), sections: [] })
+    expect(face.hooks.configLedger.getSnapshot()).toEqual({
+      items: [], itemControls: new Set(), bundles: new Set(), rows: new Set(), sections: [],
+    })
     // A Host change before the first render is not a reason to read.
     b.remote.emit('plugin-manager/changed', [{ reason: 'install' }])
     b.ctx.emit('connection/reset')

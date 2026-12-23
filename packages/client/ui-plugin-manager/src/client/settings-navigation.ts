@@ -31,6 +31,12 @@ declare module '@deepseek-ai/cordis' {
        * @param tab - tab id, such as `connectors`.
        */
       openTab(tab: string): void
+      /**
+       * Open Settings on the Plugins section at one contributed workspace section entry.
+       * @param sectionId - registered section id.
+       * @param entryId - entry id within that section.
+       */
+      openSection(sectionId: string, entryId: string): void
     }
   }
 }
@@ -71,7 +77,13 @@ export function providePluginNavigation(
       openList()
       instance.actions.setView({ kind: 'item', id })
     },
-    openBundle: (packageName: string) => { open({ kind: 'package', name: packageName }) },
+    openSection: (sectionId: string, entryId: string) => {
+      open({ kind: 'section', sectionId, entryId })
+    },
+    openBundle: (packageName: string) => {
+      instance.actions.setDetailTab(packageName, 'settings')
+      open({ kind: 'package', name: packageName })
+    },
   })
   return () => { void disposeNavigation() }
 }

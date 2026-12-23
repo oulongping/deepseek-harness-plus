@@ -21,6 +21,7 @@
 import { readdir } from 'node:fs/promises'
 import { parse } from 'semver'
 import { desktopBuildVersionPrefix, validateDesktopBuildVersion } from './desktop-build-version.mjs'
+import { desktopTargetPlatform } from './desktop-build-paths.mjs'
 import {
   resolveDesktopUpdateChannel,
   resolveDesktopUpdateFeedOverride,
@@ -160,8 +161,7 @@ async function accountServiceVersions(options: DesktopBuildVersionSuggestionOpti
  * @returns Versions parsed from object names, or undefined when the bucket cannot be listed completely in time.
  */
 async function remoteVersions(options: DesktopBuildVersionSuggestionOptions): Promise<string[] | undefined> {
-  const platform = options.target === 'win-x64' ? 'win32' as const : 'darwin' as const
-  const arch = options.target === 'mac-arm64' ? 'arm64' : 'x64'
+  const { platform, arch } = desktopTargetPlatform(options.target)
   // The account-service feed replaces the COS destination, as it does for the packaged updater.
   if (resolveDesktopUpdateFeedOverride(options.environment) !== undefined) return accountServiceVersions(options)
   // An unconfigured destination has nothing to be unique against; an invalid one must not be mistaken for it.
