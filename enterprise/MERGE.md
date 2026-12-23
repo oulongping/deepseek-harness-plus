@@ -127,7 +127,7 @@ pnpm enterprise reconcile
 - **未守卫的生产包**：上游改动了某个包含分叉改动的生产包，或分叉当前存在任何没有守卫的生产包，而该包没有在 [merge-policy.ts](tools/merge-policy.ts) 的 `GUARDED_PATCHES` 中登记契约测试或 `GUARD_EXEMPT_PACKAGES` 豁免。必须补充守卫测试或说明豁免原因，再继续；`pnpm enterprise guards` 在 CI 中也会先做同样的全量静态检查。
 - **守卫补丁**：post-merge 会运行全部 `GUARDED_PATCHES` 契约测试（不再只筛选本次上游直接改动的包），避免共享依赖重构间接破坏私有补丁；失败表示私有行为在上游重构后丢失或改变，必须修复源码或测试后再提交。
 - **守卫快照**：`GUARDED_PATCHES` 条目的 `snapshots` 登记受私有 API 影响的录制快照场景（当前 `packages/core/tools/` 映射到 `cordis-inspect-jsdoc`），post-merge 会定向回放这些场景；期望过期时检查失败，需要刷新快照并复核差异。
-- **新上游文件品牌名**：上游本次改动新增的行中如果引入未加 Plus 的 `DeepSeek Harness`，报告会列出对应路径并**使检查失败**；把需要品牌化的文件加入 `brand-files.json` 的规则，或在确认保留上游名时写入 `keepUpstreamName` 列表。
+- **新上游文件品牌名**：上游本次改动新增的行中如果引入未加 Plus 的 `DeepSeek Harness`，报告会列出对应路径并**使检查失败**；把需要品牌化的文件加入 `brand-files.json` 的规则，或在确认保留上游名时写入 `keepUpstreamName` 列表。受保护路径由受保护路径复核负责，不进入品牌清单。
 - **tsconfig 非生成区漂移**：上游若在 `tsconfig.base.json` 生成别名区域之外改动了 `compilerOptions` 等其他字段，合并保留本地副本后报告会失败并提示把上游改动并入分叉副本；分叉自有的手写别名行在比较时被排除，不影响这项检查。
 
 post-merge 同时把 merge 驱动配置、`pnpm enterprise policy` 清单一致性、`pnpm enterprise brand --check`（清单中文件被上游移动/删除时会失败）、生成物新鲜度（含 `verify-tsconfig-paths`）、双语配对、工作区约束、README 模型体验契约、[verify-repository-references.ts](../scripts/verify-repository-references.ts)（拒绝维护文件里的 commit hash 引用，`enterprise/merge-reviews/` 机器记录除外）以及 `pnpm-lock.yaml --frozen-lockfile` 纳入检查。`auth-service/.env` 缺失时本地对账仍会失败；CI 通过 `--skip-deploy-check` 显式跳过该行。对账完成后若仍停在受保护路径确认，执行：

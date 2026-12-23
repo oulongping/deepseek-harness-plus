@@ -1,7 +1,7 @@
 {
-  "base": "dsh-v0.3.0-rc.5",
+  "base": "dsh-v0.4.0-alpha.1",
   "upstream": {
-    "ref": "dsh-v0.3.0-rc.5"
+    "ref": "dsh-v0.4.0-alpha.1"
   },
   "entries": [
     ".agents/notes/proposed/process/2026-08-20-audience-first-documentation-quality.zh.md",
@@ -19,16 +19,13 @@
     "apps/desktop-private-auth/",
     "apps/desktop-publisher/src/desktop-enterprise-feed.d.mts",
     "apps/desktop-publisher/src/desktop-enterprise-feed.mjs",
-    "apps/desktop-publisher/src/desktop-website-installer.ts",
-    "apps/desktop-publisher/src/publish-desktop-rollout-ci.ts",
+    "apps/desktop-publisher/src/desktop-publish-targets.ts",
     "apps/desktop-publisher/tests/desktop-enterprise-feed.spec.ts",
     "apps/desktop-publisher/tests/desktop-website-installer.spec.ts",
     "apps/desktop-publisher/tests/publish-website-ci.spec.ts",
     "apps/desktop/.env.macos.example",
     "apps/desktop/.env.shared.example",
     "apps/desktop/.env.windows.example",
-    "apps/desktop/README.md",
-    "apps/desktop/README.zh.md",
     "apps/desktop/cli/dsh",
     "apps/desktop/cli/dsh-plus",
     "apps/desktop/cli/dsh-plus.cmd",
@@ -71,7 +68,6 @@
     "apps/desktop/src/updates/electron-updater/provider.ts",
     "apps/desktop/src/web-document.ts",
     "apps/desktop/tests/cli-launcher.spec.ts",
-    "apps/desktop/tests/command-management.spec.ts",
     "apps/desktop/tests/command-manager-flow.spec.ts",
     "apps/desktop/tests/desktop-build-version-discovery.spec.ts",
     "apps/desktop/tests/desktop-package-environment.spec.ts",
@@ -84,7 +80,6 @@
     "apps/desktop/tests/fixtures/command-path.ps1",
     "apps/desktop/tests/installer-packaging.spec.ts",
     "apps/desktop/tests/macos-signature.spec.ts",
-    "apps/desktop/tests/main-startup.spec.ts",
     "apps/desktop/tests/package-macos.spec.ts",
     "apps/desktop/tests/preload-app.spec.ts",
     "apps/desktop/tests/private-",
@@ -131,7 +126,6 @@
     "apps/web/tests/plugin-install-silent-failure.e2e.ts",
     "apps/web/tests/plugin-manager.e2e.ts",
     "apps/web/tests/plugin-market-toolbar.e2e.ts",
-    "apps/web/tests/plugin-sticky-motion.e2e.ts",
     "apps/web/tests/preview-boot.e2e.ts",
     "apps/web/tests/private-",
     "apps/web/tests/pwa-manifest.e2e.ts",
@@ -194,11 +188,11 @@
     "packages/client/ui-layout/tests/apply.client.spec.ts",
     "packages/client/ui-plugin-manager/README.md",
     "packages/client/ui-plugin-manager/README.zh.md",
+    "packages/client/ui-plugin-manager/src/client/MyPluginsWorkspace.tsx",
     "packages/client/ui-plugin-manager/src/client/PluginManagerPage.module.css",
     "packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx",
     "packages/client/ui-plugin-manager/src/client/config-ledger.ts",
     "packages/client/ui-plugin-manager/src/client/index.ts",
-    "packages/client/ui-plugin-manager/src/client/locales.ts",
     "packages/client/ui-plugin-manager/src/client/settings-navigation.ts",
     "packages/client/ui-plugin-manager/src/client/slot-contract.ts",
     "packages/client/ui-plugin-manager/tests/browser-plugin.client.spec.tsx",
@@ -235,7 +229,6 @@
     "packages/client/ui-settings-models/src/client/ProviderEditor.tsx",
     "packages/client/ui-settings-models/src/client/deployment.ts",
     "packages/client/ui-settings-models/src/client/index.ts",
-    "packages/client/ui-settings-models/src/client/locales.ts",
     "packages/client/ui-settings-models/src/client/store.ts",
     "packages/client/ui-settings-models/tests/components.client.spec.tsx",
     "packages/client/ui-settings-models/tests/deployment.client.spec.ts",
@@ -296,6 +289,8 @@
     "docs/subsystems/tools.zh.md": "Chinese pair of the generated tools subsystem page; regenerate with pnpm run gen-cordis-catalog so both sides and the pairing record stay consistent.",
     "packages/client/ui-agent-preset/src/client/AgentPresetSection.tsx": "Omits skills-library expert presets (skills-expert-*) from the settings roster because the Experts tab owns them; guarded by the agent preset section spec.",
     "scripts/verify-repository-references.ts": "Excludes generated enterprise/merge-reviews records whose merge and upstream-commit identifiers the repository-reference gate would otherwise reject as prose references.",
-    "scripts/verify-repository-references.spec.ts": "Covers the merge review record exclusion alongside the vendored and frozen Agent Notes exclusions."
+    "scripts/verify-repository-references.spec.ts": "Covers the merge review record exclusion alongside the vendored and frozen Agent Notes exclusions.",
+    "apps/desktop-publisher/src/desktop-publish-targets.ts": "Applies the Plus product prefix to every retained update payload and website installer filename, including the new platform targets, in one shared helper.",
+    "packages/client/ui-plugin-manager/src/client/MyPluginsWorkspace.tsx": "Renders the plugins.card.badge slot on workspace list entries so enterprise submission badges remain visible in the redesigned plugin sidebar."
   }
 }

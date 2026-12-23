@@ -50,5 +50,31 @@
       "copyright": "",
       "iconPath": "<app icon>"
     }
+  },
+  "linux:zh-CN": {
+    "menu": [
+      { "label": "关于 DeepSeek Harness Plus" },
+      { "type": "separator" }
+    ],
+    "options": {
+      "applicationName": "DeepSeek Harness Plus",
+      "applicationVersion": "1.0.0",
+      "version": "",
+      "copyright": "",
+      "iconPath": "<app icon>"
+    }
+  },
+  "linux:en-US": {
+    "menu": [
+      { "label": "About DeepSeek Harness Plus" },
+      { "type": "separator" }
+    ],
+    "options": {
+      "applicationName": "DeepSeek Harness Plus",
+      "applicationVersion": "1.0.0",
+      "version": "",
+      "copyright": "",
+      "iconPath": "<app icon>"
+    }
   }
 }

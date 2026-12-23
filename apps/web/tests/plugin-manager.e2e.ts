@@ -1698,7 +1698,7 @@ describe('web e2e: plugin manager', () => {
 
   it('prefers manifest icons for packages and reads exported icons for subpath plugins', async () => {
     const panel = await openPluginsPanel()
-    onTestFinished(closeSettings)
+    onTestFinished(() => closeSettings())
     const fixtureIcon = `data:image/svg+xml;base64,${(await readFile(join(FIXTURE_PLUGINS, 'fixture-bundle/icon.svg'))).toString('base64')}`
     const fallbackIcon = `data:image/svg+xml;base64,${(await readFile(join(FIXTURE_PLUGINS, 'fixture-bundle/fallback-icon.svg'))).toString('base64')}`
     const voiceIcon = `data:image/svg+xml;base64,${(await readFile(fileURLToPath(new URL('../../../packages/experimental/voice-input-bundle/icon.svg', import.meta.url)))).toString('base64')}`
@@ -1838,7 +1838,7 @@ describe('web e2e: plugin manager', () => {
   })
 
   it('localizes independent exports and falls back per field without activating the plugins', async () => {
-    onTestFinished(closeSettings)
+    onTestFinished(() => closeSettings())
     onTestFailed(() => saveFailureShot(page, 'web-e2e-plugin-manager-exports'))
     const panel = await openPluginsPanel()
     await panel.getByRole('button', { name: '@fixture/bundle', exact: true }).click()
@@ -1879,7 +1879,7 @@ describe('web e2e: plugin manager', () => {
   })
 
   it('updates built-in names and descriptions when the UI language changes', async () => {
-    onTestFinished(closeSettings)
+    onTestFinished(() => closeSettings())
     onTestFailed(() => saveFailureShot(page, 'web-e2e-plugin-manager-locale'))
     const panel = await openPluginsPanel()
     await panel.getByRole('button', { name: '语音输入', exact: true }).click()
@@ -1909,7 +1909,7 @@ describe('web e2e: plugin manager', () => {
 
   it('provides Team mode per Session without an experimental plugin switch', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-plugin-manager-team'))
-    onTestFinished(closeSettings)
+    onTestFinished(() => closeSettings())
     const panel = await openPluginsPanel()
     expect(await panel.getByRole('switch', { name: '启用 智能体团队', exact: true }).count()).toBe(0)
     expect(await panel.locator('[data-plugin-package="@deepseek-ai/dsh-experimental-agent-team-profile"]').count()).toBe(0)

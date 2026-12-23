@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-web-private-bundle",
   "description": "Private-deployment composition layered onto the DeepSeek Harness Web bundle",
-  "version": "0.3.0-rc.5",
+  "version": "0.4.0-alpha.1",
   "private": true,
   "license": "MIT",
   "type": "module",

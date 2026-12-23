@@ -193,6 +193,7 @@ function renderTab(
   }
   const navigation = createNavigationStore().create()
   const props: PluginManagerPageProps = {
+    close: () => {},
     useStore: bindSnapshotSelector(navigation), actions: navigation.actions,
     ...standard,
     t,

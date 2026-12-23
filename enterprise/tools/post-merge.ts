@@ -64,6 +64,7 @@ import {
   guardedSpecs,
   isManagedSurfacePath,
   isPrivateOwnedPath,
+  isProtectedPath,
   matchesProtectedPattern,
   mergeReviewMatches,
   mergeReviewPath,
@@ -353,7 +354,7 @@ if (unresolvedLocally.length > 0) {
 
 const newBrandCandidates: string[] = []
 for (const path of upstreamChanged) {
-  if (BRAND_KNOWN_PATHS.has(path)) continue
+  if (BRAND_KNOWN_PATHS.has(path) || isProtectedPath(path)) continue
   let diff: string
   try {
     diff = execFileSync('git', [

@@ -10,7 +10,7 @@ import { installLinuxAppImageEntry } from '../src/linux-appimage-entry.ts'
 import { linuxCommandOptions } from '../src/linux-command.ts'
 
 async function fixture() {
-  const home = await mkdtemp(join(tmpdir(), "dsh 中文 ' $& "))
+  const home = await mkdtemp(join(tmpdir(), "dsh-plus 中文 ' $& "))
   onTestFinished(() => rm(home, { recursive: true, force: true }))
   const image = join(home, 'first.AppImage')
   const data = join(home, 'custom data')
@@ -52,14 +52,14 @@ it.runIf(process.platform === 'linux')('resets SIGTERM for the mount, forwards C
   const { home, image, options, install } = await fixture()
   const bin = join(home, 'resources/runtime/cli/bin')
   await mkdir(bin, { recursive: true })
-  await writeFile(join(bin, 'dsh'), '#!/bin/bash\nprintf "%s\\n" "$PWD" "$@" "$APPIMAGE_EXTRACT_AND_RUN" "$TARGET_APPIMAGE"\nexit 42\n', { mode: 0o755 })
+  await writeFile(join(bin, 'dsh-plus'), '#!/bin/bash\nprintf "%s\\n" "$PWD" "$@" "$APPIMAGE_EXTRACT_AND_RUN" "$TARGET_APPIMAGE"\nexit 42\n', { mode: 0o755 })
   await install()
   const run = () => promisify(execFile)('/usr/bin/env', ['--ignore-signal=TERM', options.destination, 'a b', '$HOME'], {
     cwd: home, env: { TEST_MOUNT: home, APPIMAGE_EXTRACT_AND_RUN: '1', TARGET_APPIMAGE: 'other' },
   })
   await expect(run()).rejects.toMatchObject({ code: 42, stdout: home + '\na b\n$HOME\n1\nother\n', stderr: '' })
   await chmod(image, 0o600)
-  await expect(run()).rejects.toMatchObject({ code: 127, stdout: '', stderr: 'dsh: AppImage unavailable. Launch DeepSeek Harness from its new location or repair the command.\n' })
+  await expect(run()).rejects.toMatchObject({ code: 127, stdout: '', stderr: 'dsh-plus: AppImage unavailable. Launch DeepSeek Harness Plus from its new location or repair the command.\n' })
 })
 
 it.runIf(process.platform === 'linux').each(['direct', 'alias'])('protects the AppImage at the command path (%s) before and after confirmation', async (mode) => {
@@ -71,7 +71,7 @@ it.runIf(process.platform === 'linux').each(['direct', 'alias'])('protects the A
   const alias = join(home, 'alias')
   await symlink(bin, alias)
   await unlink(link)
-  await symlink(mode === 'direct' ? options.destination : join(alias, 'dsh'), link)
+  await symlink(mode === 'direct' ? options.destination : join(alias, 'dsh-plus'), link)
   await expect(inspectFileCommand(options)).rejects.toMatchObject({ code: 'EIMAGECONFLICT' })
   await expect(installFileCommand(options, before.fingerprint)).rejects.toMatchObject({ code: 'EIMAGECONFLICT' })
   expect(await readFile(link, 'utf8')).toBe('AppImage')
@@ -91,7 +91,7 @@ it.runIf(process.platform === 'linux').each(['missing', 'file', 'directory'])('a
   expect((await removeFileCommand(remove, installed.fingerprint)).managed).toBe(false)
 })
 
-it.runIf(process.platform === 'linux').each(['file', 'broken link'])('installs dsh alongside a user desktop %s', async (kind) => {
+it.runIf(process.platform === 'linux').each(['file', 'broken link'])('installs dsh-plus alongside a user desktop %s', async (kind) => {
   const { home, image, data, link } = await fixture()
   await unlink(link)
   const entry = join(data, 'applications/deepseek-harness.desktop')

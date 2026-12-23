@@ -26,6 +26,9 @@
       "apps/desktop/scripts/prepare-cli.ts": [
         { "source": "\\bdsh\\b(?!-plus)", "flags": "gu", "replacement": "dsh-plus" }
       ],
+      "apps/desktop/src/linux-command.ts": [
+        { "source": "\\bdsh\\b(?!-plus)", "flags": "gu", "replacement": "dsh-plus" }
+      ],
       "apps/desktop/src/locale.ts": [
         { "source": "\\bdsh\\b(?!-plus)", "flags": "gu", "replacement": "dsh-plus" }
       ],
@@ -60,6 +63,8 @@
   "rebrand": [
     "apps/cli/tests/web-agent-presets.e2e.ts",
     "apps/desktop-publisher/src/desktop-rollout.ts",
+    "apps/desktop/README.md",
+    "apps/desktop/README.zh.md",
     "apps/desktop/installer/extract-report.h",
     "apps/desktop/installer/locales/de_DE.json",
     "apps/desktop/installer/locales/en_US.json",
@@ -76,8 +81,13 @@
     "apps/desktop/scripts/development-app.ts",
     "apps/desktop/scripts/prepare-cli.ts",
     "apps/desktop/scripts/verify-retained-desktop.ts",
+    "apps/desktop/src/linux-command.ts",
     "apps/desktop/src/locale.ts",
     "apps/desktop/tests/background-notice.spec.ts",
+    "apps/desktop/tests/command-management.spec.ts",
+    "apps/desktop/tests/desktop-build-paths.spec.ts",
+    "apps/desktop/tests/linux-command.spec.ts",
+    "apps/desktop/tests/main-startup.spec.ts",
     "apps/desktop/tests/quit-confirmation.spec.ts",
     "apps/desktop/tests/tray.spec.ts",
     "apps/web/index.html",
@@ -93,9 +103,9 @@
     "docs/user/guide/index.zh.md",
     "docs/user/guide/providers.zh.md",
     "packages/bundle/sdk-preset/presets/cordis.patch.yml",
-    "packages/bundle/web-app/presets/cordis.patch.yml",
     "packages/bundle/web-app/README.md",
     "packages/bundle/web-app/README.zh.md",
+    "packages/bundle/web-app/presets/cordis.patch.yml",
     "packages/client/locale/src/locales/de.ts",
     "packages/client/locale/src/locales/en.ts",
     "packages/client/locale/src/locales/es.ts",
@@ -107,6 +117,7 @@
     "packages/client/remote-connection/src/client/locales.ts",
     "packages/client/ui-brand-official/package.json",
     "packages/client/ui-brand-official/src/client/index.ts",
+    "packages/client/ui-plugin-manager/src/client/locales.ts",
     "packages/client/ui-settings-account/src/client/locales.ts",
     "packages/client/ui-settings-account/src/client/locales/onboarding.ts",
     "packages/client/ui-settings-account/tests/expected/account-signed-out-en.txt",
@@ -123,10 +134,11 @@
     "packages/client/ui-settings-account/tests/expected/platform-error-zh.txt",
     "packages/client/ui-settings-account/tests/expected/platform-header-en.txt",
     "packages/client/ui-settings-account/tests/expected/platform-header-zh.txt",
+    "packages/client/ui-settings-models/src/client/locales.ts",
     "packages/client/ui-settings-models/tests/welcome-notice.client.spec.tsx",
     "packages/client/ui-sidebar-documentpreview/src/client/office/locales.ts",
-    "packages/client/ui-sidebar/tests/sidebar-root.client.spec.tsx",
     "packages/client/ui-sidebar/tests/__snapshots__/sidebar-snapshot.client.spec.tsx.snap",
+    "packages/client/ui-sidebar/tests/sidebar-root.client.spec.tsx",
     "scripts/client-build-environment.client.spec.ts",
     "scripts/client-build-environment.ts",
     "scripts/dev-web.spec.ts"
@@ -149,8 +161,10 @@
     "apps/desktop/scripts/development-app.ts",
     "apps/desktop/scripts/prepare-cli.ts",
     "apps/desktop/scripts/verify-retained-desktop.ts",
+    "apps/desktop/src/linux-command.ts",
     "apps/desktop/src/locale.ts",
     "apps/desktop/tests/background-notice.spec.ts",
+    "apps/desktop/tests/desktop-build-paths.spec.ts",
     "apps/desktop/tests/quit-confirmation.spec.ts",
     "apps/desktop/tests/tray.spec.ts",
     "apps/web/index.html",
@@ -166,9 +180,9 @@
     "docs/user/guide/index.zh.md",
     "docs/user/guide/providers.zh.md",
     "packages/bundle/sdk-preset/presets/cordis.patch.yml",
-    "packages/bundle/web-app/presets/cordis.patch.yml",
     "packages/bundle/web-app/README.md",
     "packages/bundle/web-app/README.zh.md",
+    "packages/bundle/web-app/presets/cordis.patch.yml",
     "packages/client/locale/src/locales/de.ts",
     "packages/client/locale/src/locales/en.ts",
     "packages/client/locale/src/locales/es.ts",
@@ -198,16 +212,45 @@
     "packages/client/ui-settings-account/tests/expected/platform-header-zh.txt",
     "packages/client/ui-settings-models/tests/welcome-notice.client.spec.tsx",
     "packages/client/ui-sidebar-documentpreview/src/client/office/locales.ts",
-    "packages/client/ui-sidebar/tests/sidebar-root.client.spec.tsx",
     "packages/client/ui-sidebar/tests/__snapshots__/sidebar-snapshot.client.spec.tsx.snap",
+    "packages/client/ui-sidebar/tests/sidebar-root.client.spec.tsx",
     "scripts/client-build-environment.client.spec.ts",
     "scripts/client-build-environment.ts",
     "scripts/dev-web.spec.ts"
   ],
   "mixed": [
-    "apps/desktop-publisher/src/desktop-rollout.ts"
+    "apps/desktop-publisher/src/desktop-rollout.ts",
+    "apps/desktop/README.md",
+    "apps/desktop/README.zh.md",
+    "apps/desktop/tests/command-management.spec.ts",
+    "apps/desktop/tests/linux-command.spec.ts",
+    "apps/desktop/tests/main-startup.spec.ts",
+    "packages/client/ui-plugin-manager/src/client/locales.ts",
+    "packages/client/ui-settings-models/src/client/locales.ts"
   ],
   "review": [
     "apps/web/tests/scaffold.ts"
+  ],
+  "keepUpstreamName": [
+    "apps/cli/tests/profiles/cua-mcp/expected/instructions.txt",
+    "apps/desktop/tests/fatal-recovery.spec.ts",
+    "packages/computer-use/cua-animations/README.md",
+    "packages/computer-use/cua-animations/README.zh.md",
+    "packages/computer-use/cua-animations/native/tests/swift/AnimatorTests.swift",
+    "packages/computer-use/cua-animations/native/windows/tests/InstructionChecks.cs",
+    "packages/computer-use/cua-animations/src/locales.ts",
+    "packages/computer-use/cua-animations/tests/plugin.spec.ts",
+    "packages/computer-use/cua/src/client/locales.ts",
+    "packages/computer-use/cua/src/system-input-locales.ts",
+    "packages/core/system-prompt/src/index.ts",
+    "packages/core/system-prompt/tests/include-config.spec.ts",
+    "packages/experimental/exec-host-policy/README.md",
+    "packages/experimental/exec-host-policy/README.zh.md",
+    "packages/llm/llm-pi-ai/locale/ru.json",
+    "packages/workspace/workspace/package.json",
+    "scripts/review-workbench/package.json",
+    "scripts/snapshots/python-sdk-single-exe/authoring/model-visible.json",
+    "scripts/snapshots/python-sdk-single-exe/authoring/win-x64/model-visible.json",
+    "scripts/snapshots/translation-prompt-v4/request-response.expected.json"
   ]
 }

@@ -769,6 +769,10 @@ export const GUARD_EXEMPT_PACKAGES: readonly { readonly package: string, readonl
     reason: 'the generated API catalog is kept by merge=ours and verified by gen-cordis-catalog --check',
   },
   {
+    package: 'packages/preset/agent-preset/skills/',
+    reason: 'the generated plugin package reference is kept by merge=ours and verified by gen-plugin-packages --check',
+  },
+  {
     package: 'packages/computer-use/cua-animations/native/',
     reason: 'the MSBuild property only enables non-Windows editor analysis; runtime builds stay Windows-only',
   },
