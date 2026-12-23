@@ -1,0 +1,13 @@
+{
+  "merge": "9b0474ebf315071b9231de4df7fabbc149836410",
+  "upstream": "dsh-v0.3.0-rc.5",
+  "upstreamCommit": "42235f1263a2e7bd2e07617d27f498dcbb77a261",
+  "protectedPaths": [
+    "snapshots/session/pwsh-omitted-description/session.v4.jsonl",
+    "snapshots/session/pwsh-omitted-description/snapshot.yml"
+  ],
+  "protectedDigests": {
+    "snapshots/session/pwsh-omitted-description/session.v4.jsonl": "9a6a68a46943b232ecff1ad2fc3ec575feb095990171fe8e9a3b347e32748c6c",
+    "snapshots/session/pwsh-omitted-description/snapshot.yml": "831d7554adc9bf1a260284685f4243902bd7cfbe9a4e4dba58dac53bde017435"
+  }
+}
