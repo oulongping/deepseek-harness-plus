@@ -1,7 +1,7 @@
 {
-  "base": "dsh-v0.3.0-rc.4",
+  "base": "dsh-v0.3.0-rc.5",
   "upstream": {
-    "ref": "dsh-v0.3.0-rc.4"
+    "ref": "dsh-v0.3.0-rc.5"
   },
   "entries": [
     ".agents/notes/proposed/process/2026-08-20-audience-first-documentation-quality.zh.md",
@@ -269,6 +269,8 @@
     "scripts/release/process.ts",
     "scripts/translation-pairing.manifest.json",
     "scripts/verify-package-readme-model-experience.ts",
+    "scripts/verify-repository-references.spec.ts",
+    "scripts/verify-repository-references.ts",
     "tsconfig.client.json",
     "tsconfig.host.json",
     "vitest.config.ts",
@@ -292,6 +294,8 @@
     "packages/client/ui-workspace/tests/workspaces-service.client.spec.ts": "Covers the deployment Session defaults (permission preset and model) that Workspace flows apply after creating a Session.",
     "docs/subsystems/tools.md": "Generated tools subsystem page carries the fork ToolRegistry.ownerOf documentation; regenerate with pnpm run gen-cordis-catalog after changing the tool registry.",
     "docs/subsystems/tools.zh.md": "Chinese pair of the generated tools subsystem page; regenerate with pnpm run gen-cordis-catalog so both sides and the pairing record stay consistent.",
-    "packages/client/ui-agent-preset/src/client/AgentPresetSection.tsx": "Omits skills-library expert presets (skills-expert-*) from the settings roster because the Experts tab owns them; guarded by the agent preset section spec."
+    "packages/client/ui-agent-preset/src/client/AgentPresetSection.tsx": "Omits skills-library expert presets (skills-expert-*) from the settings roster because the Experts tab owns them; guarded by the agent preset section spec.",
+    "scripts/verify-repository-references.ts": "Excludes generated enterprise/merge-reviews records whose merge and upstream-commit identifiers the repository-reference gate would otherwise reject as prose references.",
+    "scripts/verify-repository-references.spec.ts": "Covers the merge review record exclusion alongside the vendored and frozen Agent Notes exclusions."
   }
 }
