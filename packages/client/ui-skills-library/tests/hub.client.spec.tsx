@@ -66,11 +66,11 @@ function jsonResponse(body: unknown) {
   return { ok: true, status: 200, json: async () => body }
 }
 
-function stubApi() {
+function stubApi(overrides: { expert?: Partial<typeof expert> } = {}) {
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
     if (url.endsWith('/skills-library/api/experts/list')) {
-      return jsonResponse({ available: true, installedCount: 1, experts: [expert] })
+      return jsonResponse({ available: true, installedCount: 1, experts: [{ ...expert, ...overrides.expert }] })
     }
     if (url.endsWith('/skills-library/api/mcp/list')) {
       return jsonResponse({ available: true, revision: 'r1', servers: [server], catalog: [] })
@@ -94,9 +94,12 @@ function stubApi() {
   }))
 }
 
-type HubProps = { t: (key: string, params?: Record<string, unknown>) => string }
+type HubProps = {
+  t: (key: string, params?: Record<string, unknown>) => string
+  openMarket?: () => void
+}
 
-function renderHub() {
+function renderHub(openMarket?: () => void) {
   const components: Record<string, React.ComponentType<HubProps>> = {}
   const ctx = {
     effect(fn: () => void) { fn() },
@@ -115,7 +118,10 @@ function renderHub() {
   applyPlugin(ctx)
   const Hub = components.main
   if (Hub === undefined) throw new Error('HubPage was not registered')
-  render(<Hub t={translate} />)
+  render(<Hub
+    t={translate}
+    {...(openMarket === undefined ? {} : { openMarket })}
+  />)
 }
 
 async function openExpertDetail() {
@@ -130,7 +136,18 @@ it('opens on the Experts tab', async () => {
   stubApi()
   renderHub()
   expect(screen.getByRole('tab', { selected: true }).textContent).toContain('hub.tab.experts')
+  expect(screen.getByText('experts.localHint')).toBeTruthy()
   await screen.findByText('Reviewer')
+})
+
+it('keeps market-installed experts read-only and links to the enterprise market', async () => {
+  stubApi({ expert: { source: 'market' } })
+  const openMarket = vi.fn()
+  renderHub(openMarket)
+  const dialog = await openExpertDetail()
+  expect(within(dialog).queryByRole('button', { name: /experts\.edit/ })).toBeNull()
+  fireEvent.click(within(dialog).getByRole('button', { name: /experts\.manageInMarket/ }))
+  expect(openMarket).toHaveBeenCalledOnce()
 })
 
 it('jumps from expert detail to the bound MCP server', async () => {

@@ -646,7 +646,7 @@ export class ExpertRuntime {
     return {
       available: available && reasons.length === 0,
       reason: reasons[0] || '',
-      installedCount: records.length,
+      installedCount: experts.length,
       experts,
     }
   }

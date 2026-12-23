@@ -52,7 +52,7 @@
       config:
         pollIntervalMs: 60000
         requestTimeoutMs: 10000
-        publishPluginIndex: true
+        publishPluginIndex: false
         clientVersion: !!js process.env.DSH_CLIENT_VERSION
 # END generated deployment rows
 
@@ -61,16 +61,3 @@
 - insert:
     - id: ui-settings-docs
       name: '@deepseek-ai/dsh-client-ui-settings-docs'
-
-# Enterprise skills library: manage installed skills and submit them to the enterprise market.
-# Default discovery sources can be overridden at package time by apps/desktop/.env.shared
-# (DSH_DESKTOP_SKILLS_SOURCES / DSH_DESKTOP_EXPERT_SOURCES / DSH_DESKTOP_MCP_SOURCES,
-# comma-separated), or per installation by the profile's cordis.patch.yml; a patch replaces
-# the whole config, so list all three source keys when overriding.
-- insert:
-    - id: skills-library
-      name: '@deepseek-ai/dsh-client-ui-skills-library'
-      config:
-        sources: !!js "(process.env.DSH_DESKTOP_SKILLS_SOURCES?.trim() || 'http://localhost:8765/skills-index.json').split(',').map((value) => value.trim()).filter(Boolean)"
-        expertSources: !!js "(process.env.DSH_DESKTOP_EXPERT_SOURCES?.trim() || 'http://localhost:8765/experts/index.json').split(',').map((value) => value.trim()).filter(Boolean)"
-        mcpSources: !!js "(process.env.DSH_DESKTOP_MCP_SOURCES?.trim() || 'http://localhost:8765/mcp/index.json').split(',').map((value) => value.trim()).filter(Boolean)"

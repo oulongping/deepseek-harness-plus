@@ -283,6 +283,7 @@ it('lists presets registered by installed expert packages as market experts', as
   })
   const runtime = new ExpertRuntime(ctx, new ExpertStore(dir))
   const view = await runtime.listView()
+  expect(view.installedCount).toBe(1)
   expect(view.experts).toContainEqual(expect.objectContaining({
     id: 'market-one',
     title: 'Market One',

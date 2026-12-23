@@ -85,6 +85,15 @@ it('reads the roster once and sets a default from the card body', async () => {
   await waitFor(() =>{  expect(actions.load).toHaveBeenCalledOnce() })
   expect(screen.queryByRole('button', { name: /^Edit plugins/ })).toBeNull()
 })
+it('keeps skills-library expert presets out of the settings roster', () => {
+  view({ rows: [
+    { id: 'standard', isDefault: true },
+    { id: 'skills-expert-reviewer', name: 'Reviewer', isDefault: false },
+  ] })
+  expect(document.querySelector('[data-agent-preset-id="skills-expert-reviewer"]')).toBeNull()
+  expect(rowFor('standard')).toBeTruthy()
+})
+
 it('replaces the default preset group tag with its new-task default status', () => {
   view()
   const standard = rowFor('standard')

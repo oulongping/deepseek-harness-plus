@@ -32,10 +32,12 @@ export function writePackage(modules: string, name: string, fields: Record<strin
 export function runtimeFixture(root: string, version = '1.0.0', nodeVersion = '24.17.0'): DesktopRuntimeDescriptor {
   const names = [
     '@deepseek-ai/dsh', '@deepseek-ai/dsh-desktop-host', '@deepseek-ai/dsh-base',
-    '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-desktop-private-auth', '@deepseek-ai/cordis',
+    '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-client-ui-skills-library',
+    '@deepseek-ai/dsh-desktop-private-auth', '@deepseek-ai/cordis',
   ]
   for (const name of names) {
     const bundle = name === '@deepseek-ai/dsh-base' || name === '@deepseek-ai/dsh-web-app'
+      || name === '@deepseek-ai/dsh-client-ui-skills-library'
       || name === '@deepseek-ai/dsh-desktop-private-auth'
     const path = writePackage(join(root, 'node_modules'), name, {
       version,

@@ -56,7 +56,7 @@ Switch to **Experts** → **Discovery sources** and add `http://localhost:8765/e
 
 ## Preset discovery sources in the profile
 
-The Desktop installer bundle's `apps/desktop-private-auth/cordis.patch.yml` already presets these three demo discovery sources, so no manual add step is needed after installation. To adjust the addresses for one machine or profile, override the `skills-library` `config` in that profile's `cordis.patch.yml` (the default Desktop profile is `$DSH_HOME/profiles/desktop/cordis.patch.yml`, usually `~/.dsh-plus/profiles/desktop/cordis.patch.yml` on this machine); a patch replaces the whole `config`, so keep all three keys:
+The Desktop installer does not preseed any discovery source. To preset these three demo sources for one machine or profile, override the `skills-library` `config` in that profile's `cordis.patch.yml` (the default Desktop profile is `$DSH_HOME/profiles/desktop/cordis.patch.yml`, usually `~/.dsh-plus/profiles/desktop/cordis.patch.yml` on this machine); a patch replaces the whole `config`, so keep all three keys:
 
 ```yaml
 - id: skills-library
@@ -69,7 +69,7 @@ The Desktop installer bundle's `apps/desktop-private-auth/cordis.patch.yml` alre
       - http://localhost:8765/mcp/index.json
 ```
 
-After saving and restarting the client (or reloading the composition), all three sources appear in the matching **Discovery sources** lists labeled **Configured by file**, with no manual add step. When packaging Desktop, you can also set `DSH_DESKTOP_SKILLS_SOURCES`, `DSH_DESKTOP_EXPERT_SOURCES`, and `DSH_DESKTOP_MCP_SOURCES` (comma-separated addresses) in `apps/desktop/.env.shared` (or the platform `.env.macos` / `.env.windows`) to change the bundled default addresses; leaving them unset keeps the built-in example addresses.
+After saving and restarting the client (or reloading the composition), all three sources appear in the matching **Discovery sources** lists labeled **Configured by file**, with no manual add step. When packaging Desktop, you can also set `DSH_DESKTOP_SKILLS_SOURCES`, `DSH_DESKTOP_EXPERT_SOURCES`, and `DSH_DESKTOP_MCP_SOURCES` (comma-separated addresses) in `apps/desktop/.env.shared` (or the platform `.env.macos` / `.env.windows`) to write bundled default addresses; leaving them unset leaves the client with no discovery sources.
 
 ## Customization
 

@@ -159,3 +159,66 @@ it('shows a loading status before the first policy read settles', () => {
   render(<EnterpriseMarketTab {...props} />)
   expect(screen.getByRole('status').textContent).toContain(en.marketLoading)
 })
+
+function pluginList(count: number): EnterprisePlugin[] {
+  return Array.from({ length: count }, (_, index) => {
+    const number = index + 1
+    const name = `dsh-plugin-${String(number).padStart(2, '0')}`
+    return {
+      name,
+      title: `Plugin ${String(number)}`,
+      description: `Plugin number ${String(number)}`,
+      version: '1.0.0',
+      spec: `${name}@1.0.0`,
+      distribution: 'OPTIONAL',
+      installs: 0,
+      downloads: 0,
+      calls: 0,
+    } satisfies EnterprisePlugin
+  })
+}
+
+function policyWith(plugins: EnterprisePlugin[]): EnterprisePolicyState {
+  return { ...readyPolicy, policy: { ...policy, plugins } }
+}
+
+it('shows twenty cards and loads twenty more per request', () => {
+  const { props } = fixture(policyWith(pluginList(45)))
+  render(<EnterpriseMarketTab {...props} />)
+  const cards = (): NodeListOf<Element> => document.querySelectorAll('[data-enterprise-plugin]')
+  expect(cards()).toHaveLength(20)
+  expect(screen.queryByText('Plugin 21')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: en.marketMore }))
+  expect(cards()).toHaveLength(40)
+  expect(screen.getByText('Plugin 40')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: en.marketMore }))
+  expect(cards()).toHaveLength(45)
+  expect(screen.getByText('Plugin 45')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: en.marketMore })).toBeNull()
+})
+
+it('filters plugins by title, package, and description and resets paging', () => {
+  const { props } = fixture(policyWith(pluginList(25)))
+  render(<EnterpriseMarketTab {...props} />)
+  const cards = (): NodeListOf<Element> => document.querySelectorAll('[data-enterprise-plugin]')
+  const search = screen.getByRole('searchbox', { name: en.marketSearch })
+  fireEvent.click(screen.getByRole('button', { name: en.marketMore }))
+  expect(cards()).toHaveLength(25)
+
+  fireEvent.change(search, { target: { value: 'Plugin' } })
+  expect(cards()).toHaveLength(20)
+  expect(screen.getByRole('button', { name: en.marketMore })).toBeTruthy()
+
+  fireEvent.change(search, { target: { value: 'Plugin 25' } })
+  expect(cards()).toHaveLength(1)
+  expect(screen.getByText('Plugin 25')).toBeTruthy()
+
+  fireEvent.change(search, { target: { value: 'dsh-plugin-13' } })
+  expect(screen.getByText('Plugin 13')).toBeTruthy()
+
+  fireEvent.change(search, { target: { value: 'number 24' } })
+  expect(screen.getByText('Plugin 24')).toBeTruthy()
+
+  fireEvent.change(search, { target: { value: 'missing-plugin' } })
+  expect(screen.getByText(en.marketSearchEmpty)).toBeTruthy()
+})

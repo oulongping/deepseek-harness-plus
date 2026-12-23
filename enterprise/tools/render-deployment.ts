@@ -280,7 +280,7 @@ function settingsRows(kind: TargetKind): string[] {
     '      config:',
     '        pollIntervalMs: 60000',
     '        requestTimeoutMs: 10000',
-    '        publishPluginIndex: true',
+    '        publishPluginIndex: false',
   ]
   if (kind === 'desktop') rows.push('        clientVersion: !!js process.env.DSH_CLIENT_VERSION')
   return rows
@@ -297,12 +297,6 @@ function webBlock(deployment: Deployment): string {
     '- insert:',
     ...authRows(deployment, 'web'),
     ...settingsRows('web'),
-    '',
-    '- id: plugin-market',
-    "  name: '@deepseek-ai/dsh-plugin-market'",
-    '  config:',
-    '    indexes:',
-    `      - ${quote(`${deployment.issuer}/api/enterprise/plugin-market/index.json`)}`,
     '',
     ...gatewayRows(deployment),
   ].join('\n')
