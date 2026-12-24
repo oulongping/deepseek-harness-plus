@@ -59,11 +59,11 @@ export interface EnterprisePlugin {
   readonly spec: string
   /** Whether the plugin is required, recommended, or optional. */
   readonly distribution: EnterprisePluginDistribution
-  /** Distinct installations reporting this package. */
+  /** Distinct installations reporting this package across all clients. */
   readonly installs: number
-  /** Artifact downloads recorded across this package's published versions. */
+  /** Artifact downloads recorded across this package's published versions and all clients. */
   readonly downloads: number
-  /** Tool calls and skill loads recorded for this package. */
+  /** Tool calls and skill loads reported by all clients for this package. */
   readonly calls: number
   /** SHA-256 hex digest of the uploaded package, when the deployment publishes one. */
   readonly sha256?: string

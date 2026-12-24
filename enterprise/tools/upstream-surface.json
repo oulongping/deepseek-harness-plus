@@ -154,6 +154,7 @@
     "packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx",
     "packages/client/ui-plugin-manager/src/client/index.ts",
     "packages/client/ui-plugin-manager/src/client/slot-contract.ts",
+    "packages/client/ui-plugin-manager/tests/components.client.spec.tsx",
     "packages/client/ui-primitives/src/client/BrandWordmark.tsx",
     "packages/client/ui-primitives/tests/icons.client.spec.tsx",
     "packages/client/ui-settings-account/README.md",
@@ -239,6 +240,7 @@
     "apps/web/tests/cot-translation-paid.e2e.ts": "Opens the version information tab and reads the configuration page in the compact Settings-hosted Plugins section.",
     "apps/web/tests/input-plugin-extensions.e2e.ts": "Returns to the plugin list between compact Settings-hosted plugin rows, matching the single-column Plugins section.",
     "packages/preset/agent-preset-registry/src/index.ts": "Falls back to the deployment default preset when the saved selectedDefault names a removed plugin's preset, so new conversations still start.",
-    "packages/preset/agent-preset-registry/tests/registry.spec.ts": "Covers the fallback from a saved selectedDefault that no longer has a registered preset."
+    "packages/preset/agent-preset-registry/tests/registry.spec.ts": "Covers the fallback from a saved selectedDefault that no longer has a registered preset.",
+    "packages/client/ui-plugin-manager/tests/components.client.spec.tsx": "Exercises plugins.tab owner actions including the uninstall confirmation wiring used by the enterprise market."
   }
 }

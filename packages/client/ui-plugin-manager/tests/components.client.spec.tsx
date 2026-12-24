@@ -376,6 +376,7 @@ describe('PluginManagerPage', () => {
             <button type="button" onClick={() => { tab.install({ spec: 'dsh-a@1.0.0', registry: 'https://r.example/', title: 'Alpha', version: '1.0.0' }) }}>Discover install</button>
             <button type="button" onClick={() => { tab.update({ packageName: 'dsh-a', version: '1.1.0', spec: 'git+https://git.example/o/a.git#bbbbbbb' }) }}>Discover update</button>
             <button type="button" onClick={() => { tab.openPackage('dsh-better-sidebar') }}>Discover open</button>
+            <button type="button" onClick={() => { tab.uninstall('dsh-better-sidebar') }}>Discover uninstall</button>
           </>
         )
       },
@@ -412,6 +413,8 @@ describe('PluginManagerPage', () => {
     fireEvent.click(screen.getByRole('button', { name: en.backToList }))
     expect(navigation.getSnapshot()).toMatchObject({ tab: 'discover', view: { kind: 'list' } })
     expect(screen.getByRole('tab', { name: 'Discover' }).getAttribute('aria-selected')).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: 'Discover uninstall' }))
+    expect(actions.uninstall).toHaveBeenCalledWith('dsh-better-sidebar')
     // A contributed tab that leaves the ledger falls back to Installed.
     act(() => { navigation.actions.setView({ kind: 'list' }); navigation.actions.setTab('discover') })
     setTabs([])

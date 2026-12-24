@@ -107,6 +107,11 @@ export interface PluginTabProps {
    */
   readonly updatePackage: (packageName: string) => void
   /**
+   * Ask the page to confirm and remove an installed bundle from the profile.
+   * @param packageName - npm package name of the bundle.
+   */
+  readonly uninstall: (packageName: string) => void
+  /**
    * Open the page's update dialog at its confirmation for a bundle the Host lists with `update: 'git'`, from the
    * version the page lists; nothing opens before the page has listed the bundle or while another update runs. The
    * update removes the installed version, installs the target, and installs the removed version again when that fails.

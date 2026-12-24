@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-/** The enterprise market tab renders approved plugin cards and routes install, update, manage, and import actions. */
+/** The enterprise market tab renders approved plugin cards with their actions and stats, opens details, and routes owner actions. */
 import { afterEach, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import type { ComponentProps } from 'react'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { bindSnapshotSelector } from '@deepseek-ai/dsh-client-test-runtime'
@@ -72,6 +72,7 @@ function fixture(policyState: EnterprisePolicyState, bundles: EnterpriseMarketSt
     install: vi.fn(),
     openInstall: vi.fn(),
     updatePackage: vi.fn(),
+    uninstall: vi.fn(),
     update: vi.fn(),
     openPackage: vi.fn(),
     openPage: vi.fn(),
@@ -89,7 +90,13 @@ function fixture(policyState: EnterprisePolicyState, bundles: EnterpriseMarketSt
   return { props, actions }
 }
 
-it('renders each approved plugin with its distribution and installs a missing one', () => {
+function card(name: string): HTMLElement {
+  const element = document.querySelector(`[data-enterprise-plugin="${name}"]`)
+  if (!(element instanceof HTMLElement)) throw new Error(`missing card for ${name}`)
+  return element
+}
+
+it('renders cards with download and call totals, card actions, and an info-only detail dialog', () => {
   const { props, actions } = fixture(readyPolicy, {
     status: 'ready',
     bundles: { 'dsh-plugin-a': { name: 'dsh-plugin-a', installed: true, enabled: true, version: '1.2.0' } },
@@ -100,29 +107,144 @@ it('renders each approved plugin with its distribution and installs a missing on
   expect(screen.getByText('Beta')).toBeTruthy()
   expect(screen.getByText(en.pluginRequired)).toBeTruthy()
   expect(screen.getByText(en.pluginOptional)).toBeTruthy()
-  expect(screen.getByText(en.pluginLocked)).toBeTruthy()
-  expect(screen.getByText(en.marketAvailable)).toBeTruthy()
-  expect(screen.getByText('6 installs')).toBeTruthy()
-  expect(screen.getByText('45 downloads')).toBeTruthy()
-  expect(screen.getByText('120 calls')).toBeTruthy()
-  expect(screen.getByText('2 installs')).toBeTruthy()
-  expect(screen.getByText('0 downloads')).toBeTruthy()
-  expect(screen.getByText('0 calls')).toBeTruthy()
+  expect(screen.queryByText(en.pluginLocked)).toBeNull()
+  expect(within(card('dsh-plugin-a')).getByText(en.marketEnabled)).toBeTruthy()
+  expect(within(card('dsh-plugin-b')).getByText(en.marketAvailable)).toBeTruthy()
+  expect(within(card('dsh-plugin-a')).getByText('45 downloads')).toBeTruthy()
+  expect(within(card('dsh-plugin-a')).getByText('120 calls')).toBeTruthy()
+  expect(within(card('dsh-plugin-b')).getByText('0 downloads')).toBeTruthy()
+  expect(within(card('dsh-plugin-b')).getByText('0 calls')).toBeTruthy()
+  expect(within(card('dsh-plugin-a')).queryByText('6 installs')).toBeNull()
+  expect(within(card('dsh-plugin-a')).getByRole('button', { name: en.marketManage })).toBeTruthy()
+  expect(within(card('dsh-plugin-a')).queryByRole('button', { name: en.marketUninstall })).toBeNull()
+  expect(within(card('dsh-plugin-b')).getByRole('button', { name: en.marketInstall })).toBeTruthy()
   expect(props.ensure).toHaveBeenCalledOnce()
-  fireEvent.click(screen.getByRole('button', { name: en.marketInstall }))
+
+  fireEvent.click(within(card('dsh-plugin-b')).getByRole('button', { name: en.marketInstall }))
   expect(actions.install).toHaveBeenCalledWith({ spec: 'dsh-plugin-b@2.0.0', title: 'Beta', version: '2.0.0' })
-  fireEvent.click(screen.getByRole('button', { name: en.marketManage }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  fireEvent.click(within(card('dsh-plugin-a')).getByRole('button', { name: en.marketManage }))
   expect(actions.openPackage).toHaveBeenCalledWith('dsh-plugin-a')
+  expect(screen.queryByRole('dialog')).toBeNull()
+
+  fireEvent.click(screen.getByRole('button', { name: 'View details for Alpha' }))
+  const alphaDialog = screen.getByRole('dialog', { name: 'Alpha' })
+  expect(within(alphaDialog).getByText(en.pluginRequired)).toBeTruthy()
+  expect(within(alphaDialog).getByText(en.pluginLocked)).toBeTruthy()
+  expect(within(alphaDialog).getByText(en.marketInstalled)).toBeTruthy()
+  expect(within(alphaDialog).getByText('Alpha plugin')).toBeTruthy()
+  expect(within(alphaDialog).getByText('dsh-plugin-a')).toBeTruthy()
+  expect(within(alphaDialog).getAllByText('1.2.0')).toHaveLength(2)
+  expect(within(alphaDialog).getByText(en.marketEnabled)).toBeTruthy()
+  expect(within(alphaDialog).getByText('6 installs')).toBeTruthy()
+  expect(within(alphaDialog).getByText('45 downloads')).toBeTruthy()
+  expect(within(alphaDialog).getByText('120 calls')).toBeTruthy()
+  expect(within(alphaDialog).queryByRole('button', { name: en.marketInstall })).toBeNull()
+  expect(within(alphaDialog).queryByRole('button', { name: en.marketManage })).toBeNull()
+  expect(within(alphaDialog).queryByRole('button', { name: en.marketUninstall })).toBeNull()
+  fireEvent.click(within(alphaDialog).getByRole('button', { name: en.marketDetailClose }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+
+  fireEvent.click(screen.getByRole('button', { name: 'View details for Beta' }))
+  const betaDialog = screen.getByRole('dialog', { name: 'Beta' })
+  expect(within(betaDialog).getByText(en.pluginOptional)).toBeTruthy()
+  expect(within(betaDialog).getByText(en.marketAvailable)).toBeTruthy()
+  expect(within(betaDialog).queryByText(en.pluginLocked)).toBeNull()
+  expect(within(betaDialog).getByText('dsh-plugin-b')).toBeTruthy()
+  expect(within(betaDialog).getByText('2.0.0')).toBeTruthy()
+  expect(within(betaDialog).getByText('2 installs')).toBeTruthy()
+  expect(within(betaDialog).getByText('0 downloads')).toBeTruthy()
+  expect(within(betaDialog).getByText('0 calls')).toBeTruthy()
+  fireEvent.click(within(betaDialog).getByRole('button', { name: en.marketDetailClose }))
+  expect(screen.queryByRole('dialog')).toBeNull()
 })
 
-it('offers an update for an outdated installed bundle the Host can update', () => {
+it('offers update and uninstall actions directly on an installed card', () => {
   const { props, actions } = fixture(readyPolicy, {
     status: 'ready',
-    bundles: { 'dsh-plugin-a': { name: 'dsh-plugin-a', installed: true, enabled: true, version: '1.1.0', update: 'registry' } },
+    bundles: { 'dsh-plugin-b': { name: 'dsh-plugin-b', installed: true, enabled: true, version: '1.9.0', update: 'registry' } },
   })
   render(<EnterpriseMarketTab {...props} />)
-  fireEvent.click(screen.getByRole('button', { name: en.marketUpdate }))
-  expect(actions.updatePackage).toHaveBeenCalledWith('dsh-plugin-a')
+  const beta = card('dsh-plugin-b')
+  expect(within(beta).getByText(en.marketEnabled)).toBeTruthy()
+  fireEvent.click(within(beta).getByRole('button', { name: en.marketUpdate }))
+  expect(actions.updatePackage).toHaveBeenCalledWith('dsh-plugin-b')
+  fireEvent.click(within(beta).getByRole('button', { name: en.marketUninstall }))
+  expect(actions.uninstall).toHaveBeenCalledWith('dsh-plugin-b')
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+it('manages a disabled or outdated bundle without an update source from the card', () => {
+  const { props, actions } = fixture(readyPolicy, {
+    status: 'ready',
+    bundles: { 'dsh-plugin-b': { name: 'dsh-plugin-b', installed: true, enabled: false, version: '1.0.0' } },
+  })
+  render(<EnterpriseMarketTab {...props} />)
+  const beta = card('dsh-plugin-b')
+  expect(within(beta).getByText(en.pluginDisabled)).toBeTruthy()
+  expect(within(beta).queryByRole('button', { name: en.marketUpdate })).toBeNull()
+  fireEvent.click(within(beta).getByRole('button', { name: en.marketManage }))
+  expect(actions.openPackage).toHaveBeenCalledWith('dsh-plugin-b')
+  fireEvent.click(within(beta).getByRole('button', { name: en.marketUninstall }))
+  expect(actions.uninstall).toHaveBeenCalledWith('dsh-plugin-b')
+
+  fireEvent.click(screen.getByRole('button', { name: 'View details for Beta' }))
+  const dialog = screen.getByRole('dialog', { name: 'Beta' })
+  expect(within(dialog).getByText(en.pluginDisabled)).toBeTruthy()
+  expect(within(dialog).getByText('1.0.0')).toBeTruthy()
+  fireEvent.click(within(dialog).getByRole('button', { name: en.marketDetailClose }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+
+  cleanup()
+  const second = fixture(readyPolicy, {
+    status: 'ready',
+    bundles: { 'dsh-plugin-b': { name: 'dsh-plugin-b', installed: true, enabled: true } },
+  })
+  render(<EnterpriseMarketTab {...second.props} />)
+  expect(within(card('dsh-plugin-b')).getByText(en.marketEnabled)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'View details for Beta' }))
+  const secondDialog = screen.getByRole('dialog', { name: 'Beta' })
+  expect(within(secondDialog).queryByText(en.currentVersion)).toBeNull()
+  fireEvent.click(within(secondDialog).getByRole('button', { name: en.marketDetailClose }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+it('shows package kind tags and details for a plugin without a version', () => {
+  const plugins: EnterprisePlugin[] = [
+    {
+      name: '@experts/tutor', title: 'Tutor', description: 'Expert plugin', version: '1.0.0',
+      spec: '@experts/tutor@1.0.0', distribution: 'RECOMMENDED', installs: 1, downloads: 2, calls: 3,
+    },
+    {
+      name: '@mcp/memory', title: 'Memory', description: '', version: '',
+      spec: '@mcp/memory', distribution: 'OPTIONAL', installs: 0, downloads: 0, calls: 0,
+    },
+    {
+      name: '@skills/report', title: 'Report', description: '', version: '1.0.0',
+      spec: '@skills/report@1.0.0', distribution: 'OPTIONAL', installs: 0, downloads: 0, calls: 0,
+    },
+  ]
+  const { props } = fixture(policyWith(plugins))
+  render(<EnterpriseMarketTab {...props} />)
+  expect(screen.getByText(en.marketTypeExpert)).toBeTruthy()
+  expect(screen.getByText(en.marketTypeMcp)).toBeTruthy()
+  expect(screen.getByText(en.marketTypeSkill)).toBeTruthy()
+  expect(screen.getByText(en.pluginRecommended)).toBeTruthy()
+  expect(within(card('@experts/tutor')).getByText('2 downloads')).toBeTruthy()
+  expect(within(card('@experts/tutor')).getByText('3 calls')).toBeTruthy()
+  expect(within(card('@mcp/memory')).getByText('@mcp/memory')).toBeTruthy()
+
+  fireEvent.click(screen.getByRole('button', { name: 'View details for Memory' }))
+  const dialog = screen.getByRole('dialog', { name: 'Memory' })
+  expect(within(dialog).getByText(en.marketTypeMcp)).toBeTruthy()
+  expect(within(dialog).getByText('@mcp/memory')).toBeTruthy()
+  expect(within(dialog).queryByText(en.marketFactVersion)).toBeNull()
+  fireEvent.click(within(dialog).getByRole('button', { name: en.marketDetailClose }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+
+  fireEvent.change(screen.getByRole('searchbox', { name: en.marketSearch }), { target: { value: 'Expert' } })
+  expect(screen.getByText('Tutor')).toBeTruthy()
+  expect(screen.queryByText('Memory')).toBeNull()
 })
 
 it('opens the page external-import dialog and refreshes both reads', () => {

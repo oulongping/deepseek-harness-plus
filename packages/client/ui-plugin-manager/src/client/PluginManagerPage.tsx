@@ -2222,6 +2222,7 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
               openInstall: props.openInstall,
               update: props.openGitUpdate,
               updatePackage: props.update,
+              uninstall: props.uninstall,
               openPackage: (name) => {
                 props.actions.setDetailTab(name, 'settings')
                 setTab(INSTALLED_TAB)
