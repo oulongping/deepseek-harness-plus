@@ -26,7 +26,7 @@ import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type {
   GlobalStandardProps, InjectFace, PropsLocale, PropsRenderFactories, PropsRenderSlots, PropsRuntime, PropsStore, SlotFactoryMap,
 } from '@deepseek-ai/dsh-client-ui-slots/client'
-import { CONNECTOR_BUNDLES, EXTENSION_BUNDLES, MORE_BUNDLES } from '@deepseek-ai/dsh-official-bundles'
+import { BUILTIN_BUNDLES, CONNECTOR_BUNDLES, EXTENSION_BUNDLES, MORE_BUNDLES } from '@deepseek-ai/dsh-official-bundles'
 import { listedInPlugins } from '@deepseek-ai/dsh-plugin-manager/catalog'
 import { localizedValues, TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
 import type { createNavigationStore } from './navigation-store.ts'
@@ -500,6 +500,11 @@ function needsInstallation(pkg: PackageView): boolean {
   return !pkg.installed && pkg.availability === 'missing'
 }
 
+/** Whether a bundle is a product-supplied built-in listed under Built-in instead of Installed. */
+function isBuiltinBundle(pkg: Pick<PackageView, 'name'>): boolean {
+  return BUILTIN_BUNDLES.some(name => name === pkg.name)
+}
+
 function updateAvailable(pkg: PackageView): boolean {
   const target = pkg.installTarget
   // An update removes the installed package first, so a package that cannot be removed offers none.
@@ -739,7 +744,7 @@ function PackageDetail({
   else if (hasUpdate) primaryAction = 'update'
   const enableDisabled = busy || pkg.readOnlyReason !== undefined || (!pkg.enabled && pkg.error !== undefined
     && (pkg.error.code === 'unsupported-platform' || !(pkg.availability === 'missing' && pkg.installTarget !== undefined)))
-  const canUninstall = pkg.removable && pkg.readOnlyReason === undefined
+  const canUninstall = pkg.removable && pkg.readOnlyReason === undefined && !isBuiltinBundle(pkg)
   const directUninstall = pkg.error !== undefined && pkg.installed && canUninstall && !pkg.official
     && pkg.availability !== 'installation' && pkg.installTarget === undefined
   const skippedRows = pkg.availability === 'missing' || (pkg.error !== undefined && pkg.rows.length === 0)
@@ -1765,7 +1770,14 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
     [sections],
   )
   const mine = useMemo(() => listed.filter(pkg => !pkg.official), [listed])
-  const installedMine = useMemo(() => mine.filter(pkg => !ownedBySections.has(pkg.name)), [mine, ownedBySections])
+  const builtinMine = useMemo(
+    () => mine.filter(pkg => !ownedBySections.has(pkg.name) && isBuiltinBundle(pkg)),
+    [mine, ownedBySections],
+  )
+  const installedMine = useMemo(
+    () => mine.filter(pkg => !ownedBySections.has(pkg.name) && !isBuiltinBundle(pkg)),
+    [mine, ownedBySections],
+  )
   const official = useMemo(() => listed.filter(pkg => pkg.official), [listed])
   // Official extensions stay ordered consistently between folded and expanded sidebar states.
   const ordered = useMemo(() => orderOptionalBundles(official), [official])
@@ -1921,14 +1933,16 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
     {
       id: 'builtin',
       label: t('basicTitle'),
-      entries: ledger.items.map(item => ({
-        id: `item:${item.id}`,
-        label: item.label,
-        itemId: item.id,
-        iconSrc: rowIcons.get(item.id),
-        iconKind: item.id,
-
-      })),
+      entries: [
+        ...ledger.items.map(item => ({
+          id: `item:${item.id}`,
+          label: item.label,
+          itemId: item.id,
+          iconSrc: rowIcons.get(item.id),
+          iconKind: item.id,
+        })),
+        ...builtinMine.map(pkg => packageEntry(pkg, 'package')),
+      ],
     },
     ...sections.map((section) => {
       const { action, initiallyVisibleCount } = section.snapshot
@@ -2004,6 +2018,7 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
   }, [selectSectionEntry, mineCompact, props.actions, setTab, setView])
 
   const hasAnyEntries = installedMine.length > 0
+    || builtinMine.length > 0
     || ledger.items.length > 0
     || ordered.length > 0
     || sections.some(section => section.snapshot.entries.length > 0 || section.snapshot.action !== undefined)

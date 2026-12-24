@@ -55,8 +55,8 @@ function deployment(pluginIndexUrl: string | null = INDEX): Record<string, unkno
     ],
     plugins: [
       {
-        name: '@acme/guard', title: '数据导出守卫', description: '阻断敏感外发', version: '0.9.1',
-        spec: '@acme/guard@0.9.1', distribution: 'REQUIRED',
+        name: '@acme/guard', title: '数据导出守卫', description: '阻断敏感外发', author: 'Alice',
+        version: '0.9.1', spec: '@acme/guard@0.9.1', distribution: 'REQUIRED',
       },
       { name: '@acme/kb', version: '1.0.0', spec: '@acme/kb@1.0.0' },
       { name: 'broken' },
@@ -158,11 +158,11 @@ describe('parseClientConfig', () => {
       ],
       plugins: [
         {
-          name: '@acme/guard', title: '数据导出守卫', description: '阻断敏感外发', version: '0.9.1',
+          name: '@acme/guard', title: '数据导出守卫', description: '阻断敏感外发', author: 'Alice', version: '0.9.1',
           spec: '@acme/guard@0.9.1', distribution: 'REQUIRED', installs: 0, downloads: 0, calls: 0,
         },
         {
-          name: '@acme/kb', title: '@acme/kb', description: '', version: '1.0.0', spec: '@acme/kb@1.0.0',
+          name: '@acme/kb', title: '@acme/kb', description: '', author: '', version: '1.0.0', spec: '@acme/kb@1.0.0',
           distribution: 'OPTIONAL', installs: 0, downloads: 0, calls: 0,
         },
       ],
@@ -230,7 +230,7 @@ describe('parseClientConfig', () => {
       { name: '@acme/minimal', spec: '@acme/minimal@1.0.0' },
     ]
     expect(parseClientConfig(mixed, SESSION, 1).plugins).toEqual([{
-      name: '@acme/minimal', title: '@acme/minimal', description: '', version: '',
+      name: '@acme/minimal', title: '@acme/minimal', description: '', author: '', version: '',
       spec: '@acme/minimal@1.0.0', distribution: 'OPTIONAL', installs: 0, downloads: 0, calls: 0,
     }])
   })

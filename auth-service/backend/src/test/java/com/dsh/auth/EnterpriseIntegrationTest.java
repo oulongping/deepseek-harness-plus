@@ -475,6 +475,7 @@ class EnterpriseIntegrationTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.plugins.length()").value(1))
         .andExpect(jsonPath("$.plugins[0].name").value("@acme/demo"))
+        .andExpect(jsonPath("$.plugins[0].author").value("Alice"))
         .andExpect(jsonPath("$.roles").isArray())
         .andExpect(jsonPath("$.department").value(""))
         .andExpect(jsonPath("$.lastSeenAt").doesNotExist())
@@ -2037,6 +2038,7 @@ class EnterpriseIntegrationTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.plugins.length()").value(1))
         .andExpect(jsonPath("$.plugins[0].name").value("@acme/guard"))
+        .andExpect(jsonPath("$.plugins[0].author").value(""))
         .andExpect(jsonPath("$.plugins[0].title").value("数据导出守卫"))
         .andExpect(jsonPath("$.plugins[0].spec").value("@acme/guard@0.9.1"))
         .andExpect(jsonPath("$.plugins[0].distribution").value("REQUIRED"));

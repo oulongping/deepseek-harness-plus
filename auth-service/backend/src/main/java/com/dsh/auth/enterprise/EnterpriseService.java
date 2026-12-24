@@ -4286,6 +4286,7 @@ public class EnterpriseService {
                   plugin.getName(),
                   blankTo(plugin.getTitle(), plugin.getName()),
                   plugin.getDescription() == null ? "" : plugin.getDescription(),
+                  pluginAuthor(plugin),
                   plugin.getVersion(),
                   pluginSpec(plugin),
                   plugin.getDistribution(),
@@ -4296,6 +4297,24 @@ public class EnterpriseService {
                   callCounts.getOrDefault(plugin.getName(), 0L));
             })
         .toList();
+  }
+
+  /**
+   * Resolves the author shown for one catalog entry: the submitting account's display name when
+   * available, otherwise its account name; empty for administrator-created entries.
+   *
+   * @param plugin catalog entry
+   * @return display author, or empty when no submitting account is recorded
+   */
+  private String pluginAuthor(PluginCatalogEntry plugin) {
+    String submittedBy = plugin.getSubmittedBy();
+    if (submittedBy == null || submittedBy.isBlank()) return "";
+    String account = submittedBy.trim();
+    return users
+        .findByUsername(account)
+        .map(User::getDisplayName)
+        .filter(name -> name != null && !name.isBlank())
+        .orElse(account);
   }
 
   /** Whether a catalog entry's visibility scope includes the department; `ALL` includes every department. */

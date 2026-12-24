@@ -410,6 +410,7 @@ public final class EnterpriseDtos {
       String name,
       String title,
       String description,
+      String author,
       String version,
       String spec,
       String distribution,

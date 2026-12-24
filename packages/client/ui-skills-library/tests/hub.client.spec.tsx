@@ -77,6 +77,7 @@ function stubApi(overrides: {
   submissions?: { available: boolean; signedIn: boolean; rows: Array<Record<string, unknown>> }
   server?: Partial<typeof server>
   onExpertUpdate?: (body: Record<string, unknown>) => void
+  onExpertAdopt?: (body: Record<string, unknown>) => void
   onSkillUpdate?: (body: Record<string, unknown>) => void
 } = {}) {
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -102,6 +103,16 @@ function stubApi(overrides: {
       return jsonResponse({
         ok: true, available: true, installedCount: 1,
         experts: [{ ...expert, ...overrides.expert, version }],
+      })
+    }
+    if (url.endsWith('/skills-library/api/experts/adopt')) {
+      const body = typeof init?.body === 'string' ? JSON.parse(init.body) as Record<string, unknown> : {}
+      overrides.onExpertAdopt?.(body)
+      return jsonResponse({
+        ok: true,
+        expert: {
+          ...expert, ...overrides.expert, source: 'custom', externalPreset: true, prompt: 'You are reviewer.', version: '1.0.0',
+        },
       })
     }
     if (url.endsWith('/skills-library/api/mcp/list')) {
@@ -273,6 +284,26 @@ it('auto-increments an edited expert version and rejects a version below the pub
   expect(await within(retryDialog).findByText('market.versionBelowPublished')).toBeTruthy()
   expect(payloads).toHaveLength(1)
   expect(versionInput).toBeTruthy()
+})
+
+it('lets the owner adopt and edit an own market expert', async () => {
+  const adopted: Array<Record<string, unknown>> = []
+  stubApi({
+    expert: { source: 'market', version: '1.0.0', prompt: '' },
+    submissions: {
+      available: true,
+      signedIn: true,
+      rows: [{ id: 'sub-1', name: '@experts/reviewer', version: '1.0.0', title: 'Reviewer', status: 'APPROVED' }],
+    },
+    onExpertAdopt: (body) => { adopted.push(body) },
+  })
+  renderHub()
+  const detail = await openExpertDetail()
+  fireEvent.click(within(detail).getByRole('button', { name: /experts\.edit/ }))
+  await waitFor(() => {
+    expect(adopted[0]?.id).toBe('reviewer')
+  })
+  await screen.findByPlaceholderText('market.versionPlaceholder')
 })
 
 it('edits a skill with an auto-incremented version above its published submission', async () => {

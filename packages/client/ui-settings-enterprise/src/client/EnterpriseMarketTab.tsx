@@ -85,6 +85,11 @@ function PackageKindTag({ kind, t }: {
   return kind === undefined ? null : <Tag tone={packageKindTone(kind)}>{packageKindLabel(kind, t)}</Tag>
 }
 
+/** @param plugin - enterprise catalog entry. @param t - localized copy. @returns the author or the administrator fallback. */
+function pluginAuthorLabel(plugin: EnterprisePlugin, t: Translate): string {
+  return plugin.author === '' ? t('marketAuthorAdmin') : plugin.author
+}
+
 /** @param distribution - administrator-assigned level. @param t - localized copy. @returns its label. */
 function distributionLabel(distribution: EnterprisePluginDistribution, t: Translate): string {
   switch (distribution) {
@@ -200,6 +205,10 @@ function PluginDetailDialog({ plugin, installed, conflict, t, onClose }: {
             <dt>{t('marketFactPackage')}</dt>
             <dd><code>{plugin.name}</code></dd>
           </div>
+          <div>
+            <dt>{t('marketFactAuthor')}</dt>
+            <dd>{pluginAuthorLabel(plugin, t)}</dd>
+          </div>
           {plugin.version === '' ? null : (
             <div>
               <dt>{t('marketFactVersion')}</dt>
@@ -260,6 +269,7 @@ function PluginCard({ plugin, installed, conflict, t, updatePackage, openPackage
           <span className={css.version}>
             {plugin.version === '' ? plugin.name : `${plugin.name} · ${plugin.version}`}
           </span>
+          <span className={css.author}>{t('marketAuthor', { author: pluginAuthorLabel(plugin, t) })}</span>
         </div>
         <IconChevronRightOutlineRegular className={css.chevron} size={14} aria-hidden="true" />
       </div>
@@ -307,6 +317,7 @@ export function EnterpriseMarketTab(props: EnterpriseMarketTabProps): ReactNode 
       fuzzy: [
         plugin.name,
         plugin.title,
+        pluginAuthorLabel(plugin, t),
         distributionLabel(plugin.distribution, t),
         ...(kind === undefined ? [] : [packageKindLabel(kind, t)]),
       ],

@@ -2027,6 +2027,7 @@ describe('PluginManagerPage', () => {
           pkg({ name: '@deepseek-ai/dsh-experimental-tool-worktree', official: true, enabled: false }),
           pkg({ name: '@deepseek-ai/dsh-experimental-session-search', installed: false, optional: true, enabled: false, listedByDefault: false }),
           pkg({ name: '@acme/new-official', official: true }),
+          pkg({ name: '@local/startup-animation' }),
           pkg(),
         ] },
         { items: [{ id: 'bash', label: 'Shell' }] },
@@ -2041,6 +2042,8 @@ describe('PluginManagerPage', () => {
         .toEqual(['dsh-better-sidebar'])
       expect([...builtin.querySelectorAll('[data-plugin-item]')].map(card => card.getAttribute('data-plugin-item')))
         .toEqual(['bash'])
+      expect([...builtin.querySelectorAll('[data-plugin-package]')].map(card => card.getAttribute('data-plugin-package')))
+        .toEqual(['@local/startup-animation'])
       expect(within(builtin).queryByRole('switch', { name: en.enableToggle.replace('{name}', 'Shell') })).toBeNull()
       expect(within(experimental).getByRole('heading', { name: en.extensionsTitle })).toBeTruthy()
       expect([...experimental.querySelectorAll('[data-plugin-package]')].map(card => card.getAttribute('data-plugin-package')))

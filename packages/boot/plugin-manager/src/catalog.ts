@@ -1,5 +1,5 @@
 /** Which bundles Plugins lists, and the English display fields shared by model-facing bundle catalogs. */
-import { DESKTOP_ONLY_BUNDLES, HIDDEN_BUNDLES } from '@deepseek-ai/dsh-official-bundles'
+import { BUILTIN_BUNDLES, DESKTOP_ONLY_BUNDLES, HIDDEN_BUNDLES } from '@deepseek-ai/dsh-official-bundles'
 import type { BundleInfo } from './types.ts'
 
 /**
@@ -17,7 +17,8 @@ export function listedInPlugins(
 ): boolean {
   if (HIDDEN_BUNDLES.has(bundle.name) || (!desktop && DESKTOP_ONLY_BUNDLES.has(bundle.name))) return false
   if (bundle.listedByDefault === false && !bundle.enabled && !bundle.installed) return false
-  return bundle.official || bundle.installed || bundle.error !== undefined
+  return bundle.official || BUILTIN_BUNDLES.some(name => name === bundle.name)
+    || bundle.installed || bundle.error !== undefined
 }
 
 /**

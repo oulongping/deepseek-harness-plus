@@ -172,6 +172,7 @@ function normalizeRecord(value, index) {
     version: asString(value.version).trim().slice(0, 40) || '1.0.0',
     author: asString(value.author).trim().slice(0, 80),
     tags,
+    externalPreset: value.externalPreset === true,
     installedAt: asString(value.installedAt) || new Date().toISOString(),
   }
 }
@@ -542,6 +543,7 @@ export class ExpertRuntime {
     if (this.disposers.has(presetId)) return presetId
     const existing = await services.agentPresets.list()
     if (existing.some((item) => item.id === presetId)) {
+      if (record.externalPreset) return presetId
       throw new HttpError(409, `专家预设 ID 冲突：${presetId}`)
     }
     try {
@@ -730,16 +732,67 @@ export class ExpertRuntime {
       description,
       prompt,
       category: EXPERT_CATEGORIES.includes(input && input.category) ? input.category : existing.category,
+      externalPreset: existing.externalPreset === true,
     }, 0)
     if (!record) throw new HttpError(400, '专家定义无效')
-    await this.unregister(existing)
-    try {
+    const presetId = record.presetId || presetIdFor(record.id)
+    if (this.disposers.has(presetId)) {
+      await this.unregister(existing)
+      try {
+        await this.register(record)
+      } catch (error) {
+        await this.register(existing).catch(() => { /* previous preset may be broken */ })
+        throw error
+      }
+    } else if (!record.externalPreset) {
       await this.register(record)
-    } catch (error) {
-      await this.register(existing).catch(() => { /* previous preset may be broken */ })
-      throw error
     }
     this.store.replace(existing.id, record)
+  }
+
+  /**
+   * Turn an installed enterprise-market expert into an editable local record.
+   * The installed market package keeps providing the live preset until the user installs
+   * the updated package, so the local record stores the same preset id and skips re-registering it.
+   * @param input target expert id, parsed package metadata, and current submitted version
+   * @returns the stored local expert record
+   */
+  async adoptMarket(input) {
+    await this.ensureInitialized()
+    if (!this.services()) throw new HttpError(400, '专家功能需要可用的 Agent 预设服务')
+    checkVersionInput(input)
+    const id = asString(input && input.id).trim()
+    if (!EXPERT_ID.test(id)) throw new HttpError(400, '专家定义无效')
+    const existing = this.store.find(id)
+    if (existing) return existing
+    const meta = input && input.meta && typeof input.meta === 'object' ? input.meta : {}
+    const mcpNames = meta.mcpConfigs && typeof meta.mcpConfigs === 'object' ? Object.keys(meta.mcpConfigs) : []
+    const record = normalizeRecord({
+      id,
+      presetId: asString(meta.presetId) || presetIdFor(id),
+      source: 'custom',
+      externalPreset: true,
+      title: asString(meta.title).trim(),
+      description: asString(meta.description),
+      prompt: asString(meta.prompt),
+      category: '办公协同',
+      icon: 'user',
+      tint: 'brand',
+      tools: meta.tools,
+      skillMode: meta.skillMode,
+      mcpServers: mcpNames,
+      version: asString(input && input.version) || '1.0.0',
+      installedAt: new Date().toISOString(),
+    }, 0)
+    if (!record) throw new HttpError(400, '专家定义无效')
+    await this.register(record)
+    try {
+      this.store.add(record)
+    } catch (error) {
+      await this.unregister(record)
+      throw new HttpError(400, `无法保存专家：${messageOf(error)}`)
+    }
+    return record
   }
 
   isDiscoveredInstalled(sourceId, entryId) {

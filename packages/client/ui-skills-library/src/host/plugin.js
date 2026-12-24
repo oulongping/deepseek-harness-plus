@@ -1,5 +1,8 @@
 import crypto from 'node:crypto'
+import path from 'node:path'
+import { existsSync, readFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { SkillStore, defaultDataDir } from './store.js'
 import {
   normalizeSourceInput, sourceDuplicateKey, createSourceRecord, clearSourceCache,
@@ -14,6 +17,7 @@ import {
   submitSkill, listSkillSubmissions, installedSkillReports, localCapabilityPackages, enabledMarketSkills,
   submitExpert as submitExpertSubmission, listExpertSubmissions, installedExpertReports,
   submitMcp as submitMcpSubmission, listMcpSubmissions, installedMcpReports, resolveSubmissionVersion,
+  submissionVersion, compareSubmissionVersions,
 } from './submission.js'
 import { ExpertStore, ExpertRuntime } from './experts.js'
 import { mcpListState, saveMcpServer, removeMcpServer, toggleMcpServer, probeMcpServer, probeMcpDraft, importMcpServers, previewMcpImport } from './mcp.js'
@@ -41,6 +45,48 @@ function withFrontmatterVersion(raw, version) {
   }
   if (!replaced) lines.splice(closing, 0, `version: ${version}`)
   return lines.join('\n')
+}
+
+function resolveProfilePackageFile(ctx, packageName, relative) {
+  const profile = typeof ctx.get === 'function' ? ctx.get('profileContext') : ctx.profileContext
+  if (!profile || typeof profile !== 'object') return undefined
+  const anchors = [profile.installAnchor, profile.dir ? path.join(profile.dir, 'package.json') : undefined]
+    .filter((item) => typeof item === 'string' && item !== '')
+  for (const anchor of anchors) {
+    let searchPaths
+    try {
+      searchPaths = createRequire(anchor).resolve.paths(packageName) || []
+    } catch (error) {
+      void error
+      continue
+    }
+    for (const searchPath of searchPaths) {
+      const candidate = path.join(searchPath, packageName, relative)
+      if (existsSync(candidate)) return candidate
+    }
+  }
+  return undefined
+}
+
+function readMarketExpertMeta(ctx, id) {
+  const file = resolveProfilePackageFile(ctx, `@experts/${id}`, 'index.js')
+  if (!file) return undefined
+  let content
+  try {
+    content = readFileSync(file, 'utf8')
+  } catch (error) {
+    void error
+    return undefined
+  }
+  const match = /\bconst META = (\{[^\n]*\})\s*(?:\n|$)/u.exec(content)
+  if (!match) return undefined
+  try {
+    const parsed = JSON.parse(match[1])
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : undefined
+  } catch (error) {
+    void error
+    return undefined
+  }
 }
 
 function configuredSourceNorm(addresses, label) {
@@ -508,6 +554,29 @@ export function apply(ctx, config = {}) {
       return { ok: true, ...(await expertRuntime.listView()) }
     },
 
+    async adoptExpert(body) {
+      const id = stringField(body && body.id)
+      const listed = await listExpertSubmissions(id, {
+        sessions: enterpriseSessions(),
+        fetchImpl: (input, init) => fetch(input, init),
+      })
+      if (!listed.signedIn || listed.rows.length === 0) {
+        throw new HttpError(403, '只能修改自己上传到企业市场的内容')
+      }
+      const existing = expertStore.find(id)
+      if (existing) return { ok: true, expert: existing }
+      const meta = readMarketExpertMeta(ctx, id)
+      if (!meta) throw new HttpError(404, '无法读取已安装的企业市场专家定义，请重新安装后再编辑')
+      let version = '1.0.0'
+      for (const row of listed.rows) {
+        const candidate = submissionVersion(row.version)
+        if (compareSubmissionVersions(candidate, version) > 0) version = candidate
+      }
+      const record = await expertRuntime.adoptMarket({ id, meta, version })
+      invalidate()
+      return { ok: true, expert: record }
+    },
+
     async submitExpert(body) {
       const id = stringField(body && body.id)
       const record = expertStore.find(id)
@@ -654,6 +723,7 @@ export function apply(ctx, config = {}) {
     ['experts/list', 'GET', 'expertsList'],
     ['experts/add', 'POST', 'addExpert'],
     ['experts/update', 'POST', 'updateExpert'],
+    ['experts/adopt', 'POST', 'adoptExpert'],
     ['experts/submit', 'POST', 'submitExpert'],
     ['experts/submission-status', 'POST', 'expertSubmissionStatus'],
     ['experts/remove', 'POST', 'removeExpert'],

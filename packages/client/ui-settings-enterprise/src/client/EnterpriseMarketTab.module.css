@@ -188,6 +188,15 @@
   white-space: nowrap;
 }
 
+.author {
+  overflow: hidden;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .tags {
   display: flex;
   flex-wrap: nowrap;

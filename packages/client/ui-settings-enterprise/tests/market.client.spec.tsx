@@ -18,11 +18,11 @@ afterEach(() => {
 })
 
 const required: EnterprisePlugin = {
-  name: 'dsh-plugin-a', title: 'Alpha', description: 'Alpha plugin', version: '1.2.0',
+  name: 'dsh-plugin-a', title: 'Alpha', description: 'Alpha plugin', author: 'Alice', version: '1.2.0',
   spec: 'dsh-plugin-a@1.2.0', distribution: 'REQUIRED', installs: 6, downloads: 45, calls: 120,
 }
 const optional: EnterprisePlugin = {
-  name: 'dsh-plugin-b', title: 'Beta', description: '', version: '2.0.0',
+  name: 'dsh-plugin-b', title: 'Beta', description: '', author: '', version: '2.0.0',
   spec: 'dsh-plugin-b@2.0.0', distribution: 'OPTIONAL', installs: 2, downloads: 0, calls: 0,
 }
 
@@ -115,6 +115,8 @@ it('renders cards with download and call totals, card actions, and an info-only 
   expect(screen.getByText(en.pluginRequired)).toBeTruthy()
   expect(screen.getByText(en.pluginOptional)).toBeTruthy()
   expect(screen.queryByText(en.pluginLocked)).toBeNull()
+  expect(within(card('dsh-plugin-a')).getByText('By Alice')).toBeTruthy()
+  expect(within(card('dsh-plugin-b')).getByText(`By ${en.marketAuthorAdmin}`)).toBeTruthy()
   expect(within(card('dsh-plugin-a')).getByText(en.marketEnabled)).toBeTruthy()
   expect(within(card('dsh-plugin-b')).getByText(en.marketAvailable)).toBeTruthy()
   expect(within(card('dsh-plugin-a')).getByText('45 downloads')).toBeTruthy()
@@ -141,6 +143,8 @@ it('renders cards with download and call totals, card actions, and an info-only 
   expect(within(alphaDialog).getByText(en.marketInstalled)).toBeTruthy()
   expect(within(alphaDialog).getByText('Alpha plugin')).toBeTruthy()
   expect(within(alphaDialog).getByText('dsh-plugin-a')).toBeTruthy()
+  expect(within(alphaDialog).getByText(en.marketFactAuthor)).toBeTruthy()
+  expect(within(alphaDialog).getByText('Alice')).toBeTruthy()
   expect(within(alphaDialog).getAllByText('1.2.0')).toHaveLength(2)
   expect(within(alphaDialog).getByText(en.marketEnabled)).toBeTruthy()
   expect(within(alphaDialog).getByText('6 installs')).toBeTruthy()
@@ -219,15 +223,15 @@ it('manages a disabled or outdated bundle without an update source from the card
 it('shows package kind tags and details for a plugin without a version', () => {
   const plugins: EnterprisePlugin[] = [
     {
-      name: '@experts/tutor', title: 'Tutor', description: 'Expert plugin', version: '1.0.0',
+      name: '@experts/tutor', title: 'Tutor', description: 'Expert plugin', author: '', version: '1.0.0',
       spec: '@experts/tutor@1.0.0', distribution: 'RECOMMENDED', installs: 1, downloads: 2, calls: 3,
     },
     {
-      name: '@mcp/memory', title: 'Memory', description: '', version: '',
+      name: '@mcp/memory', title: 'Memory', description: '', author: '', version: '',
       spec: '@mcp/memory', distribution: 'OPTIONAL', installs: 0, downloads: 0, calls: 0,
     },
     {
-      name: '@skills/report', title: 'Report', description: '', version: '1.0.0',
+      name: '@skills/report', title: 'Report', description: '', author: '', version: '1.0.0',
       spec: '@skills/report@1.0.0', distribution: 'OPTIONAL', installs: 0, downloads: 0, calls: 0,
     },
   ]
@@ -257,15 +261,15 @@ it('shows package kind tags and details for a plugin without a version', () => {
 it('warns about same-name local capabilities and confirms before installing the market package', () => {
   const plugins: EnterprisePlugin[] = [
     {
-      name: '@skills/alpha', title: 'Alpha Skill', description: '', version: '1.0.0',
+      name: '@skills/alpha', title: 'Alpha Skill', description: '', author: '', version: '1.0.0',
       spec: '@skills/alpha@1.0.0', distribution: 'OPTIONAL', installs: 0, downloads: 0, calls: 0,
     },
     {
-      name: '@experts/mentor', title: 'Mentor', description: '', version: '1.0.0',
+      name: '@experts/mentor', title: 'Mentor', description: '', author: '', version: '1.0.0',
       spec: '@experts/mentor@1.0.0', distribution: 'OPTIONAL', installs: 0, downloads: 0, calls: 0,
     },
     {
-      name: '@mcp/memory', title: 'Memory MCP', description: '', version: '1.0.0',
+      name: '@mcp/memory', title: 'Memory MCP', description: '', author: '', version: '1.0.0',
       spec: '@mcp/memory@1.0.0', distribution: 'OPTIONAL', installs: 0, downloads: 0, calls: 0,
     },
   ]
@@ -342,6 +346,7 @@ function pluginList(count: number): EnterprisePlugin[] {
       name,
       title: `Plugin ${String(number)}`,
       description: `Plugin number ${String(number)}`,
+      author: '',
       version: '1.0.0',
       spec: `${name}@1.0.0`,
       distribution: 'OPTIONAL',

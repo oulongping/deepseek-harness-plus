@@ -82,6 +82,7 @@ const EXACT = new Map(Object.entries({
   '请先登录企业账号': 'Sign in to the enterprise account first',
   '管理控制台返回了无效结果': 'The management console returned an invalid result',
   '只能修改自己上传到企业市场的内容': 'Only items you uploaded to the enterprise market can be modified',
+  '无法读取已安装的企业市场专家定义，请重新安装后再编辑': 'Could not read the installed enterprise-market expert definition; reinstall it before editing',
   '技能包超过 20 MB 上限': 'The skill package exceeds the 20 MB limit',
   '这个专家已经添加过了': 'This expert has already been added',
   '找不到这个专家': 'Expert not found',

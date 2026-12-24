@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DESKTOP_ONLY_BUNDLES, HIDDEN_BUNDLES } from '@deepseek-ai/dsh-official-bundles'
+import { BUILTIN_BUNDLES, DESKTOP_ONLY_BUNDLES, HIDDEN_BUNDLES } from '@deepseek-ai/dsh-official-bundles'
 import { listedInPlugins } from '../src/catalog.ts'
 import type { BundleInfo } from '../src/types.ts'
 
@@ -35,6 +35,10 @@ describe.each(hosts)('the bundles Plugins lists in %s', (_host, desktop) => {
   it.each([...DESKTOP_ONLY_BUNDLES])('include %s only in the Desktop app, also while it is selected', (name) => {
     expect(listedInPlugins(bundle({ name }), desktop)).toBe(desktop)
     expect(listedInPlugins(bundle({ name, enabled: true, installed: true }), desktop)).toBe(desktop)
+  })
+
+  it.each([...BUILTIN_BUNDLES])('include built-in bundle %s without a profile installation', (name) => {
+    expect(listedInPlugins(bundle({ name, official: false, optional: false }), desktop)).toBe(true)
   })
 
   it('include a third-party bundle only when the profile installed it or it reports an error', () => {

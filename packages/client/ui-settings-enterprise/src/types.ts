@@ -53,6 +53,8 @@ export interface EnterprisePlugin {
   readonly title: string
   /** One-line description. */
   readonly description: string
+  /** Author shown for the plugin: submitting account's display name, empty for administrator-created entries. */
+  readonly author: string
   /** Approved version. */
   readonly version: string
   /** Install spec accepted by the plugin installer. */

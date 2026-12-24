@@ -58,6 +58,16 @@ export const RETIRED_BUNDLES: ReadonlySet<string> = new Set([
 export const DEFAULT_PROFILE_BUNDLES: readonly string[] = ['@deepseek-ai/dsh-base']
 
 /**
+ * Bundles the product supplies as built-in features: the plugin manager lists them under Built-in
+ * independently of profile dependency declarations, treats their files as installation-provided,
+ * and never offers their removal or submission to a market.
+ */
+export const BUILTIN_BUNDLES = [
+  '@deepseek-ai/dsh-client-ui-skills-library',
+  '@local/startup-animation',
+] as const satisfies readonly string[]
+
+/**
  * The bundles the dsh installation ships for a person to switch on: each a
  * runtime dependency of the installation that declares `dsh.bundle.patch`,
  * an `icon`, and `./locale/*.json` display metadata, selected by no shipped

@@ -91,6 +91,7 @@ function plugins(value: unknown): EnterprisePlugin[] {
       name,
       title: text(entry.title) ?? name,
       description: text(entry.description) ?? '',
+      author: text(entry.author) ?? '',
       version: text(entry.version) ?? '',
       spec,
       distribution: distribution(entry.distribution),

@@ -121,6 +121,39 @@ it('persists installed experts beside the skill library state', async () => {
   expect(new ExpertStore(dir).list()).toHaveLength(0)
 })
 
+it('adopts an own market expert as an editable local record without replacing its external preset', async () => {
+  const dir = await tempDir()
+  const { ctx, definitions } = fakeServices()
+  const marketPreset = { id: 'skills-expert-market-one', name: 'Market One', plugins: basePlugins }
+  definitions.set(marketPreset.id, marketPreset)
+  const store = new ExpertStore(dir)
+  const runtime = new ExpertRuntime(ctx, store)
+  const record = await runtime.adoptMarket({
+    id: 'market-one',
+    version: '1.2.0',
+    meta: {
+      presetId: 'skills-expert-market-one',
+      title: 'Market One',
+      description: 'From market',
+      prompt: 'You are a market expert.',
+      tools: { terminal: false },
+      skillMode: 'only',
+      mcpConfigs: { memory: { transport: 'stdio', command: 'npx' } },
+    },
+  })
+  expect(record).toMatchObject({
+    id: 'market-one', title: 'Market One', version: '1.2.0', externalPreset: true, source: 'custom', mcpServers: ['memory'], skillMode: 'only',
+  })
+  expect(definitions.get(marketPreset.id)).toBe(marketPreset)
+  expect(definitions.get(marketPreset.id)?.plugins).toBe(basePlugins)
+  const view = await runtime.listView()
+  expect(view.experts.filter(item => item.id === 'market-one')).toHaveLength(1)
+  expect(view.experts.find(item => item.id === 'market-one')?.source).toBe('custom')
+  await runtime.updateCustom({ id: 'market-one', title: 'Renamed', description: 'From market', prompt: 'Updated prompt' })
+  expect(store.find('market-one')?.title).toBe('Renamed')
+  expect(store.find('market-one')?.externalPreset).toBe(true)
+})
+
 it('registers custom experts as Agent presets', async () => {
   const dir = await tempDir()
   const { ctx, definitions } = fakeServices()

@@ -476,6 +476,8 @@ function PluginRow({ plugin, state, t }: {
         {plugin.version !== '' && <span className={css.modelProvider}>{plugin.version}</span>}
         {plugin.description !== '' && <p className={css.pluginDescription}>{plugin.description}</p>}
         <span className={css.pluginStats}>
+          {t('marketAuthor', { author: plugin.author === '' ? t('marketAuthorAdmin') : plugin.author })}
+          {' · '}
           {t('marketInstalls', { count: countText(plugin.installs) })}
           {' · '}
           {t('marketDownloads', { count: countText(plugin.downloads) })}

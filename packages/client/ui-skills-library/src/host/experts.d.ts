@@ -58,6 +58,7 @@ export interface ExpertRecord extends ExpertCapabilityFields {
   readonly icon: string
   readonly tint: string
   readonly featured: boolean
+  readonly externalPreset?: boolean
   readonly installedAt: string
 }
 
@@ -140,6 +141,11 @@ export class ExpertRuntime {
     prompt?: string
     category?: string
   }): Promise<void>
+  adoptMarket(input: {
+    id: string
+    version?: string
+    meta?: Readonly<Record<string, unknown>>
+  }): Promise<ExpertRecord>
   isDiscoveredInstalled(sourceId: string, entryId: string): boolean
   installDiscovered(
     source: { id: string; title?: string; display?: string },

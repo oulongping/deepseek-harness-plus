@@ -15,7 +15,7 @@ import {
   reconcileProfilePatches, PluginPackages, readPluginMeta, getDshRuntimeVersion,
   type ProfileContext, type RuntimeResolution,
 } from '@deepseek-ai/dsh-app-boot'
-import { OPTIONAL_BUNDLES, OFFICIAL_ON_DEMAND_CATALOG } from '@deepseek-ai/dsh-official-bundles'
+import { BUILTIN_BUNDLES, OPTIONAL_BUNDLES, OFFICIAL_ON_DEMAND_CATALOG } from '@deepseek-ai/dsh-official-bundles'
 import PluginManager, { type Config, type PluginChange, type PluginInstallLogChunk, type PluginInstallProgress, type PluginInstallRequestId } from '../src/index.ts'
 import type { PluginEntryId, PluginOperation } from '../src/types.ts'
 import Hmr from '@deepseek-ai/dsh-hmr'
@@ -1517,6 +1517,19 @@ it('omits installation-owned plain packages from the bundle inventory', async ()
   writeFileSync(join(dir, 'node_modules/installation-plain/package.json'), '{"name":"installation-plain"}')
   writeFileSync(profile.installAnchor, '{"dependencies":{"installation-plain":"1"}}')
   expect((await manager.listBundles()).some(row => row.name === 'installation-plain')).toBe(false)
+})
+
+it('treats product built-in bundles as installation-provided and non-removable', async () => {
+  const name = BUILTIN_BUNDLES[0]
+  const { manager, dir } = await fixture()
+  mkdirSync(join(dir, 'node_modules', name), { recursive: true })
+  writeFileSync(join(dir, 'node_modules', name, 'package.json'), JSON.stringify({
+    name, version: '1.0.0', dsh: { bundle: { patch: './cordis.patch.yml' } },
+  }))
+  writeFileSync(join(dir, 'node_modules', name, 'cordis.patch.yml'), '[]\n')
+  expect((await manager.listBundles()).find(row => row.name === name)).toMatchObject({
+    name, official: false, availability: 'installation', installed: false, removable: false, enabled: false,
+  })
 })
 
 it('does not delete a bundle retained by a higher-priority overlay', async () => {

@@ -268,6 +268,7 @@ const h = React.createElement
       'experts.submitting': '提交中…',
       'experts.submitted': '已提交：{name}',
       'experts.submitFailed': '提交失败：{message}',
+      'experts.editFailed': '无法编辑这个专家',
       'experts.startersHeading': '开场问题',
       'experts.cap.skills': '{count} 个技能',
       'experts.cap.mcp': '{count} 个 MCP',
@@ -721,6 +722,7 @@ const h = React.createElement
       'experts.submitting': 'Submitting…',
       'experts.submitted': 'Submitted: {name}',
       'experts.submitFailed': 'Submit failed: {message}',
+      'experts.editFailed': 'Could not edit this expert',
       'experts.startersHeading': 'Starter prompts',
       'experts.cap.skills': '{count} skills',
       'experts.cap.mcp': '{count} MCP',
@@ -2783,7 +2785,7 @@ const h = React.createElement
       return parts
     }
 
-    function ExpertCard({ t, expert, busy, submission, canSubmit, onRemove, onChat, onEdit, onSubmit, onDetail }) {
+    function ExpertCard({ t, expert, busy, submission, canSubmit, canEdit, onRemove, onChat, onEdit, onSubmit, onDetail }) {
       const anyBusy = Boolean(busy)
       const removing = busy === 'remove:' + expert.id
       const submitting = busy === 'submit:' + expert.id
@@ -2837,7 +2839,7 @@ const h = React.createElement
               disabled: anyBusy || Boolean(expert.broken) || !expert.presetId,
               onClick: (event) => { event.stopPropagation(); onChat(expert) },
             }, h(Icon, { name: 'message' }), t('experts.chat')),
-            expert.source !== 'market'
+            canEdit
               ? h('button', {
                 key: 'edit',
                 type: 'button',
@@ -2888,7 +2890,7 @@ const h = React.createElement
       return h('span', { className: 'skl-chips' }, list.map(render))
     }
 
-    function ExpertDetailDialog({ t, expert, submission, canSubmit, locked, onClose, onChat, onEdit, onSubmit, onInstall, onOpenSkill, onOpenMcp, onOpenExpert, onOpenMarket }) {
+    function ExpertDetailDialog({ t, expert, submission, canSubmit, canEdit, locked, onClose, onChat, onEdit, onSubmit, onInstall, onOpenSkill, onOpenMcp, onOpenExpert, onOpenMarket }) {
       const tools = expert.tools || {}
       const toolKeys = ['terminal', 'web', 'subagent', 'schedule', 'write']
       const permissionLabel = expert.permission
@@ -2987,7 +2989,7 @@ const h = React.createElement
                   disabled: Boolean(expert.broken) || !expert.presetId,
                   onClick: () => { onClose(); onChat(expert) },
                 }, h(Icon, { name: 'message' }), t('experts.chat')),
-                expert.source !== 'market'
+                canEdit
                   ? h('button', {
                     key: 'edit',
                     type: 'button',
@@ -3409,6 +3411,33 @@ const h = React.createElement
         if (target) setModal({ kind: 'detail', expert: target })
       }, [focus, state.status, state.experts])
 
+      async function beginEdit(expert) {
+        if (expert.source !== 'market') {
+          setModal({ kind: 'edit', expert })
+          return
+        }
+        if (busy) return
+        setBusy('edit:' + expert.id)
+        try {
+          const response = await api('experts/adopt', { id: expert.id })
+          if (!mountedRef.current) return
+          if (!response || !response.expert) throw new Error('missing expert')
+          let list
+          try {
+            list = await api('experts/list')
+          } catch (error) {
+            void error
+          }
+          if (!mountedRef.current) return
+          if (list) applyResponse(list)
+          setModal({ kind: 'edit', expert: response.expert })
+        } catch (err) {
+          if (mountedRef.current) showToast(errorMessage(err, t, 'experts.editFailed'), 'error')
+        } finally {
+          if (mountedRef.current) setBusy(null)
+        }
+      }
+
       async function removeExpert(expert) {
         if (busy) return
         setBusy('remove:' + expert.id)
@@ -3619,9 +3648,10 @@ const h = React.createElement
                 busy,
                 submission: latest,
                 canSubmit: item.source !== 'market' && submissions.available && submissions.signedIn && !locked,
+                canEdit: item.source !== 'market' || rows.length > 0,
                 onRemove: (expert) => setModal({ kind: 'remove', expert }),
                 onChat: (expert, starter) => chatExpert(expert, starter),
-                onEdit: (expert) => setModal({ kind: 'edit', expert }),
+                onEdit: (expert) => { void beginEdit(expert) },
                 onSubmit: (expert) => { void submitExpert(expert) },
                 onDetail: (expert) => setModal({ kind: 'detail', expert }),
               })
@@ -3680,10 +3710,11 @@ const h = React.createElement
           expert: currentExpert,
           submission: latest,
           canSubmit: submissions.available && submissions.signedIn,
+          canEdit: currentExpert.source !== 'market' || rows.length > 0,
           locked,
           onClose: () => setModal(null),
           onChat: (expert, starter) => chatExpert(expert, starter),
-          onEdit: (expert) => setModal({ kind: 'edit', expert }),
+          onEdit: (expert) => { void beginEdit(expert) },
           onSubmit: (expert) => { void submitExpert(expert) },
           onOpenSkill,
           onOpenMcp,
