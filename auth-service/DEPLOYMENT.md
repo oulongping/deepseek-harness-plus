@@ -814,6 +814,8 @@ pnpm run package:desktop:mac:x64:unsigned
 
 `--dir` 适合本地直接检查或运行应用，不需要安装器；它不是另一套构建，依赖、运行时和冒烟检查相同，只是少了最后生成 DMG 与 ZIP 的步骤。产物都在 `apps/desktop/.desktop-build/targets/<target>/unsigned-artifacts/` 下（`<target>` 为 `mac-arm64` 或 `mac-x64`；解包后的 `.app` 在对应架构子目录内，例如 `mac-arm64/DeepSeek Harness Plus.app`）。完整模式生成 `.dmg`、`.zip` 以及解包目录；`.dmg` 用于首次安装，`.zip` 是 Squirrel.Mac 应用的更新包，接入管理端更新时必须上传 zip（平台选 `mac-arm64` 或 `mac-x64`）。
 
+未签名打包会自动执行 `pnpm --dir packages/computer-use/cua-macos run build:native`，把 ad-hoc 签名的 `DSH Computer Use.app` 构建进安装包，因此“自动电脑操作”插件在未签名包中也可启动；首次启用时仍需按系统提示为 `DSH Computer Use.app` 授权辅助功能与屏幕录制。产物中的 `native/bin` 是 ad-hoc 构建；之后做正式签名发布时，需先删除 `packages/computer-use/cua-macos/native/bin`，再按 [`apps/desktop/packaging/README.md`](../apps/desktop/packaging/README.md#macos-release-signing) 暂存已公证的 helper。
+
 正式签名与公证构建：
 
 ```sh

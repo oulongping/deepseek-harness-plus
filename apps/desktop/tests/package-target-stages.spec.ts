@@ -101,6 +101,14 @@ it.each([
         expect(rmSync).toHaveBeenCalledWith(resolve(import.meta.dirname, '../../../packages/computer-use', provider, 'native/bin'), { recursive: true, force: true })
       }
     } else {
+      const helperStage = `--dir packages/computer-use/cua-macos run build:native --arch ${arch === 'x64' ? 'x86_64' : 'arm64'}`
+      if (mode === '--unsigned') {
+        expect(stages).toContain(helperStage)
+        expect(stages.indexOf(helperStage)).toBeLessThan(packIndex)
+        expect(rmSync).toHaveBeenCalledWith(resolve(import.meta.dirname, '../../../packages/computer-use/cua-macos/native/bin'), { recursive: true, force: true })
+      } else {
+        expect(stages.some(stage => stage.startsWith('--dir packages/computer-use/cua-macos'))).toBe(false)
+      }
       expect(stages.some(stage => stage.startsWith('--dir packages/experimental/'))).toBe(false)
     }
     expect(stages.indexOf(native)).toBeLessThan(stages.findIndex(stage => stage.startsWith('run prepare:runtime')))
@@ -298,6 +306,7 @@ it.each([
   ['mac-arm64', 'run build --profile local'],
   ['win-x64', 'run build --profile local'],
   ['mac-arm64', 'run build:native --arch arm64'],
+  ['mac-arm64', '--dir packages/computer-use/cua-macos run build:native --arch arm64'],
   ['win-x64', 'run build:native --arch x64'],
   ['mac-arm64', 'exec tsx apps/desktop/scripts/pack-local-packages.ts'],
   ['win-x64', 'exec tsx apps/desktop/scripts/pack-local-packages.ts'],

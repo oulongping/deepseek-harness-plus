@@ -81,6 +81,7 @@
     "apps/desktop/tests/installer-packaging.spec.ts",
     "apps/desktop/tests/macos-signature.spec.ts",
     "apps/desktop/tests/package-macos.spec.ts",
+    "apps/desktop/tests/package-target-stages.spec.ts",
     "apps/desktop/tests/preload-app.spec.ts",
     "apps/desktop/tests/private-",
     "apps/desktop/tests/profile-mcp.spec.ts",
@@ -241,6 +242,7 @@
     "apps/web/tests/input-plugin-extensions.e2e.ts": "Returns to the plugin list between compact Settings-hosted plugin rows, matching the single-column Plugins section.",
     "packages/preset/agent-preset-registry/src/index.ts": "Falls back to the deployment default preset when the saved selectedDefault names a removed plugin's preset, so new conversations still start.",
     "packages/preset/agent-preset-registry/tests/registry.spec.ts": "Covers the fallback from a saved selectedDefault that no longer has a registered preset.",
-    "packages/client/ui-plugin-manager/tests/components.client.spec.tsx": "Exercises plugins.tab owner actions including the uninstall confirmation wiring used by the enterprise market."
+    "packages/client/ui-plugin-manager/tests/components.client.spec.tsx": "Exercises plugins.tab owner actions including the uninstall confirmation wiring used by the enterprise market.",
+    "apps/desktop/tests/package-target-stages.spec.ts": "Covers the unsigned macOS Computer Use native helper build stage added to local desktop packaging."
   }
 }

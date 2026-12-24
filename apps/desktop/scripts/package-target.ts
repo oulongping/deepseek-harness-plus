@@ -502,14 +502,14 @@ export async function packageTarget(
     try { await execute(args, env, cwd) }
     catch (error) { preparationFailure ??= { error }; throw error }
   }
-  if (target.platform === 'win32') {
-    const clearHelperOutput = (output: string, executable: string): void => {
-      try {
-        rmSync(output, { recursive: true, force: true })
-      } catch (cause) {
-        throw new Error(`desktop package: cannot clear ${output}; stop any running ${executable} and retry`, { cause })
-      }
+  const clearHelperOutput = (output: string, executable: string): void => {
+    try {
+      rmSync(output, { recursive: true, force: true })
+    } catch (cause) {
+      throw new Error(`desktop package: cannot clear ${output}; stop any running ${executable} and retry`, { cause })
     }
+  }
+  if (target.platform === 'win32') {
     await packagingStep(run?.directory, 'windows:cua-helper', async () => {
       const provider = 'packages/computer-use/cua-windows'
       // The package ships every helper under this directory, so a helper left for another CPU goes too.
@@ -523,6 +523,15 @@ export async function packageTarget(
       clearHelperOutput(join(REPOSITORY_ROOT, provider, 'native/bin'), 'dsh-app-cast-helper.exe')
       await executePreparation(['--dir', provider, 'run', 'build:native', '--arch', target.arch],
         nativeBuildEnvironment(target.arch, buildEnv), REPOSITORY_ROOT)
+    })
+  }
+  if (target.platform === 'darwin' && invocation.unsigned) {
+    await packagingStep(run?.directory, 'macos:cua-helper', async () => {
+      const provider = 'packages/computer-use/cua-macos'
+      // Unsigned local packages carry an ad-hoc helper; signed builds stage a notarized helper beforehand.
+      clearHelperOutput(join(REPOSITORY_ROOT, provider, 'native/bin'), 'dsh-cua-native')
+      const arch = target.arch === 'x64' ? 'x86_64' : 'arm64'
+      await executePreparation(['--dir', provider, 'run', 'build:native', '--arch', arch], buildEnv, REPOSITORY_ROOT)
     })
   }
   const pack = async (): Promise<void> => {
