@@ -51,6 +51,7 @@ const skill = {
   name: 'lint',
   title: 'Lint',
   description: 'Lints files',
+  version: '1.0.0',
   enabled: true,
   invocation: { userInvocable: true },
   sourceKind: 'upload',

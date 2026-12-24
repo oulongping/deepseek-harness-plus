@@ -1,5 +1,7 @@
 # Startup animation
 
+English | [中文](README.zh.md)
+
 Plays a short animated splash when the DeepSeek Harness Plus Web client starts. The splash is registered into the root-scoped `shell.overlay` slot, so it covers the whole app frame without replacing any page.
 
 ## Behavior

@@ -1,0 +1,10 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write enterprise/plugins/startup-animation/README.md
+/startup-animation:
+  en: bd1cc0e618ba8ef0
+  zh: 943844bcdf697020
+/startup-animation/behavior:
+  en: 0dbf8401b7436cfd
+  zh: d30473bad45d1a65
