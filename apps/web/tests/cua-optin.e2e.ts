@@ -16,7 +16,6 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { stepToolNames } from '@deepseek-ai/dsh-tool-testkit'
 import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
-import { plusPluginPanel } from './private-support.ts'
 
 /** Tools an Agent's next step can call, directly or from programs. */
 async function reachable(scaffold: WebScaffold, agent: Agent): Promise<string[]> {
@@ -60,7 +59,7 @@ it.skipIf(process.platform !== 'darwin').each([
     await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
     await connectFreshWorkspaceZh(page, scaffold.workspaceCwd)
     await page.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true }).click()
-    const plugins = plusPluginPanel(page)
+    const plugins = page.locator('[data-plugin-panel]')
     const card = plugins.locator('[data-mine-group="builtin"] [data-plugin-item="ui-cua"]')
     await card.waitFor()
     expect(await card.getByRole('switch').count()).toBe(0)
@@ -92,7 +91,7 @@ it.skipIf(process.platform !== 'darwin').each([
     await setup.waitFor()
     expect(await setup.getByText('“自动电脑操作”已开启，但暂时无法检查系统权限。请前往插件详情页查看详情并重试。', { exact: true }).count()).toBe(1)
     await compareOrRefreshGolden(fileURLToPath(new URL('./expected/cua-permissions/setup.expected.md', import.meta.url)),
-      await captureStableAria(page, '[role="dialog"]:has(h2)', scaffold.workspaceCwd), webSnapshotMode())
+      await captureStableAria(page, '[role="dialog"]', scaffold.workspaceCwd), webSnapshotMode())
     expect(await setup.getByRole('group', { name: '新会话默认模式', exact: true }).count()).toBe(0)
     expect(scaffold.ctx.agentPresets.defaultId).toBe(initialDefault)
     expect(profileManifest()).toEqual(initialManifest)

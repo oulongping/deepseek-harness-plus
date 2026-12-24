@@ -3,7 +3,6 @@
   - navigation:
     - button "General"
     - button "Models"
-    - button "Plugins"
     - button "Agent presets"
     - button "Product docs"
   - button "Open configuration file"

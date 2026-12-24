@@ -10,15 +10,10 @@ afterEach(cleanup)
 describe('SettingsSectionView', () => {
   it('renders the requested entry with the caller\'s leave action', () => {
     const close = vi.fn()
-    const renderSlot = vi.fn<FactoryComponentPropsOf<'settings.section.view'>['renderSlot']>(() => <p>page body</p>)
+    const renderSlot = vi.fn(() => <p>page body</p>)
     const props = { id: 'timeline', close, renderSlot } as Partial<FactoryComponentPropsOf<'settings.section.view'>>
     render(<SettingsSectionView {...props as FactoryComponentPropsOf<'settings.section.view'>} />)
     expect(screen.getByText('page body')).toBeTruthy()
-    expect(renderSlot).toHaveBeenCalledOnce()
-    const [key, owner, options] = renderSlot.mock.calls[0]!
-    expect(key).toBe('settings.section')
-    expect(owner.close).toBe(close)
-    expect(owner.renderSection).toBeTypeOf('function')
-    expect(options).toEqual({ only: 'timeline' })
+    expect(renderSlot).toHaveBeenCalledExactlyOnceWith('settings.section', { close }, { only: 'timeline' })
   })
 })

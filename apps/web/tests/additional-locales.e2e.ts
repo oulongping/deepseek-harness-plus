@@ -6,7 +6,6 @@ import { chromium, type Browser } from 'playwright'
 import { expect, it, onTestFailed, onTestFinished } from 'vitest'
 import { acknowledgeReloadConnectionLoss, captureStableAria, compareOrRefreshGolden, launchWebScaffold, watchConsole, webSnapshotMode, type WebScaffold } from './scaffold.ts'
 import { saveFailureShot } from './support.ts'
-import { plusPluginPanel } from './private-support.ts'
 
 const { version: autoReviewVersion } = JSON.parse(await readFile(
   new URL('../../../packages/experimental/auto-review/package.json', import.meta.url), 'utf8',
@@ -35,7 +34,7 @@ it.each(languages)('selects %s from the browser, localizes metadata and persists
   await page.goto(scaffold.authenticatedUrl)
   await expect.poll(() => page.evaluate(() => document.documentElement.lang)).toBe(id)
   await page.getByRole('button', { name: plugins, exact: true }).click()
-  const panel = plusPluginPanel(page)
+  const panel = page.locator('[data-plugin-panel]')
   const metadata = JSON.parse(await readFile(new URL(`../../../packages/experimental/auto-review/locale/${id}.json`, import.meta.url), 'utf8')) as { meta: { title: string; description: string } }
   await panel.getByRole('button', { name: metadata.meta.title, exact: true }).click()
   const detail = panel.locator('[data-plugin-detail="@deepseek-ai/dsh-experimental-auto-review"]')
@@ -48,12 +47,9 @@ it.each(languages)('selects %s from the browser, localizes metadata and persists
       { replacements: [[autoReviewVersion, '{{version}}']] },
     ),
     webSnapshotMode())
-  const settingsDialog = page.getByRole('dialog', { name: settings, exact: true })
-  await page.keyboard.press('Escape')
-  await settingsDialog.waitFor({ state: 'hidden' })
   await page.getByRole('button', { name: accountMenu, exact: true }).click()
   await page.getByRole('menuitem', { name: settings, exact: true }).click()
-  const dialog = settingsDialog
+  const dialog = page.getByRole('dialog', { name: settings, exact: true })
   await dialog.getByText(language, { exact: true }).waitFor()
   await dialog.getByRole('button', { name: label, exact: true }).waitFor()
   await page.setViewportSize({ width: 390, height: 844 })

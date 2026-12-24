@@ -21,7 +21,6 @@ import {
 } from './scaffold.ts'
 import { openSettings, ZH_BROWSER_LOCALE, saveFailureShot } from './support.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { plusPluginPanel, plusSettingsDialog } from './private-support.ts'
 
 const SNAPSHOT_DIR = fileURLToPath(new URL('./expected/settings-chrome', import.meta.url))
 const DIALOG_EXPECTED = join(SNAPSHOT_DIR, 'dialog.expected.md')
@@ -149,27 +148,26 @@ describe('web e2e: settings modal and General preferences', () => {
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
 
-  it('opens Plugins from the sidebar inside Settings', async () => {
+  it('opens Plugins from the sidebar without a Plugin management row in Settings', async () => {
     const pluginsPage = await browser.newPage({ viewport: { width: 1680, height: 1000 }, locale: ZH_BROWSER_LOCALE })
     onTestFinished(() => pluginsPage.close())
     onTestFailed(() => saveSettingsFailureShot(pluginsPage, 'settings-plugins-navigation'))
     const pluginsConsole = watchConsole(pluginsPage)
     await pluginsPage.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
     await openSettings(pluginsPage, 'zh')
-    const dialog = plusSettingsDialog(pluginsPage, 'zh')
+    const dialog = pluginsPage.getByRole('dialog', { name: '设置', exact: true })
     const navigation = dialog.getByRole('navigation')
     await navigation.getByRole('button', { name: 'Agent 预设', exact: true }).waitFor()
     const sections = await navigation.getByRole('button').allTextContents()
-    expect(sections).toContain('插件管理')
-    expect(sections).toContain('产品文档')
+    expect(sections).not.toContain('插件管理')
     expect(sections).toContain('模型')
+    expect(sections).toContain('产品文档')
     await pluginsPage.keyboard.press('Escape')
     await dialog.waitFor({ state: 'hidden' })
     const pluginsEntry = pluginsPage.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true })
     await pluginsEntry.click()
-    await dialog.waitFor({ timeout: 10_000 })
-    await expect.poll(() => dialog.getByRole('button', { name: '插件管理', exact: true }).getAttribute('aria-current'), { timeout: 10_000 }).toBe('true')
-    await plusPluginPanel(dialog).getByRole('heading', { name: '插件', exact: true }).waitFor({ timeout: 10_000 })
+    await expect.poll(() => pluginsEntry.getAttribute('aria-current'), { timeout: 10_000 }).toBe('page')
+    await pluginsPage.getByRole('heading', { name: '插件', exact: true }).waitFor({ timeout: 10_000 })
     expect(pluginsConsole.pageErrors).toEqual([])
     expect(pluginsConsole.warnings).toEqual([])
   })
@@ -181,7 +179,7 @@ describe('web e2e: settings modal and General preferences', () => {
     const console = watchConsole(overflowPage)
     await overflowPage.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
     await openSettings(overflowPage, 'zh')
-    const dialog = plusSettingsDialog(overflowPage, 'zh')
+    const dialog = overflowPage.getByRole('dialog', { name: '设置', exact: true })
     const navigation = dialog.getByRole('navigation')
     const list = navigation.locator('[class*="_navList"]')
     const title = dialog.getByText('设置', { exact: true })
@@ -225,7 +223,7 @@ describe('web e2e: settings modal and General preferences', () => {
     const console = watchConsole(phone)
     await phone.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
     await openSettings(phone, 'zh')
-    const dialog = plusSettingsDialog(phone, 'zh')
+    const dialog = phone.getByRole('dialog', { name: '设置', exact: true })
     await dialog.waitFor({ timeout: 10_000 })
     await dialog.getByRole('button', { name: '通用设置', exact: true }).waitFor({ timeout: 10_000 })
 
@@ -568,7 +566,7 @@ describe('web e2e: settings modal and General preferences', () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-settings-font-size'))
     onTestFinished(async () => {
       await page.keyboard.press('Escape')
-      await plusSettingsDialog(page, 'zh').waitFor({ state: 'hidden' })
+      await page.getByRole('dialog', { name: '设置', exact: true }).waitFor({ state: 'hidden' })
     })
     const readFontSize = async (target: Page = page): Promise<string> => await target.evaluate(
       () => document.body.style.getPropertyValue('--dsh-content-font-size'),
@@ -644,7 +642,7 @@ describe('web e2e: settings modal and General preferences', () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-settings-font-family'))
     onTestFinished(async () => {
       await page.keyboard.press('Escape')
-      await plusSettingsDialog(page, 'zh').waitFor({ state: 'hidden' })
+      await page.getByRole('dialog', { name: '设置', exact: true }).waitFor({ state: 'hidden' })
     })
     // Computed font-family lists: body text, code, and the two built-in stacks.
     const readFonts = async (): Promise<Record<'text' | 'code' | 'textStack' | 'codeStack', string>> => await page.evaluate(() => {
@@ -898,7 +896,7 @@ describe('web e2e: settings modal and General preferences', () => {
       const dialog = enPage.getByRole('dialog', { name: 'Settings' })
       await dialog.waitFor({ timeout: 10_000 })
       await dialog.getByRole('button', { name: 'English' }).waitFor({ timeout: 10_000 })
-      expect(await dialog.getByRole('button', { name: 'Plugins', exact: true }).count()).toBe(1)
+      expect(await dialog.getByRole('button', { name: 'Plugins', exact: true }).count()).toBe(0)
       // This page has no closing inventory spec to sweep its console, so the
       // scenario clears both tripwire channels itself.
       expect(enTripwire.pageErrors).toEqual([])

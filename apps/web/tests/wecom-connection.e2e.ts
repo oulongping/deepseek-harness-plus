@@ -9,7 +9,6 @@ import { chromium } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it, onTestFailed } from 'vitest'
 import { launchWebScaffold, watchConsole, type WebScaffold } from './scaffold.ts'
 import { ZH_BROWSER_LOCALE, saveFailureShot } from './support.ts'
-import { plusPluginPanel, plusSettingsDialog } from './private-support.ts'
 
 const WECOM_DIR = fileURLToPath(new URL('../../../packages/connector/wecom', import.meta.url))
 const QR_PAGE = 'https://work.weixin.qq.com/ai/qc/gen'
@@ -88,8 +87,7 @@ describe.skipIf(process.platform === 'win32')('web e2e: WeCom plugin authorizati
   it('reports a failed QR-code authorization without its output, connects, and changes the bot after confirmation', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-wecom-connection'))
     await page.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true }).click()
-    const settings = plusSettingsDialog(page, 'zh')
-    const panel = plusPluginPanel(settings)
+    const panel = page.locator('[data-plugin-panel]')
     await panel.getByRole('button', { name: '企业微信', exact: true }).click({ timeout: 20_000 })
     const section = panel.locator('[data-connector-account-key="@deepseek-ai/dsh-wecom"]')
     await expect.poll(() => section.getAttribute('data-connector-account'), { timeout: 20_000 }).toBe('disconnected')

@@ -14,12 +14,6 @@ import { expect, it, onTestFinished } from 'vitest'
 import { launchWebScaffold, captureStableAria, compareOrRefreshGolden, webSnapshotMode, watchConsole } from './scaffold.ts'
 import { ZH_BROWSER_LOCALE } from './support.ts'
 
-const INSTALL_DIALOG = '[role="dialog"]:has([data-install-phase], input[aria-label="包名或地址"], input[aria-label="插件包名"])'
-
-function titledDialog(title: string): string {
-  return `[role="dialog"]:has(h2:text-is(${JSON.stringify(title)}))`
-}
-
 it.each(['network', 'timeout'] as const)('offers a mirror after a GitHub %s, then another way on the mirror, and waits for replacement input', async (failure) => {
   const scratch = await mkdtemp(join(tmpdir(), 'dsh-install-github-'))
   onTestFinished(() => rm(scratch, { recursive: true, force: true }))
@@ -77,11 +71,11 @@ it.each(['network', 'timeout'] as const)('offers a mirror after a GitHub %s, the
   await dialog.getByRole('button', { name: '安装', exact: true }).click()
   dialog = page.getByRole('dialog', { name: title, exact: true })
   await dialog.waitFor()
-  expect(await page.getByRole('dialog').filter({ hasNot: page.getByRole('navigation') }).count()).toBe(1)
+  expect(await page.getByRole('dialog').count()).toBe(1)
   expect(await dialog.getByText('请尝试其他安装来源。', { exact: true }).count()).toBe(1)
   await compareOrRefreshGolden(
     fileURLToPath(new URL(`./expected/plugin-install-github/${failure === 'timeout' ? 'timeout' : 'failed'}.expected.md`, import.meta.url)),
-    await captureStableAria(page, titledDialog(title), scaffold.workspaceCwd), webSnapshotMode(),
+    await captureStableAria(page, '[role="dialog"]', scaffold.workspaceCwd), webSnapshotMode(),
   )
   const attempts = await readFile(join(profile, '.attempts'), 'utf8')
   expect(attempts).toBe('')
@@ -98,7 +92,7 @@ it.each(['network', 'timeout'] as const)('offers a mirror after a GitHub %s, the
   await dialog.getByRole('button', { name: '安装源 中国大陆镜像源', exact: true }).waitFor()
   await compareOrRefreshGolden(
     fileURLToPath(new URL('./expected/plugin-install-github/mirror.expected.md', import.meta.url)),
-    await captureStableAria(page, INSTALL_DIALOG, scaffold.workspaceCwd), webSnapshotMode(),
+    await captureStableAria(page, '[role="dialog"]', scaffold.workspaceCwd), webSnapshotMode(),
   )
   expect(await readFile(join(profile, '.attempts'), 'utf8')).toBe(attempts)
   expect(connections).toBe(checked)
@@ -109,7 +103,7 @@ it.each(['network', 'timeout'] as const)('offers a mirror after a GitHub %s, the
   await dialog.waitFor()
   await compareOrRefreshGolden(
     fileURLToPath(new URL(`./expected/plugin-install-github/${failure === 'timeout' ? 'timeout' : 'failed'}-on-mirror.expected.md`, import.meta.url)),
-    await captureStableAria(page, titledDialog(title), scaffold.workspaceCwd), webSnapshotMode(),
+    await captureStableAria(page, '[role="dialog"]', scaffold.workspaceCwd), webSnapshotMode(),
   )
   await dialog.getByRole('button', { name: '试试其他方式', exact: true }).click()
   dialog = page.getByRole('dialog', { name: '添加插件', exact: true })
@@ -118,7 +112,7 @@ it.each(['network', 'timeout'] as const)('offers a mirror after a GitHub %s, the
   expect(await input.evaluate(element => element === document.activeElement)).toBe(true)
   await compareOrRefreshGolden(
     fileURLToPath(new URL('./expected/plugin-install-github/another-way.expected.md', import.meta.url)),
-    await captureStableAria(page, INSTALL_DIALOG, scaffold.workspaceCwd), webSnapshotMode(),
+    await captureStableAria(page, '[role="dialog"]', scaffold.workspaceCwd), webSnapshotMode(),
   )
   await input.fill(spec)
   await dialog.getByRole('button', { name: '安装', exact: true }).click()

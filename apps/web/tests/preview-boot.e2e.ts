@@ -55,7 +55,6 @@ import {
   expandOwningTurnProcess, hideSessionPanel, newEnglishPage, REPO_ROOT, saveFailureShot,
   showSessionPanel,
 } from './support.ts'
-import { plusPluginPanel, plusSettingsDialog } from './private-support.ts'
 
 const DIST_ROOT = fileURLToPath(new URL('../dist', import.meta.url))
 /** Where the client looks for the image: the runtime's own name, beside the page. */
@@ -639,9 +638,7 @@ async function requestLazyChunk(page: Page, site: Site, manifest: ImageManifest)
  */
 async function toggleOptionalBundles(page: Page): Promise<void> {
   await page.getByRole('navigation', { name: 'Global panels' }).getByRole('button', { name: 'Plugins', exact: true }).click()
-  const settings = plusSettingsDialog(page, 'en')
-  await settings.waitFor()
-  const panel = plusPluginPanel(settings)
+  const panel = page.locator('[data-plugin-panel]')
   const cards = panel.locator('[data-mine-group="experimental"] [data-plugin-package]')
   await cards.first().waitFor({ timeout: 30_000 })
   const listed = await cards.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-plugin-package')))
@@ -762,8 +759,6 @@ async function toggleOptionalBundles(page: Page): Promise<void> {
       { moduleName: INSPECTOR_MODULE, enabled: true, fiberPhase: 'active' },
       { moduleName: SESSION_INSPECTOR_MODULE, enabled: true, fiberPhase: 'active' },
     ])
-  await page.keyboard.press('Escape')
-  await expect.poll(() => settings.count(), { timeout: 5_000 }).toBe(0)
 }
 
 /**

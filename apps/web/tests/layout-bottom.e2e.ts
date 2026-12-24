@@ -3,7 +3,6 @@ import { fileURLToPath } from 'node:url'
 import { chromium, type Page } from 'playwright'
 import { expect, it } from 'vitest'
 import { compareOrRefreshGolden, launchWebScaffold, watchConsole, webSnapshotMode } from './scaffold.ts'
-import { plusPluginPanel, plusSettingsDialog } from './private-support.ts'
 
 async function geometry(page: Page) {
   return page.evaluate(() => {
@@ -60,14 +59,7 @@ it('reserves bottom content height without remounting it on main-panel navigatio
       await page.getByRole('button', { name: 'Grow bottom', exact: true }).click()
       expected.push(`grown: ${JSON.stringify(await check(360))}`)
       await page.getByRole('navigation', { name: 'Global panels' }).getByRole('button', { name: 'Plugins', exact: true }).click()
-      const settings = plusSettingsDialog(page, 'en')
-      await plusPluginPanel(settings).waitFor()
-      expect(await input.inputValue()).toBe('Retained across main panels')
-      expect(await input.evaluate((element, previous) => element === previous, original)).toBe(true)
-      await page.keyboard.press('Escape')
-      await expect.poll(() => settings.count(), { timeout: 5_000 }).toBe(0)
-      await page.getByRole('button', { name: 'Automation tasks', exact: true }).click()
-      await page.getByTestId('task-manager-page').waitFor()
+      await page.locator('[data-plugin-panel]').waitFor()
       expect(await input.inputValue()).toBe('Retained across main panels')
       expect(await input.evaluate((element, previous) => element === previous, original)).toBe(true)
       await original?.dispose()

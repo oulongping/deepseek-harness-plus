@@ -10,7 +10,6 @@ import { chromium, type Browser, type Locator, type Page } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it, onTestFailed } from 'vitest'
 import { launchWebScaffold, watchConsole, type WebScaffold } from './scaffold.ts'
 import { connectFreshWorkspace, newEnglishPage, PLUGIN_TOGGLE_SETTLE_MS, saveFailureShot, writeComposerDraft } from './support.ts'
-import { plusPluginPanel, plusSettingsDialog } from './private-support.ts'
 
 const BUNDLE_DIR = fileURLToPath(new URL('../../../packages/experimental/badge-skill-bundle', import.meta.url))
 const BUNDLE = '@deepseek-ai/dsh-experimental-badge-skill-bundle'
@@ -47,9 +46,7 @@ describe('web e2e: the slash menu follows plugin switches', () => {
     await connectFreshWorkspace(page, scaffold.workspaceCwd)
     await plugins.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
     await plugins.getByRole('navigation', { name: 'Global panels' }).getByRole('button', { name: 'Plugins', exact: true }).click()
-    const settings = plusSettingsDialog(plugins, 'en')
-    await settings.waitFor()
-    const panel = plusPluginPanel(settings)
+    const panel = plugins.locator('[data-plugin-panel]')
     await panel.locator('[data-mine-group="experimental"] button[aria-expanded]').click()
     const card = panel.locator(`[data-plugin-package="${BUNDLE}"]`)
     await card.waitFor({ timeout: 10_000 })
@@ -81,7 +78,7 @@ describe('web e2e: the slash menu follows plugin switches', () => {
    * @param enabled - the requested bundle state.
    */
   async function switchBundle(enabled: boolean): Promise<void> {
-    const card = plusPluginPanel(plugins).locator(`[data-plugin-package="${BUNDLE}"]`)
+    const card = plugins.locator(`[data-plugin-panel] [data-plugin-package="${BUNDLE}"]`)
     await card.hover()
     expect(await toggle.getAttribute('aria-checked')).toBe(String(!enabled))
     await toggle.click()

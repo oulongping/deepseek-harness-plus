@@ -39,13 +39,6 @@
   }
 }
 
-/* Inside Settings the options column supplies the horizontal inset and the
-   panel height, so the page keeps only the section's top spacing. */
-.inSettings {
-  --plugin-page-inset: 0px;
-  --plugin-page-top-inset: 8px;
-}
-
 .page > * {
   flex: none;
   width: 100%;
@@ -139,14 +132,14 @@
 /* macOS desktop: the workspace header shares the window's chrome row with the traffic lights and
    the frame's leading controls instead of reserving the titlebar clearance above it. Equal 8px
    insets center the title, tabs, and actions in the 52px row, level with the native window buttons. */
-:global([data-platform='darwin']) .page:not(.inSettings) .pageBody > .pageBar.pageBarWorkspace > .pageHead {
+:global([data-platform='darwin']) .pageBody > .pageBar.pageBarWorkspace > .pageHead {
   padding-top: 8px;
   padding-bottom: 8px;
 }
 
 /* A collapsed sidebar moves those controls over the page; the header clears them inline and keeps
    8px of air before the first tab. */
-:global([data-platform='darwin']) .page:not(.inSettings) :global([data-sidebar-collapsed]) .pageBody > .pageBar.pageBarWorkspace {
+:global([data-platform='darwin']) :global([data-sidebar-collapsed]) .pageBody > .pageBar.pageBarWorkspace {
   padding-inline-start: calc(var(--dsh-frame-leading-clearance, 0px) + 8px);
 }
 
@@ -288,7 +281,7 @@
    the window's top strip in both sidebar states so it never jumps, and the head
    owns the window drag over its own box — clearance included — so this page's
    top strip drags without a frame band. */
-:global([data-platform='darwin']) .page:not(.inSettings) .pageHead {
+:global([data-platform='darwin']) .pageHead {
   padding-top: calc(var(--plugin-page-top-inset) + var(--dsh-frame-top-clearance, 0px));
 }
 
@@ -1655,7 +1648,7 @@ label.registryOption {
   padding-top: var(--plugin-page-top-inset);
 }
 
-:global([data-platform='darwin']) .page:not(.inSettings) .detailTop[data-window-drag] {
+:global([data-platform='darwin']) .detailTop[data-window-drag] {
   padding-top: calc(var(--plugin-page-top-inset) + var(--dsh-frame-top-clearance, 0px));
 }
 
@@ -1974,13 +1967,13 @@ label.registryOption {
 }
 
 /* With the sidebar open, native window controls sit in the sidebar rather than above the page. */
-:global([data-platform='darwin']) .page:not(.inSettings) .pageBar[data-compact]:not([data-natural]) .pageHead {
+:global([data-platform='darwin']) .pageBar[data-compact]:not([data-natural]) .pageHead {
   padding-top: var(--plugin-page-top-inset);
 }
 
 /* Collapsing the sidebar moves those controls over the page; the compact bar keeps its 8px inset
    and clears them through the inline padding above. */
-:global([data-platform='darwin']) .page:not(.inSettings) :global([data-sidebar-collapsed]) .pageBar[data-compact]:not([data-natural]) .pageHead {
+:global([data-platform='darwin']) :global([data-sidebar-collapsed]) .pageBar[data-compact]:not([data-natural]) .pageHead {
   --plugin-page-top-inset: 8px;
 }
 

@@ -117,6 +117,10 @@ function appBoot(): AppBoot {
 export const WELCOME_NOTICE_SETTINGS_NAMESPACE = 'ui-settings-general'
 /** The installed bundle carrying the scaffold's deployment defaults; the plugin manager lists it beside fixture bundles. */
 export const SCAFFOLD_DEFAULTS_BUNDLE = 'dsh-web-scaffold-defaults'
+
+/** Product documentation settings section this distribution ships with the Web app. */
+const SETTINGS_DOCS_PLUGIN = '@deepseek-ai/dsh-client-ui-settings-docs'
+const SETTINGS_DOCS_DIR = join(REPO_ROOT, 'packages/client/ui-settings-docs')
 export const WELCOME_NOTICE_ACK_FIELD = 'welcomeNoticeVersion'
 export const WELCOME_NOTICE_VERSION = '2026-09-28.1'
 export const WELCOME_NOTICE_COPY = {
@@ -631,6 +635,7 @@ export async function launchWebScaffold(options: LaunchOptions = {}): Promise<We
   }
   // The scaffold's own overrides, above every bundle layer like `--patch` overlays.
   const overlayPatches: PatchOptions[] = [
+    { insert: [{ id: 'ui-settings-docs', name: SETTINGS_DOCS_PLUGIN }] },
     // Without HMR the profile applies configuration changes at its next start.
     ...options.profile?.hmr === false ? [{ id: 'hmr', disabled: true }] : [],
     { id: 'session-log-deepseek', config: { enabled: false } },
@@ -822,6 +827,11 @@ export async function launchWebScaffold(options: LaunchOptions = {}): Promise<We
         const link = join(profileDir, 'node_modules', manifest.name)
         await mkdir(dirname(link), { recursive: true })
         await symlink(entry.dir, link, 'junction')
+      }
+      const docsLink = join(profileDir, 'node_modules', SETTINGS_DOCS_PLUGIN)
+      if (!existsSync(docsLink)) {
+        await mkdir(dirname(docsLink), { recursive: true })
+        await symlink(SETTINGS_DOCS_DIR, docsLink, 'junction')
       }
       // Fixture deployment defaults remain below editable profile values.
       const fixtureDir = join(profileDir, 'node_modules', SCAFFOLD_DEFAULTS_BUNDLE)

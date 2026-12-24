@@ -6,7 +6,6 @@ import { chromium, type Browser } from 'playwright'
 import { expect, it, onTestFinished } from 'vitest'
 import { compareOrRefreshGolden, launchWebScaffold, seedSession, selectedSessionFixture, watchConsole, webSnapshotMode, type WebScaffold } from './scaffold.ts'
 import { experimentalBundleDescription } from './support.ts'
-import { plusPluginPanel } from './private-support.ts'
 
 const bundle = fileURLToPath(new URL('../../../packages/experimental/inspector-profile', import.meta.url))
 const fixture = fileURLToPath(new URL('../../../snapshots/web/fresh-round-trip/session.v4.jsonl', import.meta.url))
@@ -123,14 +122,14 @@ it('toggles bottom DevTools from the page and iframe without a selected Session'
 
 it.each([
   {
-    locale: 'zh-CN', file: 'zh', plugins: '插件', settings: '设置', open: '开发者工具', bundle: '开发者工具',
+    locale: 'zh-CN', file: 'zh', plugins: '插件', open: '开发者工具', bundle: '开发者工具',
     description: experimentalBundleDescription('inspector-profile', 'zh'),
     inspector: 'NodeJS 诊断', inspectorDescription: '按 Ctrl/Cmd+Shift+. 在底部面板打开 Chrome DevTools 进行开发调试',
     session: '会话数据诊断', sessionDescription: '在会话侧边栏启用当前会话的原始数据和聊天分组数据分析功能',
     openSidebar: '打开右侧边栏', sidebarDescription: '在侧边栏分析当前会话原始日志和聊天分组数据',
   },
   {
-    locale: 'en-US', file: 'en', plugins: 'Plugins', settings: 'Settings', open: 'Developer tools', bundle: 'Developer tools',
+    locale: 'en-US', file: 'en', plugins: 'Plugins', open: 'Developer tools', bundle: 'Developer tools',
     description: experimentalBundleDescription('inspector-profile', 'en'),
     inspector: 'NodeJS inspector', inspectorDescription: 'Press Ctrl/Cmd+Shift+. to open Chrome DevTools in the bottom panel for development and debugging.',
     session: 'Session log', sessionDescription: "Enable analysis of the current session's raw data and grouped chat messages in the session sidebar.",
@@ -155,7 +154,7 @@ it.each([
   const page = await browser.newPage({ locale: copy.locale })
   await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
   await page.getByRole('button', { name: copy.plugins, exact: true }).click()
-  const panel = plusPluginPanel(page)
+  const panel = page.locator('[data-plugin-panel]')
   await panel.getByRole('button', { name: copy.open, exact: true }).click()
   const detail = panel.locator('[data-plugin-detail="@deepseek-ai/dsh-experimental-inspector-profile"]')
   await detail.getByText(copy.description, { exact: true }).waitFor()
@@ -172,9 +171,6 @@ it.each([
     snapshot.push(`- component: ${await row.getByText(title, { exact: true }).innerText()}`,
       `  description: ${await row.getByText(description, { exact: true }).innerText()}`)
   }
-  const settings = page.getByRole('dialog', { name: copy.settings, exact: true })
-  await page.keyboard.press('Escape')
-  await settings.waitFor({ state: 'hidden' })
   const workspace = page.getByRole('treeitem').first()
   if (await workspace.getAttribute('aria-expanded') === 'false') await workspace.click()
   await page.locator('[data-row-key="session:inspector-copy"]').click()
@@ -372,12 +368,9 @@ it('opens bottom DevTools and retains its document and selected panel across Ses
   await iframe.waitFor({ state: 'visible' })
   expect(await unchanged()).toEqual(identity)
   await page.getByRole('navigation', { name: 'Global panels' }).getByRole('button', { name: 'Plugins', exact: true }).click()
-  await plusPluginPanel(page).waitFor()
+  await page.locator('[data-plugin-panel]').waitFor()
   expect(await iframe.isVisible()).toBe(true)
   expect(await unchanged()).toEqual(identity)
-  const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
-  await page.keyboard.press('Escape')
-  await settings.waitFor({ state: 'hidden' })
   await page.locator('[data-inspector-panel]').getByRole('button', { name: 'Collapse', exact: true }).click()
   await iframe.waitFor({ state: 'hidden' })
   expect(await unchanged()).toEqual(identity)

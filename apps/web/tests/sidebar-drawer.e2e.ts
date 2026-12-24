@@ -5,7 +5,6 @@ import type { Locator } from 'playwright'
 import { chromium } from 'playwright'
 import { expect, it } from 'vitest'
 import { compareOrRefreshGolden, launchWebScaffold, seedSession, watchConsole, webSnapshotMode } from './scaffold.ts'
-import { plusPluginPanel, plusSettingsDialog } from './private-support.ts'
 
 /** A returning rail uses its compact layout without wide-content or icon-entry animations. */
 async function assertCompactRail(sidebar: Locator): Promise<void> {
@@ -356,23 +355,17 @@ it('overlays the conversation and closes after navigation without losing its sid
       await menu.waitFor({ state: 'hidden' })
       await expect.poll(() => selectedRow.getByLabel('Pinned', { exact: true }).count()).toBe(0)
       await drawer.getByRole('button', { name: 'Plugins', exact: true }).tap()
-      const pluginSettings = plusSettingsDialog(page, 'en')
-      await pluginSettings.waitFor()
-      const pluginPanel = plusPluginPanel(pluginSettings)
+      await drawer.waitFor({ state: 'hidden' })
+      const pluginPanel = page.locator('[data-plugin-panel]')
       await pluginPanel.waitFor()
-      const settingsContent = pluginSettings.locator('[class*="_options"]')
       for (const width of [390, 767, 768]) {
         await page.setViewportSize({ width, height: 844 })
-        expect(await settingsContent.evaluate(el => Number.parseFloat(getComputedStyle(el).paddingLeft)))
-          .toBeCloseTo(width < 768 ? 16 : 24, 1)
+        expect(await pluginPanel.evaluate(el => Number.parseFloat(getComputedStyle(el).paddingLeft)))
+          .toBeCloseTo(width < 768 ? 20 : width * 0.04, 1)
       }
       await page.setViewportSize({ width: 390, height: 844 })
-      await page.keyboard.press('Escape')
-      await expect.poll(() => pluginSettings.count(), { timeout: 5_000 }).toBe(0)
-      if (!await drawer.isVisible()) {
-        await frame.waitFor()
-        await opener.click()
-      }
+      await frame.waitFor()
+      await opener.click()
       await drawer.getByRole('button', { name: 'Automation tasks', exact: true }).tap()
       await drawer.waitFor({ state: 'hidden' })
       const tasksContent = page.getByTestId('task-manager-page').locator('[class*="pageContent"]')
@@ -464,7 +457,7 @@ it('overlays the conversation and closes after navigation without losing its sid
       await searchWithKeyboard.fill('retained search')
       await drawer.getByRole('button', { name: 'Account menu', exact: true }).tap()
       await page.getByRole('menuitem', { name: 'Settings', exact: true }).tap()
-      const settings = plusSettingsDialog(page, 'en')
+      const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
       await settings.waitFor()
       const settingsBox = (await settings.boundingBox())!
       expect(settingsBox.x).toBeGreaterThanOrEqual(0)

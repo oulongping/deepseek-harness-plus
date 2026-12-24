@@ -24,13 +24,11 @@ import {
 import type { ClientEntryState } from '@deepseek-ai/dsh-client-modules/client'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type {
-  GlobalStandardProps, InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime, PropsStore, SlotFactoryMap,
+  GlobalStandardProps, InjectFace, PropsLocale, PropsRenderFactories, PropsRenderSlots, PropsRuntime, PropsStore, SlotFactoryMap,
 } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { CONNECTOR_BUNDLES, EXTENSION_BUNDLES, MORE_BUNDLES } from '@deepseek-ai/dsh-official-bundles'
 import { listedInPlugins } from '@deepseek-ai/dsh-plugin-manager/catalog'
 import { localizedValues, TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
-// Type-only: the `useMediaQuery` standard prop merge.
-import type {} from '@deepseek-ai/dsh-client-ui-responsive/client'
 import type { createNavigationStore } from './navigation-store.ts'
 import type { PluginSectionsFace } from './section-ledger.ts'
 import { rowConfigKey, type OfficialItem, type SettingsSectionItem } from './config-ledger.ts'
@@ -61,9 +59,9 @@ import my from './MyPluginsWorkspace.module.css'
 import unified from './UnifiedPluginDetail.module.css'
 import css from './PluginManagerPage.module.css'
 
-/** Full component props assembled by the settings section renderer. */
+/** Full component props assembled by the main slot renderer. */
 export type PluginManagerPageProps =
-  PropsRuntime<'settings.section'>
+  PropsRuntime<'main'>
   & PropsLocale<'pluginManager'>
   & PropsRenderSlots<
     | 'plugins.item' | 'plugins.item.preview' | 'plugins.item.control' | 'plugins.row.config'
@@ -71,6 +69,7 @@ export type PluginManagerPageProps =
     | 'plugins.add.actions' | 'plugins.tab' | 'plugins.section.detail'
     | 'plugins.detail.actions' | 'plugins.card.badge' | 'plugins.detail.badge' | 'plugins.detail.section'
   >
+  & PropsRenderFactories
   & InjectFace<PluginManagerFace & PluginSectionsFace>
   & InjectFace<ClientSyncFace>
   & PropsStore<ReturnType<typeof createNavigationStore>>
@@ -82,10 +81,12 @@ export interface ClientSyncFace {
   readonly retryClient: () => void
 }
 
+
+
 /** The page's slot renderer, narrowed to the configuration slots. */
 type RenderConfig = PluginManagerPageProps['renderSlot']
 type ResolveText = PluginManagerFace['resolveText']
-type RenderSection = PluginManagerPageProps['renderSection']
+type RenderFactory = PluginManagerPageProps['renderFactorySlot']
 
 type RowPhase = NonNullable<PackageRow['phase']>
 
@@ -588,14 +589,14 @@ function ItemDetail({ item, icon, renderSlot, form }: {
  * A row's configuration page keeps its technical identity beside local package
  * text and the form supplied by its configuration entry.
  */
-function RowDetail({ pkg, row, t, resolveText, onBack, renderSlot, renderSection, form, sections }: {
+function RowDetail({ pkg, row, t, resolveText, onBack, renderSlot, renderFactory, form, sections }: {
   readonly pkg: PackageView
   readonly row: PackageRow
   readonly t: Translate
   readonly resolveText: ResolveText
   readonly onBack: () => void
   readonly renderSlot: RenderConfig
-  readonly renderSection: RenderSection
+  readonly renderFactory: RenderFactory
   readonly form: ConfigPageForm | undefined
   /** The settings pages the row's module registered, shown when the row registers no configuration of its own. */
   readonly sections: readonly SettingsSectionItem[]
@@ -627,7 +628,7 @@ function RowDetail({ pkg, row, t, resolveText, onBack, renderSlot, renderSection
       <RuntimeError error={row.diagnostic} />
       <div className={css.detailSections} data-plugin-config>
         {renderSlot('plugins.row.config', { view: 'page', form }, { entryKey: key })}
-        {sections.map(section => <Fragment key={section.id}>{renderSection(section.id, onBack)}</Fragment>)}
+        {sections.map(section => <Fragment key={section.id}>{renderFactory('settings.section.view', { id: section.id, close: onBack })}</Fragment>)}
         {renderSlot('plugins.detail.section', { subject })}
       </div>
     </div>
@@ -667,7 +668,7 @@ function PackageMoreMenu({ t, busy, onUninstall }: {
  * and responsive Version/Source rail (or Information tab at narrow widths). Configuration stays mounted across tab switches.
  */
 function PackageDetail({
-  pkg, t, resolveText, busy, rowBusy, configured, configure, sections, renderSlot, renderSection, versions, document,
+  pkg, t, resolveText, busy, rowBusy, configured, configure, sections, renderSlot, renderFactory, versions, document,
   section, onSection, returnCrumb, onBack, onSetEnabled, onUninstall, onUpdate, onSetRowEnabled, onEnsureVersions,
   onCheckVersions, onUpdateVersion,
 }: {
@@ -692,7 +693,7 @@ function PackageDetail({
    */
   readonly sections: readonly SettingsSectionItem[]
   readonly renderSlot: RenderConfig
-  readonly renderSection: RenderSection
+  readonly renderFactory: RenderFactory
   /** Show a return breadcrumb when opened from a contributed tab such as Discover or Connectors. */
   readonly returnCrumb?: boolean
   readonly onBack: () => void
@@ -863,7 +864,7 @@ function PackageDetail({
               )}
               {sections.map(entry => (
                 <section key={entry.id} className={unified.section} data-plugin-config>
-                  {renderSection(entry.id, onBack)}
+                  {renderFactory('settings.section.view', { id: entry.id, close: onBack })}
                 </section>
               ))}
               {!skippedRows && renderSlot('plugins.bundle.settings', { subject })}
@@ -1670,6 +1671,7 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
   const [mineMobileDetail, setMineMobileDetail] = useState(
     () => rememberedView.kind !== 'list' && rememberedView.kind !== 'empty',
   )
+  const navScrollTop = props.useStore(storeState => storeState.navScrollTop)
   const mineWorkspace = useRef<HTMLDivElement>(null)
   const mineBack = useRef<HTMLButtonElement>(null)
   const mineListScroll = useRef(0)
@@ -1680,7 +1682,6 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
   const detailTabs = props.useStore(storeState => storeState.detailTabs)
   const expandedGroupIds = props.useStore(storeState => storeState.expandedGroups)
   const expandedGroups = useMemo(() => new Set(expandedGroupIds), [expandedGroupIds])
-  const navScrollTop = props.useStore(storeState => storeState.navScrollTop)
   const detailScrollTop = props.useStore(storeState => storeState.detailScrollTop)
   const sidebarWidth = props.useStore(storeState => storeState.sidebarWidth)
   const detailScrollRef = useRef(detailScrollTop)
@@ -2073,7 +2074,7 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
         row={openRow}
         form={formFor(openRow.rowId)}
         sections={sectionsOf(openPkg, openRow)}
-        renderSection={props.renderSection}
+        renderFactory={props.renderFactorySlot}
         t={t}
         resolveText={resolveText}
         renderSlot={renderSlot}
@@ -2092,7 +2093,7 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
         configured={ledger.bundles.has(openPkg.name)}
         configure={configure(openPkg)}
         sections={bundleSections(openPkg)}
-        renderSection={props.renderSection}
+        renderFactory={props.renderFactorySlot}
         renderSlot={renderSlot}
         section={detailTabs[openPkg.name] ?? 'settings'}
         onSection={onOpenPkgSection}
@@ -2150,7 +2151,7 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
   }
 
   return (
-    <section className={`${css.page} ${css.inSettings}`} data-plugin-panel aria-busy={state.status === 'loading' || refreshing}>
+    <section className={css.page} data-plugin-panel aria-busy={state.status === 'loading' || refreshing}>
       <div
         className={css.pageBody}
         ref={pageBody}
@@ -2276,6 +2277,7 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
                     ref={mineBack}
                     type="button"
                     className={my.back}
+                    data-plugin-back
                     onClick={() => {
                       mineFocus.current = 'list'
                       setMineMobileDetail(false)

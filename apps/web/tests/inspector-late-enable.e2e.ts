@@ -4,7 +4,6 @@ import { chromium, type Browser } from 'playwright'
 import { expect, it, onTestFailed, onTestFinished } from 'vitest'
 import { launchWebScaffold, watchConsole, type WebScaffold } from './scaffold.ts'
 import { PLUGIN_TOGGLE_SETTLE_MS, saveFailureShot } from './support.ts'
-import { plusPluginPanel, plusSettingsDialog } from './private-support.ts'
 
 const bundle = fileURLToPath(new URL('../../../packages/experimental/inspector-profile', import.meta.url))
 const BOOTSTRAP_PATH = '/api/experimental-inspector/bootstrap'
@@ -35,7 +34,7 @@ it('opens bottom DevTools after the Developer Tools bundle is enabled on an alre
   await page.evaluate(() => { Reflect.set(window, '__inspectorLateEnableMarker', 'same-document') })
 
   await page.getByRole('navigation', { name: 'Global panels' }).getByRole('button', { name: 'Plugins', exact: true }).click()
-  const plugins = plusPluginPanel(page)
+  const plugins = page.locator('[data-plugin-panel]')
   const experimentalMore = plugins.locator('[data-mine-group="experimental"] button[aria-expanded]')
   await experimentalMore.click()
   const card = plugins.locator('[data-plugin-package="@deepseek-ai/dsh-experimental-inspector-profile"]')
@@ -54,9 +53,6 @@ it('opens bottom DevTools after the Developer Tools bundle is enabled on an alre
   await card.waitFor()
   expect(await card.getByRole('switch').count()).toBe(0)
   expect(await toggle.getAttribute('aria-checked')).toBe('true')
-  const settings = plusSettingsDialog(page, 'en')
-  await page.keyboard.press('Escape')
-  await settings.waitFor({ state: 'hidden' })
   await panel.waitFor({ state: 'attached', timeout: 20_000 }).catch((error: unknown) => {
     throw new Error(`Bottom panel did not mount; ${BOOTSTRAP_PATH} responses: ${JSON.stringify(bootstraps)}`, { cause: error })
   })

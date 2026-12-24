@@ -12,7 +12,6 @@ import { expect, it, onTestFailed, onTestFinished, vi } from 'vitest'
 import { captureStableAria, compareOrRefreshGolden, launchWebScaffold, webSnapshotMode, watchConsole, type WebScaffold } from './scaffold.ts'
 import { connectFreshWorkspace, newEnglishPage, PLUGIN_TOGGLE_SETTLE_MS, saveFailureShot } from './support.ts'
 import { installNativeFixture, startFixtureHost } from '../../../packages/computer-use/cua-macos/tests/native-fixture.ts'
-import { plusPluginPanel, plusSettingsDialog } from './private-support.ts'
 
 const expected = fileURLToPath(new URL('./expected/cua-permissions/missing.expected.md', import.meta.url))
 
@@ -186,12 +185,11 @@ it.skipIf(process.platform !== 'darwin')('keeps system requests pending until fr
   await allowButton.click()
   expect((await grant).results).toMatchObject([{ result: { isError: false } }])
   await approval.waitFor({ state: 'hidden' })
-  await page.getByRole('navigation', { name: 'Global panels' }).getByRole('button', { name: 'Plugins', exact: true }).click()
-  const settings = plusSettingsDialog(page, 'en')
-  const plugins = plusPluginPanel(settings)
-  const card = plugins.locator('[data-plugin-item="ui-cua"]')
+  await page.getByRole('button', { name: 'Plugins', exact: true }).click()
+  const card = page.locator('[data-plugin-item="ui-cua"]')
   expect(await card.getByRole('button', { name: /Accessibility permission|Screen Recording permission/ }).count()).toBe(0)
   await page.setViewportSize({ width: 1680, height: 600 })
+  const plugins = page.locator('[data-plugin-panel]')
   await plugins.locator('[data-mine-group="builtin"]').getByRole('button', { name: 'Computer use', exact: true }).click()
   const panel = page.locator('[data-cua-settings]')
   const accessibility = panel.getByRole('group', { name: 'Accessibility', exact: true })
@@ -342,6 +340,7 @@ it.skipIf(process.platform !== 'darwin')('keeps system requests pending until fr
     const toggle = cuaDetail.getByRole('switch', { name: 'Enable computer use', exact: true })
     for (const width of [1680, 390]) {
       await page.setViewportSize({ width, height: 1000 })
+      if (width === 390) await page.locator('[data-sidebar-collapsed]').waitFor({ state: 'attached' })
       await page.locator('[data-animating]').waitFor({ state: 'hidden' })
       await trace.evaluate((value) => { value.layouts.length = 0 })
       for (let cycle = 0; cycle < 3; cycle++) {
@@ -392,7 +391,7 @@ it.skipIf(process.platform !== 'darwin')('keeps system requests pending until fr
   await expect.poll(() => toggle.getAttribute('aria-checked')).toBe('false')
   await writeFile(state, JSON.stringify({ platform: 'darwin', accessibility: false, screenRecording: false, launchApplication }))
   await toggle.click()
-  await page.getByRole('dialog', { name: 'Set up computer use before use', exact: true }).getByRole('button', { name: 'Later', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Later', exact: true }).click()
   await expect.poll(() => panel.getAttribute('aria-busy'), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe('false')
   await diagnostic.waitFor({ state: 'hidden' })
   expect(tripwire.pageErrors).toEqual([])

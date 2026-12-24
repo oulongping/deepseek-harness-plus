@@ -7,6 +7,7 @@ import { cleanup, render } from '@testing-library/react'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { BundleInfo } from '@deepseek-ai/dsh-api-remotes/client'
+import type { ILayout, PanelInfo } from '@deepseek-ai/dsh-client-ui-layout/client'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { allowAllAccess, StaticRemoteAccess, TestRemote, usePinnedBrowserLanguages } from '@deepseek-ai/dsh-client-test-runtime'
@@ -102,20 +103,22 @@ async function bench(allows: ((action: string) => boolean) | 'switchable' = () =
       readBundleDetail: vi.fn(() => Promise.resolve({ ok: true as const, value: { status: 'none' as const } })),
     },
   })
-  const openSection = vi.fn((_sectionId: string) => true)
+  const panelInfo = createSnapshotStore<PanelInfo>({ activePanelId: null })
+  const selectPanel = vi.fn<ILayout['selectPanel']>((activePanelId) => { panelInfo.set({ activePanelId }) })
   const clientSync = createSnapshotStore({ syncing: false, failures: [] as { id: string; message: string }[] })
   const retryClient = vi.fn(() => Promise.resolve())
   ctx.provide('modules', { entries: { state: clientSync, retry: retryClient } })
-  ctx.provide('settingsNavigation', { openSection })
+  ctx.provide('layout', { panelInfo, selectPanel, beginNavigation: () => new AbortController().signal,
+    toggleSidebar: vi.fn(), openRightbar: vi.fn(), closeRightbar: vi.fn() })
   await ctx.plugin(settings).await()
-  return { ctx, slots: ctx.get('slots') as SlotRegistry, locale, listBundles, listVersions, updateBundle, remote, openSection, access, clientSync, retryClient }
+  return { ctx, slots: ctx.get('slots') as SlotRegistry, locale, listBundles, listVersions, updateBundle, remote, selectPanel, panelInfo, access, clientSync, retryClient }
 }
 
 function declare(slots: SlotRegistry): () => void {
   return slots.register({
     name: 'root',
     children: {
-      'settings.section': { kind: 'list', scope: 'root' },
+      'main': { kind: 'keyed', scope: 'root' },
       'shell.overlay': { kind: 'list', scope: 'root' },
       'sidebar.panellist': { kind: 'list', scope: 'root' },
     },
@@ -123,28 +126,36 @@ function declare(slots: SlotRegistry): () => void {
 }
 
 describe('ui-plugin-manager browser plugin', () => {
-  it('opens Settings on the Plugins section from navigation, and its registration owns the target', async () => {
+  it('preserves workspace selection when leaving Plugins, closes contributed tab pages, and releases its panel observer', async () => {
     const b = await bench()
     const removeRoot = declare(b.slots)
     await b.ctx.plugin({ inject: [...inject], apply }).await()
-    const entry = b.slots.entries('settings.section')[0]!
+    const entry = b.slots.entries('main')[0]!
     assert(entry.store && 'create' in entry.store)
     const navigation = entry.store.create() as ReturnType<ReturnType<typeof createNavigationStore>['create']>
     expect(navigation.getSnapshot()).toEqual({
       tab: 'installed', view: { kind: 'list' }, detailTabs: {}, expandedGroups: [], navScrollTop: 0, detailScrollTop: 0, sidebarWidth: null,
     })
     b.ctx.pluginNavigation.openBundle('dsh-navigation-test')
-    expect(b.openSection).toHaveBeenCalledExactlyOnceWith(PANEL_ID)
+    expect(b.panelInfo.getSnapshot().activePanelId).toBe(PANEL_ID)
     expect(navigation.getSnapshot()).toMatchObject({
       tab: 'installed', view: { kind: 'package', name: 'dsh-navigation-test' }, detailTabs: { 'dsh-navigation-test': 'settings' },
     })
-    navigation.actions.setTab('fixture-discover')
-    b.ctx.pluginNavigation.openList()
-    expect(b.openSection).toHaveBeenCalledTimes(2)
-    expect(navigation.getSnapshot()).toMatchObject({ tab: 'installed', view: { kind: 'list' } })
+    b.selectPanel(null)
+    expect(navigation.getSnapshot().view).toEqual({ kind: 'package', name: 'dsh-navigation-test' })
+    b.selectPanel(PANEL_ID)
+    expect(navigation.getSnapshot().view).toEqual({ kind: 'package', name: 'dsh-navigation-test' })
+    assert(navigation.actions.setView)
+    navigation.actions.setView({ kind: 'item', id: 'shell' })
+    b.selectPanel(null)
+    expect(navigation.getSnapshot().view).toEqual({ kind: 'item', id: 'shell' })
+    navigation.actions.setView({ kind: 'tabPage', tab: 'discover', page: 'detail' })
+    b.selectPanel(null)
+    expect(navigation.getSnapshot().view).toEqual({ kind: 'list' })
+    navigation.actions.setView({ kind: 'tabPage', tab: 'discover', page: 'detail' })
     removeRoot()
-    expect(b.slots.entries('settings.section')).toEqual([])
-    expect(b.ctx.get('pluginNavigation')).toBeUndefined()
+    b.selectPanel(null)
+    expect(navigation.getSnapshot().view).toEqual({ kind: 'tabPage', tab: 'discover', page: 'detail' })
   })
 
   it('keeps and focuses the upgraded package when mid-update removal events arrive before upgrade completion', async () => {
@@ -165,7 +176,7 @@ describe('ui-plugin-manager browser plugin', () => {
       return { ok: true as const, value: { step: 'install' as const, result: { application: 'applied' as const, bundle: pkg.name, version: '2.0.0' } } }
     })
     await b.ctx.plugin({ inject: [...inject], apply }).await()
-    const entry = b.slots.entries('settings.section')[0]!
+    const entry = b.slots.entries('main')[0]!
     assert(entry.store && 'create' in entry.store)
     const navigation = entry.store.create() as ReturnType<ReturnType<typeof createNavigationStore>['create']>
     const injected: object = entry.inject!()
@@ -188,7 +199,7 @@ describe('ui-plugin-manager browser plugin', () => {
     const first = await bench()
     declare(first.slots)
     await first.ctx.plugin({ inject: [...inject], apply }).await()
-    const firstEntry = first.slots.entries('settings.section')[0]!
+    const firstEntry = first.slots.entries('main')[0]!
     assert(firstEntry.store && 'create' in firstEntry.store)
     const firstNav = firstEntry.store.create() as ReturnType<ReturnType<typeof createNavigationStore>['create']>
     expect(firstNav.getSnapshot().sidebarWidth).toBe(MINE_SIDEBAR_MAX)
@@ -203,7 +214,7 @@ describe('ui-plugin-manager browser plugin', () => {
     const second = await bench()
     declare(second.slots)
     await second.ctx.plugin({ inject: [...inject], apply }).await()
-    const secondEntry = second.slots.entries('settings.section')[0]!
+    const secondEntry = second.slots.entries('main')[0]!
     assert(secondEntry.store && 'create' in secondEntry.store)
     const secondNav = secondEntry.store.create() as ReturnType<ReturnType<typeof createNavigationStore>['create']>
     expect(secondNav.getSnapshot().sidebarWidth).toBeNull()
@@ -213,7 +224,7 @@ describe('ui-plugin-manager browser plugin', () => {
     const b = await bench()
     declare(b.slots)
     await b.ctx.plugin({ inject: [...inject], apply }).await()
-    const entry = b.slots.entries('settings.section')[0]!
+    const entry = b.slots.entries('main')[0]!
     assert(entry.store && 'create' in entry.store)
     const navigation = entry.store.create() as ReturnType<ReturnType<typeof createNavigationStore>['create']>
     const injected: object = entry.inject!()
@@ -221,7 +232,7 @@ describe('ui-plugin-manager browser plugin', () => {
     expect(face.hooks.pluginManager.getSnapshot().install.open).toBe(false)
 
     b.ctx.pluginNavigation.openList()
-    expect(b.openSection).toHaveBeenCalledWith(PANEL_ID)
+    expect(b.panelInfo.getSnapshot().activePanelId).toBe(PANEL_ID)
     expect(navigation.getSnapshot()).toEqual({
       tab: 'installed', view: { kind: 'list' }, detailTabs: {}, expandedGroups: [], navScrollTop: 0, detailScrollTop: 0, sidebarWidth: null,
     })
@@ -241,7 +252,7 @@ describe('ui-plugin-manager browser plugin', () => {
       expandedGroups: [], navScrollTop: 0, detailScrollTop: 0, sidebarWidth: null,
     })
     b.ctx.pluginNavigation.openList()
-    expect(b.openSection).toHaveBeenCalledWith(PANEL_ID)
+    expect(b.panelInfo.getSnapshot().activePanelId).toBe(PANEL_ID)
     expect(navigation.getSnapshot()).toEqual({
       tab: 'installed', view: { kind: 'list' }, detailTabs: { 'dsh-navigation-test': 'settings' },
       expandedGroups: [], navScrollTop: 0, detailScrollTop: 0, sidebarWidth: null,
@@ -258,7 +269,7 @@ describe('ui-plugin-manager browser plugin', () => {
     const b = await bench()
     declare(b.slots)
     await b.ctx.plugin({ inject: [...inject], apply }).await()
-    const pageInjected: object = b.slots.entries('settings.section')[0]!.inject!()
+    const pageInjected: object = b.slots.entries('main')[0]!.inject!()
     const sync = pageInjected as ClientSyncFace
     expect(sync.hooks.clientSync).toBe(b.clientSync)
     sync.retryClient()
@@ -276,7 +287,7 @@ describe('ui-plugin-manager browser plugin', () => {
     await fiber.await()
     expect(b.slots.entries('shell.overlay')).toHaveLength(0)
     const removeRoot = declare(b.slots)
-    const mainInjected: object = b.slots.entries('settings.section')[0]!.inject!()
+    const mainInjected: object = b.slots.entries('main')[0]!.inject!()
     const face = mainInjected as PluginManagerFace
     expect(b.ctx.pluginChanges.bundle('unlisted').getSnapshot()).toBe(false)
     const overlayInjected: object = b.slots.entries('shell.overlay')[0]!.inject!()
@@ -284,21 +295,22 @@ describe('ui-plugin-manager browser plugin', () => {
     expect(overlay.hooks.pluginManager).toBe(face.hooks.pluginManager)
     face.ensure()
     await vi.waitFor(() => { expect(face.hooks.pluginManager.getSnapshot().status).toBe('ready') })
-    b.openSection(PANEL_ID)
+    b.selectPanel(PANEL_ID)
     b.listBundles.mockRejectedValueOnce(new Error('offline'))
     face.refresh()
+    b.selectPanel(null)
     await vi.waitFor(() => { expect(overlay.hooks.pluginManager.getSnapshot().notice?.kind).toBe('refresh-failed') })
     overlay.dismissNotice()
     expect(face.hooks.pluginManager.getSnapshot().notice).toBeNull()
     removeRoot()
     expect(b.slots.entries('shell.overlay')).toHaveLength(0)
-    expect(b.slots.entries('settings.section')).toHaveLength(0)
+    expect(b.slots.entries('main')).toHaveLength(0)
     declare(b.slots)
     const remountedInjected: object = b.slots.entries('shell.overlay')[0]!.inject!()
     expect((remountedInjected as PluginRefreshToastFace).hooks.pluginManager).toBe(face.hooks.pluginManager)
     await fiber.dispose()
     expect(b.slots.entries('shell.overlay')).toHaveLength(0)
-    expect(b.slots.entries('settings.section')).toHaveLength(0)
+    expect(b.slots.entries('main')).toHaveLength(0)
     await b.ctx.plugin({ inject: [...inject], apply }).await()
     const reloadedInjected: object = b.slots.entries('shell.overlay')[0]!.inject!()
     expect((reloadedInjected as PluginRefreshToastFace).hooks.pluginManager).not.toBe(face.hooks.pluginManager)
@@ -306,27 +318,27 @@ describe('ui-plugin-manager browser plugin', () => {
   })
 
   it('declares only the services the page and its Remote methods use', () => {
-    expect(inject).toEqual(['slots', 'locale', 'theme', 'remote', 'remote:pluginManager', 'remote:pluginInventory', 'remote:pluginRegistryProbe', 'configForms', 'remoteAccess', 'modules', 'uiResponsive'])
+    expect(inject).toEqual(['slots', 'locale', 'theme', 'remote', 'remote:pluginManager', 'remote:pluginInventory', 'remote:pluginRegistryProbe', 'configForms', 'layout', 'remoteAccess', 'modules', 'uiResponsive'])
   })
 
   it('reads the Host again on a later grant after showing the page, and not while access is withdrawn', async () => {
     const b = await bench('switchable')
     declare(b.slots)
     await b.ctx.plugin({ inject: [...inject], apply }).await()
-    const injected: object = b.slots.entries('settings.section')[0]!.inject!()
+    const injected: object = b.slots.entries('main')[0]!.inject!()
     const face = injected as PluginManagerFace
     face.ensure()
     await vi.waitFor(() => { expect(face.hooks.pluginManager.getSnapshot().status).toBe('ready') })
     expect(b.listBundles).toHaveBeenCalledTimes(1)
 
     b.access!.set(false)
-    expect(b.slots.entries('settings.section')).toEqual([])
+    expect(b.slots.entries('main')).toEqual([])
     b.remote.emit('plugin-manager/changed', [{ reason: 'install' }])
     await Promise.resolve()
     expect(b.listBundles).toHaveBeenCalledTimes(1)
 
     b.access!.set(true)
-    expect(b.slots.entries('settings.section')).toHaveLength(1)
+    expect(b.slots.entries('main')).toHaveLength(1)
     await vi.waitFor(() => { expect(b.listBundles).toHaveBeenCalledTimes(2) })
   })
 
@@ -337,7 +349,7 @@ describe('ui-plugin-manager browser plugin', () => {
     const fiber = b.ctx.plugin({ inject: [...inject], apply })
     await fiber.await()
     expect(allows).toHaveBeenCalledWith('pluginManager/listBundles')
-    for (const name of ['settings.section', 'shell.overlay', 'sidebar.panellist'] as const) expect(b.slots.entries(name)).toEqual([])
+    for (const name of ['main', 'shell.overlay', 'sidebar.panellist'] as const) expect(b.slots.entries(name)).toEqual([])
     expect(b.ctx.get('pluginNavigation')).toBeUndefined()
     expect(b.ctx.get('pluginChanges')?.bundle('dsh-any').getSnapshot()).toBe(false)
     await fiber.dispose()
@@ -350,8 +362,8 @@ describe('ui-plugin-manager browser plugin', () => {
     await fiber.await()
 
     b.ctx.pluginNavigation.openBundle('dsh-navigation-test')
-    expect(b.openSection).toHaveBeenCalledWith(PANEL_ID)
-    const entry = b.slots.entries('settings.section')[0]!
+    expect(b.selectPanel).toHaveBeenCalledWith(PANEL_ID)
+    const entry = b.slots.entries('main')[0]!
     assert(entry.store && 'create' in entry.store)
     expect(entry.store.create().getSnapshot()).toEqual({
       tab: 'installed',
@@ -363,7 +375,7 @@ describe('ui-plugin-manager browser plugin', () => {
       sidebarWidth: null,
     })
     expect(entry.component).toBe(PluginManagerPage)
-    expect(entry.options).toMatchObject({ id: PANEL_ID, order: 15 })
+    expect(entry.options).toMatchObject({ key: PANEL_ID })
     expect(entry.locale).toBe(NS)
     // The sidebar entry addresses the page by the same id and speaks the dictionary.
     const icon = b.slots.entries('sidebar.panellist')[0]!
@@ -440,7 +452,7 @@ describe('ui-plugin-manager browser plugin', () => {
     await fiber.dispose()
     expect(b.ctx.get('pluginNavigation')).toBeUndefined()
     expect(b.ctx.get('pluginChanges')).toBeUndefined()
-    expect(b.slots.entries('settings.section')).toHaveLength(0)
+    expect(b.slots.entries('main')).toHaveLength(0)
     expect(b.slots.entries('shell.overlay')).toHaveLength(0)
     expect(b.slots.entries('sidebar.panellist')).toHaveLength(0)
     b.remote.emit('plugin-manager/changed', [{ reason: 'install' }])

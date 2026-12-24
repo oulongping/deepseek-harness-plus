@@ -16,7 +16,6 @@ import {
 import {
   connectFreshWorkspaceZh, expandOwningTurnProcess, PLUGIN_TOGGLE_SETTLE_MS, saveFailureShot, ZH_BROWSER_LOCALE,
 } from './support.ts'
-import { plusPluginPanel, plusSettingsDialog } from './private-support.ts'
 
 const BUNDLE_NAME = '@deepseek-ai/dsh-experimental-cot-translation-bundle'
 const BUNDLE = fileURLToPath(new URL('../../../packages/experimental/cot-translation-bundle', import.meta.url))
@@ -197,9 +196,7 @@ it.skipIf(MODE === 'record')('persists Bing reasoning translation across reopen 
 
   await settings.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
   await settings.getByRole('button', { name: '插件', exact: true }).click()
-  const settingsDialog = plusSettingsDialog(settings, 'zh')
-  await settingsDialog.waitFor()
-  const panel = plusPluginPanel(settingsDialog)
+  const panel = settings.locator('[data-plugin-panel]')
   await panel.locator('[data-mine-group="experimental"] button[aria-expanded]').click()
   const card = panel.locator(`[data-plugin-package="${BUNDLE_NAME}"]`)
   await card.getByRole('button').first().click()

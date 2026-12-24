@@ -34,7 +34,6 @@ import { PluginEnableButton, PluginManagerPage } from './PluginManagerPage.tsx'
 import { PluginRefreshToast, type PluginRefreshToastFace } from './PluginRefreshToast.tsx'
 import { PluginsPanelIcon } from './PluginsPanelIcon.tsx'
 import { configLedgerSource } from './config-ledger.ts'
-import { providePluginNavigation } from './settings-navigation.ts'
 import { tabLedgerSource } from './tab-ledger.ts'
 import { createSectionLedger, type PluginSectionRegistry } from './section-ledger.ts'
 import { PluginManagerController } from './manager-store.ts'
@@ -55,13 +54,42 @@ declare module '@deepseek-ai/cordis' {
       bundle(packageName: string): HostObservable<boolean>
     }
 
+    /** Cross-plugin navigation to the Plugins panel. */
+    pluginNavigation: {
+      /**
+       * Open a bundle's details without changing the current Session.
+       * An absent bundle displays the plugin list after loading.
+       * @param packageName - npm package name of the bundle.
+       */
+      openBundle(packageName: string): void
+      /** Open a registered built-in settings page.
+       * @param id Registration id of the settings item.
+       */
+      openItem(id: string): void
+      /** Open the Plugins main list without opening a dialog or changing the current Session. */
+      openList(): void
+      /**
+       * Open an entry contributed to the Installed sidebar.
+       * @param sectionId - registered section id.
+       * @param entryId - entry id within that section.
+       */
+      openSection(sectionId: string, entryId: string): void
+      /**
+       * Open one contributed plugin tab without changing the current Session.
+       * @param tab - tab id, such as `enterprise-market`.
+       */
+      openTab(tab: string): void
+    }
+
     /** Registry for workspace sections shown in the Installed Plugins sidebar before Experimental plugins. */
     pluginSections: PluginSectionRegistry
   }
 }
 
 export type { PluginManagerPageProps } from './PluginManagerPage.tsx'
-export type { PluginNavigation } from './settings-navigation.ts'
+
+/** Cross-plugin navigation face provided while the Plugins panel has access. */
+export type PluginNavigation = ClientContext['pluginNavigation']
 export type { ConfigLedger, OfficialItem, SettingsSectionItem } from './config-ledger.ts'
 export type { PluginManagerFace } from './manager-store.ts'
 export type { PluginManagerLocaleKey } from './locales.ts'
@@ -90,7 +118,7 @@ export const PANEL_ID = 'plugins' as MainPanelId
 /** Services required by the sidebar registration, responsive queries, Remote methods, and access. */
 export const inject = [
   'slots', 'locale', 'theme', 'remote', 'remote:pluginManager', 'remote:pluginInventory',
-  'remote:pluginRegistryProbe', 'configForms', 'remoteAccess', 'modules', 'uiResponsive',
+  'remote:pluginRegistryProbe', 'configForms', 'layout', 'remoteAccess', 'modules', 'uiResponsive',
 ]
 
 /**
@@ -117,12 +145,11 @@ export function apply(ctx: ClientContext): void {
   ctx.provide('pluginChanges', { bundle: packageName => controller.observeChanges(packageName) })
   const sectionLedger = createSectionLedger()
   ctx.provide('pluginSections', sectionLedger.registry)
-  // The page is a global settings section: it belongs to the profile, not to a
-  // Session, and the sidebar's Plugins row opens it through the settings shell.
-  // What is installed and switched on is the page's own; a plugin's
-  // configuration arrives through the slots the page declares here, so the
-  // page never names a configurable plugin.
-  const configLedger = configLedgerSource(ctx, PANEL_ID)
+  // The page is a global panel: it belongs to the profile, not to a Session,
+  // and the sidebar's entry selects it. What is installed and switched on is
+  // the page's own; a plugin's configuration arrives through the slots the
+  // page declares here, so the page never names a configurable plugin.
+  const configLedger = configLedgerSource(ctx)
   const face = controller.inject(configLedger, tabLedgerSource(ctx), text => ctx.locale.resolveText(text))
   ctx.remoteAccess.whenAccess('pluginManager/listBundles', function* () {
     // The Host says when what is installed, enabled, or composed changed — from
@@ -147,7 +174,7 @@ export function apply(ctx: ClientContext): void {
         dismissNotice: face.dismissNotice,
       }),
     }, PluginRefreshToast))
-    yield ctx.slots.inject('settings.section', function* () {
+    yield ctx.slots.inject('main', function* () {
       const sidebarWidthMemory = createSnapshotStore<number | null>(null, { persist: { name: MINE_SIDEBAR_WIDTH_STORAGE_KEY } })
       const savedWidth = sidebarWidthMemory.getSnapshot()
       const handle = createNavigationStore(typeof savedWidth === 'number' && Number.isFinite(savedWidth) ? savedWidth : null)
@@ -163,10 +190,8 @@ export function apply(ctx: ClientContext): void {
       yield followRemovedPackages(face.hooks.pluginManager, instance.actions.forgetRemovedPackages)
       yield followCompletedUpgrades(face.hooks.pluginManager, instance.actions.openUpgradedPackage)
       yield ctx.slots.register({
-        name: 'settings.section',
-        id: PANEL_ID,
-        order: 15,
-        label: () => t('settingsEntry'),
+        name: 'main',
+        key: PANEL_ID,
         locale: NS,
         store,
         inject: () => ({
@@ -191,7 +216,40 @@ export function apply(ctx: ClientContext): void {
           'plugins.detail.section': { kind: 'list', scope: 'root' },
         },
       }, PluginManagerPage)
-      yield providePluginNavigation(ctx, PANEL_ID, instance)
+      yield ctx.layout.panelInfo.subscribe(() => {
+        if (ctx.layout.panelInfo.getSnapshot().activePanelId !== PANEL_ID && instance.getSnapshot().view.kind === 'tabPage') {
+          instance.actions.setView({ kind: 'list' })
+        }
+      })
+      const openList = (): void => {
+        ctx.layout.selectPanel(PANEL_ID)
+        instance.actions.setTab('installed')
+        instance.actions.setView({ kind: 'list' })
+      }
+      const disposeNavigation = ctx.reflect.provide('pluginNavigation', {
+        openList,
+        openItem: (id: string) => {
+          openList()
+          instance.actions.setView({ kind: 'item', id })
+        },
+        openSection: (sectionId: string, entryId: string) => {
+          ctx.layout.selectPanel(PANEL_ID)
+          instance.actions.setTab('installed')
+          instance.actions.setView({ kind: 'section', sectionId, entryId })
+        },
+        openBundle: (packageName: string) => {
+          ctx.layout.selectPanel(PANEL_ID)
+          instance.actions.setDetailTab(packageName, 'settings')
+          instance.actions.setTab('installed')
+          instance.actions.setView({ kind: 'package', name: packageName })
+        },
+        openTab: (tab: string) => {
+          ctx.layout.selectPanel(PANEL_ID)
+          instance.actions.setTab(tab)
+          instance.actions.setView({ kind: 'list' })
+        },
+      })
+      yield () => { void disposeNavigation() }
     })
     yield ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
       name: 'sidebar.panellist',

@@ -12,7 +12,6 @@ import {
   type WebScaffold,
 } from './scaffold.ts'
 import { connectFreshWorkspace, newEnglishPage } from './support.ts'
-import { plusPluginPanel, plusSettingsDialog } from './private-support.ts'
 
 const fixture = fileURLToPath(new URL('../../../snapshots/web/fresh-round-trip/session.v3.jsonl', import.meta.url))
 const expected = fileURLToPath(new URL('../../../snapshots/web/voice-input/ui.expected.md', import.meta.url))
@@ -132,7 +131,6 @@ it.skipIf(webSnapshotMode() === 'record')('guides voice setup, records from stan
   await expect.poll(() => detailsAction.evaluate(element => element === document.activeElement)).toBe(true)
   await page.keyboard.press('Enter')
   await page.setViewportSize({ width: 1280, height: 900 })
-  const settings = plusSettingsDialog(page, 'en')
   await page.locator('[data-plugin-detail="@deepseek-ai/dsh-experimental-voice-input-bundle"]')
     .getByRole('button', { name: 'Retry preparation', exact: true }).waitFor()
   expect(await unavailable.count()).toBe(0)
@@ -205,22 +203,13 @@ it.skipIf(webSnapshotMode() === 'record')('guides voice setup, records from stan
   expect(levelBounds.x).toBeGreaterThan(pickerBounds.x + pickerBounds.width / 2)
   expect(levelBounds.x + levelBounds.width).toBeLessThan(pickerBounds.x + pickerBounds.width)
   await page.setViewportSize({ width: 1280, height: 900 })
-  await page.keyboard.press('Escape')
-  await expect.poll(() => settings.count(), { timeout: 5_000 }).toBe(0)
   await page.getByRole('button', { name: 'New session', exact: true }).filter({ hasText: 'New Session' }).click()
   await mic.waitFor()
   await expect.poll(() => page.evaluate(() => (window as Window & { voiceTestStreams?: MediaStream[] }).voiceTestStreams!
     .every(stream => stream.getTracks().every(track => track.readyState === 'ended')))).toBe(true)
   await page.getByRole('button', { name: 'Plugins', exact: true }).click()
-  const pluginPanel = plusPluginPanel(settings)
-  await pluginPanel.waitFor()
-  const backToPlugins = pluginPanel.getByRole('button', { name: /^(?:Back to|返回)/ })
-  while (await backToPlugins.count() > 0) await backToPlugins.first().click()
-  await pluginPanel.getByRole('heading', { name: 'Plugins', exact: true }).waitFor()
-  await settings.locator('[data-plugin-package="@deepseek-ai/dsh-experimental-voice-input-bundle"]').waitFor()
-  expect(await settings.locator('[data-plugin-detail]').count()).toBe(0)
-  await page.keyboard.press('Escape')
-  await expect.poll(() => settings.count(), { timeout: 5_000 }).toBe(0)
+  await page.locator('[data-plugin-package="@deepseek-ai/dsh-experimental-voice-input-bundle"]').waitFor()
+  await page.locator('[data-plugin-detail="@deepseek-ai/dsh-experimental-voice-input-bundle"]').waitFor()
   await page.getByRole('button', { name: 'New session', exact: true }).filter({ hasText: 'New Session' }).click()
   await mic.waitFor()
   const micBox = await mic.boundingBox(), modelBox = await page.getByRole('button', { name: /^Select model, current/ }).boundingBox()

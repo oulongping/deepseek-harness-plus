@@ -11,9 +11,6 @@ import { chromium, type Browser } from 'playwright'
 import { expect, it, onTestFinished } from 'vitest'
 import { captureStableAria, compareOrRefreshGolden, launchWebScaffold, webSnapshotMode, type WebScaffold } from './scaffold.ts'
 import { connectFreshWorkspaceZh, ZH_BROWSER_LOCALE } from './support.ts'
-import { plusPluginPanel, plusSettingsDialog } from './private-support.ts'
-
-const INSTALL_DIALOG = '[role="dialog"]:has([data-install-phase], input[aria-label="包名或地址"])'
 
 const BUNDLE = '@deepseek-ai/dsh-client-ui-connectors'
 const FEISHU = '@deepseek-ai/dsh-feishu'
@@ -59,8 +56,7 @@ it('keeps connector labels usable during a cold icon request and omits skeletons
         const response = await fetched.promise
         expect(response.status).toBe(200)
         expect(response.contentType).toContain('image/svg+xml')
-        const settings = plusSettingsDialog(page, 'zh')
-        const panel = plusPluginPanel(settings)
+        const panel = page.locator('[data-plugin-panel]')
         const section = panel.locator('[data-mine-group="connectors"]')
         const feishu = section.locator(`[data-plugin-package="${FEISHU}"]`)
         const button = feishu.getByRole('button', { name: '飞书', exact: true })
@@ -211,8 +207,7 @@ it('lists official connectors in the Installed workspace section, switches an in
   await page.goto(scaffold.authenticatedUrl)
   await connectFreshWorkspaceZh(page, scaffold.workspaceCwd)
   await page.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true }).click()
-  const settings = plusSettingsDialog(page, 'zh')
-  const panel = plusPluginPanel(settings)
+  const panel = page.locator('[data-plugin-panel]')
   const connectorsSection = panel.locator('[data-mine-group="connectors"]')
   await connectorsSection.waitFor()
   // Connectors no longer registers a separate tab; it sits inside Installed before Experimental plugins.
@@ -267,7 +262,7 @@ it('lists official connectors in the Installed workspace section, switches an in
   await page.setViewportSize({ width: 1440, height: 900 })
 
   await wecomDetail.getByRole('button', { name: '安装 企业微信', exact: true }).click()
-  const dialog = page.locator(INSTALL_DIALOG)
+  const dialog = page.getByRole('dialog')
   const enableNow = dialog.getByRole('button', { name: '立即启用', exact: true })
   await enableNow.waitFor({ timeout: 20_000 })
   await dialog.getByText('企业微信', { exact: true }).waitFor()

@@ -49,7 +49,6 @@ export const ENTERPRISE_CORDIS_CATALOG: {
   serviceWalkExemptions: {
     deploymentModels: 'client-side deployment model catalog — packages/client/ui-settings-models/README.md owns the API',
     modelSignIn: 'client-side deployment sign-in gate for model work — packages/client/ui-conversation/README.md owns the API',
-    settingsNavigation: 'client-side settings-section navigation — packages/client/ui-settings/README.md owns the API',
   },
   typeLinkExemptions: {
     EnterpriseSessionView: 'Host session snapshot is owned by packages/account/enterprise-auth/README.md',

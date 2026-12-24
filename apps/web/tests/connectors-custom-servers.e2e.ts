@@ -12,7 +12,6 @@ import { expect, it, onTestFinished } from 'vitest'
 import { startHttpMcpFixture, type HttpMcpFixture } from '../../../packages/mcp/mcp-client/tests/http-fixture.ts'
 import { captureStableAria, compareOrRefreshGolden, launchWebScaffold, webSnapshotMode, type WebScaffold } from './scaffold.ts'
 import { connectFreshWorkspaceZh, ZH_BROWSER_LOCALE } from './support.ts'
-import { plusPluginPanel, plusSettingsDialog } from './private-support.ts'
 
 const BUNDLE = '@deepseek-ai/dsh-client-ui-connectors'
 const ROW = 'mcp-server-fixture'
@@ -41,8 +40,7 @@ it('opens the new server form from the Connectors section `+` button, adds a rem
   await page.goto(scaffold.authenticatedUrl)
   await connectFreshWorkspaceZh(page, scaffold.workspaceCwd)
   await page.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true }).click()
-  const settings = plusSettingsDialog(page, 'zh')
-  const panel = plusPluginPanel(settings)
+  const panel = page.locator('[data-plugin-panel]')
   const connectorsSection = panel.locator('[data-mine-group="connectors"]')
   await connectorsSection.waitFor()
 

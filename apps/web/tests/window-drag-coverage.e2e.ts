@@ -28,10 +28,9 @@ import {
 } from '@deepseek-ai/dsh-client-web/src/window-drag/regions.ts'
 import { launchWebScaffold, watchConsole, type WebScaffold } from './scaffold.ts'
 import {
-  collectWindowSurface, connectFreshWorkspace, expandOwningTurnProcess, newEnglishPage, openSettings,
-  saveFailureShot, type CollectedWindowSurface,
+  collectWindowSurface, connectFreshWorkspace, expandOwningTurnProcess, newEnglishPage, saveFailureShot,
+  type CollectedWindowSurface,
 } from './support.ts'
-import { plusPluginPanel, plusSettingsDialog } from './private-support.ts'
 
 /** A point the coverage table claims something about. */
 interface CoverageProbe {
@@ -56,31 +55,6 @@ interface Rect {
 }
 
 const EMPTY: Rect = { x: 0, y: 0, width: 0, height: 0 }
-
-/** Open Plugins through Settings, whose section navigation remains stable in either sidebar state. */
-async function openPluginsSettings(page: Page): Promise<Locator> {
-  const settings = plusSettingsDialog(page, 'en')
-  if (await settings.count() === 0 || !await settings.isVisible()) {
-    await openSettings(page, 'en')
-    await settings.waitFor()
-  }
-  await settings.getByRole('button', { name: 'Plugins', exact: true }).click()
-  const panel = plusPluginPanel(settings)
-  await panel.waitFor()
-  return panel
-}
-
-/** Change sidebar state outside the modal, then reopen the same Plugins Settings section. */
-async function toggleSidebarOutsideSettings(page: Page, name: 'Collapse sidebar' | 'Open sidebar'): Promise<Locator> {
-  await page.keyboard.press('Escape')
-  await plusSettingsDialog(page, 'en').waitFor({ state: 'hidden' })
-  const expanded = await page.getByRole('button', { name: 'Collapse sidebar', exact: true }).first().isVisible().catch(() => false)
-  if ((name === 'Open sidebar') !== expanded) {
-    const platform = await page.locator('html').getAttribute('data-platform')
-    await page.keyboard.press(platform === 'darwin' ? 'Meta+B' : 'Control+B')
-  }
-  return openPluginsSettings(page)
-}
 
 /** A browser-half bundle whose row registers configuration into the plugin page. */
 const FIXTURE_PLUGINS = fileURLToPath(new URL('./fixtures/plugins', import.meta.url))
@@ -533,18 +507,18 @@ describe('web e2e: macOS window drag coverage', () => {
     }
   })
 
-  it.each(['darwin', 'win32'] as const)('%s keeps compact Plugins controls inside the Settings painted header in both sidebar states', async (platform) => {
+  it.each(['darwin', 'win32'] as const)('%s keeps compact Plugins controls below native chrome in both sidebar states', async (platform) => {
     const { page, tripwire } = await desktopPage(platform)
     try {
       await page.setViewportSize({ width: 1280, height: 480 })
-      let panel = await openPluginsSettings(page)
-      await panel.locator('[data-plugin-package]').first().waitFor()
-      await panel.getByRole('button', { name: 'Change requests & worktrees', exact: true }).click()
-      const forge = panel.locator('[data-plugin-detail="@deepseek-ai/dsh-experimental-forge-bundle"]')
+      await page.getByRole('button', { name: 'Plugins', exact: true }).click()
+      await page.locator('[data-plugin-package]').first().waitFor()
+      await page.getByRole('button', { name: 'Change requests & worktrees', exact: true }).click()
+      const forge = page.locator('[data-plugin-detail="@deepseek-ai/dsh-experimental-forge-bundle"]')
       await forge.waitFor()
       await forge.locator('[data-plugin-preview] img').waitFor()
-      let bar = panel.locator('[data-plugin-bar]')
-      let body = panel.locator('[data-plugin-body]')
+      const bar = page.locator('[data-plugin-bar]')
+      const body = page.locator('[data-plugin-body]')
       const toolbarGeometry = () => bar.evaluate((element) => {
         const header = element.querySelector('header')!
         const bounds = element.getBoundingClientRect()
@@ -558,13 +532,12 @@ describe('web e2e: macOS window drag coverage', () => {
       })
       for (const collapsed of [false, true]) {
         if (collapsed) {
-          panel = await toggleSidebarOutsideSettings(page, 'Collapse sidebar')
-          bar = panel.locator('[data-plugin-bar]')
-          body = panel.locator('[data-plugin-body]')
+          await page.getByRole('button', { name: 'Collapse sidebar', exact: true }).click()
+          if (platform === 'darwin') await page.locator('[data-shell-leading]').waitFor({ state: 'visible', timeout: 15_000 })
         }
         await settled(page)
         const before = await toolbarGeometry()
-        expect(before.top).toBeGreaterThan(40)
+        expect(before.top).toBe(platform === 'darwin' ? 0 : 40)
         expect(before.headingTop).toBe(8)
         expect(before.buttons).toHaveLength(2)
         expect(await body.evaluate(element => element.getBoundingClientRect().top))
@@ -577,7 +550,7 @@ describe('web e2e: macOS window drag coverage', () => {
 
   it.each([
     ['darwin', false], ['darwin', true], ['win32', false], ['win32', true],
-  ] as const)('%s scopes compact spacing with tabs=%s inside Settings at every width', async (platform, hasTabs) => {
+  ] as const)('%s scopes compact spacing with tabs=%s to the collapsed macOS header at every width', async (platform, hasTabs) => {
     const host = hasTabs ? await launchWebScaffold({
       profile: { packages: [], bundles: ['@deepseek-ai/dsh-experimental-plugin-market-bundle'] },
     }) : scaffold
@@ -585,17 +558,16 @@ describe('web e2e: macOS window drag coverage', () => {
       const { page, tripwire } = await desktopPage(platform, host)
       try {
         await page.setViewportSize({ width: 1280, height: 480 })
-        let panel = await openPluginsSettings(page)
-        await panel.locator('[data-plugin-package]').first().waitFor()
-        await panel.getByRole('button', { name: 'Change requests & worktrees', exact: true }).click()
-        const forge = panel.locator('[data-plugin-detail="@deepseek-ai/dsh-experimental-forge-bundle"]')
+        await page.getByRole('button', { name: 'Plugins', exact: true }).click()
+        await page.locator('[data-plugin-package]').first().waitFor()
+        await page.getByRole('button', { name: 'Change requests & worktrees', exact: true }).click()
+        const forge = page.locator('[data-plugin-detail="@deepseek-ai/dsh-experimental-forge-bundle"]')
         await forge.waitFor()
         await forge.locator('[data-plugin-preview] img').waitFor()
-        let bar = panel.locator('[data-plugin-bar]')
-        const control = () => bar.locator(hasTabs ? '[role="tablist"]' : '[data-plugin-toolbar]')
-        const top = async () => (await control().boundingBox())!.y - (await bar.boundingBox())!.y
-        panel = await toggleSidebarOutsideSettings(page, 'Collapse sidebar')
-        bar = panel.locator('[data-plugin-bar]')
+        const bar = page.locator('[data-plugin-bar]')
+        const control = bar.locator(hasTabs ? '[role="tablist"]' : '[data-plugin-toolbar]')
+        const top = async () => (await control.boundingBox())!.y - (await bar.boundingBox())!.y
+        await page.getByRole('button', { name: 'Collapse sidebar', exact: true }).click()
         for (const width of [1280, 801, 520, 1280]) {
           await page.setViewportSize({ width, height: 480 })
           await settled(page)
@@ -604,7 +576,7 @@ describe('web e2e: macOS window drag coverage', () => {
           expect(height).toBeGreaterThanOrEqual(52)
           expect(height).toBeLessThanOrEqual(53)
         }
-        panel = await toggleSidebarOutsideSettings(page, 'Open sidebar')
+        await page.getByRole('button', { name: 'Open sidebar', exact: true }).last().click()
         await settled(page)
         await expect.poll(top).toBe(hasTabs ? 8 : 10)
         expect(tripwire.pageErrors).toEqual([])
@@ -875,16 +847,34 @@ describe('web e2e: macOS window drag coverage', () => {
     } finally { await page.close() }
   })
 
-  it('keeps the settings-hosted Plugins entry page out of the native drag surface', async () => {
+  it('keeps an entry page’s chrome row draggable', async () => {
     const { page, tripwire } = await desktopPage()
     try {
-      const panel = await openPluginsSettings(page)
-      const head = panel.locator('[class*="pageHead"]').first()
+      await page.getByRole('button', { name: 'Plugins', exact: true }).click()
+      const head = page.locator('[class*="pageHead"]').first()
       await head.waitFor({ timeout: 15_000 })
       await settled(page)
-      const headBox = (await head.boundingBox())!
+      const rect = await head.evaluate((element) => {
+        const box = element.getBoundingClientRect()
+        return { x: box.x, y: box.y, width: box.width, height: box.height }
+      })
+
       const surface = await collectedSurface(page, INTERACTIVE_SELECTOR)
-      expect(isDraggableAt(surface.regions, headBox.x + headBox.width / 2, headBox.y + 4)).toBe(false)
+      const { regions } = surface
+      // The row starts at the window's top edge: a page inset above it would be a strip
+      // no drag region covers, which is the dead band at the very top of this page.
+      expect(rect.y, 'the page head starts at the window’s top edge').toBeLessThanOrEqual(0.5)
+      // The page head owns its run, clearance included: that is the entry page's
+      // window strip, with no frame band behind it.
+      expect(
+        isDraggableAt(regions, rect.x + 40, rect.y + 8),
+        'the plugin manager page head',
+      ).toBe(true)
+      expect(
+        isDraggableAt(regions, rect.x + 40, rect.y + rect.height + 40),
+        'the page body below the head',
+      ).toBe(false)
+
       expect(swallowedBoxes(surface), 'interactive boxes inside the drag surface').toEqual([])
       expect(tripwire.pageErrors).toEqual([])
     } catch (error) {
@@ -905,13 +895,13 @@ describe('web e2e: macOS window drag coverage', () => {
     try {
       const { page, tripwire } = await desktopPage('darwin', host)
       try {
-        const panel = await openPluginsSettings(page)
-        await panel.locator('[data-mine-group="connectors"]').waitFor({ timeout: 30_000 })
-        await panel.locator('[data-mine-group="connectors"]').getByRole('button', { name: 'Feishu', exact: true }).click()
-        await panel.locator('[data-plugin-section-detail="connectors"]').waitFor({ timeout: 15_000 })
+        await page.getByRole('button', { name: 'Plugins', exact: true }).click()
+        await page.locator('[data-mine-group="connectors"]').waitFor({ timeout: 30_000 })
+        await page.locator('[data-mine-group="connectors"]').getByRole('button', { name: 'Feishu', exact: true }).click()
+        await page.locator('[data-plugin-section-detail="connectors"]').waitFor({ timeout: 15_000 })
         await settled(page)
         // Inside the Installed workspace, the Plugins header bar owns window drag while the server form body stays non-draggable.
-        const detail = panel.locator('[data-plugin-body]').first()
+        const detail = page.locator('[data-plugin-body]').first()
         const geometry = await detail.evaluate((element) => {
           const detailBox = element.getBoundingClientRect()
           const headBox = element.querySelector('[data-plugin-bar]')?.getBoundingClientRect()
@@ -928,10 +918,11 @@ describe('web e2e: macOS window drag coverage', () => {
         const surface = await collectedSurface(page, INTERACTIVE_SELECTOR)
         const { regions } = surface
 
+        expect(headRect.y, 'the detail head row starts at the window’s top edge').toBeLessThanOrEqual(0.5)
         expect(
           isDraggableAt(regions, headRect.x + headRect.width / 2, headRect.y + 4),
-          'the settings-hosted detail head row stays out of the native drag surface',
-        ).toBe(false)
+          'the detail head row’s top inset',
+        ).toBe(true)
 
         // Below the head, a point that no control covers is content: pressing the
         // description, a label, or a gap in the form must reach the page.

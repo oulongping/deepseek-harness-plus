@@ -28,7 +28,7 @@ function Root({ renderSlot, close }: PropsRenderSlots<'settings.section' | 'shel
   const [visible, setVisible] = useState(true)
   return createElement(Fragment, null,
     createElement('button', { onClick: () => { setVisible(value => !value) } }, 'Toggle settings'),
-    visible ? renderSlot('settings.section', { close, renderSection: () => null }) : null,
+    visible ? renderSlot('settings.section', { close }) : null,
     renderSlot('shell.overlay', {}))
 }
 

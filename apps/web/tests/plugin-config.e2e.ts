@@ -17,7 +17,6 @@ import {
   launchWebScaffold, watchConsole, webSnapshotMode, type WebScaffold,
 } from './scaffold.ts'
 import { PLUGIN_TOGGLE_SETTLE_MS, ZH_BROWSER_LOCALE, openSettings, saveFailureShot } from './support.ts'
-import { plusPluginPanel, plusSettingsDialog } from './private-support.ts'
 
 const cuaSupported = process.platform === 'darwin' || process.platform === 'win32'
 const SNAPSHOT_DIR = fileURLToPath(new URL('./expected/plugin-config', import.meta.url))
@@ -69,7 +68,7 @@ describe('web e2e: plugin configuration pages', () => {
       await expect.poll(() => page.getByRole('dialog', { name: '设置' }).count(), { timeout: 5_000 }).toBe(0)
     }
     await page.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true }).click()
-    const panel = plusPluginPanel(page)
+    const panel = page.locator('[data-plugin-panel]')
     await panel.waitFor({ timeout: 10_000 })
     while (await panel.getByRole('button', { name: /^返回/ }).count() > 0) {
       await panel.getByRole('button', { name: /^返回/ }).first().click()
@@ -566,7 +565,7 @@ describe('web e2e: a community plugin settings page', () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-plugin-config-settings-section'))
     await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
     await page.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true }).click()
-    const panel = plusPluginPanel(page)
+    const panel = page.locator('[data-plugin-panel]')
     await panel.getByRole('button', { name: '@fixture/settings-section', exact: true }).click({ timeout: 20_000 })
     const row = panel.locator('[data-plugin-row]', { hasText: 'fixture-settings-section' })
     await row.waitFor({ timeout: 10_000 })
@@ -582,12 +581,9 @@ describe('web e2e: a community plugin settings page', () => {
     await rowPage.getByRole('region', { name: 'Fixture settings', exact: true })
       .getByText('Settings content from the fixture', { exact: true }).waitFor({ timeout: 10_000 })
 
-    // Settings keeps the same page in its navigation. Close the dialog that
-    // hosts the Plugins page before reopening through the account menu.
-    await page.keyboard.press('Escape')
-    await expect.poll(() => plusSettingsDialog(page, 'zh').count(), { timeout: 5_000 }).toBe(0)
+    // Settings keeps the same page in its navigation.
     await openSettings(page, 'zh')
-    const dialog = plusSettingsDialog(page, 'zh')
+    const dialog = page.getByRole('dialog', { name: '设置', exact: true })
     await dialog.getByRole('navigation').getByRole('button', { name: 'Fixture settings', exact: true }).click()
     await dialog.getByRole('region', { name: 'Fixture settings', exact: true })
       .getByText('Settings content from the fixture', { exact: true }).waitFor({ timeout: 10_000 })

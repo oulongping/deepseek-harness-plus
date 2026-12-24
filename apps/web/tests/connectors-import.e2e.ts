@@ -15,7 +15,6 @@ import { createLaunchEnvironmentSnapshot } from '@deepseek-ai/dsh-launch-environ
 import { startHttpMcpFixture } from '../../../packages/mcp/mcp-client/tests/http-fixture.ts'
 import { launchWebScaffold } from './scaffold.ts'
 import { connectFreshWorkspaceZh, ZH_BROWSER_LOCALE } from './support.ts'
-import { plusPluginPanel, plusSettingsDialog } from './private-support.ts'
 
 const BUNDLE = '@deepseek-ai/dsh-client-ui-connectors'
 const SERVER_ROW = '@deepseek-ai/dsh-mcp-manager/server'
@@ -100,8 +99,7 @@ it('lists the servers of each tool\'s file by name, one tool at a time, imports 
   await page.goto(scaffold.authenticatedUrl)
   await connectFreshWorkspaceZh(page, scaffold.workspaceCwd)
   await page.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true }).click()
-  const settings = plusSettingsDialog(page, 'zh')
-  const panel = plusPluginPanel(settings)
+  const panel = page.locator('[data-plugin-panel]')
   const connectors = panel.locator('[data-mine-group="connectors"]')
   const openImport = async (): Promise<void> => {
     await connectors.getByRole('button', { name: '添加 MCP 服务器', exact: true }).click()

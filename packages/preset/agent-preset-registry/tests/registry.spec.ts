@@ -254,6 +254,16 @@ it('resolves the saved default over the deployment default, and drops a removed 
   expect(ctx.agentPresets.defaultId).toBe('standard')
 })
 
+it('falls back to the deployment default when the saved preset is no longer registered', async () => {
+  const ctx = await harness({ live: true })
+  contexts.push(ctx)
+  const live = liveRegistries.get(ctx)!
+  await declare(ctx, contribution('standard'))
+  await live.update({ selectedDefault: 'removed-plugin-preset' })
+  expect((await ctx.agentPresets.resolve()).id).toBe('standard')
+  expect((await ctx.agentPresets.remoteExportList()).presets.find(row => row.isDefault)?.id).toBe('standard')
+})
+
 it('ignores a retired modeSelectionEnabled field in the user patch', async () => {
   const ctx = await harness({ live: true })
   contexts.push(ctx)

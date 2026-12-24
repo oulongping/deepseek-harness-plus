@@ -97,9 +97,15 @@ export class AgentPresetRegistry extends TypertRemoteService {
   /** Default preset for a subsequently created session; undefined when the deployment configures none. */
   get defaultId(): string | undefined { return this.config.selectedDefault.get() ?? this.config.default }
 
+  /** The saved default when it is registered, otherwise the deployment default. */
+  private effectiveDefaultId(): string | undefined {
+    const selected = this.config.selectedDefault.get()
+    return selected !== undefined && this.definitions.has(selected) ? selected : this.config.default
+  }
+
   /** The requested preset, or the default for a caller that names none. */
   private requested(id: string | undefined): string {
-    const wanted = id ?? this.defaultId
+    const wanted = id ?? this.effectiveDefaultId()
     if (wanted === undefined) {
       throw new RemoteError('agent-preset/no-default', 'No default agent preset is configured. Specify a preset or configure `default`.', {
         available: [...this.definitions.keys()],
@@ -236,7 +242,7 @@ export class AgentPresetRegistry extends TypertRemoteService {
    */
   @Remote('list')
   async remoteExportList(): Promise<AgentPresetRoster> {
-    const defaultId = this.defaultId
+    const defaultId = this.effectiveDefaultId()
     return { presets: (await this.list()).map(row => ({ ...row, isDefault: row.id === defaultId })) }
   }
 
@@ -463,7 +469,7 @@ export class AgentPresetRegistry extends TypertRemoteService {
       const broken = await this.diagnostic(record)
       const read = definitionComposition(record.config.plugins, () => { throw new Error('Inactive definition') })
       return { id, ...(name === undefined ? {} : { name }), ...(description === undefined ? {} : { description }),
-        isDefault: id === this.defaultId,
+        isDefault: id === this.effectiveDefaultId(),
         ...(broken === undefined ? {} : { broken }),
         rows: record.generation === undefined ? ('rows' in read ? read.rows : []) : mountedCompositionRows(record.generation.mount.tree) }
     }))

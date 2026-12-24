@@ -20,7 +20,6 @@ import {
   ZH_BROWSER_LOCALE, connectFreshWorkspaceZh, experimentalBundleDescription, newEnglishPage, openSettings,
   PLUGIN_TOGGLE_SETTLE_MS, saveFailureShot,
 } from './support.ts'
-import { plusPluginPanel } from './private-support.ts'
 
 const cuaSupported = process.platform === 'darwin' || process.platform === 'win32'
 const SNAPSHOT_DIR = fileURLToPath(new URL('./expected/plugin-manager', import.meta.url))
@@ -61,16 +60,15 @@ describe('web e2e: plugin manager', () => {
     await scaffold?.close()
   })
 
-  /** Close any open settings dialog on the target page, so its sidebar entry is clickable. */
-  async function closeSettings(target: Page = page) {
-    const dialog = target.getByRole('dialog', { name: /^(设置|Settings)$/ })
-    if (await dialog.count() > 0) {
-      await target.keyboard.press('Escape')
-      await expect.poll(() => dialog.count(), { timeout: 5_000 }).toBe(0)
+  /** Close any open settings dialog, so the sidebar and the main column are clickable. */
+  async function closeSettings() {
+    if (await page.getByRole('dialog', { name: '设置' }).count() > 0) {
+      await page.keyboard.press('Escape')
+      await expect.poll(() => page.getByRole('dialog', { name: '设置' }).count(), { timeout: 5_000 }).toBe(0)
     }
   }
 
-  /** Change the UI language through Settings while retaining the open section. */
+  /** Change the UI language through Settings and close the dialog. */
   async function setLanguage(language: 'en' | 'zh'): Promise<void> {
     if (await page.locator('html').getAttribute('lang') === language) return
     const settings = language === 'en' ? '设置' : 'Settings'
@@ -79,32 +77,24 @@ describe('web e2e: plugin manager', () => {
     if (await page.getByRole('dialog', { name: settings }).count() === 0) {
       await openSettings(page, language === 'en' ? 'zh' : 'en')
     }
-    const dialog = page.getByRole('dialog', { name: settings })
-    await dialog.getByRole('button', { name: source === '中文' ? '通用设置' : 'General', exact: true }).click()
-    await dialog.getByRole('button', { name: source }).click()
+    await page.getByRole('dialog', { name: settings }).getByRole('button', { name: source }).click()
     await page.getByRole('menuitem', { name: target }).click()
-    const translated = page.getByRole('dialog', { name: language === 'en' ? 'Settings' : '设置' })
-    await translated.waitFor()
-    // Language lives in General; return to the preserved Plugins navigation state.
-    await translated.getByRole('button', { name: language === 'en' ? 'Plugins' : '插件管理', exact: true }).click()
-    await plusPluginPanel(translated).waitFor()
+    const dialog = page.getByRole('dialog', { name: language === 'en' ? 'Settings' : '设置' })
+    await dialog.waitFor()
+    await page.keyboard.press('Escape')
+    await expect.poll(() => dialog.count()).toBe(0)
   }
 
-  /** Select Plugins in a page's sidebar and return its section inside Settings. */
-  async function openPluginsPanel(target: Page = page, language: 'en' | 'zh' = 'zh') {
-    await closeSettings(target)
-    const names = language === 'en'
-      ? { nav: 'Global panels', plugins: 'Plugins', settings: /^(设置|Settings)$/ }
-      : { nav: '全局面板', plugins: '插件', settings: /^(设置|Settings)$/ }
-    await target.getByRole('navigation', { name: names.nav }).getByRole('button', { name: names.plugins, exact: true }).click()
-    const dialog = target.getByRole('dialog', { name: names.settings })
-    await dialog.waitFor({ timeout: 10_000 })
-    const panel = plusPluginPanel(dialog)
+  /** Select the sidebar's Plugins entry and wait for the management page in the main column. */
+  async function openPluginsPanel() {
+    await closeSettings()
+    await page.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true }).click()
+    const panel = page.locator('[data-plugin-panel]')
     await panel.waitFor({ timeout: 10_000 })
-    while (await panel.getByRole('button', { name: /^(返回|Back to plugins)/ }).count() > 0) {
-      await panel.getByRole('button', { name: /^(返回|Back to plugins)/ }).first().click()
+    while (await panel.getByRole('button', { name: /^返回/ }).count() > 0) {
+      await panel.getByRole('button', { name: /^返回/ }).first().click()
     }
-    await panel.getByRole('heading', { name: names.plugins, exact: true }).waitFor({ timeout: 10_000 })
+    await panel.getByRole('heading', { name: '插件', exact: true }).waitFor({ timeout: 10_000 })
     return panel
   }
 
@@ -253,7 +243,8 @@ describe('web e2e: plugin manager', () => {
     const probe = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: ZH_BROWSER_LOCALE })
     try {
       await probe.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
-      const panel = await openPluginsPanel(probe, 'zh')
+      await probe.getByRole('button', { name: '插件', exact: true }).click()
+      const panel = probe.locator('[data-plugin-panel]')
       await panel.locator('[data-plugin-package="@fixture/bundle"] button').first().click()
       const detail = panel.locator('[data-plugin-detail="@fixture/bundle"]')
       const source = detail.locator('[data-plugin-source]')
@@ -316,7 +307,8 @@ describe('web e2e: plugin manager', () => {
         try {
           const probe = await context.newPage()
           await probe.goto(versionScaffold.authenticatedUrl, { waitUntil: 'load' })
-          const panel = await openPluginsPanel(probe, 'zh')
+          await probe.getByRole('button', { name: '插件', exact: true }).click()
+          const panel = probe.locator('[data-plugin-panel]')
           await panel.locator(`[data-plugin-package="${fixture.name}"]`).getByRole('button').first().click()
           const versions = panel.locator('[data-plugin-versions]')
           const summary = versions.locator('button[aria-expanded]').first()
@@ -398,7 +390,8 @@ describe('web e2e: plugin manager', () => {
         try {
           const probe = await context.newPage()
           await probe.goto(spacingScaffold.authenticatedUrl, { waitUntil: 'load' })
-          const panel = await openPluginsPanel(probe, 'zh')
+          await probe.getByRole('button', { name: '插件', exact: true }).click()
+          const panel = probe.locator('[data-plugin-panel]')
           await panel.locator(`[data-plugin-package="${fixture.name}"]`).getByRole('button').first().click()
           const total = panel.getByText('共 3 个', { exact: true })
           await total.waitFor()
@@ -481,7 +474,8 @@ describe('web e2e: plugin manager', () => {
         const probe = await context.newPage()
         const consoleWatch = watchConsole(probe)
         await probe.goto(landingScaffold.authenticatedUrl, { waitUntil: 'load' })
-        const panel = await openPluginsPanel(probe, 'zh')
+        await probe.getByRole('button', { name: '插件', exact: true }).click()
+        const panel = probe.locator('[data-plugin-panel]')
         const title = panel.getByRole('heading', { name: '管理和配置你的插件', exact: true })
         const artwork = panel.locator('[data-plugin-empty-artwork]')
         const navigation = panel.getByRole('navigation', { name: '插件导航', exact: true })
@@ -624,7 +618,7 @@ describe('web e2e: plugin manager', () => {
           await probe.goto(headerScaffold.authenticatedUrl, { waitUntil: 'load' })
           const title = language === 'en' ? 'Plugins' : '插件'
           await probe.getByRole('button', { name: title, exact: true }).click()
-          const panel = plusPluginPanel(probe)
+          const panel = probe.locator('[data-plugin-panel]')
           const header = panel.locator('[data-plugin-bar] > header')
           await header.getByRole('heading', { name: title, exact: true }).waitFor()
           await probe.evaluate(() => document.fonts.ready)
@@ -730,7 +724,8 @@ describe('web e2e: plugin manager', () => {
     try {
       const probe = await context.newPage()
       await probe.goto(compactScaffold.authenticatedUrl, { waitUntil: 'load' })
-      const panel = await openPluginsPanel(probe, 'en')
+      await probe.getByRole('button', { name: 'Plugins', exact: true }).click()
+      const panel = probe.locator('[data-plugin-panel]')
       const bar = panel.locator('[data-plugin-bar]')
       const refresh = bar.getByRole('button', { name: 'Refresh', exact: true })
       const add = bar.getByRole('button', { name: 'Add plugin', exact: true })
@@ -848,7 +843,7 @@ describe('web e2e: plugin manager', () => {
         await probe.waitForSelector('[class*="frame"]', { timeout: 30_000 })
         await probe.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true }).click()
         await expect.poll(() => spy.mock.calls.length, { timeout: 10_000 }).toBeGreaterThan(0)
-        const panel = plusPluginPanel(probe)
+        const panel = probe.locator('[data-plugin-panel]')
         const navigation = panel.getByRole('navigation', { name: '插件导航', exact: true })
         const skeleton = navigation.getByRole('status', { name: '正在读取插件…', exact: true })
         await skeleton.waitFor()
@@ -953,7 +948,7 @@ describe('web e2e: plugin manager', () => {
     try {
       await probe.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
       await probe.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true }).click()
-      const panel = plusPluginPanel(probe)
+      const panel = probe.locator('[data-plugin-panel]')
       const list = panel.locator('[data-plugin-scroll-list]')
       const error = list.getByRole('alert')
       await error.waitFor()
@@ -1015,7 +1010,7 @@ describe('web e2e: plugin manager', () => {
       await probe.clock.install()
       await probe.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
       await probe.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true }).click()
-      const panel = plusPluginPanel(probe)
+      const panel = probe.locator('[data-plugin-panel]')
       const refresh = panel.getByRole('button', { name: '刷新', exact: true })
       const add = panel.getByRole('button', { name: '添加插件', exact: true })
       await panel.getByRole('button', { name: '@fixture/bundle', exact: true }).waitFor()
@@ -1160,7 +1155,8 @@ describe('web e2e: plugin manager', () => {
       onTestFailed(() => saveFailureShot(probe, 'web-e2e-touch-tooltips'))
       await probe.clock.install()
       await probe.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
-      const panel = await openPluginsPanel(probe, 'zh')
+      await probe.getByRole('button', { name: '插件', exact: true }).click()
+      const panel = probe.locator('[data-plugin-panel]')
       const refresh = panel.getByRole('button', { name: '刷新', exact: true })
       await expect.poll(() => refresh.isEnabled()).toBe(true)
       await probe.setViewportSize({ width: 390, height: 844 })
@@ -1501,7 +1497,8 @@ describe('web e2e: plugin manager', () => {
       const probe = await newEnglishPage(browser)
       try {
         await probe.goto(timeline.authenticatedUrl)
-        const panel = await openPluginsPanel(probe, 'en')
+        await probe.getByRole('button', { name: 'Plugins', exact: true }).click()
+        const panel = probe.locator('[data-plugin-panel]')
         await panel.locator('[data-mine-group="experimental"] button[aria-expanded]').click()
         await panel.getByRole('button', { name: 'Timeline', exact: true }).click()
         const tracking = panel.getByRole('region', { name: 'Task tracking' })
@@ -1655,7 +1652,8 @@ describe('web e2e: plugin manager', () => {
       const consoleWatch = watchConsole(probe)
       const manifest = await homeFile('profiles', 'scaffold', 'package.json')
       await probe.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
-      const panel = await openPluginsPanel(probe, 'zh')
+      await probe.getByRole('button', { name: '插件', exact: true }).click()
+      const panel = probe.locator('[data-plugin-panel]')
       const group = panel.locator('[data-mine-group="experimental"]')
       const expand = group.locator('button[aria-expanded]')
       await expand.waitFor()
@@ -1698,7 +1696,7 @@ describe('web e2e: plugin manager', () => {
 
   it('prefers manifest icons for packages and reads exported icons for subpath plugins', async () => {
     const panel = await openPluginsPanel()
-    onTestFinished(() => closeSettings())
+    onTestFinished(closeSettings)
     const fixtureIcon = `data:image/svg+xml;base64,${(await readFile(join(FIXTURE_PLUGINS, 'fixture-bundle/icon.svg'))).toString('base64')}`
     const fallbackIcon = `data:image/svg+xml;base64,${(await readFile(join(FIXTURE_PLUGINS, 'fixture-bundle/fallback-icon.svg'))).toString('base64')}`
     const voiceIcon = `data:image/svg+xml;base64,${(await readFile(fileURLToPath(new URL('../../../packages/experimental/voice-input-bundle/icon.svg', import.meta.url)))).toString('base64')}`
@@ -1838,7 +1836,7 @@ describe('web e2e: plugin manager', () => {
   })
 
   it('localizes independent exports and falls back per field without activating the plugins', async () => {
-    onTestFinished(() => closeSettings())
+    onTestFinished(closeSettings)
     onTestFailed(() => saveFailureShot(page, 'web-e2e-plugin-manager-exports'))
     const panel = await openPluginsPanel()
     await panel.getByRole('button', { name: '@fixture/bundle', exact: true }).click()
@@ -1879,7 +1877,7 @@ describe('web e2e: plugin manager', () => {
   })
 
   it('updates built-in names and descriptions when the UI language changes', async () => {
-    onTestFinished(() => closeSettings())
+    onTestFinished(closeSettings)
     onTestFailed(() => saveFailureShot(page, 'web-e2e-plugin-manager-locale'))
     const panel = await openPluginsPanel()
     await panel.getByRole('button', { name: '语音输入', exact: true }).click()
@@ -1909,7 +1907,7 @@ describe('web e2e: plugin manager', () => {
 
   it('provides Team mode per Session without an experimental plugin switch', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-plugin-manager-team'))
-    onTestFinished(() => closeSettings())
+    onTestFinished(closeSettings)
     const panel = await openPluginsPanel()
     expect(await panel.getByRole('switch', { name: '启用 智能体团队', exact: true }).count()).toBe(0)
     expect(await panel.locator('[data-plugin-package="@deepseek-ai/dsh-experimental-agent-team-profile"]').count()).toBe(0)
@@ -1971,7 +1969,7 @@ describe('web e2e: plugin manager', () => {
       await probe.clock.install()
       await probe.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
       await probe.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true }).click()
-      const panel = plusPluginPanel(probe)
+      const panel = probe.locator('[data-plugin-panel]')
       await panel.getByRole('button', { name: '@fixture/bundle', exact: true }).waitFor({ timeout: 20_000 })
       const trace: string[] = ['Synthetic browser KeyboardEvents, not an OS input-method test.']
       for (const target of ['package', 'custom registry'] as const) {
@@ -2208,7 +2206,8 @@ describe('web e2e: plugin manager', () => {
       onTestFailed(() => saveFailureShot(probe, 'web-e2e-plugin-manager-liveshare-visibility'))
       const consoleWatch = watchConsole(probe)
       await probe.goto(visibilityScaffold.authenticatedUrl, { waitUntil: 'load' })
-      const panel = await openPluginsPanel(probe, 'zh')
+      await probe.getByRole('button', { name: '插件', exact: true }).click()
+      const panel = probe.locator('[data-plugin-panel]')
       await panel.getByRole('heading', { name: '插件', exact: true }).waitFor({ timeout: 20_000 })
       const liveShare = '@deepseek-ai/dsh-experimental-liveshare'
       const card = panel.locator(`[data-plugin-package="${liveShare}"]`)
@@ -2275,7 +2274,7 @@ describe('web e2e: plugin manager', () => {
       onTestFailed(() => saveFailureShot(probe, 'web-e2e-plugin-manager-workspace'))
       await probe.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
       await probe.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true }).click()
-      const panel = plusPluginPanel(probe)
+      const panel = probe.locator('[data-plugin-panel]')
       const search = panel.getByRole('searchbox', { name: '搜索插件名称', exact: true })
       await search.waitFor({ timeout: 20_000 })
 
@@ -2349,7 +2348,7 @@ describe('web e2e: plugin manager', () => {
       const consoleWatch = watchConsole(probe)
       await probe.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
       await probe.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true }).click()
-      const panel = plusPluginPanel(probe)
+      const panel = probe.locator('[data-plugin-panel]')
       const experimental = panel.locator('[data-mine-group="experimental"]')
       const expand = experimental.locator('button[aria-expanded]')
       await expand.waitFor({ timeout: 10_000 })
@@ -2437,7 +2436,7 @@ describe('web e2e: startup-applied plugin management', () => {
       onTestFailed(() => saveFailureShot(page, 'web-e2e-plugin-manager-live'))
       await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
       await page.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true }).click()
-      const panel = plusPluginPanel(page)
+      const panel = page.locator('[data-plugin-panel]')
       await panel.getByRole('button', { name: '@fixture/bundle', exact: true }).click()
       const toggle = panel.locator('[data-plugin-detail="@fixture/bundle"]').getByRole('switch', { name: '启用 @fixture/bundle' })
       await toggle.waitFor({ timeout: 20_000 })
