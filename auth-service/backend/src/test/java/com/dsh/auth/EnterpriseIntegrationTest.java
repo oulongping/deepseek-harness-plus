@@ -270,6 +270,24 @@ class EnterpriseIntegrationTest {
     byte[] installer = "installer-bytes".getBytes(StandardCharsets.UTF_8);
     mockMvc
         .perform(
+            post("/api/admin/enterprise/updates/publish")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    objectMapper.writeValueAsString(
+                        Map.of(
+                            "channel", "stable",
+                            "version", "0.3.0",
+                            "target", "win-x64",
+                            "rolloutPercent", 100,
+                            "mandatory", false,
+                            "paused", false,
+                            "publishedAt", "2026-12-06",
+                            "notes", "桌面端 0.3.0",
+                            "releaseNotes", List.of("修复登录态丢失", "支持在线更新")))))
+        .andExpect(status().isCreated());
+    mockMvc
+        .perform(
             multipart("/api/admin/enterprise/updates/packages")
                 .file(
                     new MockMultipartFile(
@@ -291,6 +309,9 @@ class EnterpriseIntegrationTest {
             .andExpect(jsonPath("$[0].filename").value("DSH-Setup-0.3.0.exe"))
             .andExpect(jsonPath("$[0].size").value(installer.length))
             .andExpect(jsonPath("$[0].uploadedBy").doesNotExist())
+            .andExpect(jsonPath("$[0].notes").value("桌面端 0.3.0"))
+            .andExpect(jsonPath("$[0].releaseNotes[0]").value("修复登录态丢失"))
+            .andExpect(jsonPath("$[0].releaseNotes[1]").value("支持在线更新"))
             .andReturn()
             .getResponse()
             .getContentAsString();
@@ -299,6 +320,56 @@ class EnterpriseIntegrationTest {
         .perform(get(downloadUrl))
         .andExpect(status().isOk())
         .andExpect(content().bytes(installer));
+  }
+
+  /** Keeps installer changelogs available after their channel card left the current config. */
+  @Test
+  void servesInstallerChangelogFromReleaseHistory() throws Exception {
+    mockMvc
+        .perform(
+            post("/api/admin/enterprise/updates/publish")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    objectMapper.writeValueAsString(
+                        Map.of(
+                            "channel", "stable",
+                            "version", "0.3.1",
+                            "target", "win-x64",
+                            "rolloutPercent", 100,
+                            "mandatory", false,
+                            "paused", false,
+                            "publishedAt", "2026-12-06",
+                            "notes", "修复说明",
+                            "releaseNotes", List.of("修复崩溃")))))
+        .andExpect(status().isCreated());
+    mockMvc
+        .perform(
+            put("/api/admin/enterprise/config")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("updates", List.of()))))
+        .andExpect(status().isOk());
+    mockMvc
+        .perform(
+            multipart("/api/admin/enterprise/updates/packages")
+                .file(
+                    new MockMultipartFile(
+                        "file",
+                        "DSH-Setup-0.3.1.exe",
+                        "application/octet-stream",
+                        new byte[] {1}))
+                .param("channel", "stable")
+                .param("version", "0.3.1")
+                .param("target", "win-x64")
+                .with(admin()))
+        .andExpect(status().isCreated());
+
+    mockMvc
+        .perform(get("/api/enterprise/updates/packages"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].notes").value("修复说明"))
+        .andExpect(jsonPath("$[0].releaseNotes[0]").value("修复崩溃"));
   }
 
   /** Accepts one client-built package, hides it until approval, then serves it to clients. */

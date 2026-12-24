@@ -203,6 +203,7 @@ The console issues a bearer token under Organization; only its SHA-256 hash is s
 | GET | `/api/enterprise/plugin-market/index.json` | Private market index; token-free for the DSH plugin market |
 | POST | `/api/enterprise/plugin-submissions` | Upload one client-built or imported plugin package with its display title, description, and detail Markdown for review |
 | GET | `/api/enterprise/plugin-artifacts/{id}/package.tgz` | Hosted package of an approved plugin; token-free for client installation, with `X-DSH-Sha256` and `X-DSH-Signature` headers |
+| GET | `/api/enterprise/updates/packages` | Public desktop installer list; each version carries its published changelog (`notes` and `releaseNotes`) |
 | GET | `/api/enterprise/distribution/public-key` | Ed25519 public key clients pin to verify update feeds and plugin artifacts |
 | POST | `/api/enterprise/llm/**` | Server-side model gateway; the enterprise access token authenticates the request |
 

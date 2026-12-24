@@ -203,6 +203,7 @@ npm run dev
 | GET | `/api/enterprise/plugin-market/index.json` | 私有市场索引；无需令牌，供 DSH 插件市场读取 |
 | POST | `/api/enterprise/plugin-submissions` | 上传一个客户端构建或导入的插件包及其显示名称、说明和详情 Markdown，进入审核 |
 | GET | `/api/enterprise/plugin-artifacts/{id}/package.tgz` | 已批准插件的托管包；无需令牌，供客户端安装，附带 `X-DSH-Sha256` 与 `X-DSH-Signature` 响应头 |
+| GET | `/api/enterprise/updates/packages` | 公开的桌面端安装包列表；每个版本附带已发布更新日志（`notes` 与 `releaseNotes`） |
 | GET | `/api/enterprise/distribution/public-key` | 客户端固定用于校验更新 feed 与插件包的 Ed25519 公钥 |
 | POST | `/api/enterprise/llm/**` | 服务端模型网关；使用企业访问令牌认证 |
 

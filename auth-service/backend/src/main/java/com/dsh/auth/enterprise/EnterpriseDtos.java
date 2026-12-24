@@ -592,7 +592,7 @@ public final class EnterpriseDtos {
       Instant uploadedAt,
       String downloadUrl) {}
 
-  /** One uploaded desktop installer listed on the public homepage. */
+  /** One uploaded desktop installer with its version changelog listed on the public homepage. */
   public record PublicDesktopUpdatePackageRow(
       UUID id,
       String channel,
@@ -603,7 +603,9 @@ public final class EnterpriseDtos {
       long size,
       String sha512,
       Instant uploadedAt,
-      String downloadUrl) {}
+      String downloadUrl,
+      String notes,
+      List<String> releaseNotes) {}
 
   /** One stored desktop installer ready to stream to a client or administrator. */
   public record DesktopUpdatePackageContent(String filename, String contentType, byte[] content) {}

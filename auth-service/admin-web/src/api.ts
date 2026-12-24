@@ -1142,6 +1142,8 @@ export interface PublicDesktopUpdatePackageRow {
   sha512: string
   uploadedAt: string
   downloadUrl: string
+  notes: string
+  releaseNotes: string[]
 }
 
 async function publicRequest<T>(path: string): Promise<T> {

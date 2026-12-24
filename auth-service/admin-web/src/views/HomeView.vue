@@ -11,6 +11,14 @@ import {
   type PublicDesktopUpdatePackageRow,
   type PublicPluginRow,
 } from '../api'
+import {
+  channelLabel,
+  formatSize,
+  targetArchLabel,
+  targetLabel,
+  targetPlatformName,
+  targetSystemRequirement,
+} from '../desktop-packages'
 
 const features = [
   {
@@ -85,7 +93,6 @@ const accountRole = computed(() => {
 const packages = ref<PublicDesktopUpdatePackageRow[]>([])
 const packagesLoading = ref(true)
 const packagesError = ref('')
-const selectedTarget = ref('')
 const currentPlatform = ref('')
 const plugins = ref<PublicPluginRow[]>([])
 const pluginsLoading = ref(true)
@@ -127,10 +134,6 @@ const platformGroups = computed<PlatformGroup[]>(() => {
     ),
   }))
 })
-
-const selectedPlatformGroup = computed<PlatformGroup | null>(
-  () => platformGroups.value.find((group) => group.target === selectedTarget.value) ?? null,
-)
 
 const currentTarget = computed<string>(() => {
   const platform = currentPlatform.value
@@ -195,14 +198,6 @@ onMounted(() => {
     })
 })
 
-function targetLabel(target: string): string {
-  if (target === 'win-x64') return 'Windows · x64'
-  if (target === 'mac-arm64') return 'macOS · arm64'
-  if (target === 'mac-x64') return 'macOS · x64'
-  if (target === 'linux-x64') return 'Linux · x64'
-  return target
-}
-
 function targetFamily(target: string): string {
   if (target.startsWith('win')) return 'win'
   if (target.startsWith('mac')) return 'mac'
@@ -210,43 +205,11 @@ function targetFamily(target: string): string {
   return 'other'
 }
 
-function targetSystemRequirement(pkg: PublicDesktopUpdatePackageRow): string {
-  return (pkg.supportedSystems ?? []).join(' · ')
-}
-
-function targetPlatformName(target: string): string {
-  if (target.startsWith('win')) return 'Windows'
-  if (target.startsWith('mac')) return 'macOS'
-  if (target.startsWith('linux')) return 'Linux'
-  return target
-}
-
-function targetArchLabel(target: string): string {
-  if (target === 'mac-arm64') return 'Apple 芯片 · arm64'
-  if (target === 'mac-x64') return 'Intel 芯片 · x64'
-  if (target === 'win-x64' || target === 'linux-x64') return 'x64'
-  return target
-}
-
 function targetIcon(target: string): string {
   if (target.startsWith('win')) return 'windows'
   if (target.startsWith('mac')) return 'apple'
   if (target.startsWith('linux')) return 'linux'
   return 'monitor'
-}
-
-function channelLabel(channel: string): string {
-  const value = channel.trim().toLowerCase()
-  if (value === 'stable') return '稳定版'
-  if (value === 'beta') return '测试版'
-  return channel || '稳定版'
-}
-
-function formatSize(size: number): string {
-  if (size < 1024) return `${size} B`
-  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`
-  if (size < 1024 * 1024 * 1024) return `${(size / 1024 / 1024).toFixed(1)} MB`
-  return `${(size / 1024 / 1024 / 1024).toFixed(2)} GB`
 }
 
 function formatDay(value: string): string {
@@ -623,15 +586,17 @@ function pluginTone(plugin: PublicPluginRow): number {
                   <svg aria-hidden="true"><use href="#hl-arrow-down" /></svg>
                   下载安装包
                 </a>
-                <button
+                <RouterLink
                   v-if="group.versions.length > 1"
-                  type="button"
+                  :to="{ name: 'download-versions', params: { target: group.target } }"
+                  target="_blank"
+                  rel="noopener"
                   class="download-more"
-                  @click="selectedTarget = group.target"
+                  :aria-label="`查看 ${targetLabel(group.target)} 全部 ${group.versions.length} 个版本`"
                 >
                   更多版本
                   <span>{{ group.versions.length }}</span>
-                </button>
+                </RouterLink>
               </div>
             </article>
           </div>
@@ -841,56 +806,6 @@ function pluginTone(plugin: PublicPluginRow): number {
             已安装 {{ selectedPlugin.installs }} 台 · 下载 {{ selectedPlugin.downloads }} 次 · 调用 {{ selectedPlugin.calls }} 次 · 更新于 {{ formatDay(selectedPlugin.updatedAt) }}
           </span>
           <button type="button" class="home-retry" @click="selectedPlugin = null">关闭</button>
-        </footer>
-      </div>
-    </div>
-
-    <div v-if="selectedPlatformGroup" class="modal-backdrop" @click.self="selectedTarget = ''">
-      <div
-        class="modal modal-lg package-modal"
-        role="dialog"
-        aria-modal="true"
-        :aria-label="`${targetLabel(selectedPlatformGroup.target)} 全部版本`"
-      >
-        <header class="modal-header">
-          <div>
-            <h2>{{ targetLabel(selectedPlatformGroup.target) }} 全部版本</h2>
-            <p class="modal-subtitle">
-              共 {{ selectedPlatformGroup.versions.length }} 个安装包，按上传时间从新到旧排列。
-            </p>
-          </div>
-          <button type="button" class="modal-close" aria-label="关闭" @click="selectedTarget = ''">×</button>
-        </header>
-        <div class="modal-body">
-          <ul class="package-version-list">
-            <li v-for="pkg in selectedPlatformGroup.versions" :key="pkg.id" class="package-version-row">
-              <div class="package-version-copy">
-                <div class="download-head">
-                  <strong>v{{ pkg.version }}</strong>
-                  <span class="download-version">{{ channelLabel(pkg.channel) }}</span>
-                </div>
-                <p class="download-file" :title="pkg.filename">{{ pkg.filename }}</p>
-                <div class="download-meta">
-                  <span>{{ formatSize(pkg.size) }}</span>
-                  <span>{{ formatDay(pkg.uploadedAt) }}</span>
-                  <span v-if="pkg.supportedSystems?.length">
-                    支持 {{ pkg.supportedSystems.join(' / ') }}
-                  </span>
-                </div>
-              </div>
-              <a
-                class="download-button"
-                :href="desktopUpdateDownloadUrl(pkg.downloadUrl)"
-                :download="pkg.filename"
-              >
-                下载
-                <svg aria-hidden="true"><use href="#hl-arrow-down" /></svg>
-              </a>
-            </li>
-          </ul>
-        </div>
-        <footer class="modal-footer">
-          <button type="button" class="home-retry" @click="selectedTarget = ''">关闭</button>
         </footer>
       </div>
     </div>
@@ -1941,81 +1856,6 @@ function pluginTone(plugin: PublicPluginRow): number {
   font-weight: 600;
 }
 
-.download-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.download-head h3 {
-  font-size: 14.5px;
-  font-weight: 600;
-}
-
-.download-version {
-  display: inline-flex;
-  align-items: center;
-  height: 20px;
-  padding: 0 7px;
-  border-radius: var(--r-pill);
-  background: var(--surface-3);
-  color: var(--ink-2);
-  font-family: var(--font-mono);
-  font-size: 11px;
-}
-
-.download-file {
-  margin-top: 4px;
-  overflow: hidden;
-  color: var(--ink-3);
-  font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.download-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 14px;
-  margin-top: 8px;
-  color: var(--ink-3);
-  font-size: 11.5px;
-}
-
-.download-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  flex: 0 0 auto;
-  height: 38px;
-  padding: 0 14px;
-  border: 1px solid var(--brand);
-  border-radius: 10px;
-  background: var(--brand);
-  color: #fff;
-  font-size: 13px;
-  font-weight: 600;
-  box-shadow: 0 6px 14px -8px rgba(77, 107, 254, 0.7);
-  transition: background 0.14s ease, border-color 0.14s ease, transform 0.14s ease;
-}
-
-.download-button svg {
-  width: 14px;
-  height: 14px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.download-button:hover {
-  background: var(--brand-hover);
-  border-color: var(--brand-hover);
-  transform: translateY(-1px);
-}
-
 .download-more {
   padding: 0;
   border: 0;
@@ -2029,36 +1869,6 @@ function pluginTone(plugin: PublicPluginRow): number {
 
 .download-more:hover {
   text-decoration: underline;
-}
-
-.package-version-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.package-version-row {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 14px 16px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--surface-2);
-}
-
-.package-version-copy {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.package-version-copy strong {
-  font-family: var(--font-mono);
-  font-size: 13px;
-  font-weight: 600;
 }
 
 .home-plugin-grid {
@@ -2836,14 +2646,6 @@ function pluginTone(plugin: PublicPluginRow): number {
     min-height: 118px;
   }
 
-  .download-button {
-    width: 100%;
-  }
-
-  .package-version-row {
-    flex-wrap: wrap;
-  }
-
   .workflow-section {
     padding-top: 64px;
   }
@@ -2916,7 +2718,6 @@ function pluginTone(plugin: PublicPluginRow): number {
   .feature-card,
   .workflow-link,
   .cta-button,
-  .download-button,
   .download-tile,
   .download-tile-hover,
   .home-plugin-card {
@@ -2927,7 +2728,6 @@ function pluginTone(plugin: PublicPluginRow): number {
   .hero-login:hover,
   .feature-card:hover,
   .cta-button:hover,
-  .download-button:hover,
   .download-tile:hover,
   .home-plugin-card:hover {
     transform: none;

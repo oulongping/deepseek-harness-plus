@@ -7,6 +7,7 @@ import AuthorizationView from './views/AuthorizationView.vue'
 import CallbackView from './views/CallbackView.vue'
 import ClientsView from './views/ClientsView.vue'
 import DiagnosticsView from './views/DiagnosticsView.vue'
+import DownloadVersionsView from './views/DownloadVersionsView.vue'
 import FederationView from './views/FederationView.vue'
 import HomeView from './views/HomeView.vue'
 import InstancesView from './views/InstancesView.vue'
@@ -28,9 +29,15 @@ import UsersView from './views/UsersView.vue'
 const router = createRouter({
   history: createWebHistory(),
   routes: [
-    { path: '/', component: HomeView },
-    { path: '/login', component: LoginView },
-    { path: '/callback', component: CallbackView },
+    { path: '/', component: HomeView, meta: { public: true } },
+    { path: '/login', component: LoginView, meta: { public: true } },
+    { path: '/callback', component: CallbackView, meta: { public: true } },
+    {
+      path: '/downloads/:target',
+      name: 'download-versions',
+      component: DownloadVersionsView,
+      meta: { public: true },
+    },
     { path: '/no-access', component: NoAccessView },
     {
       path: '/',
@@ -76,7 +83,7 @@ async function hasAdminAccess(): Promise<boolean> {
 }
 
 router.beforeEach(async (to) => {
-  if (to.path === '/' || to.path === '/login' || to.path === '/callback') {
+  if (to.meta.public === true) {
     return true
   }
   const token = await getAccessToken()

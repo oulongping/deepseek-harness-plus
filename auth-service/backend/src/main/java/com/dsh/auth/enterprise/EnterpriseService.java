@@ -1133,21 +1133,80 @@ public class EnterpriseService {
    */
   @Transactional(readOnly = true)
   public List<PublicDesktopUpdatePackageRow> publicDesktopUpdatePackages() {
+    EnterpriseConfig policy = config();
+    List<UpdateRelease> history = releases.findAllByOrderByCreatedAtDesc();
     return desktopPackages.findAllByOrderByUploadedAtDesc().stream()
         .map(
-            pkg ->
-                new PublicDesktopUpdatePackageRow(
-                    pkg.getId(),
-                    pkg.getChannel(),
-                    pkg.getVersion(),
-                    pkg.getTarget(),
-                    supportedSystemsFor(pkg.getChannel(), pkg.getVersion(), pkg.getTarget()),
-                    pkg.getFilename(),
-                    pkg.getSize(),
-                    pkg.getSha512(),
-                    pkg.getUploadedAt(),
-                    "/api/enterprise/updates/packages/" + pkg.getId() + "/download"))
+            pkg -> {
+              String channel = pkg.getChannel();
+              String version = pkg.getVersion();
+              String target = pkg.getTarget();
+              Changelog changelog = changelogFor(policy, history, channel, version, target);
+              return new PublicDesktopUpdatePackageRow(
+                  pkg.getId(),
+                  channel,
+                  version,
+                  target,
+                  supportedSystemsFor(channel, version, target),
+                  pkg.getFilename(),
+                  pkg.getSize(),
+                  pkg.getSha512(),
+                  pkg.getUploadedAt(),
+                  "/api/enterprise/updates/packages/" + pkg.getId() + "/download",
+                  changelog.notes(),
+                  changelog.releaseNotes());
+            })
         .toList();
+  }
+
+  private record Changelog(String notes, List<String> releaseNotes) {
+    boolean isEmpty() {
+      return notes.isBlank() && releaseNotes.isEmpty();
+    }
+  }
+
+  private static Changelog changelogFor(
+      EnterpriseConfig policy,
+      List<UpdateRelease> history,
+      String channel,
+      String version,
+      String target) {
+    String normalizedChannel = channel == null ? "" : channel.trim();
+    String normalizedVersion = version == null ? "" : version.trim();
+    String normalizedTarget = target == null ? "" : target.trim();
+    Changelog legacy = null;
+    for (UpdateChannel row : policy.updates()) {
+      if (!row.channel().equalsIgnoreCase(normalizedChannel)
+          || !row.version().equalsIgnoreCase(normalizedVersion)) {
+        continue;
+      }
+      if (normalizedTarget.equalsIgnoreCase(row.target())) {
+        return updateChangelog(row);
+      }
+      if ((row.target() == null || row.target().isBlank()) && legacy == null) {
+        legacy = updateChangelog(row);
+      }
+    }
+    if (legacy != null && !legacy.isEmpty()) return legacy;
+    for (UpdateRelease release : history) {
+      if (!release.getChannel().equalsIgnoreCase(normalizedChannel)
+          || !release.getVersion().equalsIgnoreCase(normalizedVersion)) {
+        continue;
+      }
+      String releaseTarget = release.getTarget() == null ? "" : release.getTarget().trim();
+      if (releaseTarget.equalsIgnoreCase(normalizedTarget) || releaseTarget.isBlank()) {
+        return new Changelog(
+            release.getNotes() == null ? "" : release.getNotes(),
+            splitLines(release.getReleaseNotes()));
+      }
+    }
+    return new Changelog("", List.of());
+  }
+
+  private static Changelog updateChangelog(UpdateChannel row) {
+    return new Changelog(
+        row.notes() == null ? "" : row.notes(),
+        row.releaseNotes() == null ? List.of() : row.releaseNotes());
   }
 
   /**
