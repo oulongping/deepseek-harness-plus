@@ -69,29 +69,56 @@ it('packs an installed skill and submits it to the enterprise market as a SKILL 
   expect(listing).toContain('package/skill/references/a.md')
 
   const requests: Array<{ url: string; init: RequestInit | undefined }> = []
+  const serverRows: Array<Record<string, string>> = [
+    { id: 'submission-0', name: '@skills/market-skill', version: '2.0.0', title: 'Market skill', status: 'APPROVED' },
+    { id: 'submission-2', name: '@skills/other', version: '1.0.0', title: 'Other', status: 'APPROVED' },
+  ]
   const fetchImpl = async (url: URL, init?: RequestInit): Promise<Response> => {
     requests.push({ url: String(url), init })
     if (init?.method === 'POST') {
+      serverRows.unshift({
+        id: 'submission-1', name: '@skills/market-skill', version: '2.1.0', status: 'REVIEW',
+      })
       return new Response(JSON.stringify({
         id: 'submission-1', name: '@skills/market-skill', version: '2.1.0', status: 'REVIEW',
       }), { status: 201, headers: { 'content-type': 'application/json' } })
     }
-    return new Response(JSON.stringify([
-      { id: 'submission-1', name: '@skills/market-skill', version: '2.1.0', title: 'Market skill', status: 'REVIEW' },
-      { id: 'submission-2', name: '@skills/other', version: '1.0.0', title: 'Other', status: 'APPROVED' },
-    ]), { status: 200, headers: { 'content-type': 'application/json' } })
+    return new Response(JSON.stringify(serverRows), { status: 200, headers: { 'content-type': 'application/json' } })
   }
   const sessions = { issuer: 'http://auth.example', latest: () => ({ accessToken: 'token' }) }
   const receipt = await submitSkill(store, 'market-skill', { sessions, fetchImpl })
   expect(receipt).toMatchObject({ name: '@skills/market-skill', version: '2.1.0', status: 'REVIEW' })
-  const form = requests[0]?.init?.body as FormData
+  const form = requests.find(request => request.init?.method === 'POST')?.init?.body as FormData
   expect(form.get('type')).toBe('SKILL')
   expect(form.get('name')).toBe('@skills/market-skill')
   expect(form.get('version')).toBe('2.1.0')
   const status = await listSkillSubmissions(store, 'market-skill', { sessions, fetchImpl })
   expect(status).toMatchObject({ signedIn: true })
-  expect(status.rows).toHaveLength(1)
+  expect(status.rows).toHaveLength(2)
   expect(status.rows[0]?.status).toBe('REVIEW')
   await expect(submitSkill(store, 'market-skill', { sessions: undefined, fetchImpl })).rejects.toThrow('企业认证')
   expect(installedSkillReports(store)).toEqual([{ name: '@skills/market-skill', version: '2.1.0' }])
+})
+
+it('rejects submitting a skill version that is not above its published version', async () => {
+  const root = await storeDirectory()
+  const store = new SkillStore(root)
+  installFromUpload(store, [
+    { path: 'SKILL.md', data: b64(skillText('market-skill', 'version: 1.5.0\n')) },
+  ])
+  const rows = [
+    { id: 'submission-1', name: '@skills/market-skill', version: '2.0.0', title: 'Market skill', status: 'APPROVED' },
+  ]
+  let posted = false
+  const fetchImpl = async (_url: URL, init?: RequestInit): Promise<Response> => {
+    if (init?.method === 'POST') {
+      posted = true
+      return new Response(JSON.stringify({ id: 'submission-2', name: '@skills/market-skill', version: '1.5.0', status: 'REVIEW' }), { status: 201 })
+    }
+    return new Response(JSON.stringify(rows), { status: 200 })
+  }
+  const sessions = { issuer: 'http://auth.example', latest: () => ({ accessToken: 'token' }) }
+  await expect(submitSkill(store, 'market-skill', { sessions, fetchImpl }))
+    .rejects.toThrow('版本号不能低于已发布版本 2.0.0')
+  expect(posted).toBe(false)
 })

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Startup animation",
+    "description": "Plays a short time-based animated splash over the app when the Web client starts and then fades away on its own; it does not wait for app readiness. The splash stages an ignition sequence: converging light streaks, a star-core flash with expanding shockwaves and a spark burst, three tilted 3D orbital rings, a glass orb holding the gradient brand mark with a rotating energy arc and sweeping glint, a wordmark with a sheen sweep, and a glowing comet-style progress line, over ambient glows, soft light rays, a perspective energy grid, drifting star particles, and a fine grain texture. It starts fading after about 2.5 seconds and closes in about 0.5 seconds. Use the Skip button at the bottom right, click anywhere, or press Escape to dismiss it early. The animation plays once per page load and respects the system's reduced-motion setting, which hides the decorative rays, grid, particles, streaks, rings, flash, shockwaves, sparks, progress line, ripples, and orb effects."
+  }
+}

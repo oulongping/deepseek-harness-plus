@@ -293,6 +293,22 @@
   background: var(--dsw-alias-bg-skeleton);
 }
 
+/* Kind washes echo each card's color-coded type tag. */
+.icon[data-kind='expert'],
+.detailIcon[data-kind='expert'] {
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 12%, transparent);
+}
+
+.icon[data-kind='mcp'],
+.detailIcon[data-kind='mcp'] {
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 10%, transparent);
+}
+
+.icon[data-kind='skill'],
+.detailIcon[data-kind='skill'] {
+  background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 10%, transparent);
+}
+
 .detailTags {
   display: flex;
   flex-wrap: wrap;

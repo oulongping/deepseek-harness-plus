@@ -81,6 +81,7 @@ const EXACT = new Map(Object.entries({
   '当前部署未启用企业认证，无法提交到企业市场': 'Enterprise authentication is not enabled in this deployment; the skill cannot be submitted to the enterprise market',
   '请先登录企业账号': 'Sign in to the enterprise account first',
   '管理控制台返回了无效结果': 'The management console returned an invalid result',
+  '只能修改自己上传到企业市场的内容': 'Only items you uploaded to the enterprise market can be modified',
   '技能包超过 20 MB 上限': 'The skill package exceeds the 20 MB limit',
   '这个专家已经添加过了': 'This expert has already been added',
   '找不到这个专家': 'Expert not found',
@@ -121,7 +122,7 @@ const EXACT = new Map(Object.entries({
 }))
 
 const RULES = [
-  [/^已安装同名技能：(.+)$/, (m) => `A skill named "${m[1]}" is already installed`],
+  [/^已安装同名技能：(.+?)(?:，.*)?$/, (m) => `A skill named "${m[1]}" is already installed; remove it before uploading a newer version`],
   [/^技能包内文件过多（上限 (\d+) 个）$/, (m) => `The skill package has too many files (limit ${m[1]})`],
   [/^压缩包内文件过多（上限 (\d+) 个）$/, (m) => `The archive has too many files (limit ${m[1]})`],
   [/^压缩包内文件过多（(\d+) 个，上限 (\d+) 个）$/, (m) => `The archive has too many files (${m[1]} files, limit ${m[2]})`],
@@ -142,11 +143,16 @@ const RULES = [
   [/^无法读取索引：(.+)；自动发现也失败：(.+)$/, (m) => `Could not read the index: ${translateEn(m[1])}; automatic discovery also failed: ${translateEn(m[2])}`],
   [/^只支持 ([A-Z]+) 请求$/, (m) => `Only ${m[1]} requests are supported`],
   [/^无法连接管理控制台：(.+)$/, (m) => `Could not connect to the management console: ${translateEn(m[1])}`],
+  [/^版本号格式无效：(.+)$/, (m) => `Invalid version: ${m[1]}`],
+  [/^版本号不能低于已发布版本 (.+)$/, (m) => `The version cannot be lower than the published version ${m[1]}`],
+  [/^版本 (.+) 已发布，请提升版本号$/, (m) => `Version ${m[1]} is already published; raise the version number`],
+  [/^版本 (.+) 正在审核中，请提升版本号$/, (m) => `Version ${m[1]} is already under review; raise the version number`],
   [/^提交失败（(\d+)）$/, (m) => `Submission failed (HTTP ${m[1]})`],
   [/^读取提交状态失败（(\d+)）$/, (m) => `Could not read submission status (HTTP ${m[1]})`],
   [/^文件路径过长：(.+)$/, (m) => `File path is too long: ${m[1]}`],
   [/^无法读取技能文件：(.+)$/, (m) => `Could not read skill file: ${m[1]}`],
   [/^SKILL\.md 中的技能名称已变化，请重新安装后再提交$/, () => 'The skill name in SKILL.md changed; reinstall the skill before submitting'],
+  [/^SKILL\.md 中的技能名称不能修改$/, () => 'The skill name in SKILL.md cannot be changed here'],
   [/^无法注册专家预设：(.+)$/, (m) => `Could not register the expert preset: ${translateEn(m[1])}`],
   [/^专家预设 ID 冲突：(.+)$/, (m) => `Expert preset ID conflict: ${m[1]}`],
   [/^无法保存专家：(.+)$/, (m) => `Could not save the expert: ${translateEn(m[1])}`],

@@ -32,6 +32,9 @@ import {
   AccountDeviceIcon, DiagnosticsIcon, EnterpriseIcon, UpdateIcon, UsageIcon,
 } from './EnterpriseIcon.tsx'
 import { EnterpriseMarketTab, type EnterpriseMarketInjected } from './EnterpriseMarketTab.tsx'
+import { EnterpriseConflictBadge, EnterpriseConflictSection } from './EnterpriseConflict.tsx'
+import type { EnterpriseConflictInjected } from './conflict-injected.ts'
+import { EnterpriseLocalCapabilitiesController, readLocalCapabilities } from './local-capabilities-store.ts'
 import {
   EnterpriseSection, type EnterpriseSectionInjected, type EnterpriseSettingsView,
 } from './EnterpriseSection.tsx'
@@ -262,6 +265,21 @@ export function apply(ctx: Context): void {
     return answer.value
   })
   ctx.effect(() => () => { market.dispose() }, 'ui-settings-enterprise: market reads')
+  const local = new EnterpriseLocalCapabilitiesController(async () => {
+    const response = await fetch(new URL('api/enterprise/local-capabilities', document.baseURI), {
+      cache: 'no-store',
+      credentials: 'same-origin',
+      headers: { accept: 'application/json' },
+    })
+    if (!response.ok) {
+      await response.body?.cancel()
+      throw new Error(`ui-settings-enterprise: local capability read failed with HTTP ${String(response.status)}`)
+    }
+    const packages = readLocalCapabilities(await response.json())
+    if (packages === undefined) throw new Error('ui-settings-enterprise: local capability response is invalid')
+    return packages
+  })
+  ctx.effect(() => () => { local.dispose() }, 'ui-settings-enterprise: local capability reads')
   const submissions = new EnterpriseSubmissionController(async () => {
     const url = new URL('api/enterprise/plugin-submissions/status', document.baseURI)
     const response = await fetch(url, {
@@ -282,10 +300,12 @@ export function apply(ctx: Context): void {
   ctx.effect(() => {
     const changed = ctx.remote.$on('plugin-manager/changed', () => {
       void market.refresh()
+      void local.refresh()
       refreshSubmissions()
     })
     const reset = ctx.on('connection/reset', () => {
       void market.refresh()
+      void local.refresh()
       refreshSubmissions()
     })
     return () => {
@@ -301,10 +321,11 @@ export function apply(ctx: Context): void {
     const state = controller.state.getSnapshot()
     if (state.policy === undefined && !state.refreshing) await loadPolicy(false)
     market.ensure()
+    void local.refresh()
   }
   const refreshMarket = async (): Promise<void> => {
     await loadPolicy(true)
-    await market.refresh()
+    await Promise.all([market.refresh(), local.refresh()])
   }
   ctx.slots.inject('plugins.tab', () => ctx.slots.register({
     name: 'plugins.tab',
@@ -313,23 +334,45 @@ export function apply(ctx: Context): void {
     label: () => t('marketTab'),
     locale: NS,
     inject: (): EnterpriseMarketInjected => ({
-      hooks: { policy: controller.state, bundles: market.state },
+      hooks: { policy: controller.state, bundles: market.state, local: local.state },
       ensure: ensureMarket,
       refresh: refreshMarket,
     }),
   }, EnterpriseMarketTab))
+  const conflictFace: EnterpriseConflictInjected = {
+    hooks: { local: local.state },
+    ensureLocal: () => { local.ensure() },
+  }
   ctx.slots.inject('plugins.card.badge', () => ctx.slots.register({
     name: 'plugins.card.badge',
     id: 'enterprise-submission-badge',
     locale: NS,
     inject: (): EnterpriseSubmissionInjected => submissionFace,
   }, EnterpriseSubmissionBadge))
+  ctx.slots.inject('plugins.card.badge', () => ctx.slots.register({
+    name: 'plugins.card.badge',
+    id: 'enterprise-local-conflict',
+    locale: NS,
+    inject: (): EnterpriseConflictInjected => conflictFace,
+  }, EnterpriseConflictBadge))
   ctx.slots.inject('plugins.detail.badge', () => ctx.slots.register({
     name: 'plugins.detail.badge',
     id: 'enterprise-submission-badge',
     locale: NS,
     inject: (): EnterpriseSubmissionInjected => submissionFace,
   }, EnterpriseSubmissionBadge))
+  ctx.slots.inject('plugins.detail.badge', () => ctx.slots.register({
+    name: 'plugins.detail.badge',
+    id: 'enterprise-local-conflict',
+    locale: NS,
+    inject: (): EnterpriseConflictInjected => conflictFace,
+  }, EnterpriseConflictBadge))
+  ctx.slots.inject('plugins.detail.section', () => ctx.slots.register({
+    name: 'plugins.detail.section',
+    id: 'enterprise-local-conflict',
+    locale: NS,
+    inject: (): EnterpriseConflictInjected => conflictFace,
+  }, EnterpriseConflictSection))
   ctx.slots.inject('plugins.detail.actions', () => ctx.slots.register({
     name: 'plugins.detail.actions',
     id: 'enterprise-submit',

@@ -522,6 +522,20 @@
   color: var(--skl-fg);
 }
 .skl-confirm-acts { display: flex; gap: 6px; flex: none; }
+.skl-confirm-market {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--skl-warn) 32%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--skl-warn) 9%, transparent);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--skl-fg);
+}
+.skl-confirm-market .skl-i { width: 14px; height: 14px; margin-top: 1px; color: var(--skl-warn); }
 .skl-warnnote {
   display: flex;
   align-items: flex-start;

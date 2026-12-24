@@ -36,6 +36,7 @@ const h = React.createElement
       'common.retry': '重试',
       'common.all': '全部',
       'common.remove': '移除',
+      'common.save': '保存',
       'loading': '正在读取技能库…',
       'load.error': '无法读取技能库：{message}',
       'list.count': '{count} 个已安装',
@@ -49,8 +50,10 @@ const h = React.createElement
       'detail.quote': '在对话中引用',
       'detail.copy': '复制 /{name}',
       'detail.preview': '查看 SKILL.md',
+      'detail.edit': '编辑',
       'detail.remove': '移除技能',
       'detail.removeConfirm': '移除后，新会话将不再加载「{name}」。',
+      'detail.marketRemoveConfirm': '企业市场同名技能插件 {name} 仍在启用；移除本地技能后该技能仍会由它提供。如需彻底移除，请到「插件 → 企业市场」停用或卸载该插件。',
       'detail.confirmRemove': '确认移除',
       'detail.whenToUse': '何时使用',
       'detail.howToQuote': '在对话中引用',
@@ -86,6 +89,14 @@ const h = React.createElement
       'submit.status.other': '已提交',
       'toast.submitted': '已提交，等待管理员审核',
       'error.submit': '提交到企业市场失败',
+      'market.version': '版本号',
+      'market.versionPlaceholder': '留空自动使用 {version}',
+      'market.versionInvalid': '版本号格式无效：{version}（示例：1.0.1）',
+      'market.versionBelowPublished': '版本号不能低于已发布版本 {published}',
+      'market.versionPublished': '版本 {version} 已发布，请提升版本号',
+      'market.versionInReview': '版本 {version} 正在审核中，请提升版本号',
+      'market.lockedApprovedHint': '该版本已上架，修改后请提升版本号重新提交',
+      'market.lockedReviewHint': '该版本正在审核中，修改后请提升版本号重新提交',
       'empty.title': '还没有安装任何技能',
       'empty.desc': '上传 SKILL.md、文件夹或 .zip，或者去「发现技能」里按地址查找。',
       'empty.upload': '上传技能',
@@ -93,6 +104,7 @@ const h = React.createElement
       'toast.enabled': '已启用：{name}',
       'toast.disabled': '已停用：{name}',
       'toast.removed': '已移除：{name}',
+      'toast.removedMarket': '本地技能已移除；企业市场同名插件 {name} 仍在提供该技能。',
       'toast.installed': '已导入：{name}',
       'toast.copied': '已复制 /{name}',
       'toast.copyFailed': '复制失败，请手动输入 /{name}',
@@ -161,6 +173,10 @@ const h = React.createElement
       'sources.hint': 'GitHub 仓库没有 index.json 时会自动查找其中的 SKILL.md；GitLab 仓库读取仓库根目录的 index.json。路径和 Git 引用留空时读取默认分支。',
       'preview.title': 'SKILL.md 预览',
       'preview.loading': '正在读取 SKILL.md…',
+      'skillEdit.title': '编辑技能',
+      'skillEdit.contentLabel': 'SKILL.md 内容',
+      'skillEdit.saving': '保存中…',
+      'toast.updated': '已更新：{name}',
       'error.network': '无法连接到技能库服务',
       'error.invalidResponse': '技能库服务返回了无效内容',
       'error.generic': '操作失败',
@@ -169,6 +185,7 @@ const h = React.createElement
       'error.remove': '移除失败',
       'error.add': '添加失败',
       'error.read': '读取失败',
+      'error.save': '保存失败',
       'error.readIndex': '读取索引失败',
       'hub.tabsLabel': '能力类型',
       'hub.tab.experts': '专家',
@@ -292,7 +309,7 @@ const h = React.createElement
       'mcp.templatesTitle': '推荐模板',
       'mcp.templatesHint': '模板只预填命令和参数，保存前请检查。本地命令会以你的用户权限运行，不受沙箱限制。',
       'mcp.templatesHintCredentials': '需要凭据的模板会在表单中列出环境变量；值会保存到 DSH 凭据服务。',
-      'mcp.connectorsHint': '可在这里添加、导入、启用/停用、移除或测试 MCP 服务；OAuth 与凭据配置可在「插件 → 连接器」中完成；企业市场的 MCP 插件包请在「插件 → 企业市场」安装、更新或卸载。',
+      'mcp.connectorsHint': '可在这里添加、导入、启用/停用、移除或测试 MCP 服务；编辑完整配置、OAuth 与凭据请在「插件 → 连接器」中完成；企业市场的 MCP 插件包请在「插件 → 企业市场」安装、更新或卸载。',
       'mcp.manageInConnectors': '前往插件 → 连接器',
       'mcp.addInConnectors': '前往连接器添加',
       'mcp.unavailable': '当前部署未启用 MCP 连接器，无法在这里管理 MCP 服务。',
@@ -302,6 +319,7 @@ const h = React.createElement
       'mcp.state.off': '已停用',
       'mcp.state.failed': '启动失败',
       'mcp.inherited': '由插件提供',
+      'mcp.marketReadOnly': '该 MCP 由其他账号上传到企业市场，只读，不能修改或更新。',
       'mcp.transport.http': 'Streamable HTTP（远程 HTTP）',
       'mcp.transport.stdio': 'stdio（本地命令）',
       'mcp.addShort': '添加',
@@ -311,6 +329,7 @@ const h = React.createElement
       'mcp.toggleDisable': '停用 {name}',
       'mcp.test': '测试连接',
       'mcp.testing': '测试中…',
+      'mcp.edit': '编辑',
       'mcp.testFailed': '连接失败',
       'mcp.testFailedWith': '连接失败：{message}',
       'mcp.testOk': '连接成功，发现 {count} 个工具',
@@ -470,6 +489,7 @@ const h = React.createElement
       'common.retry': 'Retry',
       'common.all': 'All',
       'common.remove': 'Remove',
+      'common.save': 'Save',
       'loading': 'Reading the skill library…',
       'load.error': 'Could not read the skill library: {message}',
       'list.count': '{count} installed',
@@ -483,8 +503,10 @@ const h = React.createElement
       'detail.quote': 'Reference in chat',
       'detail.copy': 'Copy /{name}',
       'detail.preview': 'View SKILL.md',
+      'detail.edit': 'Edit',
       'detail.remove': 'Remove skill',
       'detail.removeConfirm': 'After removal, new sessions will no longer load "{name}".',
+      'detail.marketRemoveConfirm': 'Enterprise market plugin {name} is still enabled and continues to provide this skill after the local copy is removed. Disable or uninstall it under Plugins → Enterprise market to remove it completely.',
       'detail.confirmRemove': 'Remove',
       'detail.whenToUse': 'When to use',
       'detail.howToQuote': 'Reference in chat',
@@ -520,6 +542,14 @@ const h = React.createElement
       'submit.status.other': 'Submitted',
       'toast.submitted': 'Submitted for review',
       'error.submit': 'Could not submit to the enterprise market',
+      'market.version': 'Version',
+      'market.versionPlaceholder': 'Leave blank to use {version}',
+      'market.versionInvalid': 'Invalid version: {version} (for example 1.0.1)',
+      'market.versionBelowPublished': 'The version cannot be lower than the published version {published}',
+      'market.versionPublished': 'Version {version} is already published; raise the version number',
+      'market.versionInReview': 'Version {version} is already under review; raise the version number',
+      'market.lockedApprovedHint': 'This version is published; edit it and raise the version number before resubmitting',
+      'market.lockedReviewHint': 'This version is under review; raise the version number before resubmitting',
       'empty.title': 'No skills installed yet',
       'empty.desc': 'Upload a SKILL.md, a folder, or a .zip, or enter an index address in Discover.',
       'empty.upload': 'Upload skill',
@@ -527,6 +557,7 @@ const h = React.createElement
       'toast.enabled': 'Enabled: {name}',
       'toast.disabled': 'Disabled: {name}',
       'toast.removed': 'Removed: {name}',
+      'toast.removedMarket': 'Local skill removed; enterprise market plugin {name} still provides it.',
       'toast.installed': 'Imported: {name}',
       'toast.copied': 'Copied /{name}',
       'toast.copyFailed': 'Copy failed; type /{name} manually',
@@ -595,6 +626,10 @@ const h = React.createElement
       'sources.hint': 'GitHub repositories without index.json are scanned for SKILL.md files; GitLab repositories read index.json. Leave path and ref blank to read the default branch.',
       'preview.title': 'SKILL.md preview',
       'preview.loading': 'Reading SKILL.md…',
+      'skillEdit.title': 'Edit skill',
+      'skillEdit.contentLabel': 'SKILL.md content',
+      'skillEdit.saving': 'Saving…',
+      'toast.updated': 'Updated: {name}',
       'error.network': 'Could not connect to the skills library service',
       'error.invalidResponse': 'The skills library service returned an invalid response',
       'error.generic': 'Something went wrong',
@@ -603,6 +638,7 @@ const h = React.createElement
       'error.remove': 'Remove failed',
       'error.add': 'Add failed',
       'error.read': 'Could not read the file',
+      'error.save': 'Could not save',
       'error.readIndex': 'Could not read the index',
       'hub.tabsLabel': 'Capability types',
       'hub.tab.experts': 'Experts',
@@ -726,7 +762,7 @@ const h = React.createElement
       'mcp.templatesTitle': 'Recommended templates',
       'mcp.templatesHint': 'Templates only prefill commands and arguments; review them before saving. Local commands run with your user permissions outside the sandbox.',
       'mcp.templatesHintCredentials': 'Templates that need credentials list their environment variables in the form; values are stored by the DSH credentials service.',
-      'mcp.connectorsHint': 'Add, import, enable or disable, remove, or test MCP servers here; configure OAuth and credentials under Plugins → Connectors; install, update, or remove enterprise market MCP packages under Plugins → Enterprise market.',
+      'mcp.connectorsHint': 'Add, import, enable or disable, remove, or test MCP servers here; edit the full configuration, OAuth, and credentials under Plugins → Connectors; install, update, or remove enterprise market MCP packages under Plugins → Enterprise market.',
       'mcp.manageInConnectors': 'Open Plugins → Connectors',
       'mcp.addInConnectors': 'Add in Connectors',
       'mcp.unavailable': 'MCP connectors are not enabled in this deployment, so MCP servers cannot be managed here.',
@@ -736,6 +772,7 @@ const h = React.createElement
       'mcp.state.off': 'Disabled',
       'mcp.state.failed': 'Failed to start',
       'mcp.inherited': 'Provided by a plugin',
+      'mcp.marketReadOnly': 'This MCP was uploaded to the enterprise market by another account and is read-only.',
       'mcp.transport.http': 'Streamable HTTP (remote HTTP)',
       'mcp.transport.stdio': 'stdio (local command)',
       'mcp.addShort': 'Add',
@@ -745,6 +782,7 @@ const h = React.createElement
       'mcp.toggleDisable': 'Disable {name}',
       'mcp.test': 'Test connection',
       'mcp.testing': 'Testing…',
+      'mcp.edit': 'Edit',
       'mcp.testFailed': 'Connection failed',
       'mcp.testFailedWith': 'Connection failed: {message}',
       'mcp.testOk': 'Connected: {count} tools available',
@@ -1049,6 +1087,104 @@ const h = React.createElement
         }
       }
       return { label: t('detail.submitVersion', { version: latest.version }), tone: 'outline' }
+    }
+
+    function parseSemver(value) {
+      const match = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(String(value || '').trim())
+      if (!match) return null
+      return { major: Number(match[1]), minor: Number(match[2]), patch: Number(match[3]), prerelease: match[4] || '' }
+    }
+
+    function compareSemver(left, right) {
+      const a = parseSemver(left)
+      const b = parseSemver(right)
+      if (!a || !b) return String(left).localeCompare(String(right))
+      if (a.major !== b.major) return a.major - b.major
+      if (a.minor !== b.minor) return a.minor - b.minor
+      if (a.patch !== b.patch) return a.patch - b.patch
+      if (a.prerelease === b.prerelease) return 0
+      if (!a.prerelease) return 1
+      if (!b.prerelease) return -1
+      const leftFields = a.prerelease.split('.')
+      const rightFields = b.prerelease.split('.')
+      for (let index = 0; index < Math.max(leftFields.length, rightFields.length); index += 1) {
+        const l = leftFields[index]
+        const r = rightFields[index]
+        if (l === undefined) return -1
+        if (r === undefined) return 1
+        if (l === r) continue
+        const lNumeric = /^\d+$/.test(l)
+        const rNumeric = /^\d+$/.test(r)
+        if (lNumeric && rNumeric) return Number(l) - Number(r)
+        if (lNumeric !== rNumeric) return lNumeric ? -1 : 1
+        return l < r ? -1 : 1
+      }
+      return 0
+    }
+
+    function nextSemver(version) {
+      const parsed = parseSemver(version)
+      if (!parsed) return '1.0.0'
+      return parsed.major + '.' + parsed.minor + '.' + (parsed.patch + 1)
+    }
+
+    function packageSubmissionRows(rows, packageName) {
+      return (rows || []).filter((row) => row && row.name === packageName)
+    }
+
+    function publishedVersionOf(rows) {
+      let best = ''
+      for (const row of rows || []) {
+        if (!row || String(row.status || '').toUpperCase() !== 'APPROVED') continue
+        const version = String(row.version || '').trim()
+        if (!SUBMISSION_VERSION_RE.test(version)) continue
+        if (!best || compareSemver(version, best) > 0) best = version
+      }
+      return best
+    }
+
+    function lockedSubmissionOf(rows, version) {
+      return (rows || []).find((row) => row
+        && String(row.version || '').trim() === version
+        && isSubmissionLocked(row.status))
+    }
+
+    function defaultNextSubmissionVersion(current, rows) {
+      const list = Array.isArray(rows) ? rows : []
+      const currentVersion = String(current || '').trim()
+      if (list.length === 0) return SUBMISSION_VERSION_RE.test(currentVersion) ? currentVersion : '1.0.0'
+      let best = ''
+      for (const candidate of [currentVersion, ...list.map((row) => row && row.version)]) {
+        const version = String(candidate || '').trim()
+        if (!SUBMISSION_VERSION_RE.test(version)) continue
+        if (!best || compareSemver(version, best) > 0) best = version
+      }
+      return best ? nextSemver(best) : '1.0.0'
+    }
+
+    function submissionVersionError(t, value, rows) {
+      const version = String(value || '').trim()
+      if (!SUBMISSION_VERSION_RE.test(version)) {
+        return t('market.versionInvalid', { version: version || '—' })
+      }
+      const published = publishedVersionOf(rows)
+      if (published && compareSemver(version, published) < 0) {
+        return t('market.versionBelowPublished', { published })
+      }
+      const locked = lockedSubmissionOf(rows, version)
+      if (locked) {
+        return String(locked.status).toUpperCase() === 'APPROVED'
+          ? t('market.versionPublished', { version })
+          : t('market.versionInReview', { version })
+      }
+      return ''
+    }
+
+    function lockedHint(t, submission) {
+      if (!submission || !isSubmissionLocked(submission.status)) return ''
+      return String(submission.status).toUpperCase() === 'APPROVED'
+        ? t('market.lockedApprovedHint')
+        : t('market.lockedReviewHint')
     }
 
     async function api(path, body) {
@@ -1693,11 +1829,98 @@ const h = React.createElement
             h('span', null, t('discover.trust')))))
     }
 
+    function SkillEditDialog({ t, skill, submissions, onClose, onDone }) {
+      const rows = Array.isArray(submissions) ? submissions : []
+      const autoVersion = defaultNextSubmissionVersion(skill.version, rows)
+      const [content, setContent] = useState('')
+      const [loading, setLoading] = useState(true)
+      const [loadError, setLoadError] = useState('')
+      const [version, setVersion] = useState('')
+      const [error, setError] = useState('')
+      const [busy, setBusy] = useState(false)
+      const aliveRef = useRef(true)
+      useEffect(() => () => { aliveRef.current = false }, [])
+
+      useEffect(() => {
+        let dead = false
+        api('skill', { name: skill.name }).then((response) => {
+          if (dead || !aliveRef.current) return
+          setContent(typeof response.content === 'string' ? response.content : '')
+          setLoading(false)
+        }).catch((err) => {
+          if (dead || !aliveRef.current) return
+          setLoadError(errorMessage(err, t, 'error.read'))
+          setLoading(false)
+        })
+        return () => { dead = true }
+      }, [skill.name, t])
+
+      async function submit(event) {
+        event.preventDefault()
+        if (busy || loading) return
+        const resolved = version.trim() || autoVersion
+        const issue = submissionVersionError(t, resolved, rows)
+        if (issue) { setError(issue); return }
+        setBusy(true)
+        setError('')
+        try {
+          const response = await api('skill/update', { name: skill.name, content, version: resolved })
+          if (aliveRef.current) onDone(response, skill.name)
+        } catch (err) {
+          if (aliveRef.current) {
+            setError(errorMessage(err, t, 'error.save'))
+            setBusy(false)
+          }
+        }
+      }
+
+      return h(Modal, { t, title: t('skillEdit.title'), onClose, locked: busy, className: 'skl-modal-wide' },
+        h('form', { className: 'hub-form', onSubmit: submit },
+          loading
+            ? h('div', { className: 'skl-center', style: { padding: '24px 12px' } },
+              h('span', { className: 'skl-spin' }), t('preview.loading'))
+            : loadError
+              ? h('div', { className: 'skl-formerror', role: 'alert' },
+                h(Icon, { name: 'alert-triangle' }), h('span', null, loadError))
+              : h('label', { className: 'skl-field' },
+                h('span', null, t('skillEdit.contentLabel')),
+                h('textarea', {
+                  className: 'skl-input hub-textarea hub-mono',
+                  value: content,
+                  onChange: (event) => { setContent(event.target.value); if (error) setError('') },
+                  rows: 16,
+                  spellCheck: false,
+                  'aria-label': t('skillEdit.contentLabel'),
+                })),
+          h('label', { className: 'skl-field' },
+            h('span', null, t('market.version')),
+            h('input', {
+              className: 'skl-input',
+              value: version,
+              onChange: (event) => { setVersion(event.target.value); if (error) setError('') },
+              placeholder: t('market.versionPlaceholder', { version: autoVersion }),
+              autoComplete: 'off',
+              spellCheck: false,
+            })),
+          error
+            ? h('div', { className: 'skl-formerror', role: 'alert' },
+              h(Icon, { name: 'alert-triangle' }), h('span', null, error))
+            : null,
+          h('div', { className: 'skl-formactions hub-form-foot' },
+            h('button', {
+              type: 'button', className: 'skl-btn skl-btn-ghost', disabled: busy, onClick: onClose,
+            }, t('common.cancel')),
+            h('button', {
+              type: 'submit', className: 'skl-btn skl-btn-primary', disabled: busy || loading,
+            }, busy ? h('span', { className: 'skl-spin' }) : h(Icon, { name: 'check' }),
+            busy ? t('skillEdit.saving') : t('common.save')))))
+    }
+
     function SkillsPage(props) {
       const t = props.t
       const openWithSkill = props.openWithSkill
       const focus = props.focus
-      const [data, setData] = useState({ skills: [], sources: [] })
+      const [data, setData] = useState({ skills: [], sources: [], marketSkills: [] })
       const [phase, setPhase] = useState('loading')
       const [loadError, setLoadError] = useState('')
       const [tab, setTab] = useState('installed')
@@ -1739,7 +1962,11 @@ const h = React.createElement
           if (!mountedRef.current) return
           const skills = response.skills || []
           const sources = response.sources || []
-          setData({ skills, sources })
+          setData({
+            skills,
+            sources,
+            marketSkills: Array.isArray(response.marketSkills) ? response.marketSkills : [],
+          })
           setEnterprise(response.enterprise || { available: false, signedIn: false })
           setPhase('ready')
           setSelectedName((current) => {
@@ -1824,7 +2051,11 @@ const h = React.createElement
 
       const applyState = useCallback((response) => {
         if (!response) return
-        setData({ skills: response.skills || [], sources: response.sources || [] })
+        setData({
+          skills: response.skills || [],
+          sources: response.sources || [],
+          marketSkills: Array.isArray(response.marketSkills) ? response.marketSkills : [],
+        })
         if (response.enterprise) setEnterprise(response.enterprise)
         if (response.installed) setSelectedName(response.installed)
       }, [])
@@ -1951,7 +2182,11 @@ const h = React.createElement
           const response = await api('remove', { name: skill.name })
           applyState(response)
           setConfirmRemove(null)
-          showToast(t('toast.removed', { name: skill.title || skill.name }))
+          if (response.marketSkill) {
+            showToast(t('toast.removedMarket', { name: response.marketSkill.packageName }), 'error')
+          } else {
+            showToast(t('toast.removed', { name: skill.title || skill.name }))
+          }
         } catch (err) {
           showToast(errorMessage(err, t, 'error.remove'), 'error')
         }
@@ -1961,6 +2196,13 @@ const h = React.createElement
         if (submitting) return
         if (!enterprise.signedIn) {
           showToast(t('detail.submitSignedOut'), 'error')
+          return
+        }
+        const rows = submissionsForSkill(submissions.rows, skill.name)
+        const issue = submissionVersionError(t, submissionVersion(skill.version), rows)
+        if (issue) {
+          setConfirmSubmit(null)
+          showToast(issue, 'error')
           return
         }
         setSubmitting(true)
@@ -2095,6 +2337,9 @@ const h = React.createElement
         skill.name, skill.title, skill.description, skill.category, skill.version, skill.sourceLabel, skill.tags,
       ], queryText))
       const selectedSkill = data.skills.find((skill) => skill.name === selectedName) || null
+      const selectedMarketSkill = selectedSkill
+        ? data.marketSkills.find((item) => item && item.name === selectedSkill.name)
+        : undefined
       const selectedBadge = selectedSkill ? submissionBadge(t, submissions.rows, selectedSkill) : null
       const selectedVersion = selectedSkill ? submissionVersion(selectedSkill.version) : ''
       const selectedExact = selectedSkill
@@ -2218,17 +2463,23 @@ const h = React.createElement
                     onClick: () => setConfirmRemove(selectedSkill.name),
                   }, h(Icon, { name: 'trash' }))),
                 confirmRemove === selectedSkill.name
-                  ? h('div', { className: 'skl-confirm', role: 'alert' },
-                    h('span', null, t('detail.removeConfirm', { name: selectedSkill.title || selectedSkill.name })),
-                    h('span', { className: 'skl-confirm-acts' },
-                      h('button', {
-                        type: 'button', className: 'skl-btn skl-btn-ghost skl-btn-small',
-                        onClick: () => setConfirmRemove(null),
-                      }, t('common.cancel')),
-                      h('button', {
-                        type: 'button', className: 'skl-btn skl-btn-danger skl-btn-small',
-                        onClick: () => { void removeSkill(selectedSkill) },
-                      }, t('detail.confirmRemove'))))
+                  ? h(React.Fragment, null,
+                    h('div', { className: 'skl-confirm', role: 'alert' },
+                      h('span', null, t('detail.removeConfirm', { name: selectedSkill.title || selectedSkill.name })),
+                      h('span', { className: 'skl-confirm-acts' },
+                        h('button', {
+                          type: 'button', className: 'skl-btn skl-btn-ghost skl-btn-small',
+                          onClick: () => setConfirmRemove(null),
+                        }, t('common.cancel')),
+                        h('button', {
+                          type: 'button', className: 'skl-btn skl-btn-danger skl-btn-small',
+                          onClick: () => { void removeSkill(selectedSkill) },
+                        }, t('detail.confirmRemove')))),
+                    selectedMarketSkill
+                      ? h('div', { className: 'skl-confirm-market', role: 'note' },
+                        h(Icon, { name: 'alert-triangle' }),
+                        h('span', null, t('detail.marketRemoveConfirm', { name: selectedMarketSkill.packageName })))
+                      : null)
                   : null,
                 h('div', { className: 'skl-dacts' },
                   h('button', {
@@ -2247,6 +2498,10 @@ const h = React.createElement
                     type: 'button', className: 'skl-btn skl-btn-ghost',
                     onClick: () => { void openPreview(selectedSkill) },
                   }, h(Icon, { name: 'file' }), t('detail.preview')),
+                  h('button', {
+                    type: 'button', className: 'skl-btn skl-btn-ghost',
+                    onClick: () => setModal('edit'),
+                  }, h(Icon, { name: 'pencil' }), t('detail.edit')),
                   enterprise.available && selectedLocked
                     ? h('span', { className: 'skl-market-state' },
                       h('span', { className: 'skl-badge skl-badge-' + submissionStatusTone(selectedLocked.status) },
@@ -2439,6 +2694,20 @@ const h = React.createElement
               : h('pre', { className: 'skl-md' }, preview.content || ''))
         : null
 
+      const editDialog = modal === 'edit' && selectedSkill
+        ? h(SkillEditDialog, {
+          t,
+          skill: selectedSkill,
+          submissions: submissionsForSkill(submissions.rows, selectedSkill.name),
+          onClose: () => setModal(null),
+          onDone: (response, name) => {
+            setModal(null)
+            applyState(response)
+            showToast(t('toast.updated', { name }))
+          },
+        })
+        : null
+
       const toastEl = toast
         ? h('div', {
           className: cx('skl-toast', toast.kind === 'error' && 'skl-toast-error'),
@@ -2455,7 +2724,8 @@ const h = React.createElement
         toastEl,
         installDialog,
         sourcesDialog,
-        previewDialog)
+        previewDialog,
+        editDialog)
     }
 
     const EXPERT_CATEGORY_OPTIONS = [
@@ -2567,7 +2837,7 @@ const h = React.createElement
               disabled: anyBusy || Boolean(expert.broken) || !expert.presetId,
               onClick: (event) => { event.stopPropagation(); onChat(expert) },
             }, h(Icon, { name: 'message' }), t('experts.chat')),
-            expert.source === 'custom'
+            expert.source !== 'market'
               ? h('button', {
                 key: 'edit',
                 type: 'button',
@@ -2618,7 +2888,7 @@ const h = React.createElement
       return h('span', { className: 'skl-chips' }, list.map(render))
     }
 
-    function ExpertDetailDialog({ t, expert, submission, canSubmit, onClose, onChat, onEdit, onSubmit, onInstall, onOpenSkill, onOpenMcp, onOpenExpert, onOpenMarket }) {
+    function ExpertDetailDialog({ t, expert, submission, canSubmit, locked, onClose, onChat, onEdit, onSubmit, onInstall, onOpenSkill, onOpenMcp, onOpenExpert, onOpenMarket }) {
       const tools = expert.tools || {}
       const toolKeys = ['terminal', 'web', 'subagent', 'schedule', 'write']
       const permissionLabel = expert.permission
@@ -2686,7 +2956,8 @@ const h = React.createElement
             h(DetailRow, { label: t('experts.detail.submission') },
               statusLabel
                 ? h('span', { className: 'skl-badge skl-badge-' + statusTone }, statusLabel)
-                : h('span', { className: 'skl-hint' }, '—'))),
+                : h('span', { className: 'skl-hint' }, '—')),
+            locked ? h('p', { className: 'skl-hint' }, lockedHint(t, submission)) : null),
           Array.isArray(expert.starters) && expert.starters.length > 0
             ? h(DetailSection, { title: t('experts.detail.starters') },
               expert.starters.map((starter, index) => h('div', { key: 'ds-' + index, className: 'hub-detail-block' },
@@ -2716,7 +2987,7 @@ const h = React.createElement
                   disabled: Boolean(expert.broken) || !expert.presetId,
                   onClick: () => { onClose(); onChat(expert) },
                 }, h(Icon, { name: 'message' }), t('experts.chat')),
-                expert.source === 'custom'
+                expert.source !== 'market'
                   ? h('button', {
                     key: 'edit',
                     type: 'button',
@@ -2724,7 +2995,7 @@ const h = React.createElement
                     onClick: () => onEdit(expert),
                   }, h(Icon, { name: 'pencil' }), t('experts.edit'))
                   : null,
-                canSubmit && expert.source !== 'market'
+                canSubmit && !locked && expert.source !== 'market'
                   ? h('button', {
                     key: 'submit',
                     type: 'button',
@@ -2746,9 +3017,12 @@ const h = React.createElement
             }, t('common.close')))))
     }
 
-    function ExpertDialog({ t, expert, onClose, onDone }) {
+    function ExpertDialog({ t, expert, submissions, onClose, onDone }) {
       const editing = Boolean(expert && expert.id)
       const initial = expert || {}
+      const rows = Array.isArray(submissions) ? submissions : []
+      const autoVersion = editing ? defaultNextSubmissionVersion(initial.version, rows) : '1.0.0'
+      const [version, setVersion] = useState('')
       const [title, setTitle] = useState(initial.title || '')
       const [description, setDescription] = useState(initial.description || '')
       const [category, setCategory] = useState(EXPERT_CATEGORY_OPTIONS.includes(initial.category) ? initial.category : EXPERT_CATEGORY_OPTIONS[0])
@@ -2802,6 +3076,9 @@ const h = React.createElement
         const trimmedPrompt = prompt.trim()
         if (!trimmedTitle) { setError(t('experts.error.name')); return }
         if (!trimmedPrompt) { setError(t('experts.error.prompt')); return }
+        const resolvedVersion = version.trim() || autoVersion
+        const versionIssue = submissionVersionError(t, resolvedVersion, rows)
+        if (versionIssue) { setError(versionIssue); return }
         setBusy(true)
         setError('')
         const knowledge = knowledgeText.trim()
@@ -2812,6 +3089,7 @@ const h = React.createElement
           : null
         const payload = {
           ...(editing ? { id: expert.id } : {}),
+          version: resolvedVersion,
           title: trimmedTitle,
           description: description.trim(),
           prompt: trimmedPrompt,
@@ -2913,6 +3191,16 @@ const h = React.createElement
                 value: description,
                 onChange: (event) => { setDescription(event.target.value); if (error) setError('') },
                 placeholder: t('experts.placeholder.description'),
+                autoComplete: 'off',
+                spellCheck: false,
+              })),
+            h('label', { className: 'skl-field' },
+              h('span', null, t('market.version')),
+              h('input', {
+                className: 'skl-input',
+                value: version,
+                onChange: (event) => { setVersion(event.target.value); if (error) setError('') },
+                placeholder: t('market.versionPlaceholder', { version: autoVersion }),
                 autoComplete: 'off',
                 spellCheck: false,
               }))),
@@ -3154,9 +3442,16 @@ const h = React.createElement
 
       async function submitExpert(expert) {
         if (busy) return
+        const rows = packageSubmissionRows(submissions.rows, '@experts/' + expert.id)
+        const version = submissionVersion(expert.version)
+        const issue = submissionVersionError(t, version, rows)
+        if (issue) {
+          showToast(t('experts.submitFailed', { message: issue }), 'error')
+          return
+        }
         setBusy('submit:' + expert.id)
         try {
-          const response = await api('experts/submit', { id: expert.id })
+          const response = await api('experts/submit', { id: expert.id, version })
           if (!mountedRef.current) return
           showToast(t('experts.submitted', { name: (response.submission && response.submission.name) || expert.title }))
           void refreshSubmissions()
@@ -3312,14 +3607,18 @@ const h = React.createElement
           } else {
             const grid = () => h('div', { className: 'hub-grid' }, visible.map((item) => {
               const packageName = '@experts/' + item.id
-              const row = submissions.rows.find((candidate) => candidate.name === packageName)
+              const rows = packageSubmissionRows(submissions.rows, packageName)
+              const version = submissionVersion(item.version)
+              const exact = rows.find((candidate) => candidate && String(candidate.version || '').trim() === version)
+              const latest = exact || rows[0]
+              const locked = Boolean(exact) && isSubmissionLocked(exact.status)
               return h(ExpertCard, {
                 key: item.id,
                 t,
                 expert: item,
                 busy,
-                submission: row,
-                canSubmit: item.source !== 'market' && submissions.available && submissions.signedIn,
+                submission: latest,
+                canSubmit: item.source !== 'market' && submissions.available && submissions.signedIn && !locked,
                 onRemove: (expert) => setModal({ kind: 'remove', expert }),
                 onChat: (expert, starter) => chatExpert(expert, starter),
                 onEdit: (expert) => setModal({ kind: 'edit', expert }),
@@ -3368,14 +3667,20 @@ const h = React.createElement
       }
 
       if (modal && modal.kind === 'detail') {
-        const packageName = '@experts/' + modal.expert.id
-        const row = submissions.rows.find((candidate) => candidate.name === packageName)
+        const currentExpert = state.experts.find((item) => item.id === modal.expert.id) || modal.expert
+        const packageName = '@experts/' + currentExpert.id
+        const rows = packageSubmissionRows(submissions.rows, packageName)
+        const version = submissionVersion(currentExpert.version)
+        const exact = rows.find((candidate) => candidate && String(candidate.version || '').trim() === version)
+        const latest = exact || rows[0]
+        const locked = Boolean(exact) && isSubmissionLocked(exact.status)
         dialogs = [h(ExpertDetailDialog, {
-          key: 'detail:' + modal.expert.id,
+          key: 'detail:' + currentExpert.id,
           t,
-          expert: state.experts.find((item) => item.id === modal.expert.id) || modal.expert,
-          submission: row,
+          expert: currentExpert,
+          submission: latest,
           canSubmit: submissions.available && submissions.signedIn,
+          locked,
           onClose: () => setModal(null),
           onChat: (expert, starter) => chatExpert(expert, starter),
           onEdit: (expert) => setModal({ kind: 'edit', expert }),
@@ -3415,6 +3720,7 @@ const h = React.createElement
         dialogs = [h(ExpertDialog, {
           key: 'add',
           t,
+          submissions: [],
           onClose: () => { if (!busy) setModal(null) },
           onDone: handleAdded,
         })]
@@ -3423,6 +3729,7 @@ const h = React.createElement
           key: 'edit:' + modal.expert.id,
           t,
           expert: modal.expert,
+          submissions: packageSubmissionRows(submissions.rows, '@experts/' + modal.expert.id),
           onClose: () => { if (!busy) setModal(null) },
           onDone: handleAdded,
         })]
@@ -3571,7 +3878,7 @@ const h = React.createElement
               }, h(Icon, { name: 'trash' })))))
     }
 
-    function McpDetailDialog({ t, server, submission, canSubmit, onClose }) {
+    function McpDetailDialog({ t, server, submission, canSubmit, readOnlyMarket, onClose, onSubmit, onEdit }) {
       const stateLabel = server.state === 'on'
         ? t('mcp.state.on')
         : server.state === 'off'
@@ -3636,7 +3943,8 @@ const h = React.createElement
             h(DetailRow, { label: t('mcp.detail.submission') },
               statusLabel
                 ? h('span', { className: 'skl-badge skl-badge-' + statusTone }, statusLabel)
-                : h('span', { className: 'skl-hint' }, '—'))),
+                : h('span', { className: 'skl-hint' }, '—')),
+            readOnlyMarket ? h('p', { className: 'skl-hint' }, t('mcp.marketReadOnly')) : null),
           h(DetailSection, { title: t('mcp.detail.tools') },
             tools.status === 'loading'
               ? h('p', { className: 'hub-tools-state' }, h('span', { className: 'skl-spin' }), h('span', null, t('mcp.detail.toolsLoading')))
@@ -3656,9 +3964,78 @@ const h = React.createElement
                     : null,
                 ]),
           h('div', { className: 'skl-formactions hub-detail-actions' },
+            typeof onEdit === 'function'
+              ? h('button', {
+                type: 'button', className: 'skl-btn skl-btn-ghost skl-btn-small',
+                onClick: () => { onClose(); onEdit(server) },
+              }, h(Icon, { name: 'pencil' }), t('mcp.edit'))
+              : null,
+            canSubmit && typeof onSubmit === 'function'
+              ? h('button', {
+                type: 'button', className: 'skl-btn skl-btn-ghost skl-btn-small',
+                onClick: () => { onClose(); onSubmit(server) },
+              }, h(Icon, { name: 'upload' }), t('mcp.submitMarket'))
+              : null,
             h('button', {
               type: 'button', className: 'skl-btn skl-btn-ghost skl-btn-small', onClick: onClose,
             }, t('common.close')))))
+    }
+
+    function McpSubmitDialog({ t, server, submissions, onClose, onDone }) {
+      const rows = Array.isArray(submissions) ? submissions : []
+      const autoVersion = defaultNextSubmissionVersion('', rows)
+      const [version, setVersion] = useState('')
+      const [error, setError] = useState('')
+      const [busy, setBusy] = useState(false)
+      const aliveRef = useRef(true)
+      useEffect(() => () => { aliveRef.current = false }, [])
+
+      async function submit(event) {
+        event.preventDefault()
+        if (busy) return
+        const resolved = version.trim() || autoVersion
+        const issue = submissionVersionError(t, resolved, rows)
+        if (issue) { setError(issue); return }
+        setBusy(true)
+        setError('')
+        try {
+          const response = await api('mcp/submit', { name: server.name, version: resolved })
+          if (aliveRef.current) onDone(response, server.name)
+        } catch (err) {
+          if (aliveRef.current) {
+            setError(errorMessage(err, t, 'mcp.error.generic'))
+            setBusy(false)
+          }
+        }
+      }
+
+      return h(Modal, { t, title: t('mcp.submitMarket'), onClose, locked: busy, className: 'skl-modal-form' },
+        h('form', { className: 'hub-form', onSubmit: submit },
+          h('div', { className: 'hub-form-intro' },
+            h('span', { className: 'skl-ico skl-ico-lg skl-tint-brand' }, h(Icon, { name: 'upload' })),
+            h('p', { className: 'skl-modal-desc' }, server.name)),
+          h('label', { className: 'skl-field' },
+            h('span', null, t('market.version')),
+            h('input', {
+              className: 'skl-input',
+              value: version,
+              onChange: (event) => { setVersion(event.target.value); if (error) setError('') },
+              placeholder: t('market.versionPlaceholder', { version: autoVersion }),
+              autoComplete: 'off',
+              spellCheck: false,
+            })),
+          error
+            ? h('div', { className: 'skl-formerror', role: 'alert' },
+              h(Icon, { name: 'alert-triangle' }), h('span', null, error))
+            : null,
+          h('div', { className: 'skl-formactions hub-form-foot' },
+            h('button', {
+              type: 'button', className: 'skl-btn skl-btn-ghost', disabled: busy, onClick: onClose,
+            }, t('common.cancel')),
+            h('button', {
+              type: 'submit', className: 'skl-btn skl-btn-primary', disabled: busy,
+            }, busy ? h('span', { className: 'skl-spin' }) : h(Icon, { name: 'upload' }),
+            busy ? t('mcp.submitting') : t('detail.confirmSubmit')))))
     }
 
     function McpTemplateDetailDialog({ t, item, exists, onClose }) {
@@ -4766,6 +5143,7 @@ const h = React.createElement
     function McpPage(props) {
       const t = props.t
       const focus = props.focus
+      const openConnectors = props.openConnectors
       const [state, setState] = useState({
         status: 'loading', available: false, servers: [], catalog: [], revision: '',
       })
@@ -4855,21 +5233,11 @@ const h = React.createElement
         else setQuery(focus.name)
       }, [focus, state.status, state.servers])
 
-      async function submitServer(server) {
-        if (busy) return
-        setBusy('submit:' + server.name)
-        try {
-          const response = await api('mcp/submit', { name: server.name })
-          if (!mountedRef.current) return
-          showToast(t('mcp.submitted', { name: (response.submission && response.submission.name) || server.name }))
-          void refreshSubmissions()
-        } catch (err) {
-          if (mountedRef.current) {
-            showToast(t('mcp.submitFailed', { message: errorMessage(err, t, 'mcp.error.generic') }), 'error')
-          }
-        } finally {
-          if (mountedRef.current) setBusy(null)
-        }
+      function handleSubmitted(response, name) {
+        if (!mountedRef.current) return
+        setModal(null)
+        showToast(t('mcp.submitted', { name: (response.submission && response.submission.name) || name }))
+        void refreshSubmissions()
       }
 
       async function refresh() {
@@ -5095,18 +5463,19 @@ const h = React.createElement
           ], queryText))
           const serverGrid = (items) => h('div', { className: 'hub-grid' }, items.map((server) => {
             const packageName = '@mcp/' + server.name
-            const row = submissions.rows.find((candidate) => candidate.name === packageName)
+            const rows = packageSubmissionRows(submissions.rows, packageName)
+            const mutable = !server.inherited || rows.length > 0
             return h(McpServerCard, {
               key: server.id,
               t,
               server,
               busy,
-              submission: row,
-              canSubmit: submissions.available && submissions.signedIn,
+              submission: rows[0],
+              canSubmit: submissions.available && submissions.signedIn && mutable,
               onToggle: requestToggle,
               onProbe: (value) => { void probeServer(value) },
               onRemove: (value) => setModal({ kind: 'remove', server: value }),
-              onSubmit: (value) => { void submitServer(value) },
+              onSubmit: (value) => setModal({ kind: 'submit', server: value }),
               onDetail: (value) => setModal({ kind: 'detail', server: value }),
             })
           }))
@@ -5187,15 +5556,31 @@ const h = React.createElement
       }
 
       if (modal && modal.kind === 'detail') {
-        const packageName = '@mcp/' + modal.server.name
-        const row = submissions.rows.find((candidate) => candidate.name === packageName)
+        const currentServer = state.servers.find((item) => item.id === modal.server.id) || modal.server
+        const packageName = '@mcp/' + currentServer.name
+        const rows = packageSubmissionRows(submissions.rows, packageName)
+        const mutable = !currentServer.inherited || rows.length > 0
         dialogs = [h(McpDetailDialog, {
-          key: 'mcp-detail:' + modal.server.id,
+          key: 'mcp-detail:' + currentServer.id,
           t,
-          server: state.servers.find((item) => item.id === modal.server.id) || modal.server,
-          submission: row,
-          canSubmit: submissions.available && submissions.signedIn,
+          server: currentServer,
+          submission: rows[0],
+          canSubmit: submissions.available && submissions.signedIn && mutable,
+          readOnlyMarket: currentServer.inherited && rows.length === 0,
           onClose: () => setModal(null),
+          onSubmit: (value) => setModal({ kind: 'submit', server: value }),
+          ...(typeof openConnectors === 'function' && mutable
+            ? { onEdit: (value) => { openConnectors(value) } }
+            : {}),
+        })]
+      } else if (modal && modal.kind === 'submit') {
+        dialogs = [h(McpSubmitDialog, {
+          key: 'mcp-submit:' + modal.server.name,
+          t,
+          server: modal.server,
+          submissions: packageSubmissionRows(submissions.rows, '@mcp/' + modal.server.name),
+          onClose: () => { if (!busy) setModal(null) },
+          onDone: handleSubmitted,
         })]
       } else if (modal && modal.kind === 'templateDetail') {
         const item = modal.item
@@ -5320,7 +5705,11 @@ const h = React.createElement
             onOpenMcp: (name) => navigate('mcp', name),
             onOpenExpert: (id) => navigate('expert', id),
           })
-          : h(McpPage, { t, focus: focus && focus.kind === 'mcp' ? focus : null })
+          : h(McpPage, {
+            t,
+            focus: focus && focus.kind === 'mcp' ? focus : null,
+            openConnectors: props.openConnectors,
+          })
 
       return h('div', { className: 'skl-root hub-root' },
         tab === 'skills' ? null : h('style', { key: 'css' }, CSS),
@@ -5418,6 +5807,14 @@ export function apply(ctx) {
           return false
         }
 
+        const openConnectors = (server) => {
+          const navigation = typeof ctx.get === 'function' ? ctx.get('pluginNavigation') : ctx.pluginNavigation
+          if (!navigation || typeof navigation.openSection !== 'function') return false
+          const entryId = 'server:' + (server && server.id ? String(server.id) : 'mcp-server-' + String(server && server.name ? server.name : ''))
+          navigation.openSection('connectors', entryId)
+          return true
+        }
+
         ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
           name: 'sidebar.panellist',
           id: PANEL_ID,
@@ -5430,6 +5827,6 @@ export function apply(ctx) {
           name: 'main',
           key: PANEL_ID,
           locale: NS,
-          inject: () => ({ openWithSkill, openWithExpert, openMarket }),
+          inject: () => ({ openWithSkill, openWithExpert, openMarket, openConnectors }),
         }, HubPage))
 }

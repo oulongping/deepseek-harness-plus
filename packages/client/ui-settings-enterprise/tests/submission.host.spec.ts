@@ -168,6 +168,48 @@ it('packs the package files and skips dependencies and caches', async () => {
   expect(entries.has('package/tsconfig.tsbuildinfo')).toBe(false)
 })
 
+it('rewrites workspace dependency ranges to the installed package versions', async () => {
+  const { root, directory } = await packageFixture({
+    ...DEFAULT_MANIFEST,
+    dependencies: { '@acme/dep': 'workspace:*', '@acme/ranged': 'workspace:^1.2.3', 'left-pad': '^1.3.0' },
+    optionalDependencies: { '@acme/opt': 'workspace:^' },
+    peerDependencies: { '@acme/peer': 'workspace:~' },
+    devDependencies: { '@acme/dev': 'workspace:~' },
+  })
+  const installed: Record<string, string> = {
+    '@acme/dep': '2.1.0', '@acme/ranged': '1.0.0', '@acme/opt': '3.0.0', '@acme/peer': '0.5.0',
+  }
+  for (const [name, version] of Object.entries(installed)) {
+    const target = join(root, 'node_modules', ...name.split('/'))
+    await mkdir(target, { recursive: true })
+    await writeFile(join(target, 'package.json'), JSON.stringify({ name, version }))
+  }
+  const entries = tarEntries(await packPluginDirectory(directory))
+  const manifest = JSON.parse(entries.get('package/package.json')!.toString('utf8')) as Record<string, Record<string, string>>
+  expect(manifest.dependencies).toEqual({
+    '@acme/dep': '2.1.0', '@acme/ranged': '^1.2.3', 'left-pad': '^1.3.0',
+  })
+  expect(manifest.optionalDependencies).toEqual({ '@acme/opt': '^3.0.0' })
+  expect(manifest.peerDependencies).toEqual({ '@acme/peer': '~0.5.0' })
+  expect(manifest.devDependencies).toEqual({ '@acme/dev': 'workspace:~' })
+})
+
+it('refuses workspace dependency ranges whose installed version is unknown or empty', async () => {
+  const absent = await packageFixture({
+    ...DEFAULT_MANIFEST, dependencies: { '@acme/absent': 'workspace:*' },
+  })
+  await expect(packPluginDirectory(absent.directory)).rejects.toMatchObject({ code: 'invalid-package' })
+  await expect(packPluginDirectory(absent.directory)).rejects.toThrow('@acme/absent')
+  const empty = await packageFixture({
+    ...DEFAULT_MANIFEST, dependencies: { '@acme/dep': 'workspace:' },
+  })
+  const target = join(empty.root, 'node_modules', '@acme', 'dep')
+  await mkdir(target, { recursive: true })
+  await writeFile(join(target, 'package.json'), JSON.stringify({ name: '@acme/dep', version: '1.0.0' }))
+  await expect(packPluginDirectory(empty.directory)).rejects.toMatchObject({ code: 'invalid-package' })
+  await expect(packPluginDirectory(empty.directory)).rejects.toThrow('@acme/dep')
+})
+
 it('refuses a package that exceeds the upload limit', async () => {
   const { directory } = await packageFixture()
   await writeFile(join(directory, 'large.bin'), Buffer.alloc(MAX_SUBMISSION_BYTES + 1))

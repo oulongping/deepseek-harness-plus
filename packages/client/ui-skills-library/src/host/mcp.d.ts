@@ -88,6 +88,7 @@ export function publicMcpCatalog(): McpPublicTemplate[]
 export interface ConnectorServerConfig {
   readonly id: string
   readonly name: string
+  readonly inherited: boolean
   readonly raw?: Readonly<Record<string, unknown>> | undefined
 }
 export function connectorServerConfigs(ctx: { get?(name: string): unknown }): Promise<ConnectorServerConfig[]>

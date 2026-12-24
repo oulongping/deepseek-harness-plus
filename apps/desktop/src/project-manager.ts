@@ -176,8 +176,12 @@ export function createDevelopmentProjectMetadata(projectDir: string, release: De
   writeFileSync(join(projectDir, 'pnpm-workspace.yaml'), workspaceFile(), { mode: 0o600 })
 }
 
-/** Add the installation-owned private sign-in bundle to a profile created by an earlier release. */
-function ensurePrivateAuthBundle(projectDir: string): void {
+/**
+ * Rewrite one existing profile manifest's bundle list; a missing profile is left to initialization.
+ * @param projectDir - profile directory.
+ * @param update - mutates the validated bundle list and returns whether it changed.
+ */
+function updateProfileBundles(projectDir: string, update: (bundles: string[]) => boolean): void {
   const manifestPath = join(projectDir, 'package.json')
   if (!existsSync(manifestPath)) return
   const value: unknown = JSON.parse(readFileSync(manifestPath, 'utf8'))
@@ -190,12 +194,30 @@ function ensurePrivateAuthBundle(projectDir: string): void {
   if (!Array.isArray(bundles) || !bundles.every((bundle): bundle is string => typeof bundle === 'string')) {
     throw new Error('desktop project: profile bundles are invalid')
   }
-  if (bundles.includes(DESKTOP_PRIVATE_AUTH_BUNDLE)) return
-  // A profile that already configures enterprise-auth directly keeps its user patch.
-  const patchPath = join(projectDir, 'cordis.patch.yml')
-  if (existsSync(patchPath) && inspectDesktopPrivateAuthPatch(readFileSync(patchPath, 'utf8')).kind !== 'absent') return
-  bundles.push(DESKTOP_PRIVATE_AUTH_BUNDLE)
-  writeJson(manifestPath, value)
+  if (update(bundles)) writeJson(manifestPath, value)
+}
+
+/** Add the installation-owned skills library bundle to a profile created by an earlier release. */
+function ensureSkillsLibraryBundle(projectDir: string): void {
+  updateProfileBundles(projectDir, (bundles) => {
+    if (bundles.includes(SKILLS_LIBRARY_BUNDLE)) return false
+    const privateAuthIndex = bundles.indexOf(DESKTOP_PRIVATE_AUTH_BUNDLE)
+    if (privateAuthIndex === -1) bundles.push(SKILLS_LIBRARY_BUNDLE)
+    else bundles.splice(privateAuthIndex, 0, SKILLS_LIBRARY_BUNDLE)
+    return true
+  })
+}
+
+/** Add the installation-owned private sign-in bundle to a profile created by an earlier release. */
+function ensurePrivateAuthBundle(projectDir: string): void {
+  updateProfileBundles(projectDir, (bundles) => {
+    if (bundles.includes(DESKTOP_PRIVATE_AUTH_BUNDLE)) return false
+    // A profile that already configures enterprise-auth directly keeps its user patch.
+    const patchPath = join(projectDir, 'cordis.patch.yml')
+    if (existsSync(patchPath) && inspectDesktopPrivateAuthPatch(readFileSync(patchPath, 'utf8')).kind !== 'absent') return false
+    bundles.push(DESKTOP_PRIVATE_AUTH_BUNDLE)
+    return true
+  })
 }
 
 /** Options for creating the Desktop plugin profile. */
@@ -218,5 +240,8 @@ export function createPluginProfile(projectDir: string, options: PluginProfileOp
       ...bundles.slice(0, hostIndex), DESKTOP_HOST_PACKAGE, ...bundles.slice(hostIndex),
     ])
   }
-  if (options.privateAuth !== false) ensurePrivateAuthBundle(projectDir)
+  if (options.privateAuth !== false) {
+    ensureSkillsLibraryBundle(projectDir)
+    ensurePrivateAuthBundle(projectDir)
+  }
 }

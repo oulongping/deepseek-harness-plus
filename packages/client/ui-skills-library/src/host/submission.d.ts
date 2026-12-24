@@ -14,6 +14,8 @@ export interface SubmissionOptions {
   sessions: EnterpriseSessions | undefined
   /** Fetch implementation used for market requests. */
   fetchImpl?: (url: URL, init?: RequestInit) => Promise<Response>
+  /** Explicit package version for the submission; omitted advances from existing submissions. */
+  version?: string
 }
 
 /** One packed skill plugin bundle ready for upload. */
@@ -78,6 +80,26 @@ export function installedSkillReports(store: SkillStore): { name: string; versio
 export function submissionVersion(value: string): string
 
 /**
+ * Compare two semver versions by precedence, ignoring build metadata.
+ * @param left - first version.
+ * @param right - second version.
+ * @returns negative, zero, or positive ordering.
+ */
+export function compareSubmissionVersions(left: string, right: string): number
+
+/**
+ * Resolve and validate one market submission version against existing submissions for its package.
+ * @param input - requested or current version, existing submission rows, and automatic bump flag.
+ * @returns accepted package version.
+ */
+export function resolveSubmissionVersion(input: {
+  requested?: string
+  current?: string
+  rows?: ReadonlyArray<{ version?: string; status?: string }>
+  auto?: boolean
+}): string
+
+/**
  * Pack one installed skill as a DSH plugin bundle tarball.
  * @param store - installed skills store.
  * @param record - installed skill record.
@@ -107,6 +129,42 @@ export function listSkillSubmissions(
   options: SubmissionOptions,
 ): Promise<{ available: boolean; signedIn: boolean; rows: SkillSubmissionRow[] }>
 
+/** One local capability keyed by the enterprise market package name it shares. */
+export interface LocalCapabilityPackage {
+  /** Capability family. */
+  kind: 'skill' | 'expert' | 'mcp'
+  /** Local skill name, expert id, or MCP server name. */
+  name: string
+  /** Local display title, or the name when none exists. */
+  title: string
+  /** Whether a local skill is enabled; absent for experts and MCP servers. */
+  enabled?: boolean
+}
+
+/**
+ * Enabled enterprise market skill bundles that currently provide the named skills.
+ * @param names - local skill names to check.
+ * @param ctx - host context exposing optional pluginManager.
+ * @returns enabled same-name market skill packages.
+ */
+export function enabledMarketSkills(
+  names: readonly string[],
+  ctx: { get?(name: string): unknown },
+): Promise<Array<{ packageName: string; name: string }>>
+
+/**
+ * Local skills, experts, and non-inherited profile MCP rows keyed by enterprise market package name.
+ * @param store - installed skill store.
+ * @param expertStore - local expert store.
+ * @param ctx - host context exposing optional Connectors.
+ * @returns local capabilities keyed by package name.
+ */
+export function localCapabilityPackages(
+  store: { state: { skills: ReadonlyArray<{ name: string; title?: string; enabled?: boolean }> } },
+  expertStore: { list(): ReadonlyArray<{ id: string; title?: string }> },
+  ctx: { get?(name: string): unknown },
+): Promise<Record<string, LocalCapabilityPackage>>
+
 /** Package name assigned to a submitted expert in the enterprise catalog. */
 export function expertPackageName(id: string): string
 /** Package name assigned to a submitted MCP server in the enterprise catalog. */
@@ -128,6 +186,7 @@ export function packExpertBundle(
 export function packMcpBundle(
   name: string,
   raw: Record<string, unknown>,
+  version?: string,
 ): PackedSkillBundle & { type: string; title: string; description: string }
 /** Submit one installed expert to the enterprise market. */
 export function submitExpert(

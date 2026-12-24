@@ -6,8 +6,11 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, expect, it, vi } from 'vitest'
 import { apply } from '../src/client/index.ts'
 
+let navigation: { openSection: ReturnType<typeof vi.fn>; openTab?: ReturnType<typeof vi.fn> } | undefined
+
 afterEach(() => {
   cleanup()
+  navigation = undefined
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
@@ -66,14 +69,42 @@ function jsonResponse(body: unknown) {
   return { ok: true, status: 200, json: async () => body }
 }
 
-function stubApi(overrides: { expert?: Partial<typeof expert> } = {}) {
-  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+function stubApi(overrides: {
+  expert?: Partial<typeof expert>
+  skills?: Array<typeof skill>
+  marketSkills?: Array<{ name: string; packageName: string }>
+  submissions?: { available: boolean; signedIn: boolean; rows: Array<Record<string, unknown>> }
+  server?: Partial<typeof server>
+  onExpertUpdate?: (body: Record<string, unknown>) => void
+  onSkillUpdate?: (body: Record<string, unknown>) => void
+} = {}) {
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+    if (url.endsWith('/skills-library/api/skill')) {
+      return jsonResponse({ ok: true, name: skill.name, content: '---\nname: lint\ndescription: Lints files\nversion: 1.0.0\n---\n\nLint it.' })
+    }
+    if (url.endsWith('/skills-library/api/skill/update')) {
+      const body = typeof init?.body === 'string' ? JSON.parse(init.body) as Record<string, unknown> : {}
+      overrides.onSkillUpdate?.(body)
+      return jsonResponse({
+        ok: true, updated: skill.name, skills: [{ ...skill, version: typeof body.version === 'string' ? body.version : '1.0.0' }],
+        sources: [], marketSkills: [],
+      })
+    }
     if (url.endsWith('/skills-library/api/experts/list')) {
       return jsonResponse({ available: true, installedCount: 1, experts: [{ ...expert, ...overrides.expert }] })
     }
+    if (url.endsWith('/skills-library/api/experts/update')) {
+      const body = typeof init?.body === 'string' ? JSON.parse(init.body) as Record<string, unknown> : {}
+      overrides.onExpertUpdate?.(body)
+      const version = typeof body.version === 'string' && body.version !== '' ? body.version : expert.version
+      return jsonResponse({
+        ok: true, available: true, installedCount: 1,
+        experts: [{ ...expert, ...overrides.expert, version }],
+      })
+    }
     if (url.endsWith('/skills-library/api/mcp/list')) {
-      return jsonResponse({ available: true, revision: 'r1', servers: [server], catalog: [] })
+      return jsonResponse({ available: true, revision: 'r1', servers: [{ ...server, ...overrides.server }], catalog: [] })
     }
     if (url.endsWith('/skills-library/api/mcp/test') || url.endsWith('/skills-library/api/mcp/probe')) {
       return jsonResponse({
@@ -82,10 +113,28 @@ function stubApi(overrides: { expert?: Partial<typeof expert> } = {}) {
       })
     }
     if (url.endsWith('/skills-library/api/state')) {
-      return jsonResponse({ skills: [skill], sources: [] })
+      return jsonResponse({
+        skills: overrides.skills ?? [skill],
+        sources: [],
+        marketSkills: overrides.marketSkills ?? [],
+        enterprise: overrides.submissions === undefined
+          ? { available: false, signedIn: false }
+          : { available: overrides.submissions.available, signedIn: overrides.submissions.signedIn },
+      })
     }
-    if (url.endsWith('/skills-library/api/experts/submission-status') || url.endsWith('/skills-library/api/mcp/submission-status')) {
-      return jsonResponse({ available: false, signedIn: false, rows: [] })
+    if (url.endsWith('/skills-library/api/remove')) {
+      return jsonResponse({
+        ok: true,
+        skills: [],
+        sources: [],
+        marketSkills: [],
+        marketSkill: overrides.marketSkills?.[0],
+      })
+    }
+    if (url.endsWith('/skills-library/api/experts/submission-status')
+      || url.endsWith('/skills-library/api/mcp/submission-status')
+      || url.endsWith('/skills-library/api/submission-status')) {
+      return jsonResponse(overrides.submissions ?? { available: false, signedIn: false, rows: [] })
     }
     if (url.includes('/skills-library/api/enterprise/policy')) {
       return jsonResponse({ status: 'unavailable' })
@@ -97,22 +146,25 @@ function stubApi(overrides: { expert?: Partial<typeof expert> } = {}) {
 type HubProps = {
   t: (key: string, params?: Record<string, unknown>) => string
   openMarket?: () => void
+  openConnectors?: (server: { id?: string; name?: string }) => void
 }
 
 function renderHub(openMarket?: () => void) {
   const components: Record<string, React.ComponentType<HubProps>> = {}
+  const injected: Record<string, Record<string, unknown>> = {}
   const ctx = {
     effect(fn: () => void) { fn() },
     locale: { register() {}, bind: () => translate },
     slots: {
       inject(_name: string, fn: () => void) { fn() },
-      register(options: { name: string }, component: React.ComponentType<HubProps>) {
+      register(options: { name: string; inject?: () => Record<string, unknown> }, component: React.ComponentType<HubProps>) {
         components[options.name] = component
+        if (typeof options.inject === 'function') injected[options.name] = options.inject()
         return () => {}
       },
     },
     uiWorkspace: { startSession() {} },
-    get() { return undefined },
+    get(name: string) { return name === 'pluginNavigation' ? navigation : undefined },
   }
   const applyPlugin = apply as (context: object) => void
   applyPlugin(ctx)
@@ -120,6 +172,7 @@ function renderHub(openMarket?: () => void) {
   if (Hub === undefined) throw new Error('HubPage was not registered')
   render(<Hub
     t={translate}
+    {...injected.main}
     {...(openMarket === undefined ? {} : { openMarket })}
   />)
 }
@@ -173,6 +226,142 @@ it('jumps from expert detail to the bound skill and selects it', async () => {
   await waitFor(() => {
     expect(document.querySelector('.skl-row.on')?.textContent).toContain('Lint')
   })
+})
+
+it('warns before removing a local skill when an enabled enterprise market plugin provides the same name', async () => {
+  stubApi({ marketSkills: [{ name: 'lint', packageName: '@skills/lint' }] })
+  renderHub()
+  fireEvent.click(screen.getByRole('tab', { name: 'hub.tab.skills' }))
+  await waitFor(() => {
+    expect(document.querySelector('.skl-row.on')?.textContent).toContain('Lint')
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'detail.remove' }))
+  expect(await screen.findByText('detail.marketRemoveConfirm:@skills/lint')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'detail.confirmRemove' }))
+  expect(await screen.findByText('toast.removedMarket:@skills/lint')).toBeTruthy()
+})
+
+it('auto-increments an edited expert version and rejects a version below the published one', async () => {
+  const payloads: Array<Record<string, unknown>> = []
+  stubApi({
+    submissions: {
+      available: true,
+      signedIn: true,
+      rows: [{ id: 'sub-1', name: '@experts/reviewer', version: '1.0.0', title: 'Reviewer', status: 'APPROVED' }],
+    },
+    onExpertUpdate: (body) => { payloads.push(body) },
+  })
+  renderHub()
+  const first = await openExpertDetail()
+  fireEvent.click(within(first).getByRole('button', { name: /experts\.edit/ }))
+  const editDialog = await screen.findByRole('dialog')
+  const versionInput = within(editDialog).getByPlaceholderText('market.versionPlaceholder')
+  await waitFor(() => {
+    expect(document.querySelector('form')).toBeTruthy()
+  })
+  fireEvent.click(editDialog.querySelector('button[type="submit"]')!)
+  await waitFor(() => {
+    expect(payloads[0]?.version).toBe('1.0.1')
+  })
+  const second = await openExpertDetail()
+  fireEvent.click(within(second).getByRole('button', { name: /experts\.edit/ }))
+  const retryDialog = await screen.findByRole('dialog')
+  const retryInput = within(retryDialog).getByPlaceholderText('market.versionPlaceholder')
+  fireEvent.change(retryInput, { target: { value: '0.9.0' } })
+  fireEvent.click(retryDialog.querySelector('button[type="submit"]')!)
+  expect(await within(retryDialog).findByText('market.versionBelowPublished')).toBeTruthy()
+  expect(payloads).toHaveLength(1)
+  expect(versionInput).toBeTruthy()
+})
+
+it('edits a skill with an auto-incremented version above its published submission', async () => {
+  const payloads: Array<Record<string, unknown>> = []
+  stubApi({
+    skills: [{ ...skill, version: '1.0.0' }],
+    submissions: {
+      available: true,
+      signedIn: true,
+      rows: [{ id: 'sub-1', name: '@skills/lint', version: '1.0.0', title: 'Lint', status: 'APPROVED' }],
+    },
+    onSkillUpdate: (body) => { payloads.push(body) },
+  })
+  renderHub()
+  fireEvent.click(screen.getByRole('tab', { name: /hub\.tab\.skills/ }))
+  await waitFor(() => {
+    expect(document.querySelector('.skl-row.on')?.textContent).toContain('Lint')
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'detail.edit' }))
+  const editDialog = await screen.findByRole('dialog', { name: 'skillEdit.title' })
+  const textarea = await within(editDialog).findByLabelText('skillEdit.contentLabel') as HTMLTextAreaElement
+  expect(textarea.value).toContain('name: lint')
+  expect(within(editDialog).getByPlaceholderText('market.versionPlaceholder')).toBeTruthy()
+  fireEvent.click(editDialog.querySelector('button[type="submit"]')!)
+  await waitFor(() => {
+    expect(payloads[0]?.version).toBe('1.0.1')
+  })
+  expect(payloads[0]?.name).toBe('lint')
+})
+
+it('keeps an inherited MCP server read-only when it was submitted by another account', async () => {
+  stubApi({
+    server: { inherited: true },
+    submissions: { available: true, signedIn: true, rows: [] },
+  })
+  renderHub()
+  await screen.findByText('Reviewer')
+  fireEvent.click(screen.getByRole('tab', { name: /hub\.tab\.mcp/ }))
+  await screen.findByText('memory')
+  fireEvent.click(document.querySelector('.hub-server-card')!)
+  const detail = await screen.findByRole('dialog', { name: 'memory' })
+  expect(within(detail).getByText('mcp.marketReadOnly')).toBeTruthy()
+  expect(within(detail).queryByRole('button', { name: /mcp\.edit/ })).toBeNull()
+  expect(within(detail).queryByRole('button', { name: /mcp\.submitMarket/ })).toBeNull()
+})
+
+it('allows editing and updating an inherited MCP server submitted by the current account', async () => {
+  stubApi({
+    server: { inherited: true },
+    submissions: {
+      available: true,
+      signedIn: true,
+      rows: [{ id: 'sub-1', name: '@mcp/memory', version: '1.0.0', title: 'memory', status: 'APPROVED' }],
+    },
+  })
+  renderHub()
+  await screen.findByText('Reviewer')
+  fireEvent.click(screen.getByRole('tab', { name: /hub\.tab\.mcp/ }))
+  await screen.findByText('memory')
+  fireEvent.click(document.querySelector('.hub-server-card')!)
+  const detail = await screen.findByRole('dialog', { name: 'memory' })
+  expect(within(detail).queryByText('mcp.marketReadOnly')).toBeNull()
+  expect(within(detail).getByRole('button', { name: /mcp\.edit/ })).toBeTruthy()
+  expect(within(detail).getByRole('button', { name: /mcp\.submitMarket/ })).toBeTruthy()
+})
+
+it('opens the MCP submit version dialog and edits through the connectors editor', async () => {
+  const openSection = vi.fn()
+  navigation = { openSection }
+  stubApi({
+    submissions: {
+      available: true,
+      signedIn: true,
+      rows: [{ id: 'sub-1', name: '@mcp/memory', version: '1.0.0', title: 'memory', status: 'APPROVED' }],
+    },
+  })
+  renderHub()
+  await screen.findByText('Reviewer')
+  fireEvent.click(screen.getByRole('tab', { name: /hub\.tab\.mcp/ }))
+  await screen.findByText('memory')
+  fireEvent.click(document.querySelector('.hub-server-card')!)
+  const detail = await screen.findByRole('dialog', { name: 'memory' })
+  fireEvent.click(within(detail).getByRole('button', { name: /mcp\.edit/ }))
+  expect(openSection).toHaveBeenCalledWith('connectors', 'server:mcp-server-memory')
+  fireEvent.click(document.querySelector('.hub-server-card')!)
+  const reopened = await screen.findByRole('dialog', { name: 'memory' })
+  fireEvent.click(within(reopened).getByRole('button', { name: /mcp\.submitMarket/ }))
+  const submitDialog = await screen.findByRole('dialog', { name: 'mcp.submitMarket' })
+  expect(within(submitDialog).getByPlaceholderText('market.versionPlaceholder')).toBeTruthy()
+  expect(within(submitDialog).getByText('market.version')).toBeTruthy()
 })
 
 it('renders sectioned add-expert form with chip pickers', async () => {

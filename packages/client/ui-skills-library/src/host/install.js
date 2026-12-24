@@ -192,7 +192,7 @@ export async function installFromLink(store, rawUrl) {
     try {
       const text = await fetchText(url, { maxBytes: 2 * 1024 * 1024, timeoutMs: 15000 })
       const parsed = parseSkillMarkdown(text)
-      if (store.getSkill(parsed.name)) throw new Error(`已安装同名技能：${parsed.name}`)
+      if (store.getSkill(parsed.name)) throw new Error(`已安装同名技能：${parsed.name}，请先移除后再上传新版本`)
       const entry = buildSkillEntry(parsed, {
         sourceKind: 'link',
         sourceLabel: linkLabel(rawUrl),
@@ -259,7 +259,7 @@ async function installFromArchive(store, source, entry, fallback) {
     const skillFile = selected.find((file) => file.path === 'SKILL.md')
     const parsed = parseSkillMarkdown(skillFile.data.toString('utf8'))
     if (parsed.name !== entry.name) continue
-    if (store.getSkill(parsed.name)) throw new Error(`已安装同名技能：${parsed.name}`)
+    if (store.getSkill(parsed.name)) throw new Error(`已安装同名技能：${parsed.name}，请先移除后再上传新版本`)
     try {
       const record = buildSkillEntry(parsed, {
         sourceKind: 'discover',
@@ -296,7 +296,7 @@ export async function installFromSourceEntry(store, source, entry) {
       if (parsed.name !== entry.name) {
         throw new Error(`SKILL.md 中的名称 "${parsed.name}" 与索引中的 "${entry.name}" 不一致`)
       }
-      if (store.getSkill(parsed.name)) throw new Error(`已安装同名技能：${parsed.name}`)
+      if (store.getSkill(parsed.name)) throw new Error(`已安装同名技能：${parsed.name}，请先移除后再上传新版本`)
       const record = buildSkillEntry(parsed, {
         sourceKind: 'discover',
         sourceLabel: source.title || source.display,

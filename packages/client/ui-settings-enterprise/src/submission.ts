@@ -4,7 +4,7 @@
  * creation-mode output and imported bundles take the same path.
  * @module @deepseek-ai/dsh-client-ui-settings-enterprise/src/submission
  */
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { readFile, readdir } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
@@ -370,8 +370,89 @@ function padding(size: number): Buffer {
   return remainder === 0 ? Buffer.alloc(0) : Buffer.alloc(512 - remainder)
 }
 
+/** Manifest dependency sections whose workspace ranges must resolve outside the workspace. */
+const PUBLISHED_DEPENDENCY_FIELDS = ['dependencies', 'optionalDependencies', 'peerDependencies'] as const
+
 /**
- * Pack one plugin directory as an npm-compatible gzipped tarball.
+ * Convert one workspace protocol range to the registry-facing range `pnpm pack` publishes.
+ * @param range - dependency range from a workspace manifest.
+ * @param version - installed version of the referenced package.
+ * @returns the published range.
+ */
+function publishedWorkspaceRange(range: string, version: string): string {
+  if (range === 'workspace:*') return version
+  if (range === 'workspace:^') return `^${version}`
+  if (range === 'workspace:~') return `~${version}`
+  return range.slice('workspace:'.length)
+}
+
+/**
+ * Read one package's installed version through the resolution paths of the package being packed.
+ * @param name - dependency package name.
+ * @param directory - installed package directory owning `package.json`.
+ * @returns the installed version, or undefined when no manifest can be read for it.
+ */
+function installedPackageVersion(name: string, directory: string): string | undefined {
+  for (const searchPath of createRequire(join(directory, 'package.json')).resolve.paths(name) ?? []) {
+    const manifest = join(searchPath, name, 'package.json')
+    if (!existsSync(manifest)) continue
+    try {
+      const parsed: unknown = JSON.parse(readFileSync(manifest, 'utf8'))
+      if (isRecord(parsed) && typeof parsed.version === 'string' && parsed.version.trim() !== '') {
+        return parsed.version.trim()
+      }
+    } catch (error) {
+      // An unreadable dependency manifest leaves the range unresolved and reported below.
+      void error
+    }
+  }
+  return undefined
+}
+
+/**
+ * Rewrite the workspace protocol ranges of a packed manifest to the installed versions of the
+ * referenced packages, because pnpm cannot resolve `workspace:` outside the workspace that produced
+ * the package. A range whose installed version cannot be read refuses the submission instead of
+ * producing a package no client installs.
+ * @param source - packed `package.json` bytes.
+ * @param directory - installed package directory.
+ * @returns the rewritten manifest bytes, or the source when no installable dependency uses workspace ranges.
+ */
+function publishedManifest(source: Buffer, directory: string): Buffer {
+  let manifest: unknown
+  try {
+    manifest = JSON.parse(source.toString('utf8'))
+  } catch (error) {
+    // An unparsable manifest is rejected by metadata reading and stays untouched otherwise.
+    void error
+    return source
+  }
+  if (!isRecord(manifest)) return source
+  let rewritten = false
+  for (const field of PUBLISHED_DEPENDENCY_FIELDS) {
+    const section = manifest[field]
+    if (!isRecord(section)) continue
+    for (const [name, range] of Object.entries(section)) {
+      if (typeof range !== 'string' || !range.startsWith('workspace:')) continue
+      const version = installedPackageVersion(name, directory)
+      if (version === undefined) {
+        throw new PluginSubmissionError(
+          'invalid-package', `插件依赖 ${name} 使用 workspace 协议，但找不到它的安装版本：${range}`)
+      }
+      const published = publishedWorkspaceRange(range, version)
+      if (published === '') {
+        throw new PluginSubmissionError('invalid-package', `插件依赖 ${name} 的 workspace 协议缺少范围：${range}`)
+      }
+      section[name] = published
+      rewritten = true
+    }
+  }
+  return rewritten ? Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`, 'utf8') : source
+}
+
+/**
+ * Pack one plugin directory as an npm-compatible gzipped tarball, rewriting workspace protocol
+ * dependency ranges in the packed manifest to the installed package versions.
  * @param directory - installed package directory.
  * @returns the `.tgz` bytes.
  */
@@ -398,9 +479,11 @@ export async function packPluginDirectory(directory: string): Promise<Buffer> {
     }
   }
   await walk(directory, '')
-  if (!files.some(file => file.path === 'package/package.json')) {
+  const manifest = files.find(file => file.path === 'package/package.json')
+  if (manifest === undefined) {
     throw new PluginSubmissionError('invalid-package', '插件包缺少 package.json')
   }
+  manifest.data = publishedManifest(manifest.data, directory)
   const blocks: Buffer[] = []
   for (const file of files) {
     blocks.push(tarHeader(file.path, file.data.length), file.data, padding(file.data.length))

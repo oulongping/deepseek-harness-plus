@@ -5,14 +5,15 @@ import {
   normalizeSourceInput, sourceDuplicateKey, createSourceRecord, clearSourceCache,
   fetchSourceIndex, publicSource, publicDiscoverSkill,
 } from './discover.js'
-import { installFromUpload, installFromLink, installFromSourceEntry } from './install.js'
+import { installFromUpload, installFromLink, installFromSourceEntry, buildSkillEntry } from './install.js'
+import { parseSkillMarkdown } from './frontmatter.js'
 import { createSkillProvider } from './provider.js'
 import { HttpError } from './net.js'
 import { localizeError, localizeResult } from './errors.js'
 import {
-  submitSkill, listSkillSubmissions, installedSkillReports,
+  submitSkill, listSkillSubmissions, installedSkillReports, localCapabilityPackages, enabledMarketSkills,
   submitExpert as submitExpertSubmission, listExpertSubmissions, installedExpertReports,
-  submitMcp as submitMcpSubmission, listMcpSubmissions, installedMcpReports,
+  submitMcp as submitMcpSubmission, listMcpSubmissions, installedMcpReports, resolveSubmissionVersion,
 } from './submission.js'
 import { ExpertStore, ExpertRuntime } from './experts.js'
 import { mcpListState, saveMcpServer, removeMcpServer, toggleMcpServer, probeMcpServer, probeMcpDraft, importMcpServers, previewMcpImport } from './mcp.js'
@@ -23,6 +24,24 @@ export const inject = ['webServer', 'skills']
 
 const API = '/skills-library/api/'
 const MAX_BODY_BYTES = 40 * 1024 * 1024
+
+function withFrontmatterVersion(raw, version) {
+  const text = raw.replace(/^\uFEFF/u, '').replace(/\r\n?/gu, '\n')
+  const lines = text.split('\n')
+  if (lines[0] !== '---') return raw
+  const closing = lines.findIndex((line, index) => index > 0 && line.trim() === '---')
+  if (closing < 0) return raw
+  let replaced = false
+  for (let index = 1; index < closing; index += 1) {
+    if (/^version\s*:/.test(lines[index])) {
+      lines[index] = `version: ${version}`
+      replaced = true
+      break
+    }
+  }
+  if (!replaced) lines.splice(closing, 0, `version: ${version}`)
+  return lines.join('\n')
+}
 
 function configuredSourceNorm(addresses, label) {
   const entries = []
@@ -160,6 +179,7 @@ export function apply(ctx, config = {}) {
       ...installedExpertReports(expertStore),
       ...installedMcpReports(ctx),
     ],
+    localCapabilityPackages: () => localCapabilityPackages(store, expertStore, ctx),
   })
   let providerControl = null
   const invalidate = () => {
@@ -176,11 +196,13 @@ export function apply(ctx, config = {}) {
     return createSkillProvider(store)
   }), 'skills-library: skill provider')
 
-  function stateView() {
+  async function stateView(marketSkills) {
     const sessions = enterpriseSessions()
+    const names = store.state.skills.map((record) => record.name)
     return {
       skills: store.skillsView(),
       sources: store.state.sources.map(publicSource),
+      marketSkills: marketSkills === undefined ? await enabledMarketSkills(names, ctx) : marketSkills,
       enterprise: {
         available: sessions !== undefined,
         signedIn: sessions !== undefined && typeof sessions.latest === 'function' && sessions.latest() !== undefined,
@@ -308,13 +330,13 @@ export function apply(ctx, config = {}) {
 
   const handlers = {
     async state() {
-      return { ok: true, ...stateView() }
+      return { ok: true, ...(await stateView()) }
     },
 
     async upload(body) {
       try {
         const record = installFromUpload(store, body.files)
-        return { ok: true, installed: record.name, ...stateView() }
+        return { ok: true, installed: record.name, ...(await stateView()) }
       } catch (err) {
         throw new HttpError(400, err && err.message ? err.message : '上传失败')
       }
@@ -323,7 +345,7 @@ export function apply(ctx, config = {}) {
     async installLink(body) {
       try {
         const record = await installFromLink(store, body.url)
-        return { ok: true, installed: record.name, ...stateView() }
+        return { ok: true, installed: record.name, ...(await stateView()) }
       } catch (err) {
         throw new HttpError(400, err && err.message ? err.message : '安装失败')
       }
@@ -333,12 +355,21 @@ export function apply(ctx, config = {}) {
       const record = store.getSkill(stringField(body.name))
       if (!record) throw new HttpError(404, '找不到这个技能')
       store.setSkillEnabled(record.name, body.enabled !== false)
-      return { ok: true, ...stateView() }
+      return { ok: true, ...(await stateView()) }
     },
 
     async remove(body) {
-      if (!store.removeSkill(stringField(body.name))) throw new HttpError(404, '找不到这个技能')
-      return { ok: true, ...stateView() }
+      const name = stringField(body.name)
+      if (!store.getSkill(name)) throw new HttpError(404, '找不到这个技能')
+      const marketSkills = await enabledMarketSkills(store.state.skills.map((record) => record.name), ctx)
+      const marketSkill = marketSkills.find((item) => item.name === name)
+      if (!store.removeSkill(name)) throw new HttpError(404, '找不到这个技能')
+      const remaining = marketSkills.filter((item) => item.name !== name)
+      return {
+        ok: true,
+        ...(marketSkill === undefined ? {} : { marketSkill }),
+        ...(await stateView(remaining)),
+      }
     },
 
     async skill(body) {
@@ -352,12 +383,43 @@ export function apply(ctx, config = {}) {
       }
     },
 
+    async skillUpdate(body) {
+      const name = stringField(body && body.name)
+      const record = store.getSkill(name)
+      if (!record) throw new HttpError(404, '找不到这个技能')
+      const content = stringField(body && body.content)
+      if (!content.trim()) throw new HttpError(400, '技能文件必须是文本')
+      let parsed
+      try {
+        parsed = parseSkillMarkdown(content)
+      } catch (err) {
+        throw new HttpError(400, err && err.message ? err.message : '技能文件无效')
+      }
+      if (parsed.name !== name) throw new HttpError(400, 'SKILL.md 中的技能名称不能修改')
+      const listed = await listSkillSubmissions(store, name, {
+        sessions: enterpriseSessions(),
+        fetchImpl: (input, init) => fetch(input, init),
+      })
+      const version = resolveSubmissionVersion({
+        requested: stringField(body && body.version),
+        current: parsed.version || record.version,
+        rows: listed.rows,
+        auto: true,
+      })
+      const nextContent = withFrontmatterVersion(content, version)
+      const entry = buildSkillEntry(parseSkillMarkdown(nextContent), { fallback: record })
+      entry.version = version
+      const updated = store.updateSkill(name, entry, nextContent)
+      invalidate()
+      return { ok: true, updated: updated && updated.name, ...(await stateView()) }
+    },
+
     async submit(body) {
       const receipt = await submitSkill(store, stringField(body.name), {
         sessions: enterpriseSessions(),
         fetchImpl: (input, init) => fetch(input, init),
       })
-      return { ok: true, submission: receipt, ...stateView() }
+      return { ok: true, submission: receipt, ...(await stateView()) }
     },
 
     async submissionStatus(body) {
@@ -388,7 +450,7 @@ export function apply(ctx, config = {}) {
         source: publicSource(source),
         indexSkills: syncSkills(source, result.data),
         error: result.error || undefined,
-        ...stateView(),
+        ...(await stateView()),
       }
     },
 
@@ -400,7 +462,7 @@ export function apply(ctx, config = {}) {
       }
       if (!store.removeSource(id)) throw new HttpError(404, '找不到这个发现源')
       clearSourceCache(id)
-      return { ok: true, ...stateView() }
+      return { ok: true, ...(await stateView()) }
     },
 
     async discover(body) {
@@ -424,7 +486,7 @@ export function apply(ctx, config = {}) {
       if (!entry) throw new HttpError(404, '索引中没有找到这个技能')
       try {
         const record = await installFromSourceEntry(store, source, entry)
-        return { ok: true, installed: record.name, ...stateView() }
+        return { ok: true, installed: record.name, ...(await stateView()) }
       } catch (err) {
         throw new HttpError(400, err && err.message ? err.message : '安装失败')
       }
@@ -436,11 +498,13 @@ export function apply(ctx, config = {}) {
 
     async addExpert(body) {
       await expertRuntime.addCustom(body)
+      invalidate()
       return { ok: true, ...(await expertRuntime.listView()) }
     },
 
     async updateExpert(body) {
       await expertRuntime.updateCustom(body)
+      invalidate()
       return { ok: true, ...(await expertRuntime.listView()) }
     },
 
@@ -457,6 +521,7 @@ export function apply(ctx, config = {}) {
         record: effective,
         teamRecords: team,
         mcpConfigs,
+        ...(typeof body?.version === 'string' && body.version.trim() !== '' ? { version: body.version } : {}),
       })
       return { ok: true, submission: receipt }
     },
@@ -473,6 +538,7 @@ export function apply(ctx, config = {}) {
       const receipt = await submitMcpSubmission(ctx, stringField(body && body.name), {
         sessions: enterpriseSessions(),
         fetchImpl: (input, init) => fetch(input, init),
+        ...(typeof body?.version === 'string' && body.version.trim() !== '' ? { version: body.version } : {}),
       })
       return { ok: true, submission: receipt }
     },
@@ -487,6 +553,7 @@ export function apply(ctx, config = {}) {
 
     async removeExpert(body) {
       await expertRuntime.remove(stringField(body.id))
+      invalidate()
       return { ok: true, ...(await expertRuntime.listView()) }
     },
 
@@ -549,6 +616,7 @@ export function apply(ctx, config = {}) {
         if (err instanceof HttpError) throw err
         throw new HttpError(400, err && err.message ? err.message : '安装失败')
       }
+      invalidate()
       return { ok: true, ...(await expertRuntime.listView()) }
     },
 
@@ -576,6 +644,7 @@ export function apply(ctx, config = {}) {
     ['toggle', 'POST', 'toggle'],
     ['remove', 'POST', 'remove'],
     ['skill', 'POST', 'skill'],
+    ['skill/update', 'POST', 'skillUpdate'],
     ['submit', 'POST', 'submit'],
     ['submission-status', 'POST', 'submissionStatus'],
     ['sources/add', 'POST', 'addSource'],

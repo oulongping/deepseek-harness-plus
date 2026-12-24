@@ -1,0 +1,3 @@
+- insert:
+    - id: startup-animation
+      name: '@local/startup-animation'

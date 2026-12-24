@@ -31,18 +31,19 @@ import { EnterprisePluginSync } from './plugin-sync.ts'
 import { PolicyReader } from './policy.ts'
 import { PluginSubmissionError, listPluginSubmissions, submitInstalledPlugin } from './submission.ts'
 import type {
-  EnterpriseLocalUsage, EnterprisePluginState, EnterprisePolicyResponse, EnterprisePolicySnapshot,
+  EnterpriseLocalCapability, EnterpriseLocalUsage, EnterprisePluginState, EnterprisePolicyResponse, EnterprisePolicySnapshot,
 } from './types.ts'
 import { UsageReporter } from './usage.ts'
 
-/** Optional skills-library Host service reported with the device heartbeat. */
+/** Optional skills-library Host service reported with the device heartbeat and local-conflict reads. */
 interface SkillsLibraryService {
   installedSkills(): readonly InstalledPluginReport[]
+  localCapabilityPackages?(): Promise<Readonly<Record<string, EnterpriseLocalCapability>>>
 }
 
 export type {
-  EnterpriseClientPolicy, EnterpriseCompliance, EnterpriseComplianceIssue, EnterpriseIdentity, EnterpriseLocalUsage,
-  EnterprisePlugin, EnterprisePluginDistribution, EnterprisePluginState, EnterprisePolicyModel,
+  EnterpriseClientPolicy, EnterpriseCompliance, EnterpriseComplianceIssue, EnterpriseIdentity, EnterpriseLocalCapability,
+  EnterpriseLocalUsage, EnterprisePlugin, EnterprisePluginDistribution, EnterprisePluginState, EnterprisePolicyModel,
   EnterprisePolicyResponse, EnterprisePolicySnapshot, EnterpriseQuota, EnterpriseRelease, EnterpriseToolPolicy,
   EnterpriseUpdate, EnterpriseUsageDay, EnterpriseUsageModel,
 } from './types.ts'
@@ -82,6 +83,8 @@ const POLICY_PATH = '/api/enterprise/policy'
 const SUBMISSION_PATH = '/api/enterprise/plugin-submissions'
 /** Browser route listing the signed-in account's plugin submissions. */
 const SUBMISSION_STATUS_PATH = '/api/enterprise/plugin-submissions/status'
+/** Browser route listing local skills, experts, and MCP servers by enterprise market package name. */
+const LOCAL_CAPABILITIES_PATH = '/api/enterprise/local-capabilities'
 /** Browser route uploading one sanitized diagnostics report to the deployment. */
 const DIAGNOSTICS_PATH = '/api/enterprise/diagnostics'
 
@@ -490,6 +493,21 @@ export function apply(ctx: Context, config: Config): void {
       }
     },
   }), `enterprise-policy: ${SUBMISSION_STATUS_PATH}`)
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: LOCAL_CAPABILITIES_PATH,
+    auth: 'required',
+    resource: async () => {
+      const library = ctx.get('skillsLibrary') as SkillsLibraryService | undefined
+      const packages = library !== undefined && typeof library.localCapabilityPackages === 'function'
+        ? await library.localCapabilityPackages().catch((error: unknown) => {
+          ctx.logger.warn('enterprise-policy: reading local capabilities failed', error)
+          return {}
+        })
+        : {}
+      return json({ packages }, 200)
+    },
+  }), `enterprise-policy: ${LOCAL_CAPABILITIES_PATH}`)
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
     path: DIAGNOSTICS_PATH,

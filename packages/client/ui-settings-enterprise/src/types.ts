@@ -83,6 +83,18 @@ export interface EnterprisePluginState {
   readonly version: string
 }
 
+/** One local library capability that shares an enterprise market package name. */
+export interface EnterpriseLocalCapability {
+  /** Capability family the local entry belongs to. */
+  readonly kind: 'skill' | 'expert' | 'mcp'
+  /** Local skill name, expert id, or MCP server name. */
+  readonly name: string
+  /** Local display title, or the name when no title exists. */
+  readonly title: string
+  /** Whether the local skill is enabled; absent for experts and MCP servers. */
+  readonly enabled?: boolean
+}
+
 /** Behavior the deployment requires from its clients. */
 export interface EnterpriseClientPolicy {
   /** Lowest accepted client version. */

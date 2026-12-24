@@ -207,7 +207,37 @@ describe('desktop external plugin profile', () => {
     const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as { dsh: { profile: { bundles: string[] } } }
     expect(manifest.dsh.profile.bundles).toEqual([
       '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-desktop-host',
-      '@deepseek-ai/dsh-desktop-private-auth',
+      '@deepseek-ai/dsh-client-ui-skills-library', '@deepseek-ai/dsh-desktop-private-auth',
+    ])
+  })
+
+  it('inserts the skills library bundle before private sign-in and keeps an existing selection', async () => {
+    const { manager } = setup()
+    const profile = manager.paths.profile
+    mkdirSync(profile, { recursive: true })
+    const manifestPath = join(profile, 'package.json')
+    writeFileSync(manifestPath, JSON.stringify({
+      name: 'dsh-profile-desktop', private: true, dependencies: {},
+      dsh: {
+        profile: {
+          bundles: [
+            '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-desktop-host',
+            '@deepseek-ai/dsh-desktop-private-auth', 'third-party',
+          ],
+        },
+      },
+    }))
+    await manager.applyRelease()
+    const selected = () => (JSON.parse(readFileSync(manifestPath, 'utf8')) as { dsh: { profile: { bundles: string[] } } })
+      .dsh.profile.bundles
+    expect(selected()).toEqual([
+      '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-desktop-host',
+      '@deepseek-ai/dsh-client-ui-skills-library', '@deepseek-ai/dsh-desktop-private-auth', 'third-party',
+    ])
+    await manager.applyRelease()
+    expect(selected()).toEqual([
+      '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-desktop-host',
+      '@deepseek-ai/dsh-client-ui-skills-library', '@deepseek-ai/dsh-desktop-private-auth', 'third-party',
     ])
   })
 

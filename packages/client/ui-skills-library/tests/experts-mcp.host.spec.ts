@@ -8,7 +8,8 @@ import {
   type ExpertBasePlugin, type ExpertRecord,
 } from '../src/host/experts.js'
 import {
-  installedMcpReports, packMcpBundle, packExpertBundle, submitMcp, submitExpert,
+  compareSubmissionVersions, enabledMarketSkills, installedMcpReports, localCapabilityPackages, packMcpBundle, packExpertBundle,
+  resolveSubmissionVersion, submitMcp, submitExpert,
 } from '../src/host/submission.js'
 import {
   mcpListState, normalizeDraft, publicMcpCatalog, saveMcpServer, toggleMcpServer,
@@ -218,6 +219,7 @@ it('packs and submits an expert bundle as EXPERT_APP', async () => {
   expect(bundle.content[0]).toBe(0x1f)
   let form: FormData | undefined
   const fetchImpl = async (_url: URL, init?: RequestInit) => {
+    if (init?.method !== 'POST') return new Response(JSON.stringify([]), { status: 200 })
     form = init?.body as FormData
     return new Response(JSON.stringify({ id: 'sub-1', name: '@experts/market-expert', version: '2.0.0', status: 'REVIEW' }), { status: 201 })
   }
@@ -260,6 +262,7 @@ it('packs and submits an MCP server bundle as MCP', async () => {
   const ctx = { get: (name: string) => (name === 'connectors' ? connectors : undefined) }
   let form: FormData | undefined
   const fetchImpl = async (_url: URL, init?: RequestInit) => {
+    if (init?.method !== 'POST') return new Response(JSON.stringify([]), { status: 200 })
     form = init?.body as FormData
     return new Response(JSON.stringify({ id: 'sub-2', name: '@mcp/docs', version: '1.0.0', status: 'REVIEW' }), { status: 201 })
   }
@@ -269,6 +272,123 @@ it('packs and submits an MCP server bundle as MCP', async () => {
   })
   expect(receipt).toMatchObject({ name: '@mcp/docs', status: 'REVIEW' })
   expect(form?.get('type')).toBe('MCP')
+})
+
+it('validates and auto-increments market versions against existing submissions', () => {
+  const rows = [
+    { name: '@experts/demo', version: '1.0.0', status: 'APPROVED' },
+    { name: '@experts/demo', version: '2.0.0', status: 'REVIEW' },
+  ]
+  expect(resolveSubmissionVersion({ rows, auto: true })).toBe('2.0.1')
+  expect(resolveSubmissionVersion({ requested: '2.1.0', rows })).toBe('2.1.0')
+  expect(() => resolveSubmissionVersion({ requested: '0.9.0', rows })).toThrow('版本号不能低于已发布版本 1.0.0')
+  expect(() => resolveSubmissionVersion({ requested: '1.0.0', rows })).toThrow('已发布')
+  expect(() => resolveSubmissionVersion({ requested: '2.0.0', rows })).toThrow('正在审核中')
+  expect(() => resolveSubmissionVersion({ requested: 'v1', rows })).toThrow('版本号格式无效')
+  expect(compareSubmissionVersions('2.0.0', '1.9.9')).toBeGreaterThan(0)
+  expect(compareSubmissionVersions('2.0.0', '2.0.0-rc.1')).toBeGreaterThan(0)
+})
+
+it('submits an unversioned expert with the next version above its published submission', async () => {
+  const dir = await tempDir()
+  const store = new ExpertStore(dir)
+  const record = {
+    id: 'versioned-expert', presetId: 'skills-expert-versioned-expert', source: 'custom', catalogId: '',
+    title: '版本专家', description: '', prompt: '你是版本专家。', category: '开发工具',
+    icon: 'user', tint: 'brand', featured: false, installedAt: new Date().toISOString(),
+    skills: [], skillMode: 'recommended', mcpServers: [], tools: {}, permission: '', model: null,
+    starters: [], knowledge: [], team: [], version: '1.0.0', author: '', tags: [],
+  } as ExpertRecord
+  store.add(record)
+  let posted: FormData | undefined
+  const fetchImpl = async (_url: URL, init?: RequestInit) => {
+    if (init?.method !== 'POST') {
+      return new Response(JSON.stringify([
+        { id: 'sub-0', name: '@experts/versioned-expert', version: '1.0.0', status: 'APPROVED' },
+      ]), { status: 200 })
+    }
+    posted = init.body as FormData
+    const rawVersion = posted.get('version')
+    const version = typeof rawVersion === 'string' ? rawVersion : ''
+    return new Response(JSON.stringify({
+      id: 'sub-1', name: '@experts/versioned-expert', version, status: 'REVIEW',
+    }), { status: 201 })
+  }
+  const receipt = await submitExpert(store, 'versioned-expert', {
+    sessions: { issuer: 'http://issuer.test', latest: () => ({ accessToken: 'token' }) },
+    fetchImpl,
+  })
+  expect(posted?.get('version')).toBe('1.0.1')
+  expect(receipt.version).toBe('1.0.1')
+  expect(store.find('versioned-expert')?.version).toBe('1.0.1')
+})
+
+it('rejects an MCP submission below its published version and submits an explicit version', async () => {
+  const connectors = {
+    async* watchServers() {
+      yield {
+        available: true,
+        revision: 'r1',
+        servers: [{
+          id: 'mcp-server-docs',
+          name: 'docs',
+          state: 'on',
+          inherited: false,
+          raw: { serverName: 'docs', transport: 'streamable-http', url: 'https://docs.example/mcp', headers: {} },
+        }],
+      }
+    },
+  }
+  const ctx = { get: (name: string) => (name === 'connectors' ? connectors : undefined) }
+  const published = [{ id: 'sub-0', name: '@mcp/docs', version: '1.0.0', status: 'APPROVED' }]
+  let posted = false
+  const fetchImpl = async (_url: URL, init?: RequestInit) => {
+    if (init?.method !== 'POST') return new Response(JSON.stringify(published), { status: 200 })
+    posted = true
+    const form = init.body as FormData
+    const rawVersion = form.get('version')
+    const version = typeof rawVersion === 'string' ? rawVersion : ''
+    return new Response(JSON.stringify({
+      id: 'sub-1', name: '@mcp/docs', version, status: 'REVIEW',
+    }), { status: 201 })
+  }
+  const sessions = { issuer: 'http://issuer.test', latest: () => ({ accessToken: 'token' }) }
+  await expect(submitMcp(ctx, 'docs', { sessions, fetchImpl, version: '0.5.0' }))
+    .rejects.toThrow('版本号不能低于已发布版本 1.0.0')
+  expect(posted).toBe(false)
+  const receipt = await submitMcp(ctx, 'docs', { sessions, fetchImpl, version: '1.2.0' })
+  expect(receipt.version).toBe('1.2.0')
+  expect(packMcpBundle('docs', { serverName: 'docs', transport: 'streamable-http', url: 'https://docs.example/mcp' }, '3.2.1').version)
+    .toBe('3.2.1')
+})
+
+it('rejects updating an inherited MCP server submitted by another account', async () => {
+  const connectors = {
+    async* watchServers() {
+      yield {
+        available: true,
+        revision: 'r1',
+        servers: [{
+          id: 'mcp-server-docs',
+          name: 'docs',
+          state: 'on',
+          inherited: true,
+          raw: { serverName: 'docs', transport: 'streamable-http', url: 'https://docs.example/mcp', headers: {} },
+        }],
+      }
+    },
+  }
+  const ctx = { get: (name: string) => (name === 'connectors' ? connectors : undefined) }
+  let posted = false
+  const fetchImpl = async (_url: URL, init?: RequestInit) => {
+    if (init?.method !== 'POST') return new Response(JSON.stringify([]), { status: 200 })
+    posted = true
+    return new Response(JSON.stringify({ id: 'sub-1', name: '@mcp/docs', version: '1.0.0', status: 'REVIEW' }), { status: 201 })
+  }
+  const sessions = { issuer: 'http://issuer.test', latest: () => ({ accessToken: 'token' }) }
+  await expect(submitMcp(ctx, 'docs', { sessions, fetchImpl }))
+    .rejects.toThrow('只能修改自己上传到企业市场的内容')
+  expect(posted).toBe(false)
 })
 
 it('lists presets registered by installed expert packages as market experts', async () => {
@@ -468,6 +588,58 @@ it('maps custom MCP rows and requires confirmation for local commands', async ()
     localConfirmed: true,
   })
   expect(toggles).toEqual([{ id: 'mcp-server-test', enabled: true, revision: 'rev-1' }])
+})
+
+it('reports enabled enterprise market skill bundles that provide same-name skills', async () => {
+  const calls: unknown[] = []
+  const manager = {
+    async listBundles(options: unknown) {
+      calls.push(options)
+      return [
+        { name: '@skills/alpha', enabled: true, installed: true, error: undefined },
+        { name: '@skills/beta', enabled: false, installed: true, error: undefined },
+        { name: '@skills/gamma', enabled: true, installed: true, error: { code: 'load-failed' } },
+        { name: '@deepseek-ai/not-a-skill', enabled: true, installed: true, error: undefined },
+      ]
+    },
+  }
+  const ctx = { get: (name: string) => name === 'pluginManager' ? manager : undefined }
+  expect(await enabledMarketSkills(['alpha', 'beta', 'gamma'], ctx)).toEqual([
+    { packageName: '@skills/alpha', name: 'alpha' },
+  ])
+  expect(calls).toEqual([{ names: ['@skills/alpha', '@skills/beta', '@skills/gamma'] }])
+  expect(await enabledMarketSkills(['alpha'], { get: () => undefined })).toEqual([])
+})
+
+it('maps local capabilities to enterprise market package names without inherited MCP rows', async () => {
+  const store = {
+    state: {
+      skills: [
+        { name: 'alpha', title: 'Alpha', enabled: true },
+        { name: 'beta', title: '', enabled: false },
+      ],
+    },
+  }
+  const expertStore = { list: () => [{ id: 'mentor', title: 'Mentor' }] }
+  const connectors = {
+    async* watchServers(_signal: AbortSignal) {
+      yield {
+        available: true,
+        revision: 'rev-1',
+        servers: [
+          { id: 'mcp-server-memory', name: 'memory', state: 'on', inherited: false, raw: { transport: 'stdio', command: 'npx', args: [] } },
+          { id: 'mcp-server-market', name: 'market', state: 'on', inherited: true, raw: { transport: 'stdio', command: 'npx', args: [] } },
+        ],
+      }
+    },
+  }
+  const ctx = { get: (name: string) => name === 'connectors' ? connectors : undefined }
+  expect(await localCapabilityPackages(store, expertStore, ctx)).toEqual({
+    '@skills/alpha': { kind: 'skill', name: 'alpha', title: 'Alpha', enabled: true },
+    '@skills/beta': { kind: 'skill', name: 'beta', title: 'beta', enabled: false },
+    '@experts/mentor': { kind: 'expert', name: 'mentor', title: 'Mentor' },
+    '@mcp/memory': { kind: 'mcp', name: 'memory', title: 'memory' },
+  })
 })
 
 it('registers a discovered expert and persists its source identity', async () => {

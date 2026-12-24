@@ -7,6 +7,7 @@ import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { bindSnapshotSelector } from '@deepseek-ai/dsh-client-test-runtime'
 import { EnterpriseMarketTab } from '../src/client/EnterpriseMarketTab.tsx'
 import type { EnterpriseMarketState } from '../src/client/market-store.ts'
+import type { EnterpriseLocalCapabilitiesState } from '../src/client/local-capabilities-store.ts'
 import type { EnterprisePolicyState } from '../src/client/policy-controller.ts'
 import { en } from '../src/client/locales.ts'
 import type { EnterprisePlugin, EnterprisePolicySnapshot } from '../src/types.ts'
@@ -59,10 +60,15 @@ const readyPolicy: EnterprisePolicyState = {
   failed: false, refreshing: false, authorizationDenied: false,
 }
 
-/** Rendered tab props over one policy and bundle state, with every owner action stubbed. */
-function fixture(policyState: EnterprisePolicyState, bundles: EnterpriseMarketState = { status: 'ready', bundles: {} }) {
+/** Rendered tab props over one policy, bundle, and local capability state, with every owner action stubbed. */
+function fixture(
+  policyState: EnterprisePolicyState,
+  bundles: EnterpriseMarketState = { status: 'ready', bundles: {} },
+  local: EnterpriseLocalCapabilitiesState = { status: 'ready', packages: {} },
+) {
   const policyStore = createSnapshotStore<EnterprisePolicyState>(policyState)
   const bundleStore = createSnapshotStore<EnterpriseMarketState>(bundles)
+  const localStore = createSnapshotStore<EnterpriseLocalCapabilitiesState>(local)
   const t = (key: keyof typeof en, params?: Record<string, string>): string => {
     let value = en[key]
     for (const [name, replacement] of Object.entries(params ?? {})) value = value.replace(`{${name}}`, replacement)
@@ -81,6 +87,7 @@ function fixture(policyState: EnterprisePolicyState, bundles: EnterpriseMarketSt
   const props = {
     usePolicy: bindSnapshotSelector(policyStore),
     useBundles: bindSnapshotSelector(bundleStore),
+    useLocal: bindSnapshotSelector(localStore),
     ensure: vi.fn(async () => {}),
     refresh: vi.fn(async () => {}),
     page: undefined,
@@ -226,9 +233,9 @@ it('shows package kind tags and details for a plugin without a version', () => {
   ]
   const { props } = fixture(policyWith(plugins))
   render(<EnterpriseMarketTab {...props} />)
-  expect(screen.getByText(en.marketTypeExpert)).toBeTruthy()
-  expect(screen.getByText(en.marketTypeMcp)).toBeTruthy()
-  expect(screen.getByText(en.marketTypeSkill)).toBeTruthy()
+  expect(screen.getByText(en.marketTypeExpert).getAttribute('data-tone')).toBe('warning')
+  expect(screen.getByText(en.marketTypeMcp).getAttribute('data-tone')).toBe('info')
+  expect(screen.getByText(en.marketTypeSkill).getAttribute('data-tone')).toBe('success')
   expect(screen.getByText(en.pluginRecommended)).toBeTruthy()
   expect(within(card('@experts/tutor')).getByText('2 downloads')).toBeTruthy()
   expect(within(card('@experts/tutor')).getByText('3 calls')).toBeTruthy()
@@ -236,7 +243,7 @@ it('shows package kind tags and details for a plugin without a version', () => {
 
   fireEvent.click(screen.getByRole('button', { name: 'View details for Memory' }))
   const dialog = screen.getByRole('dialog', { name: 'Memory' })
-  expect(within(dialog).getByText(en.marketTypeMcp)).toBeTruthy()
+  expect(within(dialog).getByText(en.marketTypeMcp).getAttribute('data-tone')).toBe('info')
   expect(within(dialog).getByText('@mcp/memory')).toBeTruthy()
   expect(within(dialog).queryByText(en.marketFactVersion)).toBeNull()
   fireEvent.click(within(dialog).getByRole('button', { name: en.marketDetailClose }))
@@ -245,6 +252,51 @@ it('shows package kind tags and details for a plugin without a version', () => {
   fireEvent.change(screen.getByRole('searchbox', { name: en.marketSearch }), { target: { value: 'Expert' } })
   expect(screen.getByText('Tutor')).toBeTruthy()
   expect(screen.queryByText('Memory')).toBeNull()
+})
+
+it('warns about same-name local capabilities and confirms before installing the market package', () => {
+  const plugins: EnterprisePlugin[] = [
+    {
+      name: '@skills/alpha', title: 'Alpha Skill', description: '', version: '1.0.0',
+      spec: '@skills/alpha@1.0.0', distribution: 'OPTIONAL', installs: 0, downloads: 0, calls: 0,
+    },
+    {
+      name: '@experts/mentor', title: 'Mentor', description: '', version: '1.0.0',
+      spec: '@experts/mentor@1.0.0', distribution: 'OPTIONAL', installs: 0, downloads: 0, calls: 0,
+    },
+    {
+      name: '@mcp/memory', title: 'Memory MCP', description: '', version: '1.0.0',
+      spec: '@mcp/memory@1.0.0', distribution: 'OPTIONAL', installs: 0, downloads: 0, calls: 0,
+    },
+  ]
+  const { props, actions } = fixture(policyWith(plugins), { status: 'ready', bundles: {} }, {
+    status: 'ready',
+    packages: {
+      '@skills/alpha': { kind: 'skill', name: 'alpha', title: 'Alpha Local', enabled: true },
+      '@experts/mentor': { kind: 'expert', name: 'mentor', title: 'Mentor Local' },
+      '@mcp/memory': { kind: 'mcp', name: 'memory', title: 'memory' },
+    },
+  })
+  render(<EnterpriseMarketTab {...props} />)
+  const alpha = card('@skills/alpha')
+  expect(within(alpha).getByText(en.marketConflictTag)).toBeTruthy()
+  fireEvent.click(within(alpha).getByRole('button', { name: en.marketInstall }))
+  expect(actions.install).not.toHaveBeenCalled()
+  const confirm = screen.getByRole('dialog', { name: en.marketConflictTitle })
+  expect(within(confirm).getByText(en.marketConflictSkillOn.replace('{name}', 'Alpha Local'))).toBeTruthy()
+  fireEvent.click(within(confirm).getByRole('button', { name: en.submitCancel }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+
+  fireEvent.click(screen.getByRole('button', { name: 'View details for Memory MCP' }))
+  const detail = screen.getByRole('dialog', { name: 'Memory MCP' })
+  expect(within(detail).getByText(en.marketConflictMcp.replace('{name}', 'memory'))).toBeTruthy()
+  fireEvent.click(within(detail).getByRole('button', { name: en.marketDetailClose }))
+
+  fireEvent.click(within(alpha).getByRole('button', { name: en.marketInstall }))
+  const second = screen.getByRole('dialog', { name: en.marketConflictTitle })
+  fireEvent.click(within(second).getByRole('button', { name: en.marketConflictContinue }))
+  expect(actions.install).toHaveBeenCalledWith({ spec: '@skills/alpha@1.0.0', title: 'Alpha Skill', version: '1.0.0' })
+  expect(screen.queryByRole('dialog')).toBeNull()
 })
 
 it('opens the page external-import dialog and refreshes both reads', () => {

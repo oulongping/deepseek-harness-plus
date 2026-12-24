@@ -149,7 +149,7 @@ export class SkillStore {
 
   addSkill(entry, files) {
     if (!entry || !isSkillName(entry.name)) throw new Error('技能名称不合法')
-    if (this.getSkill(entry.name)) throw new Error(`已安装同名技能：${entry.name}`)
+    if (this.getSkill(entry.name)) throw new Error(`已安装同名技能：${entry.name}，请先移除后再上传新版本`)
     let total = 0
     if (!Array.isArray(files) || files.length === 0) throw new Error('技能包为空')
     if (files.length > MAX_FILES) throw new Error(`技能包内文件过多（上限 ${MAX_FILES} 个）`)
@@ -163,7 +163,7 @@ export class SkillStore {
 
     this.ensureDirs()
     const finalDir = this.skillDir(entry.name)
-    if (fs.existsSync(finalDir)) throw new Error(`已安装同名技能：${entry.name}`)
+    if (fs.existsSync(finalDir)) throw new Error(`已安装同名技能：${entry.name}，请先移除后再上传新版本`)
     const stage = path.join(this.tmpDir, `stage-${crypto.randomBytes(6).toString('hex')}`)
     try {
       fs.mkdirSync(stage, { recursive: true })
@@ -189,6 +189,31 @@ export class SkillStore {
     this.persist()
     this.emitChange()
     return record
+  }
+
+  updateSkill(name, entry, content) {
+    const record = this.getSkill(name)
+    if (!record) return undefined
+    const file = this.skillFile(name)
+    const temp = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`
+    fs.writeFileSync(temp, content, 'utf8')
+    fs.renameSync(temp, file)
+    const updated = normalizeRecord({
+      ...record,
+      ...entry,
+      name: record.name,
+      enabled: record.enabled,
+      sourceKind: record.sourceKind,
+      sourceLabel: record.sourceLabel,
+      sourceUrl: record.sourceUrl,
+      installedAt: record.installedAt,
+      updatedAt: new Date().toISOString(),
+    })
+    const index = this.state.skills.findIndex((item) => item.name === name)
+    this.state.skills[index] = updated
+    this.persist()
+    this.emitChange()
+    return updated
   }
 
   removeSkill(name) {

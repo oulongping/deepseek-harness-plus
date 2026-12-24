@@ -30,6 +30,13 @@ const EXPERT_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const SKILL_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
 const MCP_NAME = /^[A-Za-z0-9_-]{1,32}$/
 const PERMISSION_PRESETS = new Set(['', 'read-only', 'workspace-write', 'danger-full-access'])
+const VERSION_RE = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/
+
+function checkVersionInput(input) {
+  if (!input || typeof input !== 'object') return
+  const raw = typeof input.version === 'string' ? input.version.trim() : ''
+  if (raw !== '' && !VERSION_RE.test(raw)) throw new HttpError(400, `版本号格式无效：${raw}`)
+}
 
 
 function asString(value) {
@@ -654,6 +661,7 @@ export class ExpertRuntime {
   async addCustom(input) {
     await this.ensureInitialized()
     if (!this.services()) throw new HttpError(400, '专家功能需要可用的 Agent 预设服务')
+    checkVersionInput(input)
     const title = asString(input && input.title).trim()
     const description = asString(input && input.description).trim()
     const prompt = sanitizePrompt(input && input.prompt)
@@ -699,10 +707,10 @@ export class ExpertRuntime {
   async updateCustom(input) {
     await this.ensureInitialized()
     if (!this.services()) throw new HttpError(400, '专家功能需要可用的 Agent 预设服务')
+    checkVersionInput(input)
     const id = asString(input && input.id).trim()
     const existing = this.store.find(id)
     if (!existing) throw new HttpError(404, '找不到这个专家')
-    if (existing.source !== 'custom') throw new HttpError(400, '只能编辑自定义专家')
     const title = asString(input && input.title).trim()
     const description = asString(input && input.description).trim()
     const prompt = sanitizePrompt(input && input.prompt)

@@ -35,6 +35,7 @@ it('registers the five enterprise sections, their icons, and the market tab, and
         'plugins.detail.actions': { kind: 'list', scope: 'root' },
         'plugins.card.badge': { kind: 'list', scope: 'root' },
         'plugins.detail.badge': { kind: 'list', scope: 'root' },
+        'plugins.detail.section': { kind: 'list', scope: 'root' },
       },
     } as never, () => null)
     const fiber = ctx.plugin({ inject, apply })
@@ -61,13 +62,17 @@ it('registers the five enterprise sections, their icons, and the market tab, and
     const injected: object = tab!.inject!()
     const face = injected as EnterpriseMarketInjected
     expect(face.hooks.bundles.getSnapshot()).toEqual({ status: 'idle', bundles: {} })
+    expect(face.hooks.local.getSnapshot()).toEqual({ status: 'idle', packages: {} })
     await face.refresh()
     expect(listBundles).toHaveBeenCalledOnce()
     expect(listBundles).toHaveBeenCalledWith({})
     expect(face.hooks.bundles.getSnapshot().status).toBe('ready')
     expect(slots.entries('plugins.detail.actions').some(entry => entry.options.id === 'enterprise-submit')).toBe(true)
     expect(slots.entries('plugins.card.badge').some(entry => entry.options.id === 'enterprise-submission-badge')).toBe(true)
+    expect(slots.entries('plugins.card.badge').some(entry => entry.options.id === 'enterprise-local-conflict')).toBe(true)
     expect(slots.entries('plugins.detail.badge').some(entry => entry.options.id === 'enterprise-submission-badge')).toBe(true)
+    expect(slots.entries('plugins.detail.badge').some(entry => entry.options.id === 'enterprise-local-conflict')).toBe(true)
+    expect(slots.entries('plugins.detail.section').some(entry => entry.options.id === 'enterprise-local-conflict')).toBe(true)
     const sectionFace = sections[0]!.inject!()
     const signOut = operation(sectionFace, 'signOut')
     const signIn = operation(sectionFace, 'signIn')
@@ -96,6 +101,7 @@ it('registers the five enterprise sections, their icons, and the market tab, and
     expect(slots.entries('plugins.detail.actions')).toHaveLength(0)
     expect(slots.entries('plugins.card.badge')).toHaveLength(0)
     expect(slots.entries('plugins.detail.badge')).toHaveLength(0)
+    expect(slots.entries('plugins.detail.section')).toHaveLength(0)
   } finally {
     vi.unstubAllGlobals()
     await ctx.fiber.dispose()
@@ -159,6 +165,7 @@ it('delegates reauthentication to the Desktop private-auth bridge', async () => 
         'plugins.detail.actions': { kind: 'list', scope: 'root' },
         'plugins.card.badge': { kind: 'list', scope: 'root' },
         'plugins.detail.badge': { kind: 'list', scope: 'root' },
+        'plugins.detail.section': { kind: 'list', scope: 'root' },
       },
     } as never, () => null)
     const fiber = ctx.plugin({ inject, apply })

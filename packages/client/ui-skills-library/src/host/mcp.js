@@ -191,6 +191,7 @@ export async function connectorServerConfigs(ctx) {
   return list.servers.map((view) => ({
     id: asString(view && view.id),
     name: asString(view && view.name) || asString(view && view.id),
+    inherited: Boolean(view && view.inherited),
     raw: view && view.raw && typeof view.raw === 'object' ? view.raw : undefined,
   }))
 }

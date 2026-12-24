@@ -12,7 +12,7 @@ import path from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { parseSkillMarkdown } from './frontmatter.js'
 import { composeExpertPrompt } from './experts.js'
-import { connectorServerConfigs } from './mcp.js'
+import { connectorServerConfigs, mcpListState } from './mcp.js'
 import { HttpError } from './net.js'
 
 const MAX_SUBMISSION_BYTES = 20 * 1024 * 1024
@@ -96,6 +96,68 @@ export function installedSkillReports(store) {
 }
 
 /**
+ * Enabled enterprise market skill bundles that currently provide the named skills.
+ * @param {string[]} names local skill names to check
+ * @param {{ get?(name: string): unknown }} ctx host context exposing optional pluginManager
+ * @returns {Promise<Array<{ packageName: string, name: string }>>} enabled same-name market skill packages
+ */
+export async function enabledMarketSkills(names, ctx) {
+  const manager = typeof ctx.get === 'function' ? ctx.get('pluginManager') : undefined
+  if (!manager || typeof manager.listBundles !== 'function' || names.length === 0) return []
+  try {
+    const bundles = await manager.listBundles({ names: names.map((name) => skillPackageName(name)) })
+    const matched = []
+    for (const bundle of bundles) {
+      if (!bundle || bundle.enabled !== true || bundle.error !== undefined) continue
+      if (typeof bundle.name !== 'string' || !bundle.name.startsWith('@skills/')) continue
+      matched.push({ packageName: bundle.name, name: bundle.name.slice('@skills/'.length) })
+    }
+    return matched
+  } catch {
+    return []
+  }
+}
+
+/**
+ * Local library entries and profile MCP rows keyed by the enterprise market
+ * package name they share, so the market can warn about same-name conflicts.
+ * @param {{ state: { skills: Array<{ name: string, title?: string, enabled?: boolean }> } }} store skill store
+ * @param {{ list(): Array<{ id: string, title?: string }> }} expertStore local expert store
+ * @param {{ get?(name: string): unknown }} ctx host context exposing optional Connectors
+ * @returns {Promise<Record<string, { kind: 'skill' | 'expert' | 'mcp', name: string, title: string, enabled?: boolean }>>} local capabilities by package name
+ */
+export async function localCapabilityPackages(store, expertStore, ctx) {
+  const packages = {}
+  for (const record of store.state.skills) {
+    packages[skillPackageName(record.name)] = {
+      kind: 'skill',
+      name: record.name,
+      title: record.title || record.name,
+      enabled: record.enabled !== false,
+    }
+  }
+  for (const record of expertStore.list()) {
+    packages[expertPackageName(record.id)] = {
+      kind: 'expert',
+      name: record.id,
+      title: record.title || record.id,
+    }
+  }
+  const mcp = await mcpListState(ctx)
+  if (mcp.available) {
+    for (const server of mcp.servers) {
+      if (server.inherited) continue
+      packages[mcpPackageName(server.name)] = {
+        kind: 'mcp',
+        name: server.name,
+        title: server.name,
+      }
+    }
+  }
+  return packages
+}
+
+/**
  * Version sent to the management console; a missing or non-semver skill
  * version falls back to 1.0.0 so the generated package remains installable.
  * @param {string} value recorded skill version
@@ -104,6 +166,108 @@ export function installedSkillReports(store) {
 export function submissionVersion(value) {
   const raw = String(value || '').trim()
   return VERSION_RE.test(raw) ? raw : '1.0.0'
+}
+
+function parseSemver(value) {
+  const match = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(String(value || '').trim())
+  if (!match) return null
+  return { major: Number(match[1]), minor: Number(match[2]), patch: Number(match[3]), prerelease: match[4] || '' }
+}
+
+/**
+ * Compare two semver versions by precedence, ignoring build metadata.
+ * @param {string} left first version
+ * @param {string} right second version
+ * @returns {number} negative, zero, or positive ordering
+ */
+export function compareSubmissionVersions(left, right) {
+  const a = parseSemver(left)
+  const b = parseSemver(right)
+  if (!a || !b) return String(left).localeCompare(String(right))
+  if (a.major !== b.major) return a.major - b.major
+  if (a.minor !== b.minor) return a.minor - b.minor
+  if (a.patch !== b.patch) return a.patch - b.patch
+  if (a.prerelease === b.prerelease) return 0
+  if (!a.prerelease) return 1
+  if (!b.prerelease) return -1
+  const leftFields = a.prerelease.split('.')
+  const rightFields = b.prerelease.split('.')
+  for (let index = 0; index < Math.max(leftFields.length, rightFields.length); index += 1) {
+    const l = leftFields[index]
+    const r = rightFields[index]
+    if (l === undefined) return -1
+    if (r === undefined) return 1
+    if (l === r) continue
+    const lNumeric = /^\d+$/.test(l)
+    const rNumeric = /^\d+$/.test(r)
+    if (lNumeric && rNumeric) return Number(l) - Number(r)
+    if (lNumeric !== rNumeric) return lNumeric ? -1 : 1
+    return l < r ? -1 : 1
+  }
+  return 0
+}
+
+function nextPatchVersion(version) {
+  const parsed = parseSemver(version)
+  if (!parsed) return '1.0.0'
+  return `${parsed.major}.${parsed.minor}.${parsed.patch + 1}`
+}
+
+function publishedSubmissionVersion(rows) {
+  let best = ''
+  for (const row of rows || []) {
+    if (!row || String(row.status || '').toUpperCase() !== 'APPROVED') continue
+    const version = String(row.version || '').trim()
+    if (!VERSION_RE.test(version)) continue
+    if (!best || compareSubmissionVersions(version, best) > 0) best = version
+  }
+  return best
+}
+
+function lockedSubmissionFor(rows, version) {
+  return (rows || []).find((row) => row
+    && String(row.version || '').trim() === version
+    && ['REVIEW', 'APPROVED'].includes(String(row.status || '').toUpperCase()))
+}
+
+/**
+ * Resolve the package version for one market submission, validating it against the
+ * account's existing submissions for that package. An omitted version advances to the
+ * next patch when `auto` is true and otherwise falls back to the current version.
+ * @param {{requested?: string, current?: string, rows?: object[], auto?: boolean}} input version inputs
+ * @returns {string} accepted package version
+ */
+export function resolveSubmissionVersion({ requested, current = '', rows = [], auto = false }) {
+  const wanted = String(requested ?? '').trim()
+  if (wanted === '') {
+    if (!auto) return resolveSubmissionVersion({ requested: current || '1.0.0', rows, auto: false })
+    if (!rows || rows.length === 0) {
+      const currentVersion = String(current || '').trim()
+      return VERSION_RE.test(currentVersion) ? currentVersion : '1.0.0'
+    }
+    let best = ''
+    for (const candidate of [current, ...rows.map((row) => row && row.version)]) {
+      const version = String(candidate || '').trim()
+      if (!VERSION_RE.test(version)) continue
+      if (!best || compareSubmissionVersions(version, best) > 0) best = version
+    }
+    return best ? nextPatchVersion(best) : '1.0.0'
+  }
+  if (!VERSION_RE.test(wanted)) throw new HttpError(400, `版本号格式无效：${wanted}`)
+  const published = publishedSubmissionVersion(rows)
+  if (published && compareSubmissionVersions(wanted, published) < 0) {
+    throw new HttpError(400, `版本号不能低于已发布版本 ${published}`)
+  }
+  const locked = lockedSubmissionFor(rows, wanted)
+  if (locked) {
+    throw new HttpError(
+      409,
+      String(locked.status || '').toUpperCase() === 'APPROVED'
+        ? `版本 ${wanted} 已发布，请提升版本号`
+        : `版本 ${wanted} 正在审核中，请提升版本号`,
+    )
+  }
+  return wanted
 }
 
 function tarHeader(name, size) {
@@ -559,10 +723,15 @@ export function apply(ctx) {
 `
 }
 
-/** Build `@mcp/<name>` configuration-only bundle files from one connector row. */
-export function packMcpBundle(name, raw) {
+/**
+ * Build `@mcp/<name>` configuration-only bundle files from one connector row.
+ * @param {string} name MCP server name
+ * @param {object} raw connector configuration
+ * @param {string} [version] package version sent to the market
+ * @returns {{packageName: string, version: string, content: Buffer, filename: string, detail: string, type: string, title: string, description: string}} MCP bundle
+ */
+export function packMcpBundle(name, raw, version = '1.0.0') {
   const serverConfig = scrubServerConfig(name, raw)
-  const version = '1.0.0'
   const packageName = mcpPackageName(name)
   const title = `MCP: ${name}`
   const description = serverConfig.transport === 'stdio'
@@ -648,8 +817,18 @@ async function uploadSubmission(bundle, title, description, options, fetchImpl) 
 export async function submitExpert(expertStore, id, options) {
   const record = options.record || expertStore.find(id)
   if (!record) throw new HttpError(404, '找不到这个专家')
-  const bundle = packExpertBundle(expertStore, options.skillStore, id, options)
-  return uploadSubmission(bundle, record.title, record.description || '', options, options.fetchImpl || fetch)
+  const listed = await listExpertSubmissions(id, { sessions: options.sessions, fetchImpl: options.fetchImpl || fetch })
+  const version = resolveSubmissionVersion({
+    requested: options.version,
+    current: submissionVersion(record.version),
+    rows: listed.rows,
+    auto: true,
+  })
+  const bundle = packExpertBundle(expertStore, options.skillStore, id, { ...options, record: { ...record, version } })
+  const receipt = await uploadSubmission(bundle, record.title, record.description || '', options, options.fetchImpl || fetch)
+  const stored = expertStore.find(id)
+  if (stored && stored.version !== version) expertStore.replace(id, { ...stored, version })
+  return receipt
 }
 
 /**
@@ -665,7 +844,12 @@ export async function submitMcp(ctx, name, options) {
   const rows = await connectorServerConfigs(ctx)
   const row = rows.find((item) => item.name === serverName || item.id === serverName)
   if (!row || !row.raw) throw new HttpError(404, '找不到这个 MCP 服务')
-  const bundle = packMcpBundle(row.name, row.raw)
+  const listed = await listMcpSubmissions(row.name, { sessions: options.sessions, fetchImpl: options.fetchImpl || fetch })
+  if (row.inherited && listed.signedIn && listed.rows.length === 0) {
+    throw new HttpError(403, '只能修改自己上传到企业市场的内容')
+  }
+  const version = resolveSubmissionVersion({ requested: options.version, rows: listed.rows, auto: true })
+  const bundle = packMcpBundle(row.name, row.raw, version)
   return uploadSubmission(bundle, bundle.title, bundle.description, options, options.fetchImpl || fetch)
 }
 
@@ -748,6 +932,8 @@ export async function submitSkill(store, name, options) {
   if (!sessions) throw new HttpError(503, '当前部署未启用企业认证，无法提交到企业市场')
   const session = typeof sessions.latest === 'function' ? sessions.latest() : undefined
   if (!session) throw new HttpError(401, '请先登录企业账号')
+  const listed = await listSkillSubmissions(store, name, options)
+  resolveSubmissionVersion({ requested: submissionVersion(record.version), rows: listed.rows, auto: false })
   const bundle = packSkillBundle(store, record)
   const form = new FormData()
   form.set('name', bundle.packageName)
