@@ -61,6 +61,7 @@ for (const path of manifest.rebrand) {
 }
 
 const drift: string[] = []
+const brandOnlyMixed: string[] = []
 if (check) {
   const surface = JSON.parse(
     readFileSync(join(import.meta.dirname, 'upstream-surface.json'), 'utf8'),
@@ -101,17 +102,38 @@ if (check) {
         drift.push(`${path}: differs from ${surface.base} beyond branding`)
       }
     }
+    for (const path of manifest.mixed ?? []) {
+      let upstream: string
+      try {
+        upstream = execFileSync('git', ['show', `${surface.base}:${path}`], {
+          cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024,
+        })
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw error
+        continue
+      }
+      let fork: string
+      try {
+        fork = readFileSync(join(root, path), 'utf8')
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+        continue
+      }
+      if (fork === brandText(manifest, path, upstream)) brandOnlyMixed.push(path)
+    }
   }
 }
 
 for (const path of missing) process.stdout.write(`missing: ${path}\n`)
 for (const path of drift) process.stdout.write(`drift: ${path}\n`)
+for (const path of brandOnlyMixed) process.stdout.write(`mixed-brand-only: ${path}\n`)
 for (const path of pending) process.stdout.write(`${check ? 'unbranded' : 'branded'}: ${path}\n`)
 for (const path of manifest.review) process.stdout.write(`review after every upstream merge: ${path}\n`)
 process.stdout.write(
   `apply-brand: ${String(pending.length)} file(s) ${check ? 'still carry an upstream name' : 're-branded'}, `
   + `${String(missing.length)} manifest entr${missing.length === 1 ? 'y' : 'ies'} missing, `
   + `${String(drift.length)} merge file(s) drifted, `
+  + `${String(brandOnlyMixed.length)} mixed file(s) reproducible by brand rules alone, `
   + `${String(manifest.review.length)} file(s) to review\n`,
 )
-if (check && (pending.length > 0 || drift.length > 0 || missing.length > 0)) process.exitCode = 1
+if (check && (pending.length > 0 || drift.length > 0 || missing.length > 0 || brandOnlyMixed.length > 0)) process.exitCode = 1

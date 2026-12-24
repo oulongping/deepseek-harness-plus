@@ -64,6 +64,9 @@ export function brandText(manifest: BrandManifest, path: string, text: string): 
   return applyBrandRules([...manifest.rules.files[path] ?? [], ...shared], text)
 }
 
+/** How a person confirms a protected group whose `merge=ours` copy differs from upstream. */
+export type ProtectedReviewMode = 'regenerate' | 'acknowledge'
+
 /** One group of `.gitattributes` `merge=ours` patterns and the command that regenerates them. */
 export interface ProtectedGroup {
   /** Exact paths or glob patterns recorded with `merge=ours` in `.gitattributes`. */
@@ -72,6 +75,12 @@ export interface ProtectedGroup {
   readonly regenerate: string
   /** Whether a generator gate proves freshness or a person must review the upstream diff. */
   readonly verification: 'gate' | 'review'
+  /**
+   * For manual-review groups: `regenerate` paths are expected to change when the
+   * owning refresh command runs, so keeping the pre-merge copy requires a reason;
+   * `acknowledge` paths (artwork, prose) may stay unchanged after review.
+   */
+  readonly reviewMode?: ProtectedReviewMode
 }
 
 /**
@@ -105,16 +114,19 @@ export const PROTECTED_GROUPS: readonly ProtectedGroup[] = [
     patterns: ['snapshots/**'],
     regenerate: 'pnpm run test:snapshot -u — then review the expectation diff',
     verification: 'review',
+    reviewMode: 'regenerate',
   },
   {
     patterns: ['apps/desktop/tests/expected/**'],
     regenerate: 'pnpm --filter @deepseek-ai/dsh-desktop run test -u — then review the diff',
     verification: 'review',
+    reviewMode: 'regenerate',
   },
   {
     patterns: ['apps/web/tests/expected/**'],
     regenerate: 'regenerate the Web expectations in their owning test — then review the diff',
     verification: 'review',
+    reviewMode: 'regenerate',
   },
   {
     patterns: ['*.i18n.yaml'],
@@ -185,6 +197,18 @@ export const PROTECTED_GROUPS: readonly ProtectedGroup[] = [
 export const MERGE_DRIVERS = [
   ['merge.ours.driver', 'true'],
   ['merge.brand.driver', 'node enterprise/tools/merge-brand.mjs %O %A %B %L %P'],
+  ['merge.generated-region.driver', 'node enterprise/tools/merge-generated-region.mjs %O %A %B %L %P'],
+] as const
+
+/**
+ * Upstream documents whose fork change lives only inside a generator-owned
+ * region. `merge=generated-region` takes upstream's copy when the fork copy
+ * matches the merge base outside the markers, and reconciliation regenerates
+ * the region; prose edits outside the markers still conflict for review.
+ */
+export const GENERATED_REGION_FILES = [
+  'docs/subsystems/tools.md',
+  'docs/subsystems/tools.zh.md',
 ] as const
 
 /** One `.gitattributes` line: its pattern and the attributes attached to it. */
@@ -343,6 +367,31 @@ export function validateBrandManifest(manifest: BrandManifest, gitattributes: st
 
 /**
  * @param gitattributes - `.gitattributes` content.
+ * @returns policy violations between `merge=generated-region` declarations and {@link GENERATED_REGION_FILES}.
+ */
+export function validateGeneratedRegionPolicy(gitattributes: string): string[] {
+  const errors: string[] = []
+  const declared = mergeDriverPatterns(gitattributes, 'generated-region')
+  const declaredSet = new Set(declared)
+  const expected = new Set<string>(GENERATED_REGION_FILES)
+  const seen = new Set<string>()
+  for (const pattern of declared) {
+    if (seen.has(pattern)) errors.push(`duplicate merge=generated-region declaration: ${pattern}`)
+    seen.add(pattern)
+    if (!expected.has(pattern)) errors.push(`merge=generated-region pattern is not recorded in GENERATED_REGION_FILES: ${pattern}`)
+    if (isProtectedPath(pattern)) errors.push(`merge=generated-region is declared inside a protected merge=ours tree: ${pattern}`)
+    if (mergeDriverPatterns(gitattributes, 'brand').includes(pattern)) {
+      errors.push(`pattern declares both merge=brand and merge=generated-region: ${pattern}`)
+    }
+  }
+  for (const pattern of expected) {
+    if (!declaredSet.has(pattern)) errors.push(`generated-region rule is missing "merge=generated-region" in .gitattributes: ${pattern}`)
+  }
+  return errors
+}
+
+/**
+ * @param gitattributes - `.gitattributes` content.
  * @returns policy violations between `merge=ours` declarations and {@link PROTECTED_GROUPS}.
  */
 export function validateProtectedPolicy(gitattributes: string): string[] {
@@ -389,14 +438,14 @@ export function isAllowedUpstreamRef(ref: string): boolean {
  */
 export function deriveBranchName(upstreamRef: string): string | undefined {
   const name = upstreamRef.replace(/^refs\/tags\//u, '').replace(/^refs\/heads\//u, '')
-  const releaseCandidate = /^dsh-v(\d+)\.(\d+)\.(\d+)-rc\.(\d+)$/u.exec(name)
+  const releaseCandidate = /^dsh-v(\d+)\.(\d+)\.(\d+)-(alpha|beta|rc)\.(\d+)$/u.exec(name)
   if (releaseCandidate !== null) {
-    const [, major, minor, patch, rcNumber] = releaseCandidate
-    // Keep the historical `enterprise-vX.Y.rcN` name for `.0` releases; include the patch
+    const [, major, minor, patch, stage, number] = releaseCandidate
+    // Keep the historical `enterprise-vX.Y.<stage>N` name for `.0` releases; include the patch
     // for other releases so `0.3.1-rc.1` cannot collide with `0.3.0-rc.1`.
     return patch === '0'
-      ? `enterprise-v${major}.${minor}.rc${rcNumber}`
-      : `enterprise-v${major}.${minor}.${patch}.rc${rcNumber}`
+      ? `enterprise-v${major}.${minor}.${stage}${number}`
+      : `enterprise-v${major}.${minor}.${patch}.${stage}${number}`
   }
   const release = /^dsh-v(\d+\.\d+\.\d+)$/u.exec(name)
   if (release !== null) return `enterprise-v${release[1]}`
@@ -644,6 +693,11 @@ export const GUARDED_PATCHES: readonly GuardedPatch[] = [
     package: 'packages/client/ui-workspace/',
     guards: 'Workspace flows apply deployment Session defaults (permission preset and model) after creating a Session',
     specs: ['packages/client/ui-workspace/tests/workspaces-service.client.spec.ts'],
+  },
+  {
+    package: 'packages/preset/agent-preset-registry/',
+    guards: 'Falls back to the deployment default preset when selectedDefault names a removed preset',
+    specs: ['packages/preset/agent-preset-registry/tests/registry.spec.ts'],
   },
   {
     package: 'apps/desktop-publisher/',
@@ -1082,6 +1136,14 @@ export function versionOnlyManifestResolution(
   return isDeepStrictEqual(withoutVersion(base), withoutVersion(upstream))
 }
 
+/** What happened to one protected path that differs from upstream after a merge. */
+export interface ProtectedDisposition {
+  /** `regenerated` changed the pre-merge copy; `kept` left it unchanged and needs a reason for refresh groups. */
+  readonly status: 'regenerated' | 'kept'
+  /** Why a kept path was not regenerated, required for groups whose refresh command is mechanical. */
+  readonly reason?: string
+}
+
 /** Committed record that an operator reviewed protected-tree drift for one merge commit. */
 export interface MergeReviewRecord {
   /** Full merge commit id the review covers. */
@@ -1094,6 +1156,8 @@ export interface MergeReviewRecord {
   readonly protectedPaths: readonly string[]
   /** SHA-256 of each reviewed path's merged content, proving the record matches what was reviewed. */
   readonly protectedDigests: Readonly<Record<string, string>>
+  /** How each held path changed relative to the pre-merge copy; absent in legacy records. */
+  readonly protectedDispositions?: Readonly<Record<string, ProtectedDisposition>>
 }
 
 /** Repository-relative directory holding committed merge-review records. */
@@ -1113,6 +1177,26 @@ export function mergeReviewPath(mergeCommit: string): string {
  */
 export function serializeMergeReview(record: MergeReviewRecord): string {
   return `${JSON.stringify(record, null, 2)}\n`
+}
+
+/**
+ * @param value - serialized `protectedDispositions` member.
+ * @returns parsed dispositions, undefined when absent, or `'invalid'` when malformed.
+ */
+function parseProtectedDispositions(value: unknown): Readonly<Record<string, ProtectedDisposition>> | undefined | 'invalid' {
+  if (value === undefined) return undefined
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return 'invalid'
+  const result: Record<string, ProtectedDisposition> = {}
+  for (const [path, entry] of Object.entries(value)) {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return 'invalid'
+    const candidate = entry as Record<string, unknown>
+    if (candidate.status !== 'regenerated' && candidate.status !== 'kept') return 'invalid'
+    if (candidate.reason !== undefined && typeof candidate.reason !== 'string') return 'invalid'
+    result[path] = candidate.reason === undefined
+      ? { status: candidate.status }
+      : { status: candidate.status, reason: candidate.reason }
+  }
+  return result
 }
 
 /**
@@ -1136,19 +1220,22 @@ export function parseMergeReview(text: string): MergeReviewRecord | undefined {
     || typeof record.protectedDigests !== 'object' || record.protectedDigests === null
     || Array.isArray(record.protectedDigests)
     || !Object.values(record.protectedDigests).every(digest => typeof digest === 'string')) return undefined
+  const dispositions = parseProtectedDispositions(record.protectedDispositions)
+  if (dispositions === 'invalid') return undefined
   return {
     merge: record.merge,
     upstream: record.upstream,
     upstreamCommit: record.upstreamCommit,
     protectedPaths: record.protectedPaths as string[],
     protectedDigests: record.protectedDigests as Record<string, string>,
+    ...(dispositions === undefined ? {} : { protectedDispositions: dispositions }),
   }
 }
 
 /**
  * @param record - parsed review record, when present.
  * @param expected - merge facts the record must match.
- * @returns whether the record covers the merge commit, protected paths, and their reviewed content.
+ * @returns whether the record covers the merge commit, every expected review path, and their reviewed content.
  */
 export function mergeReviewMatches(
   record: MergeReviewRecord | undefined,
@@ -1161,8 +1248,8 @@ export function mergeReviewMatches(
 ): boolean {
   if (record === undefined) return false
   if (record.merge !== expected.merge || record.upstreamCommit !== expected.upstreamCommit) return false
-  const recorded = [...record.protectedPaths].sort()
+  const recorded = new Set(record.protectedPaths)
   const actual = [...expected.protectedPaths].sort()
-  if (recorded.length !== actual.length || !recorded.every((path, index) => path === actual[index])) return false
+  if (!actual.every(path => recorded.has(path))) return false
   return actual.every(path => record.protectedDigests[path] === expected.protectedDigests[path])
 }

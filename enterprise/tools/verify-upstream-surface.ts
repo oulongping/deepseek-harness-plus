@@ -11,10 +11,11 @@
  *
  * Recording an upstream merge keeps both the baseline revision (`base`) and the
  * merged upstream ref (`upstream`). A release tag stays the readable baseline;
- * an upstream branch tip without a tag records its ref so the next comparison
- * still measures the fork against the revision it merged. The commit is resolved
- * from the ref at check time rather than stored as a literal hash, which keeps
- * repository-reference gates satisfied and follows a moved release branch.
+ * an upstream branch tip without a tag pins the resolved commit in
+ * `upstream.commit` and uses it as `base`, so a moving release branch cannot
+ * change the comparison after the merge. The machine record is excluded from
+ * the repository-reference gate that otherwise rejects commit hashes in
+ * maintained prose.
  *
  * Usage:
  *   pnpm exec tsx enterprise/tools/verify-upstream-surface.ts [--base <ref>] [--cached] [--write] [--upstream <ref>] [--hot] [--hot-commits <n>]
@@ -62,10 +63,10 @@ const BRAND_MANIFEST = JSON.parse(
 
 /** Recorded merge surface: a file path, or a directory prefix ending in `/`. */
 interface Surface {
-  /** Upstream revision the record was taken against: a release tag, or the ref of an untagged upstream branch tip. */
+  /** Upstream revision the record was taken against: a release tag, or the resolved commit of an untagged upstream branch tip. */
   readonly base: string
-  /** Merged upstream ref, present once a merge recorded it. */
-  readonly upstream?: { readonly ref: string }
+  /** Merged upstream ref, present once a merge recorded it; untagged refs also pin the resolved commit. */
+  readonly upstream?: { readonly ref: string, readonly commit?: string }
   /** Recorded paths, sorted. */
   readonly entries: readonly string[]
   /** Why the fork changes an entry, where the path does not say it. */
@@ -125,10 +126,14 @@ function canonicalBase(commit: string): string {
 
 /**
  * @param ref - upstream release tag or branch ref.
- * @returns its exact release tag when one points at the ref, otherwise the ref itself.
+ * @returns the immutable baseline and recorded upstream reference for a merge.
  */
-function baseForUpstreamRef(ref: string): string {
-  return tryGit('describe', '--tags', '--exact-match', '--match', 'dsh-v*', resolveCommit(ref)) ?? ref
+function upstreamRecordFor(ref: string): { readonly base: string, readonly upstream: { readonly ref: string, readonly commit?: string } } {
+  const commit = resolveCommit(ref)
+  const tag = tryGit('describe', '--tags', '--exact-match', '--match', 'dsh-v*', commit)
+  return tag === undefined
+    ? { base: commit, upstream: { ref, commit } }
+    : { base: tag, upstream: { ref } }
 }
 
 /**
@@ -180,9 +185,9 @@ let base: string
 if (explicitBase !== undefined) {
   base = canonicalBase(resolveCommit(explicitBase))
 } else if (upstreamArg !== undefined) {
-  base = baseForUpstreamRef(upstreamArg)
+  base = upstreamRecordFor(upstreamArg).base
 } else if (surface !== undefined && !surface.base.startsWith('dsh-v')) {
-  base = surface.base
+  base = surface.upstream?.commit ?? surface.base
 } else {
   const [newestTag] = git('describe', '--tags', '--abbrev=0', '--match', 'dsh-v*', 'HEAD')
   if (newestTag === undefined) throw new Error('verify-upstream-surface: no reachable dsh-v* tag names the upstream baseline; pass --base')
@@ -324,7 +329,7 @@ if (args.includes('--write')) {
   }
   let upstream: Surface['upstream']
   if (upstreamArg !== undefined) {
-    upstream = { ref: upstreamArg }
+    upstream = upstreamRecordFor(upstreamArg).upstream
   } else if (surface !== undefined && surface.base === base) {
     upstream = surface.upstream
   }

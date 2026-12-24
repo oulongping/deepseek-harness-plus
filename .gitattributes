@@ -159,6 +159,7 @@ packages/client/locale/src/locales/zh.ts merge=brand
 packages/client/remote-connection/src/client/locales.ts merge=brand
 packages/client/ui-brand-official/package.json merge=brand
 packages/client/ui-brand-official/src/client/index.ts merge=brand
+packages/client/ui-plugin-manager/src/client/locales.ts merge=brand
 packages/client/ui-settings-account/src/client/locales.ts merge=brand
 packages/client/ui-settings-account/src/client/locales/onboarding.ts merge=brand
 packages/client/ui-settings-account/tests/expected/account-signed-out-en.txt merge=brand
@@ -182,3 +183,11 @@ packages/client/ui-sidebar/tests/__snapshots__/sidebar-snapshot.client.spec.tsx.
 scripts/client-build-environment.client.spec.ts merge=brand
 scripts/client-build-environment.ts merge=brand
 scripts/dev-web.spec.ts merge=brand
+
+# Hybrid documentation whose fork change lives only inside the generator-owned
+# region between its markers: take upstream's copy when the fork copy matches
+# the merge base outside the region, and let `pnpm enterprise reconcile` run
+# `gen-cordis-catalog` to restore the region. Prose edits outside the markers
+# still conflict for review.
+docs/subsystems/tools.md merge=generated-region
+docs/subsystems/tools.zh.md merge=generated-region

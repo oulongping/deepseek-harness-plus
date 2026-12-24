@@ -37,9 +37,11 @@ import { pnpmInvocation } from '../../scripts/pnpm-invocation.ts'
 import {
   GUARDED_PATCHES,
   MERGE_DRIVERS,
+  PROTECTED_GROUPS,
   branchStartErrors,
   deriveBranchName,
   isProtectedPath,
+  matchesProtectedPattern,
 } from './merge-policy.ts'
 
 const root = resolve(import.meta.dirname, '../..')
@@ -56,7 +58,7 @@ interface MergeState {
 
 /** Recorded fork surface read for the branch-start check. */
 interface SurfaceRecord {
-  /** Merged upstream ref, present once a merge recorded it; its commit resolves from the ref. */
+  /** Merged upstream ref, present once a merge recorded it; untagged refs also pin the resolved commit. */
   readonly upstream?: { readonly ref?: string, readonly commit?: string }
 }
 
@@ -211,6 +213,12 @@ function previewMerge(upstreamRef: string, commit: string, branch: string): void
   const upstreamChanged = mergeBase === undefined
     ? []
     : (tryGit(['diff', '--name-only', '--diff-filter=ACDMR', `${mergeBase}..${commit}`]) ?? '').split('\n').filter(Boolean)
+  const upstreamAdded = new Set(mergeBase === undefined
+    ? []
+    : (tryGit(['diff', '--name-only', '--diff-filter=A', `${mergeBase}..${commit}`]) ?? '').split('\n').filter(Boolean))
+  const forkChanged = new Set(mergeBase === undefined
+    ? []
+    : (tryGit(['diff', '--name-only', '--diff-filter=ACDMR', `${mergeBase}..HEAD`]) ?? '').split('\n').filter(Boolean))
   const protectedTouched = upstreamChanged.filter(path => isProtectedPath(path))
   const guardedTouched = GUARDED_PATCHES.filter(patch => upstreamChanged.some(path => path.startsWith(patch.package)))
   process.stdout.write(
@@ -219,8 +227,17 @@ function previewMerge(upstreamRef: string, commit: string, branch: string): void
     + `${String(guardedTouched.length)} guarded package(s)\n`,
   )
   if (protectedTouched.length > 0) {
-    process.stdout.write('\nprotected paths upstream touched (kept locally, then reviewed):\n')
-    for (const path of protectedTouched) process.stdout.write(`  ${path}\n`)
+    process.stdout.write('\nprotected paths upstream touched (kept locally when the fork also changed them, then reviewed):\n')
+    for (const group of PROTECTED_GROUPS) {
+      const matched = protectedTouched.filter(path => group.patterns.some(pattern => matchesProtectedPattern(pattern, path)))
+      if (matched.length === 0) continue
+      const held = matched.filter(path => forkChanged.has(path))
+      const added = matched.filter(path => !forkChanged.has(path) && upstreamAdded.has(path))
+      const kind = group.verification === 'review' ? 'review' : 'gate'
+      process.stdout.write(`  [${kind}] ${String(matched.length)} path(s), ${String(held.length)} kept locally, ${String(added.length)} added upstream\n`)
+      for (const path of held) process.stdout.write(`    kept: ${path}\n`)
+      if (held.length > 0) process.stdout.write(`    -> ${group.regenerate}\n`)
+    }
   }
   if (guardedTouched.length > 0) {
     process.stdout.write('\nguarded packages whose specs will run:\n')
@@ -267,6 +284,22 @@ function mergeCommitForState(state: MergeState, ref: string): string | undefined
 }
 
 /**
+ * @param ref - commit-ish to inspect.
+ * @returns merge state recovered from the latest first-parent merge message, or undefined.
+ */
+function stateFromMergeCommit(ref: string): MergeState | undefined {
+  const merge = tryGit(['rev-list', '--first-parent', '--merges', '-n', '1', ref])
+  if (merge === undefined || merge === '') return undefined
+  const [subject = ''] = (tryGit(['log', '-1', '--format=%s', merge]) ?? '').split('\n')
+  const match = /^Merge upstream (\S+) into (\S+)$/u.exec(subject)
+  if (match === null) return undefined
+  const parents = (tryGit(['rev-list', '--parents', '-n', '1', merge]) ?? '').split(' ')
+  const commit = parents[2]
+  if (commit === undefined) return undefined
+  return { ref: match[1] as string, commit, branch: match[2] as string }
+}
+
+/**
  * @param args - command-line arguments after the script path.
  * @returns nothing; starts a merge and reconciles when it commits cleanly.
  */
@@ -293,8 +326,13 @@ function startMerge(args: readonly string[]): void {
   const pendingState = readState()
   if (pendingState !== undefined) {
     if (mergeCommitForState(pendingState, 'HEAD') !== undefined) {
-      process.stderr.write(`enterprise:merge: ${pendingState.ref} is merged but not reconciled; run --continue\n`)
-      process.exit(2)
+      const surface = readSurface()
+      const reconciled = surface?.upstream?.ref === pendingState.ref
+        || surface?.upstream?.commit === pendingState.commit
+      if (!reconciled) {
+        process.stderr.write(`enterprise:merge: ${pendingState.ref} is merged but not reconciled; run --continue\n`)
+        process.exit(2)
+      }
     }
     rmSync(stateFile(), { force: true })
   }
@@ -324,9 +362,10 @@ function startMerge(args: readonly string[]): void {
   }
   const surface = readSurface()
   const recordedUpstreamRef = surface?.upstream?.ref
-  const recordedUpstreamCommit = recordedUpstreamRef !== undefined
-    ? tryGit(['rev-parse', '--verify', `${recordedUpstreamRef}^{commit}`])
-    : surface?.upstream?.commit
+  const recordedUpstreamCommit = surface?.upstream?.commit
+    ?? (recordedUpstreamRef !== undefined
+      ? tryGit(['rev-parse', '--verify', `${recordedUpstreamRef}^{commit}`])
+      : undefined)
   const headContainsRecordedUpstream = recordedUpstreamCommit === undefined
     || tryGit(['merge-base', '--is-ancestor', recordedUpstreamCommit, 'HEAD']) !== undefined
   const targetBranchExists = currentBranch !== branch
@@ -414,7 +453,7 @@ function finalize(state: MergeState, mergeRef: string): void {
  * @returns nothing; continues a pending merge after its merge commit exists.
  */
 function continueMerge(args: readonly string[]): void {
-  const state = readState()
+  const state = readState() ?? stateFromMergeCommit('HEAD')
   if (state === undefined) {
     process.stderr.write('enterprise:merge: no pending merge state; start with `pnpm enterprise merge <upstream-ref>`\n')
     process.exit(2)

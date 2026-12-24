@@ -26,6 +26,7 @@ import {
   unregisteredPrivateRoots,
   unregisteredPrivateTrees,
   validateBrandManifest,
+  validateGeneratedRegionPolicy,
   validateProtectedPolicy,
   versionOnlyManifestResolution,
   type BrandManifest,
@@ -51,6 +52,11 @@ describe('deriveBranchName', () => {
 
   it('includes the patch for later release candidates so rc names cannot collide', () => {
     expect(deriveBranchName('dsh-v0.3.1-rc.1')).toBe('enterprise-v0.3.1.rc1')
+  })
+
+  it('derives alpha and beta candidate branches from release tags', () => {
+    expect(deriveBranchName('dsh-v0.4.0-alpha.1')).toBe('enterprise-v0.4.alpha1')
+    expect(deriveBranchName('refs/tags/dsh-v0.4.1-beta.2')).toBe('enterprise-v0.4.1.beta2')
   })
 
   it('derives final release branches and rejects non-release refs', () => {
@@ -85,6 +91,22 @@ describe('merge policy validation', () => {
   it('accepts the repository policy', () => {
     expect(validateProtectedPolicy(gitattributes)).toEqual([])
     expect(validateBrandManifest(manifest, gitattributes)).toEqual([])
+    expect(validateGeneratedRegionPolicy(gitattributes)).toEqual([])
+  })
+
+  it('keeps merge=generated-region declarations aligned with GENERATED_REGION_FILES', () => {
+    const missing = gitattributes.replace(/^docs\/subsystems\/tools\.md merge=generated-region$/mu, '')
+    expect(validateGeneratedRegionPolicy(missing)).toContain(
+      'generated-region rule is missing "merge=generated-region" in .gitattributes: docs/subsystems/tools.md',
+    )
+    const extra = `${gitattributes}\ndocs/subsystems/other.md merge=generated-region\n`
+    expect(validateGeneratedRegionPolicy(extra)).toContain(
+      'merge=generated-region pattern is not recorded in GENERATED_REGION_FILES: docs/subsystems/other.md',
+    )
+    const overlap = `${gitattributes}\npackages/preset/agent-preset/skills/dsh-doc/references/packages.md merge=generated-region\n`
+    expect(validateGeneratedRegionPolicy(overlap)).toContain(
+      'merge=generated-region is declared inside a protected merge=ours tree: packages/preset/agent-preset/skills/dsh-doc/references/packages.md',
+    )
   })
 
   it('configures the same merge drivers setup-git writes', () => {
@@ -217,6 +239,21 @@ describe('brand rules', () => {
     const branded = brandText(manifest, path, 'DeepSeek Harness [run](../../../README.zh.md#run)')
     expect(branded).toBe('DeepSeek Harness [run](../../../README.md#run)')
   })
+
+  it('renames standalone dsh command tokens and German compounds while leaving lowercase identifiers intact', () => {
+    const path = 'apps/desktop/src/locale.ts'
+    const branded = brandText(
+      manifest,
+      path,
+      'Manage dsh Command and `dsh` on dsh-app://open; @deepseek-ai/dsh-error and dsh-runtimes stay; dsh-Befehl',
+    )
+    expect(branded).toContain('Manage dsh-plus Command')
+    expect(branded).toContain('`dsh-plus`')
+    expect(branded).toContain('dsh-app://open')
+    expect(branded).toContain('@deepseek-ai/dsh-error')
+    expect(branded).toContain('dsh-runtimes')
+    expect(branded).toContain('dsh-plus-Befehl')
+  })
 })
 
 describe('upstream surface helpers', () => {
@@ -329,7 +366,8 @@ describe('guarded patches', () => {
     expect(packageIsGuarded('apps/web/scripts/')).toBe(true)
     expect(packageIsGuarded('apps/web/vite.config.ts')).toBe(true)
     expect(packageIsGuarded('packages/computer-use/cua-windows/native/')).toBe(true)
-    expect(packageIsGuarded('packages/preset/agent-preset/skills/')).toBe(false)
+    expect(packageIsGuarded('packages/preset/agent-preset/skills/')).toBe(true)
+    expect(packageIsGuarded('packages/preset/agent-preset-registry/')).toBe(true)
     expect(packageIsGuarded('packages/client/ui-settings-models/')).toBe(true)
     expect(packageIsGuarded('packages/client/unknown/')).toBe(false)
   })
@@ -504,6 +542,25 @@ describe('merge review records', () => {
     expect(parseMergeReview(text)).toEqual(record)
   })
 
+  it('round-trips protected dispositions and rejects malformed ones', () => {
+    const withDispositions: MergeReviewRecord = {
+      ...record,
+      protectedDispositions: {
+        'snapshots/a.jsonl': { status: 'regenerated' },
+        'pnpm-lock.yaml': { status: 'kept', reason: 'kept by merge=ours' },
+      },
+    }
+    expect(parseMergeReview(serializeMergeReview(withDispositions))).toEqual(withDispositions)
+    expect(parseMergeReview(JSON.stringify({
+      ...record,
+      protectedDispositions: { 'snapshots/a.jsonl': { status: 'bogus' } },
+    }))).toBeUndefined()
+    expect(parseMergeReview(JSON.stringify({
+      ...record,
+      protectedDispositions: { 'snapshots/a.jsonl': { status: 'kept', reason: 1 } },
+    }))).toBeUndefined()
+  })
+
   it('rejects malformed or incomplete records', () => {
     expect(parseMergeReview('{')).toBeUndefined()
     expect(parseMergeReview('[]')).toBeUndefined()
@@ -534,6 +591,12 @@ describe('merge review records', () => {
       upstreamCommit: record.upstreamCommit,
       protectedPaths: ['pnpm-lock.yaml'],
       protectedDigests: { 'pnpm-lock.yaml': 'c'.repeat(64) },
+    })).toBe(true)
+    expect(mergeReviewMatches(record, {
+      merge: record.merge,
+      upstreamCommit: record.upstreamCommit,
+      protectedPaths: ['snapshots/missing.jsonl'],
+      protectedDigests: { 'snapshots/missing.jsonl': 'f'.repeat(64) },
     })).toBe(false)
     expect(mergeReviewMatches(record, {
       merge: record.merge,

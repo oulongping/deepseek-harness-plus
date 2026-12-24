@@ -37,7 +37,7 @@
  * files from a merge hook would dirty a tree that may still be under resolution.
  *
  * Usage:
- *   pnpm enterprise post-merge [--merge <ref>] [--base <ref>] [--accept-protected] [--skip-deploy-check] [--hook]
+ *   pnpm enterprise post-merge [--merge <ref>] [--base <ref>] [--accept-protected] [--keep <path>=<reason>] [--skip-deploy-check] [--hook]
  *
  * `--merge` names the merge commit to report on. Without it the report uses
  * `HEAD` when it is a merge commit and otherwise the most recent first-parent
@@ -45,7 +45,12 @@
  * follow-up commit. Without `--base` the baseline is that merge's first parent;
  * `ORIG_HEAD` does not serve that purpose: it survives the merge and would
  * report an older one. `--accept-protected` writes the committed review record
- * for that merge commit; it is ignored when any other gate fails.
+ * for that merge commit; it is ignored when any other gate fails. Manual-review
+ * groups with a mechanical refresh command (`reviewMode: 'regenerate'`) record
+ * whether each held path changed from the pre-merge copy; a path that still
+ * matches it needs an explicit `--keep <path>=<reason>` because it was not
+ * regenerated. Upstream-added protected files enter the record only when they
+ * carry the upstream product name; the rest stay informational.
  * `--skip-deploy-check` omits the deployment-row gate that needs
  * `auth-service/.env`, for CI clones without deployment secrets. `--hook`
  * skips the report when `pnpm enterprise merge` owns the pending merge, because
@@ -71,12 +76,14 @@ import {
   packageIsGuarded,
   parseMergeReview,
   productionPackageKey,
+  protectedGroupFor,
   serializeMergeReview,
   tsconfigUpstreamDriftErrors,
   unguardedProductionPackages,
   versionOnlyManifestResolution,
   type BrandManifest,
   type MergeReviewRecord,
+  type ProtectedDisposition,
 } from './merge-policy.ts'
 
 const root = resolve(import.meta.dirname, '../..')
@@ -103,6 +110,22 @@ const BRAND_KNOWN_PATHS = new Set([
 function option(args: readonly string[], name: string): string | undefined {
   const index = args.indexOf(name)
   return index === -1 ? undefined : args[index + 1]
+}
+
+/**
+ * @param args - command-line arguments after the script path.
+ * @param name - repeatable option name to read.
+ * @returns every value supplied for that option, in order.
+ */
+function optionValues(args: readonly string[], name: string): string[] {
+  const values: string[] = []
+  for (let index = 0; index < args.length; index++) {
+    if (args[index] !== name) continue
+    const value = args[index + 1]
+    if (value !== undefined) values.push(value)
+    index++
+  }
+  return values
 }
 
 /**
@@ -221,6 +244,15 @@ const explicitMerge = option(args, '--merge')
 const acceptProtected = args.includes('--accept-protected')
 const skipDeployCheck = args.includes('--skip-deploy-check')
 const hookInvocation = args.includes('--hook')
+const keepReasons = new Map<string, string>()
+for (const raw of optionValues(args, '--keep')) {
+  const separator = raw.indexOf('=')
+  if (separator <= 0 || raw.slice(separator + 1).trim() === '') {
+    process.stderr.write('enterprise:post-merge: --keep requires <path>=<reason>\n')
+    process.exit(2)
+  }
+  keepReasons.set(raw.slice(0, separator), raw.slice(separator + 1).trim())
+}
 if (hookInvocation && explicitMerge === undefined) {
   const statePath = resolve(root, gitOrEmpty('rev-parse', '--git-path', 'ENTERPRISE_MERGE_STATE')[0] ?? '.git/ENTERPRISE_MERGE_STATE')
   if (existsSync(statePath)) {
@@ -267,9 +299,26 @@ process.stdout.write(
 const driverErrors = driverConfigErrors()
 for (const error of driverErrors) process.stdout.write(`FAIL ${error}\n`)
 
-const protectedPaths: string[] = []
+const heldProtectedPaths: string[] = []
+const addedProtectedPaths: string[] = []
 const gateProtectedPaths: string[] = []
-let reviewRequired = false
+const heldDispositions: Record<string, ProtectedDisposition['status']> = {}
+
+/**
+ * @param path - protected path.
+ * @returns whether the merged working-tree copy differs from the pre-merge copy.
+ */
+function heldDisposition(path: string): ProtectedDisposition['status'] {
+  let current: string | undefined
+  try {
+    current = readFileSync(join(root, path), 'utf8')
+  } catch (error) {
+    // A deleted path has no text content; compare the deletion against the pre-merge copy.
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    current = undefined
+  }
+  return current === gitFileAt(preMerge, path) ? 'kept' : 'regenerated'
+}
 
 /**
  * @param path - repository-relative path of a reviewed protected file.
@@ -311,30 +360,60 @@ for (const group of PROTECTED_GROUPS) {
   const added = upstreamAdded.filter(path => matches(path) && !heldSet.has(path) && !differsFromUpstream.has(path))
   if (held.length === 0 && added.length === 0) continue
   const manual = group.verification === 'review'
-  if (manual) reviewRequired = true
-  const target = manual ? protectedPaths : gateProtectedPaths
-  target.push(...held, ...added)
+  if (manual) {
+    heldProtectedPaths.push(...held)
+    addedProtectedPaths.push(...added)
+    for (const path of held) heldDispositions[path] = heldDisposition(path)
+  } else {
+    gateProtectedPaths.push(...held, ...added)
+  }
   const kind = manual ? 'manual review' : 'verified by gates'
   if (held.length > 0) {
     process.stdout.write(`\nprotected paths differing from upstream (${kind}, ${String(held.length)}):\n`)
     for (const path of held) {
-      const summary = manual ? ` (${upstreamDiffSummary(path)})` : ''
+      const summary = manual ? ` (${upstreamDiffSummary(path)}, ${heldDispositions[path] ?? 'kept'})` : ''
       process.stdout.write(`  ${path}${summary}\n`)
     }
     process.stdout.write(`  -> ${group.regenerate}\n`)
   }
-  if (added.length > 0) {
+  if (added.length > 0 && !manual) {
     process.stdout.write(`\nprotected paths added upstream (${kind}, ${String(added.length)}):\n`)
     for (const path of added) process.stdout.write(`  ${path}\n`)
     process.stdout.write(`  -> confirm the new path needs no branding or regeneration; ${group.regenerate}\n`)
   }
 }
-protectedPaths.sort()
 gateProtectedPaths.sort()
 if (gateProtectedPaths.length > 0) {
   process.stdout.write(
     `\nprotected paths verified by generator gates (${String(gateProtectedPaths.length)}): `
     + 'no manual review record is required once the gates pass\n',
+  )
+}
+
+const addedNeedingReview = new Set<string>()
+for (const path of addedProtectedPaths) {
+  let content: string | undefined
+  try {
+    content = readFileSync(join(root, path), 'utf8')
+  } catch (error) {
+    // A binary or removed added path has no text to scan for the upstream product name.
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    continue
+  }
+  if (/DeepSeek Harness(?! Plus)/u.test(content)) addedNeedingReview.add(path)
+}
+const addedInformational = addedProtectedPaths.filter(path => !addedNeedingReview.has(path))
+const protectedPaths = [...heldProtectedPaths, ...addedNeedingReview].sort()
+const reviewRequired = protectedPaths.length > 0
+if (addedNeedingReview.size > 0) {
+  process.stdout.write(`\nprotected paths added upstream carrying the upstream product name (manual review, ${String(addedNeedingReview.size)}):\n`)
+  for (const path of [...addedNeedingReview].sort()) process.stdout.write(`  ${path}\n`)
+  process.stdout.write('  -> regenerate or confirm the new file keeps the upstream product name, then record the review\n')
+}
+if (addedInformational.length > 0) {
+  process.stdout.write(
+    `\nprotected paths added upstream without the upstream product name (informational, ${String(addedInformational.length)}): `
+    + 'no manual review record entry is required\n',
   )
 }
 
@@ -388,6 +467,29 @@ if (reviewRecordPath !== undefined && existsSync(reviewRecordPath)) {
   }
 }
 const protectedDigests = Object.fromEntries(protectedPaths.map(path => [path, reviewedContentDigest(path)]))
+const refreshHeldPaths = heldProtectedPaths.filter(path => protectedGroupFor(path)?.reviewMode === 'regenerate')
+const keptRefreshPaths = refreshHeldPaths.filter(path => heldDispositions[path] === 'kept')
+const keptReasons: Record<string, string> = {}
+for (const path of keptRefreshPaths) {
+  const reason = keepReasons.get(path)
+  if (reason !== undefined) keptReasons[path] = reason
+}
+const dispositionErrors: string[] = []
+if (reviewRecord?.protectedDispositions !== undefined) {
+  for (const path of heldProtectedPaths) {
+    const disposition = reviewRecord.protectedDispositions[path]
+    if (disposition === undefined) {
+      dispositionErrors.push(`review record has no disposition for held path ${path}`)
+      continue
+    }
+    if (protectedGroupFor(path)?.reviewMode === 'regenerate'
+      && disposition.status === 'kept'
+      && (disposition.reason === undefined || disposition.reason.trim() === '')) {
+      dispositionErrors.push(`review record keeps ${path} without a reason; regenerate it or record --keep ${path}=<reason>`)
+    }
+  }
+}
+for (const error of dispositionErrors) process.stdout.write(`FAIL ${error}\n`)
 const acceptedProtected = mergeCommit !== undefined && mergeReviewMatches(reviewRecord, {
   merge: mergeCommit,
   upstreamCommit: upstream,
@@ -453,6 +555,7 @@ const tsconfigDrift = tsconfigUpstreamDriftErrors({
 process.stdout.write('\n')
 let failed = driverErrors.length + (newBrandCandidates.length > 0 ? 1 : 0)
   + (reviewRecordMalformed ? 1 : 0) + (tsconfigDrift.errors.length > 0 ? 1 : 0)
+  + dispositionErrors.length
 for (const [label, script, scriptArgs] of gates) {
   const passed = gate(script, scriptArgs)
   process.stdout.write(`${passed ? 'ok  ' : 'FAIL'} ${label}\n`)
@@ -547,17 +650,37 @@ if (reviewRequired && !acceptedProtected && !acceptProtected) {
 if (acceptProtected && failed === 0 && mergeCommit !== undefined) {
   if (protectedPaths.length > 0) {
     if (reviewRecordPath === undefined) throw new Error('enterprise:post-merge: review record path is missing')
-    const upstreamRef = upstreamRefFor(upstream)
-    const record: MergeReviewRecord = {
-      merge: mergeCommit,
-      upstream: upstreamRef,
-      upstreamCommit: upstream,
-      protectedPaths,
-      protectedDigests,
+    const missingReasons = keptRefreshPaths.filter(path => keptReasons[path] === undefined)
+    if (missingReasons.length > 0) {
+      process.stdout.write(
+        '\nFAIL protected refresh paths still equal the pre-merge copy; '
+        + 'run `pnpm enterprise protected:refresh`, or record an explicit reason with --keep <path>=<reason>:\n',
+      )
+      for (const path of missingReasons) process.stdout.write(`  ${path}\n`)
+      failed++
+    } else {
+      const dispositions: Record<string, ProtectedDisposition> = {}
+      for (const path of heldProtectedPaths) {
+        const status = heldDispositions[path] ?? 'kept'
+        const reason = keptReasons[path]
+        dispositions[path] = reason === undefined ? { status } : { status, reason }
+      }
+      const upstreamRef = upstreamRefFor(upstream)
+      const record: MergeReviewRecord = {
+        merge: mergeCommit,
+        upstream: upstreamRef,
+        upstreamCommit: upstream,
+        protectedPaths,
+        protectedDigests,
+        protectedDispositions: dispositions,
+      }
+      mkdirSync(dirname(reviewRecordPath), { recursive: true })
+      writeFileSync(reviewRecordPath, serializeMergeReview(record))
+      process.stdout.write(
+        `\nok   protected path review recorded in ${mergeReviewPath(mergeCommit)} `
+        + `(${String(heldProtectedPaths.length)} held, ${String(addedNeedingReview.size)} added)\n`,
+      )
     }
-    mkdirSync(dirname(reviewRecordPath), { recursive: true })
-    writeFileSync(reviewRecordPath, serializeMergeReview(record))
-    process.stdout.write(`\nok   protected path review recorded in ${mergeReviewPath(mergeCommit)}\n`)
   } else {
     process.stdout.write('\nok   no protected path needs manual review; no review record is needed\n')
   }

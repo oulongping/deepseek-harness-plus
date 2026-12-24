@@ -16,6 +16,7 @@ import { join, resolve } from 'node:path'
 import {
   MERGE_DRIVERS,
   validateBrandManifest,
+  validateGeneratedRegionPolicy,
   validateProtectedPolicy,
   type BrandManifest,
 } from './merge-policy.ts'
@@ -29,6 +30,7 @@ const gitattributes = readFileSync(join(root, '.gitattributes'), 'utf8')
 const errors = [
   ...validateProtectedPolicy(gitattributes),
   ...validateBrandManifest(manifest, gitattributes),
+  ...validateGeneratedRegionPolicy(gitattributes),
 ]
 
 const probe = spawnSync('git', ['rev-parse', '--git-dir'], { cwd: root, stdio: 'ignore' })

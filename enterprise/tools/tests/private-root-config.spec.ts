@@ -52,6 +52,7 @@ describe('private root configuration', () => {
     expect(attributes).toContain('/README.md merge=ours')
     expect(attributes).toContain('/tsconfig.base.json merge=ours')
     expect(attributes).toContain('merge=brand')
+    expect(attributes).toContain('docs/subsystems/tools.md merge=generated-region')
     const ignore = read('.gitignore')
     expect(ignore).toContain('/.trae/')
     expect(ignore).toContain('/apps/web/public/docs/')

@@ -104,6 +104,7 @@ const STEPS: readonly (readonly [string, readonly string[]])[] = [
   ['regenerate the client catalog', ['run', 'gen-client-catalog']],
   ['regenerate the Cordis catalog and API pages', ['run', 'gen-cordis-catalog']],
   ['regenerate the config catalog pair', ['run', 'gen-config-catalog']],
+  ['regenerate the plugin package reference', ['run', 'gen-plugin-packages']],
   ['regenerate the graph documentation', ['run', 'gen-doc-graphs']],
   ['regenerate the tool catalog', ['run', 'gen-tool-catalog']],
   ['re-record bilingual pairing hashes only where both sides changed', ['exec', 'tsx', 'enterprise/tools/sync-translation-pairing.ts', ...(mergeRef === undefined ? [] : ['--merge', mergeRef])]],

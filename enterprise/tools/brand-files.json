@@ -24,13 +24,13 @@
         { "source": "CFBundleURLSchemes: \\['dsh'\\]", "flags": "gu", "replacement": "CFBundleURLSchemes: ['dsh-plus']" }
       ],
       "apps/desktop/scripts/prepare-cli.ts": [
-        { "source": "\\bdsh\\b(?!-plus)", "flags": "gu", "replacement": "dsh-plus" }
+        { "source": "\\bdsh\\b(?!-plus)(?![\\w])(?!-[a-z])", "flags": "gu", "replacement": "dsh-plus" }
       ],
       "apps/desktop/src/linux-command.ts": [
-        { "source": "\\bdsh\\b(?!-plus)", "flags": "gu", "replacement": "dsh-plus" }
+        { "source": "\\bdsh\\b(?!-plus)(?![\\w])(?!-[a-z])", "flags": "gu", "replacement": "dsh-plus" }
       ],
       "apps/desktop/src/locale.ts": [
-        { "source": "\\bdsh\\b(?!-plus)", "flags": "gu", "replacement": "dsh-plus" }
+        { "source": "\\bdsh\\b(?!-plus)(?![\\w])(?!-[a-z])", "flags": "gu", "replacement": "dsh-plus" }
       ],
       "apps/web/index.html": [
         { "source": "\"DSH\"", "flags": "gu", "replacement": "\"DSH Plus\"" },
@@ -194,6 +194,7 @@
     "packages/client/remote-connection/src/client/locales.ts",
     "packages/client/ui-brand-official/package.json",
     "packages/client/ui-brand-official/src/client/index.ts",
+    "packages/client/ui-plugin-manager/src/client/locales.ts",
     "packages/client/ui-settings-account/src/client/locales.ts",
     "packages/client/ui-settings-account/src/client/locales/onboarding.ts",
     "packages/client/ui-settings-account/tests/expected/account-signed-out-en.txt",
@@ -225,7 +226,6 @@
     "apps/desktop/tests/command-management.spec.ts",
     "apps/desktop/tests/linux-command.spec.ts",
     "apps/desktop/tests/main-startup.spec.ts",
-    "packages/client/ui-plugin-manager/src/client/locales.ts",
     "packages/client/ui-settings-models/src/client/locales.ts"
   ],
   "review": [

@@ -12,6 +12,7 @@
  */
 import { execFileSync, spawnSync } from 'node:child_process'
 import { resolve } from 'node:path'
+import { pnpmInvocation } from '../../scripts/pnpm-invocation.ts'
 import {
   PROTECTED_GROUPS,
   matchesProtectedPattern,
@@ -63,23 +64,34 @@ function resolveMergeRef(ref: string): string | undefined {
 }
 
 /** Refresh commands for groups whose output a local test run owns. */
-const REFRESH_COMMANDS: readonly { readonly match: (group: ProtectedGroup) => boolean, readonly command: string, readonly args: readonly string[] }[] = [
+const REFRESH_COMMANDS: readonly { readonly match: (group: ProtectedGroup) => boolean, readonly args: readonly string[] }[] = [
   {
     match: group => group.patterns.includes('snapshots/**'),
-    command: 'pnpm',
     args: ['run', 'test:snapshot', '-u'],
   },
   {
     match: group => group.patterns.includes('apps/desktop/tests/expected/**'),
-    command: 'pnpm',
     args: ['--filter', '@deepseek-ai/dsh-desktop', 'run', 'test', '-u'],
   },
   {
     match: group => group.patterns.includes('apps/web/tests/expected/**'),
-    command: 'pnpm',
     args: ['run', 'test:web:refresh'],
   },
 ]
+
+/**
+ * @param pnpmArgs - arguments for pnpm.
+ * @returns the pnpm invocation, falling back to PATH when npm_execpath is absent.
+ */
+function pnpmCommandFor(pnpmArgs: readonly string[]): { command: string, args: string[] } {
+  try {
+    return pnpmInvocation(pnpmArgs)
+  } catch (error) {
+    // Direct script runs outside `pnpm run` do not carry npm_execpath.
+    if (!(error instanceof Error) || !error.message.includes('npm_execpath')) throw error
+    return { command: process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm', args: [...pnpmArgs] }
+  }
+}
 
 const args = process.argv.slice(2)
 const dryRun = args.includes('--dry-run')
@@ -115,9 +127,10 @@ for (const group of PROTECTED_GROUPS) {
     process.stdout.write(`${label}: ${held.length} path(s) — ${group.regenerate}\n`)
     continue
   }
-  process.stdout.write(`refresh ${String(held.length)} path(s): ${refresh.command} ${refresh.args.join(' ')}\n`)
+  const invocation = pnpmCommandFor(refresh.args)
+  process.stdout.write(`refresh ${String(held.length)} path(s): ${invocation.command} ${invocation.args.join(' ')}\n`)
   if (dryRun) continue
-  const result = spawnSync(refresh.command, [...refresh.args], { cwd: root, stdio: 'inherit' })
+  const result = spawnSync(invocation.command, invocation.args, { cwd: root, stdio: 'inherit' })
   if (result.error !== undefined) throw result.error
   if ((result.status ?? 1) !== 0) {
     process.stderr.write('enterprise:protected:refresh: a refresh command failed; fix it and rerun\n')
