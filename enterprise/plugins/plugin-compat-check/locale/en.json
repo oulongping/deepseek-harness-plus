@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Plugin compatibility check",
+    "description": "Tracks the daily plugin compatibility check from the left sidebar. The page shows the automation task, its next run, and every installed non-official and self-made plugin in the current profile, with actions to run a check now or open the check session. When a new DSH version ships, the scheduled task reads that release's upgrade guide and lists each affected plugin, what to change, and how. The audit is read-only and never upgrades DSH or edits plugin code."
+  }
+}

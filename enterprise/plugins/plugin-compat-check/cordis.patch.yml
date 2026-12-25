@@ -1,0 +1,5 @@
+# This bundle contributes one local row. Its Host half is empty; the Client
+# module registers the sidebar entry and its main page.
+- insert:
+    - id: plugin-compat-check
+      name: '@local/plugin-compat-check'
