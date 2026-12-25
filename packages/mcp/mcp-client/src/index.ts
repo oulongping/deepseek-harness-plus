@@ -58,6 +58,8 @@ export interface StdioConfig {
    * unique among live mcp-client instances in the same registration scope.
    */
   serverName: string
+  /** User-authored purpose or when-to-use hint shown to the model with the server's instructions. */
+  description: string
   /** Executable used to start the server. */
   command: string
   /** Arguments passed directly, without shell interpolation. */
@@ -98,6 +100,8 @@ export interface StreamableHttpConfig {
    * unique among live mcp-client instances in the same registration scope.
    */
   serverName: string
+  /** User-authored purpose or when-to-use hint shown to the model with the server's instructions. */
+  description: string
   /** MCP endpoint URL. */
   url: string
   /** Additional headers attached to MCP requests. */

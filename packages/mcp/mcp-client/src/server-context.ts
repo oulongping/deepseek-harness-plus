@@ -13,8 +13,9 @@ export interface ServerContext {
   /** Resource access through the current connection generation. */
   resources: McpResourceProvider
   /**
-   * Read the last successfully connected server's attributed instructions.
-   * @returns literal prompt text, or an empty string when no server instructions are active.
+   * Read the last successfully connected server's attributed prompt text: its configured description and the
+   * server's instructions.
+   * @returns literal prompt text, or an empty string when neither the description nor server instructions are active.
    */
   instructions(): string
 }
@@ -30,7 +31,7 @@ export function registerServerContext(ctx: Context, server: string, connection: 
     inner.mcpResources.register(server, connection.resources)
   })
   ctx.inject(['systemPrompt'], (inner) => {
-    // A connection without instructions yields empty text, so the replacement notice also has to read correctly alone.
+    // A connection without attributed prompt text yields empty text, so the replacement notice also has to read correctly alone.
     const superseded = `The earlier instructions supplied by MCP server ${JSON.stringify(server)} no longer apply.`
     inner.systemPrompt.section({
       name: `mcp:${server}`,

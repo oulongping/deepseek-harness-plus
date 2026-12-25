@@ -10,7 +10,7 @@ import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type { SessionSummary } from '@deepseek-ai/dsh-api-session-controller/client'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry/types'
-import { presetOptions, readRoster } from './settings-store.ts'
+import { isExpertPresetId, presetOptions, readRoster } from './settings-store.ts'
 import type { AgentPresetOption } from './settings-store.ts'
 
 /** Hero-chip snapshot. */
@@ -19,6 +19,11 @@ export interface AgentPresetSeatState {
   options: readonly AgentPresetOption[]
   /** The staged choice or the current Session's preset; empty until the roster loads or while the Session's preset is unknown. */
   current: string
+  /**
+   * Mode the mode picker shows and the expert chip restores: the last non-expert preset, kept while an
+   * expert preset is current. Empty before the roster loads or when the roster offers no mode.
+   */
+  mode: string
   /** An error message; explicit selection failures also carry the preset for a Toast. */
   error: string | { readonly preset: AgentPresetOption; readonly reason: string } | null
   busy: boolean
@@ -31,7 +36,16 @@ export interface AgentPresetSeatState {
 }
 
 const INITIAL: AgentPresetSeatState = {
-  options: [], current: '', error: null, busy: false, introduce: false,
+  options: [], current: '', mode: '', error: null, busy: false, introduce: false,
+}
+
+/**
+ * Mode shown by the mode picker: the current preset when it is a mode, or the remembered mode while an expert is current.
+ * @param state - seat snapshot carrying the current preset and its remembered mode.
+ * @returns the mode preset id, or empty when none is available.
+ */
+export function seatMode(state: Pick<AgentPresetSeatState, 'current' | 'mode'>): string {
+  return isExpertPresetId(state.current) ? state.mode : state.current
 }
 
 /** Mutable one-shot preset choice shared across Provider-bound seat controllers. */
@@ -77,6 +91,8 @@ export class AgentPresetSeatController {
   private loadGeneration = 0
   /** Completion of the active Host selection; Settings choices wait before staging. */
   private pendingSelection: Promise<undefined> | undefined
+  /** Last non-expert preset picked or shown, restored when the expert chip is removed. */
+  private lastMode = ''
 
   constructor(
     private readonly ctx: ClientContext,
@@ -92,6 +108,24 @@ export class AgentPresetSeatController {
   private clearStage(): void {
     this.staged.id = undefined
     this.staged.introduce = false
+  }
+
+  /**
+   * Resolve the mode shown beside an expert chip, remembering the last mode picked.
+   * @param options - roster options, experts included.
+   * @param current - the preset the chip currently names.
+   * @returns the mode preset id, or empty when the roster offers no mode.
+   */
+  private resolveMode(options: readonly AgentPresetOption[], current: string): string {
+    const modes = options.filter(option => !isExpertPresetId(option.id))
+    if (current !== '' && !isExpertPresetId(current) && modes.some(option => option.id === current)) {
+      this.lastMode = current
+      return current
+    }
+    if (this.lastMode !== '' && modes.some(option => option.id === this.lastMode)) return this.lastMode
+    const fallback = modes.find(option => option.id === this.fallback) ?? modes[0]
+    this.lastMode = fallback?.id ?? ''
+    return this.lastMode
   }
 
   /**
@@ -118,15 +152,18 @@ export class AgentPresetSeatController {
     }
     // Read after the waits above: a selection refused during either keeps its announcement for the chip.
     const error = this.store.getSnapshot().error
+    const options = presetOptions(presets)
+    const current = this.shown(session)
     this.set({
-      options: presetOptions(presets),
+      options,
       // Staged pick first, then the composition the current session
       // already carries, then the Host-effective default. The middle term is
       // what keeps a late-landing load from regressing the display after
       // an applied stage was consumed — the chip mounts (and loads) only
       // once the flow's session is current, so the reply can arrive after
       // apply() already composed it.
-      current: this.shown(session),
+      current,
+      mode: this.resolveMode(options, current),
       error: typeof error === 'object' ? error : null,
       introduce: this.staged.introduce,
     })
@@ -191,9 +228,15 @@ export class AgentPresetSeatController {
    * chip should announce itself on the session it lands on.
    */
   stage(id: string, introduce = false): void {
+    if (!isExpertPresetId(id)) this.lastMode = id
     this.staged.id = id
     this.staged.introduce = introduce
-    this.set({ current: id, error: null, introduce })
+    this.set({
+      current: id,
+      mode: this.resolveMode(this.store.getSnapshot().options, id),
+      error: null,
+      introduce,
+    })
   }
 
   /** Acknowledge a displayed refusal without dismissing a newer attempt.
@@ -255,7 +298,7 @@ export class AgentPresetSeatController {
     if (staged === undefined) {
       const current = this.shown(session)
       const shown = this.store.getSnapshot()
-      if (current !== shown.current) this.set({ current })
+      if (current !== shown.current) this.set({ current, mode: this.resolveMode(shown.options, current) })
       return UNCHANGED
     }
     if (session === undefined) return { kind: 'staged' }
@@ -281,9 +324,12 @@ export class AgentPresetSeatController {
     const completion = Promise.withResolvers<undefined>()
     this.pendingSelection = completion.promise
     const refuse = (reason: string): AgentPresetApplyOutcome => {
+      const options = this.store.getSnapshot().options
+      const current = this.staged.id ?? this.presetOfSession(session) ?? ''
       this.set({
-        error: { reason, preset: this.store.getSnapshot().options.find(option => option.id === id) ?? { id } },
-        current: this.staged.id ?? this.presetOfSession(session) ?? '',
+        error: { reason, preset: options.find(option => option.id === id) ?? { id } },
+        current,
+        mode: this.resolveMode(options, current),
       })
       return { kind: 'refused', reason }
     }
@@ -298,8 +344,12 @@ export class AgentPresetSeatController {
           : error.message
         return refuse(refusal)
       }
+      const options = this.store.getSnapshot().options
+      const previous = this.store.getSnapshot().current
+      if (isExpertPresetId(result.value) && previous !== '' && !isExpertPresetId(previous)) this.lastMode = previous
+      const current = this.staged.id ?? result.value
       this.composed = { sessionId: session.id, preset: result.value }
-      this.set({ current: this.staged.id ?? result.value })
+      this.set({ current, mode: this.resolveMode(options, current) })
       return result.value === id ? { kind: 'applied' } : UNCHANGED
     } catch (error) {
       return refuse(error instanceof Error ? error.message : String(error))

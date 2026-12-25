@@ -9145,7 +9145,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'DraftProblem',
-    declaration: 'export type DraftProblem = \'name-invalid\' | \'name-taken\' | \'url-invalid\' | \'command-missing\' | \'token-missing\' | \'row-key-missing\' | \'row-key-duplicate\' | \'row-key-reserved\' | \'row-secret-missing\' | \'authorization-header\' | \'name-oauth\';',
+    declaration: 'export type DraftProblem = \'name-invalid\' | \'name-taken\' | \'description-too-long\' | \'url-invalid\' | \'command-missing\' | \'token-missing\' | \'row-key-missing\' | \'row-key-duplicate\' | \'row-key-reserved\' | \'row-secret-missing\' | \'authorization-header\' | \'name-oauth\';',
   },
   {
     name: 'DraftRow',
@@ -12269,7 +12269,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ServerDraft',
-    declaration: 'export interface ServerDraft {\n    readonly name: string;\n    readonly transport: Transport;\n    readonly url: string;\n    readonly headers: readonly DraftRow[];\n    readonly command: string;\n    readonly args: readonly string[];\n    readonly env: readonly DraftRow[];\n    readonly cwd: string;\n    readonly auth: AuthKind;\n    readonly token: string;\n    readonly tokenRef?: string | undefined;\n    readonly clientId: string;\n    readonly scope: string;\n}',
+    declaration: 'export interface ServerDraft {\n    readonly name: string;\n    readonly description: string;\n    readonly transport: Transport;\n    readonly url: string;\n    readonly headers: readonly DraftRow[];\n    readonly command: string;\n    readonly args: readonly string[];\n    readonly env: readonly DraftRow[];\n    readonly cwd: string;\n    readonly auth: AuthKind;\n    readonly token: string;\n    readonly tokenRef?: string | undefined;\n    readonly clientId: string;\n    readonly scope: string;\n}',
   },
   {
     name: 'ServerResponse',
@@ -13453,7 +13453,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'StreamableHttpConfig',
-    declaration: 'export interface StreamableHttpConfig {\n    oauth?: McpOAuthConfig;\n    transport: \'streamable-http\';\n    serverName: string;\n    url: string;\n    headers: Record<string, string>;\n    toolCallTimeoutMs: number;\n    startupTimeoutMs?: number;\n    closeTimeoutMs: number;\n    expandTemplates: boolean;\n    failOnStartupError: boolean;\n    maxInstructionBytes?: number;\n    reconnect?: ReconnectConfig;\n    toolLoading: \'eager\' | \'on-demand\';\n    catalogDescriptionMaxLength: number;\n}',
+    declaration: 'export interface StreamableHttpConfig {\n    oauth?: McpOAuthConfig;\n    transport: \'streamable-http\';\n    serverName: string;\n    description: string;\n    url: string;\n    headers: Record<string, string>;\n    toolCallTimeoutMs: number;\n    startupTimeoutMs?: number;\n    closeTimeoutMs: number;\n    expandTemplates: boolean;\n    failOnStartupError: boolean;\n    maxInstructionBytes?: number;\n    reconnect?: ReconnectConfig;\n    toolLoading: \'eager\' | \'on-demand\';\n    catalogDescriptionMaxLength: number;\n}',
   },
   {
     name: 'StreamChunk',

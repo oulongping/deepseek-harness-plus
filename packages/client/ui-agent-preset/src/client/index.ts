@@ -8,6 +8,7 @@
 // Type-only: pulls the Session Controller service merge (ctx.sessions).
 import type { SessionBinding } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import { WeakMapWithValues } from '@deepseek-ai/dsh-util-values'
 // Type-only: pulls the locale plugin's Context merge (ctx.locale).
 import type {} from '@deepseek-ai/dsh-client-locale/client'
@@ -31,7 +32,7 @@ import { AgentPresetSeat } from './AgentPresetSeat.tsx'
 import type { AgentPresetSeatInjected } from './AgentPresetSeat.tsx'
 import { AgentPresetSection } from './AgentPresetSection.tsx'
 import type { AgentPresetSectionInjected } from './AgentPresetSection.tsx'
-import { AgentPresetSeatController, type AgentPresetStage } from './seat-store.ts'
+import { AgentPresetSeatController, type AgentPresetSeatState, type AgentPresetStage } from './seat-store.ts'
 import { AgentPresetSectionController } from './section-store.ts'
 import { en, ja, es, fr, de, ru, pt, zh, type AgentPresetSettingsKey } from './locales.ts'
 import { AGENT_PRESET_SETTINGS_NS, AgentPresetSettingsController } from './settings-store.ts'
@@ -52,6 +53,28 @@ export type { AgentPresetSeatState } from './seat-store.ts'
 export type { AgentPresetSectionState, PresetView } from './section-store.ts'
 export type { AgentPresetOption, AgentPresetSettingsState } from './settings-store.ts'
 export { AGENT_PRESET_SETTINGS_NS, writeDefaultPreset } from './settings-store.ts'
+
+/** Cross-plugin face for the composer's expert entry and chip; absent when this plugin is not mounted. */
+export interface AgentPresetSeatsFace {
+  /** Observable seat snapshot for a Session; undefined selects the unbound new-session seat. */
+  stateFor: (sessionId: SessionId | undefined) => ObservableSnapshot<AgentPresetSeatState>
+  /** Read the roster for that seat. */
+  load: (sessionId: SessionId | undefined) => Promise<void>
+  /**
+   * Select one preset for that seat.
+   * @param sessionId - Target Session; undefined stages for the next Session.
+   * @param id - Preset id.
+   * @returns Refusal text, or undefined when accepted or unchanged.
+   */
+  select: (sessionId: SessionId | undefined, id: string) => Promise<string | undefined>
+}
+
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    /** Cross-plugin face for the composer's expert entry and chip. */
+    agentPresetSeats: AgentPresetSeatsFace
+  }
+}
 
 /** Required services (cordis fiber inject); `uiResponsive` owns the hero chip's `useMediaQuery` prop. */
 export const inject = [
@@ -99,6 +122,31 @@ export function apply(ctx: ClientContext): void {
     boundSeatDisposers.add(dispose)
     return seat
   }
+  const seatControllerFor = (sessionId: SessionId | undefined): AgentPresetSeatController => {
+    const binding = sessionId === undefined ? undefined : ctx.sessions.binding(sessionId)
+    return binding === undefined ? unboundSeat : seatFor(binding)
+  }
+  const selectPreset = async (sessionId: SessionId | undefined, id: string): Promise<string | undefined> => {
+    const seat = seatControllerFor(sessionId)
+    const state = seat.store.getSnapshot()
+    const from = analyticsMode(state.current)
+    const to = analyticsMode(id)
+    const enabled = toolsSettings.getSnapshot().value?.enabled
+    const outcome = await seat.select(id)
+    // A bound pick counts once the Host applies it; an unbound pick counts when staged for the next Session.
+    const accepted = outcome.kind === 'applied' || (outcome.kind === 'staged' && sessionId === undefined)
+    if (accepted && from !== undefined && to !== undefined && to !== 'other' && from !== to && enabled !== undefined) {
+      ctx.get('productAnalytics')?.track('agent_preset_switch', {
+        switch_from: from, switch_to: to, code_work_view_enabled: enabled,
+      })
+    }
+    return outcome.kind === 'refused' ? outcome.reason : undefined
+  }
+  ctx.provide('agentPresetSeats', {
+    stateFor: sessionId => seatControllerFor(sessionId).store,
+    load: sessionId => seatControllerFor(sessionId).load(),
+    select: (sessionId, id) => selectPreset(sessionId, id),
+  } satisfies AgentPresetSeatsFace)
   const section = new AgentPresetSectionController(ctx)
   const composerNoticeDismissed = createComposerNoticeStore()
   const composerNoticeYielded = createComposerNoticeYieldStore()
@@ -177,26 +225,11 @@ export function apply(ctx: ClientContext): void {
   let creatorDraft: (() => void) | undefined
   ctx.inject(['slots', 'conversation', 'sessions', 'uiWorkspace'], (scope: ClientContext) => {
     const seatInjected = (sessionId: SessionId | undefined): AgentPresetSeatInjected => {
-      const binding = sessionId === undefined ? undefined : ctx.sessions.binding(sessionId)
-      const seat = binding === undefined ? unboundSeat : seatFor(binding)
+      const seat = seatControllerFor(sessionId)
       return {
         hooks: { agentPresetSeat: seat.store, developerTools: ctx.configForms.developerTools.enabled },
         load: () => seat.load(),
-        select: async (id: string) => {
-          const state = seat.store.getSnapshot()
-          const from = analyticsMode(state.current)
-          const to = analyticsMode(id)
-          const enabled = toolsSettings.getSnapshot().value?.enabled
-          const outcome = await seat.select(id)
-          // A bound pick counts once the Host applies it; an unbound pick counts when staged for the next Session.
-          const accepted = outcome.kind === 'applied' || (outcome.kind === 'staged' && sessionId === undefined)
-          if (accepted && from !== undefined && to !== undefined && to !== 'other' && from !== to && enabled !== undefined) {
-            ctx.get('productAnalytics')?.track('agent_preset_switch', {
-              switch_from: from, switch_to: to, code_work_view_enabled: enabled,
-            })
-          }
-          return outcome.kind === 'refused' ? outcome.reason : undefined
-        },
+        select: (id: string) => selectPreset(sessionId, id),
         dismissRefusal: (error) => { seat.dismissRefusal(error) },
         introduced: () => { seat.introduced() },
       }

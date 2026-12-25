@@ -30,6 +30,7 @@ export interface McpPublicTemplate {
 export interface McpServerView {
   readonly id: string
   readonly name: string
+  readonly description: string
   readonly transport: 'stdio' | 'streamable-http'
   readonly target: string
   readonly inherited: boolean
@@ -56,6 +57,7 @@ export interface McpDraftRow {
 /** A draft sent from the browser. */
 export interface McpDraftInput {
   readonly name?: string
+  readonly description?: string
   readonly transport?: string
   readonly url?: string
   readonly headers?: readonly McpDraftRow[]
@@ -70,6 +72,7 @@ export interface McpDraftInput {
 /** A normalized ServerDraft for the Connectors service. */
 export interface McpDraft {
   readonly name: string
+  readonly description: string
   readonly transport: 'stdio' | 'streamable-http'
   readonly url: string
   readonly headers: Array<{ key: string; value: string; secret: boolean }>

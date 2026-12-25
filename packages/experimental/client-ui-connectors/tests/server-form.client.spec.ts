@@ -25,6 +25,13 @@ describe('draftFromEntry', () => {
       .toMatchObject({ auth: 'none', tokenRef: undefined, headers: [{ key: 'authorization', value: 'Bearer literal', secret: false }] })
   })
 
+  it('reads the server purpose note and ignores a value of the wrong type', () => {
+    expect(draftFromEntry('docs', { url: 'https://docs.example/mcp', description: 'Use for documentation searches.' }))
+      .toMatchObject({ description: 'Use for documentation searches.' })
+    expect(draftFromEntry('docs', { url: 'https://docs.example/mcp', description: 42 }))
+      .toMatchObject({ description: '' })
+  })
+
   it('reads a local command, its arguments, environment, and directory, and ignores values of the wrong type', () => {
     expect(draftFromEntry('files', {
       serverName: 'files', transport: 'stdio', command: 'npx', args: ['-y', 3, 'server'], cwd: '/srv',
@@ -50,6 +57,11 @@ describe('validateDraft', () => {
     expect(validateDraft(remote(), ['docs'])).toEqual(['name-taken'])
     expect(validateDraft(remote({ name: 'a-b' }), ['a_b'])).toEqual(['name-taken'])
     expect(validateDraft(remote({ name: 'Docs' }), ['docs'])).toEqual(['name-taken'])
+  })
+
+  it('refuses a purpose note over the configured bound', () => {
+    expect(validateDraft(remote({ description: 'x'.repeat(2_000) }), [])).toEqual([])
+    expect(validateDraft(remote({ description: 'x'.repeat(2_001) }), [])).toEqual(['description-too-long'])
   })
 
   it('refuses rows without a name, rows whose names share a reference, and secret rows without a value', () => {
@@ -96,6 +108,11 @@ describe('validateDraft', () => {
 })
 
 describe('entryFromDraft', () => {
+  it('writes a trimmed purpose note and removes an emptied one', () => {
+    expect(entryFromDraft(remote({ description: '  Search the docs.  ' })).entry.description).toBe('Search the docs.')
+    expect(entryFromDraft(remote({ description: '  ' }), { description: 'Old note' }).entry).not.toHaveProperty('description')
+  })
+
   it('writes a local command under its server name with trimmed arguments, secret and plain environment rows, and the unknown fields it kept', () => {
     expect(entryFromDraft(local({
       args: [' -y ', '', ' server '], cwd: ' /srv ',

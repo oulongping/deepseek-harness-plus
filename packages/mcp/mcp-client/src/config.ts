@@ -22,16 +22,19 @@ const DEFAULT_CLOSE_TIMEOUT_MS = 5_000
 /** Default cap on each tool summary in an on-demand server's prompt catalog. */
 const DEFAULT_CATALOG_DESCRIPTION_MAX_LENGTH = 160
 
+/** Maximum characters of a configured server description shown in the model prompt. */
+const MAX_DESCRIPTION_LENGTH = 2_000
+
 /** Valid `serverName`, kept below the public tool-name budget. */
 export const SERVER_NAME_PATTERN = /^[A-Za-z0-9_-]{1,32}$/
 
 /** {@link StdioConfig} before defaults. */
-type StdioConfigInput = Omit<StdioConfig, 'args' | 'env' | 'cwd' | 'toolCallTimeoutMs' | 'startupTimeoutMs' | 'failOnStartupError' | 'closeTimeoutMs' | 'expandTemplates' | 'toolLoading' | 'catalogDescriptionMaxLength'>
-  & Partial<Pick<StdioConfig, 'args' | 'env' | 'cwd' | 'toolCallTimeoutMs' | 'startupTimeoutMs' | 'failOnStartupError' | 'closeTimeoutMs' | 'expandTemplates' | 'toolLoading' | 'catalogDescriptionMaxLength'>>
+type StdioConfigInput = Omit<StdioConfig, 'description' | 'args' | 'env' | 'cwd' | 'toolCallTimeoutMs' | 'startupTimeoutMs' | 'failOnStartupError' | 'closeTimeoutMs' | 'expandTemplates' | 'toolLoading' | 'catalogDescriptionMaxLength'>
+  & Partial<Pick<StdioConfig, 'description' | 'args' | 'env' | 'cwd' | 'toolCallTimeoutMs' | 'startupTimeoutMs' | 'failOnStartupError' | 'closeTimeoutMs' | 'expandTemplates' | 'toolLoading' | 'catalogDescriptionMaxLength'>>
 
 /** {@link StreamableHttpConfig} before defaults. */
-type StreamableHttpConfigInput = Omit<StreamableHttpConfig, 'oauth' | 'headers' | 'toolCallTimeoutMs' | 'startupTimeoutMs' | 'failOnStartupError' | 'closeTimeoutMs' | 'expandTemplates' | 'toolLoading' | 'catalogDescriptionMaxLength'>
-  & Partial<Pick<StreamableHttpConfig, 'headers' | 'toolCallTimeoutMs' | 'startupTimeoutMs' | 'failOnStartupError' | 'closeTimeoutMs' | 'expandTemplates' | 'toolLoading' | 'catalogDescriptionMaxLength'>>
+type StreamableHttpConfigInput = Omit<StreamableHttpConfig, 'description' | 'oauth' | 'headers' | 'toolCallTimeoutMs' | 'startupTimeoutMs' | 'failOnStartupError' | 'closeTimeoutMs' | 'expandTemplates' | 'toolLoading' | 'catalogDescriptionMaxLength'>
+  & Partial<Pick<StreamableHttpConfig, 'description' | 'headers' | 'toolCallTimeoutMs' | 'startupTimeoutMs' | 'failOnStartupError' | 'closeTimeoutMs' | 'expandTemplates' | 'toolLoading' | 'catalogDescriptionMaxLength'>>
   & { oauth?: McpOAuthConfigInput }
 
 /** One server's configuration before defaults. */
@@ -53,6 +56,7 @@ export const ReconnectSchema: z<ReconnectConfig> = z.object({
 export const StdioSchema = z.object({
   transport: z.const('stdio'),
   serverName: z.string().required().pattern(SERVER_NAME_PATTERN),
+  description: z.string().max(MAX_DESCRIPTION_LENGTH).default(''),
   command: z.string().required(),
   args: z.array(String).default([]),
   env: z.dict(String).default({}),
@@ -73,6 +77,7 @@ export const StreamableHttpSchema = z.object({
   transport: z.const('streamable-http'),
   oauth: z.union([z.const(undefined), OAuthSchema]),
   serverName: z.string().required().pattern(SERVER_NAME_PATTERN),
+  description: z.string().max(MAX_DESCRIPTION_LENGTH).default(''),
   url: z.string().required(),
   headers: z.dict(String).default({}),
   toolCallTimeoutMs: z.number().default(DEFAULT_TOOL_CALL_TIMEOUT_MS),

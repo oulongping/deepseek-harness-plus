@@ -4,6 +4,7 @@
       config:
         transport: stdio
         serverName: catalog
+        description: Use the catalog server for MCP resource snapshots.
         command: !!js process.execPath
         args: !!js '[process.env.DSH_MCP_RESOURCES_FIXTURE]'
         failOnStartupError: true

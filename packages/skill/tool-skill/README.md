@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Agents can discover and load skills during a session. For every Agent in the scope where the `skill` tool is registered, model-invocable skills or incomplete discovery produce a durable catalog before the first request. The tool loads full instructions; users can invoke user-invocable skills with `/name`. Entry, model-invocability, and completeness changes append a replacement catalog. Incomplete discovery publishes confirmed skills with a warning, including when none are confirmed. Configure `catalogDescriptionMaxLength` to cap descriptions.
+Agents can discover and load skills during a session. For every Agent in the scope where the `skill` tool is registered, model-invocable skills or incomplete discovery produce a durable catalog before the first request. The tool loads full instructions; users can invoke user-invocable skills with `/name`. Entry, model-invocability, and completeness changes append a replacement catalog. Incomplete discovery publishes confirmed skills with a warning, including when none are confirmed. Configure `catalogDescriptionMaxLength` to cap the rendered description and when-to-use hint.
 
 ## Table of Contents
 
@@ -45,7 +45,7 @@ Load the plugin together with the skill registry and at least one provider. The 
 
 | Field | Default | Meaning |
 |---|---|---|
-| `catalogDescriptionMaxLength` | `500` | Maximum normalized description length rendered in the session catalog; minimum 3 |
+| `catalogDescriptionMaxLength` | `500` | Maximum normalized length of each rendered catalog field, the description and the when-to-use hint; minimum 3 |
 | `excludedSkills` | `[]` | Exact skill names this tool omits from the session catalog, named loads and user `/name` invocations |
 
 The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-tool-skill) is the exhaustive source for every accepted field.
@@ -112,7 +112,7 @@ Read these pages when the package-level contract is not enough. They move from t
 
 #### What the model sees
 
-For every Agent that inherits this plugin's `skill` registration, including one that restricts or shadows the tool, if either model-invocable skills exist or discovery is incomplete, the agent receives the catalog template below as a durable user-role message before the first request, with one data-dependent entry per sorted skill. Later membership, description, model-invocability, or completeness changes append a replacement using the same `<available_skills>` envelope; deleting every skill appends an empty envelope with an explicit instruction not to use older names. The template's closing sentence is the rule against double-loading: the user-explicit gesture boundary (the pre-step listener below) injects the same `renderSkillContent` output (shared from `@deepseek-ai/dsh-skill`) inline, and the catalog tells the model to follow that block instead of re-loading the skill through the tool; the replacement-catalog template carries the same anti-double-loading rule in both arms, including the emptied catalog.
+For every Agent that inherits this plugin's `skill` registration, including one that restricts or shadows the tool, if either model-invocable skills exist or discovery is incomplete, the agent receives the catalog template below as a durable user-role message before the first request, with one data-dependent entry per sorted skill. Later membership, description, when-to-use, model-invocability, or completeness changes append a replacement using the same `<available_skills>` envelope; deleting every skill appends an empty envelope with an explicit instruction not to use older names. The template's closing sentence is the rule against double-loading: the user-explicit gesture boundary (the pre-step listener below) injects the same `renderSkillContent` output (shared from `@deepseek-ai/dsh-skill`) inline, and the catalog tells the model to follow that block instead of re-loading the skill through the tool; the replacement-catalog template carries the same anti-double-loading rule in both arms, including the emptied catalog. A skill with a `whenToUse` value renders it as a `(when to use: …)` suffix on the same catalog line; a skill without one omits the suffix.
 
 ##### Incomplete discovery notice
 
@@ -140,7 +140,7 @@ No skills could be confirmed in this discovery attempt. Do not use names from ea
 A skill is a reusable set of task-specific instructions. The following skills are available in this session:
 
 <available_skills>
-- `<name>`: <normalized-and-capped-description>
+- `<name>`: <normalized-and-capped-description> (when to use: <normalized-and-capped-when-to-use>)
 </available_skills>
 
 If the user names a skill, or the task clearly matches a skill's description, call the `skill` tool with the exact skill name before taking task actions. Load all applicable skills, then follow their full instructions. This catalog contains summaries only; do not infer or follow a skill's instructions until it has been loaded.
@@ -150,7 +150,7 @@ A user may also invoke a skill directly; its <skill_content> block then appears 
 
 #### Token effect
 
-Repeated input cost scales with skill count and `catalogDescriptionMaxLength`; no initial catalog tokens are sent when discovery is complete and empty; an Agent whose scope restricts or shadows the tool still receives the catalog. Each entry or completeness change adds one retained replacement message; incomplete discovery adds a warning.
+Repeated input cost scales with skill count, rendered fields, and `catalogDescriptionMaxLength`; no initial catalog tokens are sent when discovery is complete and empty; an Agent whose scope restricts or shadows the tool still receives the catalog. Each entry or completeness change adds one retained replacement message; incomplete discovery adds a warning.
 
 #### KV Cache effect
 
@@ -261,7 +261,7 @@ Append-only; the injection lands after the reusable request prefix inside the st
 
 These limits define when the catalog or the loader is a poor fit. They are current package constraints, not a task backlog.
 
-- **The catalog omits `whenToUse`, source, and provider metadata** — routing is based only on name and a capped description; `whenToUse` remains provider metadata and is not rendered by the loaded wrapper either.
+- **The catalog omits source and provider metadata** — routing is based only on name, a capped description, and an optional capped `whenToUse` hint; source, provider, path, and other metadata are not rendered by the catalog or the loaded wrapper.
 - **Loaded instruction bodies have no size cap** — a provider can return a skill large enough to consume substantial next-step context; only catalog descriptions are truncated.
 - **Resources are guidance, not attachments** — the tool reports a base directory/URL/opaque hint but neither enumerates nor fetches referenced files for the model.
 - **Loading is one-shot text** — there is no partial, streaming, or cached-content handle when a remote provider is slow or a skill body is large.

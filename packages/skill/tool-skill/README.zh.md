@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-agent 可以在会话期间发现并加载 skill。对于注册了 `skill` 工具的作用域中的每个 Agent，只要存在模型可调用的 skill 或发现不完整，就会在首次请求前生成持久目录。工具加载完整指令；用户可以用 `/name` 调用用户可调用的 skill。条目、模型可调用性和完整性变化会追加替换目录。发现不完整时会发布已确认的 skill 并附带警告，即使没有确认任何 skill。可配置 `catalogDescriptionMaxLength` 来限制描述长度。
+agent 可以在会话期间发现并加载 skill。对于注册了 `skill` 工具的作用域中的每个 Agent，只要存在模型可调用的 skill 或发现不完整，就会在首次请求前生成持久目录。工具加载完整指令；用户可以用 `/name` 调用用户可调用的 skill。条目、模型可调用性和完整性变化会追加替换目录。发现不完整时会发布已确认的 skill 并附带警告，即使没有确认任何 skill。可配置 `catalogDescriptionMaxLength` 来限制渲染的描述与何时使用提示长度。
 
 ## 目录
 
@@ -45,7 +45,7 @@ skill 发现、目录更新与显式 skill 调用均使用 Session 的当前工�
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
-| `catalogDescriptionMaxLength` | `500` | 会话目录中渲染的规范化描述最大长度；最小为 3 |
+| `catalogDescriptionMaxLength` | `500` | 会话目录中每个渲染字段（描述与何时使用提示）的规范化长度上限；最小为 3 |
 | `excludedSkills` | `[]` | 此工具按确切名称排除的 Skill，对会话目录、按名加载和用户的 `/name` 调用均生效 |
 
 生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-tool-skill)是每个受支持字段的穷尽式真源。
@@ -112,7 +112,7 @@ skill 发现、目录更新与显式 skill 调用均使用 Session 的当前工�
 
 #### 模型看到什么
 
-对于每个继承本插件 `skill` 注册的 Agent（包括限制或遮蔽该工具的 Agent），只要存在模型可调用 skill 或发现不完整，该 agent 就会在第一个请求之前收到下方目录模板，其中包含每个已排序 skill 的一条随数据而定的条目。该目录是一条持久的用户角色消息。后续成员关系、描述、模型可调用性或完整性的变化会使用同一个 `<available_skills>` 信封追加替换；删除所有 skill 时，会追加一个空信封，并明确指示不得使用旧名称。模板的结尾一句是防止双重加载的规则：用户显式的手势边界（下文的 pre-step 监听器）会把同一份 `renderSkillContent` 输出（共享自 `@deepseek-ai/dsh-skill`）内联注入，目录则告诉模型遵循该块，而不是再经工具重新加载该 skill；替换目录模板的两个分支——包括清空后的目录——都携带同一条防双重加载规则。
+对于每个继承本插件 `skill` 注册的 Agent（包括限制或遮蔽该工具的 Agent），只要存在模型可调用 skill 或发现不完整，该 agent 就会在第一个请求之前收到下方目录模板，其中包含每个已排序 skill 的一条随数据而定的条目。该目录是一条持久的用户角色消息。后续成员关系、描述、何时使用提示、模型可调用性或完整性的变化会使用同一个 `<available_skills>` 信封追加替换；删除所有 skill 时，会追加一个空信封，并明确指示不得使用旧名称。模板的结尾一句是防止双重加载的规则：用户显式的手势边界（下文的 pre-step 监听器）会把同一份 `renderSkillContent` 输出（共享自 `@deepseek-ai/dsh-skill`）内联注入，目录则告诉模型遵循该块，而不是再经工具重新加载该 skill；替换目录模板的两个分支——包括清空后的目录——都携带同一条防双重加载规则。带有 `whenToUse` 的 skill 会在同一目录行渲染 `(when to use: …)` 后缀；没有 `whenToUse` 的 skill 省略该后缀。
 
 ##### 发现不完整提示
 
@@ -140,7 +140,7 @@ No skills could be confirmed in this discovery attempt. Do not use names from ea
 A skill is a reusable set of task-specific instructions. The following skills are available in this session:
 
 <available_skills>
-- `<name>`: <normalized-and-capped-description>
+- `<name>`: <normalized-and-capped-description> (when to use: <normalized-and-capped-when-to-use>)
 </available_skills>
 
 If the user names a skill, or the task clearly matches a skill's description, call the `skill` tool with the exact skill name before taking task actions. Load all applicable skills, then follow their full instructions. This catalog contains summaries only; do not infer or follow a skill's instructions until it has been loaded.
@@ -150,7 +150,7 @@ A user may also invoke a skill directly; its <skill_content> block then appears 
 
 #### Token 影响
 
-重复输入成本随 skill 数量和 `catalogDescriptionMaxLength` 增长；当发现完整且列表为空时，不会发送初始目录 token；作用域限制或遮蔽该工具的 Agent 仍会收到目录。每次条目或完整性变化都会添加一条保留的替换消息；发现不完整时会附带警告。
+重复输入成本随 skill 数量、渲染字段数量和 `catalogDescriptionMaxLength` 增长；当发现完整且列表为空时，不会发送初始目录 token；作用域限制或遮蔽该工具的 Agent 仍会收到目录。每次条目或完整性变化都会添加一条保留的替换消息；发现不完整时会附带警告。
 
 #### KV Cache 影响
 
@@ -261,7 +261,7 @@ Load referenced resources only as needed.
 
 这些限制说明目录或加载器何时不合适。它们是当前包约束，不是任务积压。
 
-- **目录省略 `whenToUse`、来源和提供方元数据**——路由只基于名称和有长度上限的描述；`whenToUse` 仍是提供方元数据，加载后的包装层也不渲染它。
+- **目录省略来源和提供方元数据**——路由只基于名称、有长度上限的描述和可选的 `whenToUse` 提示；来源、提供方、路径及其他元数据不会由目录或加载后的包装层渲染。
 - **已加载指令正文没有大小上限**——提供方可返回足以占用大量下一步上下文的 skill；只有目录描述会被截断。
 - **资源是指引，而非附件**——工具报告基础目录/URL/不透明提示，但既不列举也不为模型获取引用文件。
 - **加载是一次性文本**——远程提供方缓慢或 skill 正文很大时，不提供部分内容、流式输出或缓存内容句柄。

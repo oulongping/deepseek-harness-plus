@@ -67,6 +67,7 @@ A profile’s `cordis.patch.yml` replaces the entry’s complete `servers` map. 
 |---|---|---|
 | `servers.<name>` | `{}` | One managed server per key; the key is the instance's `serverName` (`[A-Za-z0-9_-]{1,32}`) |
 | `transport` | required | `stdio` or `streamable-http` |
+| `description` | `''` | Purpose or when-to-use hint the MCP client adds to the server's model prompt section before the server's instructions |
 | `command` / `args` / `env` / `cwd` | — | stdio: executable, arguments, extra child env, working directory |
 | `url` / `headers` | — | streamable-http: endpoint URL and extra request headers |
 | `enabled` | `true` | Durable intent: `false` unmounts the instance and keeps the entry |

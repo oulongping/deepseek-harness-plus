@@ -445,7 +445,8 @@ export function startConnection(
       })
       if (!isCurrent(record)) return
       const text = client.getInstructions()?.trimEnd() ?? ''
-      const instructions = text ? `### MCP server: ${config.serverName}\n\n${text}` : ''
+      const body = [config.description.trim(), text].filter(part => part !== '').join('\n\n')
+      const instructions = body === '' ? '' : `### MCP server: ${config.serverName}\n\n${body}`
       const maxInstructionBytes = config.maxInstructionBytes ?? DEFAULT_MAX_INSTRUCTION_BYTES
       if (Buffer.byteLength(instructions) > maxInstructionBytes) throw new McpLocalError(`${label}: server instructions exceed maxInstructionBytes (${maxInstructionBytes})`, 'MCP_INSTRUCTIONS_TOO_LARGE')
       const sync = enqueueSync(record)

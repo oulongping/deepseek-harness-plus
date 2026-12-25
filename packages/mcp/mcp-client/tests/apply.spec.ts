@@ -178,6 +178,22 @@ describe('mcp-client plugin module exports', () => {
       reconnect: { maxAttempts: 0 },
     } as never)).toThrow()
   })
+
+  it('Config schema defaults the description to empty and bounds its length', () => {
+    expect(ConfigSchema({ transport: 'stdio', serverName: 'srv', command: 'echo' } as never).description).toBe('')
+    expect(ConfigSchema({
+      transport: 'streamable-http',
+      serverName: 'srv',
+      url: 'http://localhost:3000/mcp',
+      description: 'Use for repository searches.',
+    } as never).description).toBe('Use for repository searches.')
+    expect(() => ConfigSchema({
+      transport: 'stdio',
+      serverName: 'srv',
+      command: 'echo',
+      description: 'x'.repeat(2_001),
+    } as never)).toThrow()
+  })
 })
 
 describe('apply (plugin lifecycle)', () => {
@@ -213,6 +229,30 @@ describe('apply (plugin lifecycle)', () => {
       }
     },
   )
+
+  it('publishes the configured description as attributed server prompt text', async () => {
+    const spy = vi.spyOn(MockClient.prototype, 'getInstructions').mockReturnValue(undefined)
+    try {
+      await apply(ctx, { ...stdioConfig, description: 'Use for repository searches.', failOnStartupError: true, reconnect: { enabled: false } })
+      expect(renderPrompt(await ctx.systemPrompt.assemble()))
+        .toContain('### MCP server: srv\n\nUse for repository searches.')
+    } finally {
+      spy.mockRestore()
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('places the configured description before the server instructions', async () => {
+    const spy = vi.spyOn(MockClient.prototype, 'getInstructions').mockReturnValue('Server instructions.')
+    try {
+      await apply(ctx, { ...stdioConfig, description: 'Use for repository searches.', failOnStartupError: true, reconnect: { enabled: false } })
+      expect(renderPrompt(await ctx.systemPrompt.assemble()))
+        .toContain('### MCP server: srv\n\nUse for repository searches.\n\nServer instructions.')
+    } finally {
+      spy.mockRestore()
+      await ctx.fiber.dispose()
+    }
+  })
 
   it('connects, syncs tools under the namespace, and registers a notification handler', async () => {
     await apply(ctx, stdioConfig)

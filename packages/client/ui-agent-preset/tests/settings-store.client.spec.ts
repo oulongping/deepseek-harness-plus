@@ -501,6 +501,37 @@ describe('the new-session chip controller', () => {
     expect(controller.store.getSnapshot().introduce).toBe(false)
   })
 
+  it('keeps the remembered mode beside an expert preset and restores it when cleared', async () => {
+    const writes: Recorded[] = []
+    const presets = [
+      { id: 'standard', isDefault: true },
+      { id: 'chat', isDefault: false },
+      { id: 'skills-expert-reviewer', isDefault: false },
+    ]
+    const session = { id: 's1' as SessionId, blank: true, projectionValues: { agentPreset: 'chat' } }
+    const controller = chip(presets, session, { writes })
+    await controller.load()
+    expect(controller.store.getSnapshot()).toMatchObject({ current: 'chat', mode: 'chat' })
+
+    await controller.select('skills-expert-reviewer')
+    expect(writes).toEqual([{ ns: 'select', ops: 'skills-expert-reviewer' }])
+    expect(controller.store.getSnapshot()).toMatchObject({ current: 'skills-expert-reviewer', mode: 'chat' })
+
+    await controller.select('chat')
+    expect(controller.store.getSnapshot()).toMatchObject({ current: 'chat', mode: 'chat' })
+  })
+
+  it('shows the default mode beside a session opened directly with an expert preset', async () => {
+    const controller = chip([
+      { id: 'standard', isDefault: true },
+      { id: 'skills-expert-reviewer', isDefault: false },
+    ], { id: 's1' as SessionId, blank: true, projectionValues: { agentPreset: 'skills-expert-reviewer' } })
+
+    await controller.load()
+
+    expect(controller.store.getSnapshot()).toMatchObject({ current: 'skills-expert-reviewer', mode: 'standard' })
+  })
+
   it('reports a refused roster read without emptying the chip', async () => {
     const controller = chip(ROSTER, undefined, { failList: 'host down' })
 

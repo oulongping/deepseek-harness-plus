@@ -71,6 +71,8 @@ export function extractPersistenceSchema(root: string): PersistenceSchemaInvento
     noUnusedParameters: false,
     // Reachable declaration-file errors must not become opaque any values.
     skipLibCheck: false,
+    // Referenced projects may list JavaScript sources beside their declaration files.
+    allowJs: true,
     strict: true,
     exactOptionalPropertyTypes: true,
   }

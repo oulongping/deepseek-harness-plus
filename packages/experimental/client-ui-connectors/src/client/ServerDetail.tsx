@@ -276,6 +276,7 @@ export function ServerDetail({ initial, status, entry, taken, saving, t, account
   }, [draft, onSave])
   const dismissRemoval = useCallback((): void => { setRemoving(false) }, [])
   const editName = useCallback((name: string): void => { set({ name }) }, [set])
+  const editDescription = useCallback((description: string): void => { set({ description }) }, [set])
   const editCommand = useCallback((command: string): void => { set({ command }) }, [set])
   const editCwd = useCallback((cwd: string): void => { set({ cwd }) }, [set])
   const editUrl = useCallback((url: string): void => { set({ url }) }, [set])
@@ -299,6 +300,7 @@ export function ServerDetail({ initial, status, entry, taken, saving, t, account
       {account}
       <div className={css.form}>
         <Field label={t('form.name')} value={draft.name} disabled={!isNew} onChange={editName} />
+        <Field label={t('form.description')} value={draft.description} onChange={editDescription} />
         <div className={css.field}>
           <span className={css.label}>{t('form.transport')}</span>
           <SegmentedControl<Transport> id={`${idPrefix}-transport`} className={css.segments} label={t('form.transport')}

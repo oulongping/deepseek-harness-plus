@@ -44,7 +44,7 @@ export interface SkillCatalogSource {
   /** Some discovery failed; entries contain only skills found in this observation. Absence means complete. */
   readonly incomplete?: true
   /** Exactly the entries this message published, in catalog order. */
-  readonly entries: readonly { readonly name: string; readonly description: string }[]
+  readonly entries: readonly { readonly name: string; readonly description: string; readonly whenToUse?: string }[]
 }
 
 declare module '@deepseek-ai/dsh-llm' {
@@ -64,17 +64,21 @@ interface SkillLookup extends SkillViewOptions {
 /** Durable entry list mirroring the rendered catalog lines, for non-model consumers. */
 function catalogSourceEntries(
   skills: SkillSummary[],
-  descriptionMaxLength: number,
+  maxLength: number,
 ): SkillCatalogSource['entries'] {
-  return skills.map(skill => ({
-    name: skill.name,
-    description: catalogDescription(skill.description, descriptionMaxLength),
-  }))
+  return skills.map((skill) => {
+    const whenToUse = skill.whenToUse === undefined ? '' : catalogText(skill.whenToUse, maxLength)
+    return {
+      name: skill.name,
+      description: catalogText(skill.description, maxLength),
+      ...whenToUse === '' ? {} : { whenToUse },
+    }
+  })
 }
 
 /** Model-facing skill catalog configuration. */
 export interface Config {
-  /** Maximum normalized description length rendered in the session catalog; minimum 3. */
+  /** Maximum normalized length of each rendered catalog field, the description and the when-to-use hint; minimum 3. */
   catalogDescriptionMaxLength?: number
   /** Exact skill names omitted from this tool's catalog, named loads and user invocations. */
   excludedSkills?: string[]
@@ -368,7 +372,7 @@ function incompleteCatalogNotice(): string {
  * no escapable character.
  */
 function renderCatalogEntries(entries: SkillCatalogSource['entries']): string[] {
-  return entries.map(entry => `- \`${entry.name}\`: ${escapeText(entry.description)}`)
+  return entries.map(entry => `- \`${entry.name}\`: ${escapeText(entry.description)}${entry.whenToUse === undefined ? '' : ` (when to use: ${escapeText(entry.whenToUse)})`}`)
 }
 
 /**
@@ -378,7 +382,9 @@ function renderCatalogEntries(entries: SkillCatalogSource['entries']): string[] 
 function digestCatalogEntries(entries: SkillCatalogSource['entries'], incomplete = false): string {
   // JSON per entry rather than a separator character: every separator is itself
   // a legal description character, so only quoting makes the boundary exact.
-  const canonical = entries.map(entry => JSON.stringify([entry.name, entry.description])).join('\n')
+  const canonical = entries.map(entry => JSON.stringify(entry.whenToUse === undefined
+    ? [entry.name, entry.description]
+    : [entry.name, entry.description, entry.whenToUse])).join('\n')
   return createHash('sha256')
     .update(incomplete ? 'incomplete\n' : '')
     .update(canonical)
@@ -392,12 +398,13 @@ function digestCatalogEntries(entries: SkillCatalogSource['entries'], incomplete
 function readCatalogEntries(source: unknown): SkillCatalogSource['entries'] | undefined {
   const entries = (source as { entries?: unknown }).entries
   if (!Array.isArray(entries)) return undefined
-  const readable: { name: string; description: string }[] = []
+  const readable: { name: string; description: string; whenToUse?: string }[] = []
   for (const entry of entries as readonly unknown[]) {
     if (typeof entry !== 'object' || entry === null) return undefined
-    const { name, description } = entry as { name?: unknown; description?: unknown }
+    const { name, description, whenToUse } = entry as { name?: unknown; description?: unknown; whenToUse?: unknown }
     if (typeof name !== 'string' || name === '' || typeof description !== 'string') return undefined
-    readable.push({ name, description })
+    if (whenToUse !== undefined && typeof whenToUse !== 'string') return undefined
+    readable.push({ name, description, ...whenToUse === undefined || whenToUse === '' ? {} : { whenToUse } })
   }
   return readable
 }
@@ -432,7 +439,7 @@ function catalogMessage(
   return undefined
 }
 
-function catalogDescription(value: string, maxLength: number): string {
+function catalogText(value: string, maxLength: number): string {
   const normalized = value.replaceAll(/\s+/g, ' ').trim()
   return normalized.length <= maxLength ? normalized : `${normalized.slice(0, maxLength - 3)}...`
 }

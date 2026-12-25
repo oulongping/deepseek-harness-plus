@@ -482,6 +482,7 @@ export const InputBar = memo(function InputBar({
             size: imageSizeText(imageLimits.maxImageBytes),
           },
         })}
+        {sessionId === undefined ? null : renderSlot('conversation.input.chips', {})}
         {/* One scrollport, one text surface: the contenteditable grows with
             its content and .scroll — capped at 14 lines in CSS — is the only
             thing that scrolls. Chips are decorator portals inside the same
@@ -506,20 +507,29 @@ export const InputBar = memo(function InputBar({
         />
         <div ref={rowRef} className={css.row}>
           <div className={css.tools} hidden={activity}>
-            <Tooltip label={t('input.commands')} side="top" delayMs={500} portal>
-              <button
-                type="button"
-                className={css.add}
-                aria-label={t('input.commands')}
-                aria-haspopup="listbox"
-                aria-expanded={commandMenuOpen}
-                disabled={locked || toggleCommandMenu === undefined}
-                onMouseDown={keepFocus}
-                onClick={onToggleCommandMenu}
-              >
-                <IconPlusOutlineMedium size={14} />
-              </button>
-            </Tooltip>
+            {renderSlot('conversation.input.add', {
+              locked,
+              commandsAvailable: toggleCommandMenu !== undefined,
+              openCommands: onToggleCommandMenu,
+              openFilePicker: () => { fileInputRef.current?.click() },
+            }, {
+              fallback: (
+                <Tooltip label={t('input.commands')} side="top" delayMs={500} portal>
+                  <button
+                    type="button"
+                    className={css.add}
+                    aria-label={t('input.commands')}
+                    aria-haspopup="listbox"
+                    aria-expanded={commandMenuOpen}
+                    disabled={locked || toggleCommandMenu === undefined}
+                    onMouseDown={keepFocus}
+                    onClick={onToggleCommandMenu}
+                  >
+                    <IconPlusOutlineMedium size={14} />
+                  </button>
+                </Tooltip>
+              ),
+            })}
             <input
               ref={fileInputRef}
               type="file"

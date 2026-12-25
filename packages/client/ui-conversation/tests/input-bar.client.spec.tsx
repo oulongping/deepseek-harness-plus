@@ -106,6 +106,13 @@ interface BenchOptions {
   t?: InputBarProps['t']
   accessory?: React.ReactNode
   overlay?: React.ReactNode
+  chipsEntry?: React.ReactNode
+  addEntry?: (owner: {
+    locked: boolean
+    commandsAvailable: boolean
+    openCommands: () => void
+    openFilePicker: () => void
+  }) => React.ReactNode
   leftItems?: React.ReactNode
   rightItems?: React.ReactNode
   activityEntry?: (owner: InputActivityOwnerProps) => React.ReactNode
@@ -178,9 +185,11 @@ function bench(over?: BenchOptions) {
   const busyEnter = createSnapshotStore<'queue' | 'steer'>(over?.busyEnter ?? 'queue')
   const stopShortcut = createSnapshotStore<readonly string[]>(['Esc', 'Esc'])
   const slotCalls: { key: string; owner: unknown }[] = []
-  const renderSlot = ((key: string, owner: object) => {
+  const renderSlot = ((key: string, owner: object, options?: { fallback?: React.ReactNode }) => {
     slotCalls.push({ key, owner })
     if (key === 'conversation.input.overlay') return over?.overlay ?? null
+    if (key === 'conversation.input.chips') return over?.chipsEntry ?? null
+    if (key === 'conversation.input.add') return over?.addEntry?.(owner as never) ?? options?.fallback ?? null
     if (key === 'conversation.input.left') return over?.leftItems ?? null
     if (key === 'conversation.input.right') return over?.rightItems ?? null
     if (key === 'conversation.composer.dock') return over?.footer ?? null
@@ -2274,8 +2283,8 @@ describe('command launcher chrome and control seats', () => {
     // Every seat dispatched, nothing rendered (render passes may repeat; the
     // seat set is the contract).
     expect([...new Set(slotCalls.map(c => c.key))]).toEqual([
-      'conversation.input.overlay', 'conversation.input.attachments',
-      'conversation.input.permission', 'conversation.input.plan', 'conversation.input.left',
+      'conversation.input.overlay', 'conversation.input.attachments', 'conversation.input.chips',
+      'conversation.input.add', 'conversation.input.permission', 'conversation.input.plan', 'conversation.input.left',
       'conversation.input.right', 'conversation.input.model', 'conversation.input.activity',
       'conversation.composer.dock',
     ])
@@ -2352,6 +2361,27 @@ describe('command launcher chrome and control seats', () => {
     cleanup()
     const live = bench({ running: true })
     expect((live.view.getByLabelText('添加文件或调用指令') as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('a registered + entry replaces the built-in launcher and receives the owner callbacks', () => {
+    const toggleCommandMenu = vi.fn()
+    const { view, slotCalls } = bench({
+      toggleCommandMenu,
+      addEntry: owner => (
+        <button type="button" aria-label="custom add" onClick={owner.openCommands}>
+          {String(owner.locked)}:{String(owner.commandsAvailable)}
+        </button>
+      ),
+    })
+    expect(view.queryByLabelText('添加文件或调用指令')).toBeNull()
+    const custom = view.getByLabelText('custom add')
+    expect(custom.textContent).toBe('false:true')
+    fireEvent.click(custom)
+    expect(toggleCommandMenu).toHaveBeenCalledTimes(1)
+    const owner = slotCalls.find(call => call.key === 'conversation.input.add')?.owner as {
+      openFilePicker?: unknown
+    }
+    expect(owner.openFilePicker).toBeTypeOf('function')
   })
 })
 

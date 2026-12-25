@@ -75,6 +75,8 @@ export interface SessionInputDeps {
   session?: (() => Pick<SessionSnapshot, 'removed' | 'subagent'>) | undefined
   /** Read the Session's current composer block; absent means never blocked. */
   composerBlock?: (() => ComposerBlock | undefined) | undefined
+  /** Extra prompt text appended after the serialized draft (plugin composer context); absent = none. */
+  promptSuffix?: (() => string | undefined) | undefined
   /** Current localized quote removal copy. */
   quoteRemoveLabel?: () => string
   /** Command-plane attachment plumbing (the hub owns the conversation face and the copy). */
@@ -832,7 +834,12 @@ export class SessionInputShell implements SessionInput {
         this.settleSink(attempt, Promise.resolve({ kind: 'success' }))
         return
       }
-      this.settleSink(attempt, this.deps.defaultSink(text, attachmentIds, mode, attempt.signal, () => { this.acceptSink(attempt) }))
+      const suffix = this.deps.promptSuffix?.()?.trim() ?? ''
+      let promptText = text
+      if (suffix !== '') {
+        promptText = text === '' ? suffix : `${text}\n${suffix}`
+      }
+      this.settleSink(attempt, this.deps.defaultSink(promptText, attachmentIds, mode, attempt.signal, () => { this.acceptSink(attempt) }))
     }
     if (!(prompt instanceof Promise)) { send(prompt); return }
     void prompt.then(send, (error: unknown) => { this.failSink(attempt, error) })

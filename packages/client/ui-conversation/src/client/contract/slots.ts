@@ -103,6 +103,21 @@ export interface ComposerAttachmentsOwnerProps {
 }
 
 /**
+ * Owner share of the composer's `+` entry. The built-in launcher that opens
+ * the slash-command menu renders as the fallback when no plugin occupies the slot.
+ */
+export interface ComposerAddOwnerProps {
+  /** Whether the composer refuses interaction. */
+  locked: boolean
+  /** Whether the slash-command candidate menu can be opened from this composer. */
+  commandsAvailable: boolean
+  /** Open the slash-command candidate menu at the caret. */
+  openCommands: () => void
+  /** Open the composer's file picker. */
+  openFilePicker: () => void
+}
+
+/**
  * One image inside a message record: a durable admitted reference, or the
  * local preview of a submission echo whose admission is still in flight.
  */
@@ -355,6 +370,17 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
      * document body because the docked composer contains them.
      */
     'conversation.input.left': { kind: 'list'; scope: 'session' }
+    /**
+     * Selected composer references rendered inside the card above the editor; fixed overlays must
+     * portal to the document body because the docked composer contains them.
+     */
+    'conversation.input.chips': { kind: 'list'; scope: 'session' }
+    /**
+     * Composer `+` entry inside the tool row; occupying it replaces the built-in command
+     * launcher, whose menu remains reachable through the owner's `openCommands`. Fixed overlays
+     * must portal to the document body because the docked composer contains them.
+     */
+    'conversation.input.add': { kind: 'single'; scope: 'session-maybe'; owner: ComposerAddOwnerProps }
     /**
      * Compact controls before the composer submit action; fixed overlays must portal to the
      * document body because the docked composer contains them.
@@ -721,6 +747,8 @@ const baseComposerChildren = {
   'conversation.input.overlay': { kind: 'list', scope: 'session' },
   'conversation.input.permission': { kind: 'single', scope: 'session' },
   'conversation.input.left': { kind: 'list', scope: 'session' },
+  'conversation.input.chips': { kind: 'list', scope: 'session' },
+  'conversation.input.add': { kind: 'single', scope: 'session-maybe' },
   'conversation.input.plan': { kind: 'single', scope: 'session' },
   'conversation.input.right': { kind: 'list', scope: 'session' },
   'conversation.input.model': { kind: 'single', scope: 'session' },

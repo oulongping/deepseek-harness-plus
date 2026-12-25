@@ -69,6 +69,7 @@ export const MCP_TEMPLATES = [
 ]
 
 const SERVER_NAME = /^[A-Za-z0-9_-]{1,32}$/
+const MAX_DESCRIPTION = 2000
 
 function asString(value) {
   return typeof value === 'string' ? value : ''
@@ -119,6 +120,7 @@ export function normalizeDraft(input) {
   const auth = transport === 'streamable-http' && value.auth === 'token' ? 'token' : 'none'
   return {
     name: asString(value.name).trim(),
+    description: asString(value.description).trim(),
     transport,
     url: transport === 'streamable-http' ? asString(value.url).trim() : '',
     headers: transport === 'streamable-http' ? normalizeRows(value.headers) : [],
@@ -146,6 +148,7 @@ function publicServer(view) {
   return {
     id: asString(view && view.id),
     name: asString(view && view.name) || asString(view && view.id),
+    description: asString(raw.description),
     transport,
     target,
     inherited: Boolean(view && view.inherited),
@@ -268,6 +271,9 @@ export async function saveMcpServer(ctx, body) {
   const draft = normalizeDraft(body && body.draft)
   if (!SERVER_NAME.test(draft.name)) {
     throw new HttpError(400, 'MCP 名称只能使用字母、数字、下划线和连字符，最多 32 个字符')
+  }
+  if (draft.description.length > MAX_DESCRIPTION) {
+    throw new HttpError(400, `用途说明过长（上限 ${MAX_DESCRIPTION} 个字符）`)
   }
   if (draft.transport === 'stdio' && body.localConfirmed !== true) {
     throw new HttpError(400, '本地命令需要确认后才能添加')

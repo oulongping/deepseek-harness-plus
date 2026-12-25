@@ -17,6 +17,8 @@ export interface DraftRow {
 /** Every field the form edits. */
 export interface ServerDraft {
   readonly name: string
+  /** Purpose or when-to-use hint shown to the model with the server's instructions; empty when unset. */
+  readonly description: string
   readonly transport: Transport
   readonly url: string
   readonly headers: readonly DraftRow[]
@@ -33,7 +35,7 @@ export interface ServerDraft {
 
 /** A reason the form refuses to save; each has a `problem.<kind>` dictionary entry. */
 export type DraftProblem =
-  | 'name-invalid' | 'name-taken' | 'url-invalid' | 'command-missing' | 'token-missing'
+  | 'name-invalid' | 'name-taken' | 'description-too-long' | 'url-invalid' | 'command-missing' | 'token-missing'
   | 'row-key-missing' | 'row-key-duplicate' | 'row-key-reserved' | 'row-secret-missing' | 'authorization-header' | 'name-oauth'
 
 /** The server row config to write, and the secret values to store under the references it uses. */

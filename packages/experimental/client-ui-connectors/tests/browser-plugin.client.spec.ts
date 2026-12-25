@@ -180,7 +180,7 @@ it('attaches custom MCP servers, the `+` action, the import action, and the stdi
   const pendingSave = Promise.withResolvers<{ ok: true; value: CustomServersList }>()
   saveServer.mockReturnValueOnce(pendingSave.promise)
   const saving = creation.save({
-    name: 'hold', transport: 'streamable-http', url: 'https://hold.example/mcp', headers: [], command: '', args: [], env: [], cwd: '',
+    name: 'hold', description: '', transport: 'streamable-http', url: 'https://hold.example/mcp', headers: [], command: '', args: [], env: [], cwd: '',
     auth: 'none', token: '', clientId: '', scope: '',
   })
   creation.closeAdd()

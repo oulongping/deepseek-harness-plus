@@ -21,6 +21,8 @@ export interface McpManagedServerEntry {
   oauth?: McpOAuthConfigInput
   /** Which transport the instance uses. */
   transport: 'stdio' | 'streamable-http'
+  /** Purpose or when-to-use hint shown to the model with the server's instructions; `''` when unset. */
+  description: string
   /** stdio: executable used to start the server; `''` while unset. */
   command: string
   /** stdio: arguments passed without shell interpolation. */
@@ -48,7 +50,7 @@ export interface McpManagedServerEntry {
 }
 
 /** Entry fields the schema defaults. */
-type DefaultedField = 'command' | 'url' | 'args' | 'env' | 'cwd' | 'headers' | 'enabled' | 'startupTimeoutMs' | 'toolLoading'
+type DefaultedField = 'description' | 'command' | 'url' | 'args' | 'env' | 'cwd' | 'headers' | 'enabled' | 'startupTimeoutMs' | 'toolLoading'
 
 type EntryInput = Omit<McpManagedServerEntry, DefaultedField> & Partial<Pick<McpManagedServerEntry, DefaultedField>>
 
@@ -62,6 +64,7 @@ export type McpServerRegistration = Omit<EntryInput, 'enabled'>
 export const ServerEntrySchema = z.object({
   oauth: z.any(),
   transport: z.union(['stdio', 'streamable-http']).required(),
+  description: z.string().default(''),
   command: z.string().default(''),
   args: z.array(String).default([]),
   env: z.dict(String).default({}),

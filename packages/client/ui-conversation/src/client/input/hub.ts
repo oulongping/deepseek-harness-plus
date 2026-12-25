@@ -183,6 +183,7 @@ export class InputHub implements SessionInputResolver {
       quoteRemoveLabel: () => this.t('quote.remove'),
       session: () => session.getSnapshot(),
       composerBlock: () => this.conversation().blocks.storeFor(session.sessionId).getSnapshot(),
+      promptSuffix: () => this.rootCtx.get('uiConversation')?.composerPrompt.suffixFor(binding.sessionId),
       steerQueue: () => { void this.steerQueue(session, shell) },
       commandAttachments: {
         serialize: async (ids) => {

@@ -9,5 +9,25 @@
   "include": [
     "src/client",
     "src/css-modules.d.ts"
+  ],
+  "references": [
+    {
+      "path": "../store"
+    },
+    {
+      "path": "../ui-primitives"
+    },
+    {
+      "path": "../../util/brand"
+    },
+    {
+      "path": "../../util/code-language"
+    },
+    {
+      "path": "../../util/file-drag"
+    },
+    {
+      "path": "../../util/workspace-path"
+    }
   ]
 }

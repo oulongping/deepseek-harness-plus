@@ -13,26 +13,20 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
 import { ComposerPresetNotice, type ComposerPresetNoticeProps } from './ComposerPresetNotice.tsx'
-import type { AgentPresetSeatState } from './seat-store.ts'
+import { seatMode, type AgentPresetSeatState } from './seat-store.ts'
 import type { AgentPresetOption } from './settings-store.ts'
 import { presetDisplayText } from './locales.ts'
-import { requiresCodingTools } from './settings-store.ts'
+import { isExpertPresetId, requiresCodingTools } from './settings-store.ts'
 import css from './PresetPicker.module.css'
 
 /** Duration of a selection-refusal banner, including a revision becoming unavailable during a pick. */
 const REFUSAL_HOLD_MS = 8000
 
-/** Preset id prefix under which the skills library registers installed experts. */
-const EXPERT_PRESET_PREFIX = 'skills-expert-'
+/** Option count above which a picker offers search. */
+export const PICKER_SEARCH_THRESHOLD = 8
 
-/** Option count above which the picker offers search and folds experts into a submenu. */
-const PICKER_SEARCH_THRESHOLD = 8
-
-/** Scrolling viewport cap once the roster is long enough to search. */
-const PICKER_VISIBLE_ROWS = 10
-
-/** Synthetic row id of the folded expert submenu; no preset carries it. */
-const EXPERTS_GROUP_ID = '__skills_experts__'
+/** Scrolling viewport cap once a roster is long enough to search. */
+export const PICKER_VISIBLE_ROWS = 10
 
 /** Classes of one chip's trigger, from the chip's own CSS module. */
 export interface PresetPickerClasses {
@@ -104,8 +98,9 @@ export function PresetPicker({
     } else setToast(null)
   }, [state.error])
 
+  // Modes only: experts have their own entry, so the two never mix in one roster.
   const options = useMemo(
-    () => state.options.filter(option => developerTools || !requiresCodingTools(option)),
+    () => state.options.filter(option => !isExpertPresetId(option.id) && (developerTools || !requiresCodingTools(option))),
     [state.options, developerTools],
   )
 
@@ -144,25 +139,13 @@ export function PresetPicker({
         </span>
       ),
     })
-    const isExpert = (row: PresetRow): boolean => row.option.id.startsWith(EXPERT_PRESET_PREFIX)
-    const experts = rows.filter(isExpert)
     const trimmed = query.trim()
-    const foldExperts = showSearch && trimmed === '' && experts.length > 0
-    const listed = foldExperts
-      ? rows.filter(row => !isExpert(row))
-      : trimmed === '' || searchIndex === undefined ? rows : searchIndex.search(query)
-    const entries = listed.map(rowItem)
-    if (foldExperts) {
-      entries.push({
-        id: EXPERTS_GROUP_ID,
-        label: t('expertsGroup', { count: experts.length }),
-        submenu: experts.map(rowItem),
-      })
-    }
-    return entries
-  }, [rows, showSearch, query, searchIndex, t])
+    const listed = trimmed === '' || searchIndex === undefined ? rows : searchIndex.search(query)
+    return listed.map(rowItem)
+  }, [rows, searchIndex, query, t])
 
-  const ready = state.options.length > 0 && state.current !== ''
+  const selected = seatMode(state)
+  const ready = state.options.length > 0 && selected !== ''
   const menuOpen = open && options.length > 0
 
   return (
@@ -179,7 +162,7 @@ export function PresetPicker({
           skipAutoFocusOnTouch: true,
         } : undefined}
         maxVisibleRows={showSearch ? PICKER_VISIBLE_ROWS : undefined}
-        selectedId={state.current}
+        selectedId={selected}
         onSelect={selectPreset}
         align="start"
         {...side === undefined ? {} : { side }}

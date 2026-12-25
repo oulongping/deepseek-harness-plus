@@ -67,6 +67,7 @@ profile 的 `cordis.patch.yml` 会替换条目的完整 `servers` 映射。需�
 |---|---|---|
 | `servers.<name>` | `{}` | 每个键一台受管服务器；键即实例的 `serverName`（`[A-Za-z0-9_-]{1,32}`） |
 | `transport` | 必填 | `stdio` 或 `streamable-http` |
+| `description` | `''` | 用途或何时使用说明，由 MCP 客户端加到服务器模型提示词段落中、排在服务器指令之前 |
 | `command` / `args` / `env` / `cwd` | — | stdio：可执行文件、参数、附加子进程环境、工作目录 |
 | `url` / `headers` | — | streamable-http：端点 URL 与附加请求头 |
 | `enabled` | `true` | 持久意图：`false` 卸载实例但保留条目 |

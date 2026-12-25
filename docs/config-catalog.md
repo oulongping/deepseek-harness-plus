@@ -3701,6 +3701,8 @@ export interface StdioConfig {
    * unique among live mcp-client instances in the same registration scope.
    */
   serverName: string
+  /** User-authored purpose or when-to-use hint shown to the model with the server's instructions. */
+  description: string
   /** Executable used to start the server. */
   command: string
   /** Arguments passed directly, without shell interpolation. */
@@ -3741,6 +3743,8 @@ export interface StreamableHttpConfig {
    * unique among live mcp-client instances in the same registration scope.
    */
   serverName: string
+  /** User-authored purpose or when-to-use hint shown to the model with the server's instructions. */
+  description: string
   /** MCP endpoint URL. */
   url: string
   /** Additional headers attached to MCP requests. */
@@ -3820,6 +3824,8 @@ export interface McpManagedServerEntry {
   oauth?: McpOAuthConfigInput
   /** Which transport the instance uses. */
   transport: 'stdio' | 'streamable-http'
+  /** Purpose or when-to-use hint shown to the model with the server's instructions; `''` when unset. */
+  description: string
   /** stdio: executable used to start the server; `''` while unset. */
   command: string
   /** stdio: arguments passed without shell interpolation. */
@@ -6188,7 +6194,7 @@ export interface Config {
 ```ts config-catalog
 /** Model-facing skill catalog configuration. */
 export interface Config {
-  /** Maximum normalized description length rendered in the session catalog; minimum 3. */
+  /** Maximum normalized length of each rendered catalog field, the description and the when-to-use hint; minimum 3. */
   catalogDescriptionMaxLength?: number
   /** Exact skill names omitted from this tool's catalog, named loads and user invocations. */
   excludedSkills?: string[]

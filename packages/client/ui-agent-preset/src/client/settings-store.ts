@@ -16,6 +16,18 @@ import { isBuiltInPreset } from './locales.ts'
 /** The agent-preset settings namespace on the host wire. */
 export const AGENT_PRESET_SETTINGS_NS = 'agent-preset-registry'
 
+/** Prefix under which the skills library registers installed experts as agent presets. */
+export const EXPERT_PRESET_PREFIX = 'skills-expert-'
+
+/**
+ * Whether a preset id names an installed expert registered by the skills library.
+ * @param id - preset id from the roster.
+ * @returns true for the skills library's expert presets.
+ */
+export function isExpertPresetId(id: string): boolean {
+  return id.startsWith(EXPERT_PRESET_PREFIX)
+}
+
 /**
  * Persist one preset as the default for sessions created later.
  *

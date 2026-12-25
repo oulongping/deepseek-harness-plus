@@ -1,5 +1,7 @@
 import React from 'react'
+import { MenuSurface } from './composer-surface.ts'
 import CSS from './styles.css?inline'
+import COMPOSER_CSS from './composer.css?inline'
 import ICONS from './icons.js'
 
 const { useState, useEffect, useRef, useCallback } = React
@@ -340,6 +342,7 @@ const h = React.createElement
       'mcp.submitted': '已提交：{name}',
       'mcp.submitFailed': '提交失败：{message}',
       'mcp.detail.id': '服务 ID',
+      'mcp.detail.description': '用途说明',
       'mcp.detail.transport': '连接方式',
       'mcp.detail.target': '连接目标',
       'mcp.detail.state': '运行状态',
@@ -374,6 +377,9 @@ const h = React.createElement
       'mcp.addDesc': '服务会写入当前 profile 的 MCP 配置；请确认命令和凭据。',
       'mcp.field.name': '名称',
       'mcp.placeholder.name': '例如：github',
+      'mcp.field.description': '用途说明（可选）',
+      'mcp.placeholder.description': '让模型知道什么时候使用这个服务，例如：搜索仓库、管理 Issue 和 PR',
+      'mcp.hint.description': '这段文字会写入系统提示词，与服务器自己的说明一起提供给模型。',
       'mcp.field.transport': '连接方式',
       'mcp.field.url': '服务地址',
       'mcp.placeholder.url': 'https://example.com/mcp',
@@ -469,6 +475,46 @@ const h = React.createElement
       'catalog.sources.hint.mcp': 'JSON 索引应包含 servers 数组；GitHub / GitLab 仓库默认读取 index.json。路径和 Git 引用留空时读取默认分支。',
       'catalog.sources.trust.experts': '索引由第三方提供。只添加你信任的来源：专家会获得标准模式授予的工具访问权限。',
       'catalog.sources.trust.mcp': '索引由第三方提供。只添加你信任的来源：MCP 模板可能运行本地命令或连接远程服务。',
+      'composer.add': '添加专家、技能或 MCP',
+      'composer.caption': '添加到当前任务',
+      'composer.expert': '专家',
+      'composer.expertDesc': '指定一个专家角色来完成任务',
+      'composer.skill': '技能',
+      'composer.skillDesc': '为当前任务启用技能',
+      'composer.mcp': 'MCP 服务',
+      'composer.mcpDesc': '启用外部服务的工具',
+      'composer.upload': '上传文件',
+      'composer.uploadDesc': '添加本地文件或图片',
+      'composer.command': '调用指令',
+      'composer.commandDesc': '执行 / 开头的命令',
+      'composer.none': '未选择',
+      'composer.selected': '已选 {count} 项',
+      'composer.panel.experts': '选择专家',
+      'composer.panel.skills': '选择技能',
+      'composer.panel.mcp': '选择 MCP 服务',
+      'composer.search.experts': '搜索专家',
+      'composer.search.skills': '搜索技能名称或描述',
+      'composer.search.mcp': '搜索 MCP 服务',
+      'composer.back': '返回',
+      'composer.noMatch': '没有匹配项',
+      'composer.empty.experts': '还没有可用的专家，可在「专家.技能.MCP」中添加',
+      'composer.empty.skills': '没有可用的技能',
+      'composer.empty.mcp': '还没有 MCP 服务，可在「插件 → 连接器」添加',
+      'composer.noDescription': '暂无描述',
+      'composer.skillsFooter': '已选 {count} 项 · 发送时写成 /技能名',
+      'composer.expertsFooter': '单选 · 首轮对话开始后固定',
+      'composer.expertFixed': '首轮对话开始后预设已固定',
+      'composer.noExpert': '不使用专家',
+      'composer.done': '完成',
+      'composer.remove': '移除 {name}',
+      'composer.chip.expert': '专家 · {name}',
+      'composer.chip.skill': '技能 · {name}',
+      'composer.chip.mcp': 'MCP · {name}',
+      'composer.chip.skillTitle': '发送时引用为 /{name}',
+      'composer.mcpDisabled': '未连接',
+      'composer.mcpUnavailable': '服务未连接，请先到「插件 → 连接器」启用',
+      'composer.mcpPrompt': '本次任务请优先使用以下 MCP 服务：{names}',
+      'composer.skillsUnavailable': '技能列表当前不可用',
     }
 
     const EN = {
@@ -794,6 +840,7 @@ const h = React.createElement
       'mcp.submitted': 'Submitted: {name}',
       'mcp.submitFailed': 'Submit failed: {message}',
       'mcp.detail.id': 'Server ID',
+      'mcp.detail.description': 'Purpose',
       'mcp.detail.transport': 'Transport',
       'mcp.detail.target': 'Target',
       'mcp.detail.state': 'State',
@@ -828,6 +875,9 @@ const h = React.createElement
       'mcp.addDesc': 'The server is added to the current profile MCP configuration; review commands and credentials.',
       'mcp.field.name': 'Name',
       'mcp.placeholder.name': 'For example: github',
+      'mcp.field.description': 'Purpose (optional)',
+      'mcp.placeholder.description': 'Tell the model when to use this server, for example: search repositories and manage issues and pull requests',
+      'mcp.hint.description': 'This text is added to the system prompt together with the server\'s own instructions.',
       'mcp.field.transport': 'Transport',
       'mcp.field.url': 'Server URL',
       'mcp.placeholder.url': 'https://example.com/mcp',
@@ -923,6 +973,46 @@ const h = React.createElement
       'catalog.sources.hint.mcp': 'A JSON index needs a servers array; GitHub / GitLab repositories read index.json by default. Leave path and ref blank to read the default branch.',
       'catalog.sources.trust.experts': 'Indexes are third-party content. Add only sources you trust: experts receive the tool access granted by the standard preset.',
       'catalog.sources.trust.mcp': 'Indexes are third-party content. Add only sources you trust: MCP templates may run local commands or connect to remote services.',
+      'composer.add': 'Add experts, skills, or MCP',
+      'composer.caption': 'Add to this task',
+      'composer.expert': 'Expert',
+      'composer.expertDesc': 'Assign an expert role to this task',
+      'composer.skill': 'Skill',
+      'composer.skillDesc': 'Enable skills for this task',
+      'composer.mcp': 'MCP service',
+      'composer.mcpDesc': 'Enable tools from external services',
+      'composer.upload': 'Upload files',
+      'composer.uploadDesc': 'Add local files or images',
+      'composer.command': 'Run command',
+      'composer.commandDesc': 'Run a command starting with /',
+      'composer.none': 'None',
+      'composer.selected': '{count} selected',
+      'composer.panel.experts': 'Choose an expert',
+      'composer.panel.skills': 'Choose skills',
+      'composer.panel.mcp': 'Choose MCP services',
+      'composer.search.experts': 'Search experts',
+      'composer.search.skills': 'Search skill names or descriptions',
+      'composer.search.mcp': 'Search MCP services',
+      'composer.back': 'Back',
+      'composer.noMatch': 'No matches',
+      'composer.empty.experts': 'No experts available. Add one in Experts.Skills.MCP.',
+      'composer.empty.skills': 'No skills available',
+      'composer.empty.mcp': 'No MCP services yet. Add one in Plugins → Connectors.',
+      'composer.noDescription': 'No description',
+      'composer.skillsFooter': '{count} selected · Sent as /skill-name',
+      'composer.expertsFooter': 'Single choice · Fixed after the first turn',
+      'composer.expertFixed': 'The preset is fixed after the first turn',
+      'composer.noExpert': 'No expert',
+      'composer.done': 'Done',
+      'composer.remove': 'Remove {name}',
+      'composer.chip.expert': 'Expert · {name}',
+      'composer.chip.skill': 'Skill · {name}',
+      'composer.chip.mcp': 'MCP · {name}',
+      'composer.chip.skillTitle': 'Sent as /{name}',
+      'composer.mcpDisabled': 'Unavailable',
+      'composer.mcpUnavailable': 'Not connected. Enable it in Plugins → Connectors.',
+      'composer.mcpPrompt': 'Prefer these MCP services for this task: {names}',
+      'composer.skillsUnavailable': 'The skill list is currently unavailable',
     }
 
     const DICTS = { zh: ZH, en: EN }
@@ -3960,6 +4050,9 @@ const h = React.createElement
                 t(server.transport === 'stdio' ? 'mcp.transport.stdio' : 'mcp.transport.http')))),
           h(DetailSection, { title: t('mcp.title') },
             h(DetailRow, { label: t('mcp.detail.id') }, server.id || '—'),
+            server.description
+              ? h(DetailRow, { label: t('mcp.detail.description') }, server.description)
+              : null,
             h(DetailRow, { label: t('mcp.detail.transport') },
               t(server.transport === 'stdio' ? 'mcp.transport.stdio' : 'mcp.transport.http')),
             h(DetailRow, { label: t('mcp.detail.target') },
@@ -4151,6 +4244,7 @@ const h = React.createElement
       const initial = template || {}
       const initialTransport = initial.transport === 'stdio' ? 'stdio' : 'streamable-http'
       const [name, setName] = useState(initial.name || '')
+      const [description, setDescription] = useState(initial.description || '')
       const [transport, setTransport] = useState(initialTransport)
       const [url, setUrl] = useState(initial.url || '')
       const [auth, setAuth] = useState('none')
@@ -4190,6 +4284,7 @@ const h = React.createElement
           return {
             draft: {
               name: trimmedName,
+              description: description.trim(),
               transport: 'stdio',
               url: '',
               headers: [],
@@ -4219,6 +4314,7 @@ const h = React.createElement
         return {
           draft: {
             name: trimmedName,
+            description: description.trim(),
             transport: 'streamable-http',
             url: url.trim(),
             headers: headerRows.map((row) => ({ key: row.key, value: row.value, secret: true })),
@@ -4485,6 +4581,17 @@ const h = React.createElement
                 autoComplete: 'off',
                 spellCheck: false,
               })),
+            h('label', { className: 'skl-field' },
+              h('span', null, t('mcp.field.description')),
+              h('textarea', {
+                className: 'skl-input hub-textarea',
+                value: description,
+                onChange: (event) => { setDescription(event.target.value); markChanged() },
+                placeholder: t('mcp.placeholder.description'),
+                rows: 2,
+                spellCheck: false,
+              }),
+              h('span', { className: 'skl-hint' }, t('mcp.hint.description'))),
             h('div', { className: 'hub-form-field' },
               h('span', { className: 'hub-form-label' }, t('mcp.field.transport')),
               h('div', { className: 'hub-transport', role: 'group', 'aria-label': t('mcp.field.transport') },
@@ -5770,7 +5877,707 @@ const h = React.createElement
         }, view))
     }
 
-export const inject = ['slots', 'locale', 'uiWorkspace']
+    const COMPOSER_EXPERT_PREFIX = 'skills-expert-'
+    const COMPOSER_EMPTY_SEAT = Object.freeze({
+      options: Object.freeze([]),
+      current: '',
+      mode: '',
+      error: null,
+      busy: false,
+      introduce: false,
+    })
+    const COMPOSER_EMPTY_STATE = Object.freeze({
+      skills: Object.freeze([]),
+      mcp: Object.freeze([]),
+      panel: null,
+    })
+
+    function createComposerStore() {
+      const states = new Map()
+      const sources = new Map()
+      const listeners = new Map()
+      let panelSeq = 0
+
+      const stateFor = (sessionId) => states.get(sessionId) || COMPOSER_EMPTY_STATE
+      const publish = (sessionId, next) => {
+        states.set(sessionId, next)
+        const current = listeners.get(sessionId)
+        if (!current) return
+        for (const listener of [...current]) {
+          try { listener() } catch (error) {
+            console.error('[skills-library] composer listener failed:', error)
+          }
+        }
+      }
+      const update = (sessionId, mutate) => {
+        const previous = stateFor(sessionId)
+        const next = mutate(previous)
+        if (next !== previous) publish(sessionId, next)
+      }
+      const sourceFor = (sessionId) => {
+        const existing = sources.get(sessionId)
+        if (existing) return existing
+        const source = {
+          getSnapshot: () => stateFor(sessionId),
+          subscribe: (listener) => {
+            let current = listeners.get(sessionId)
+            if (!current) {
+              current = new Set()
+              listeners.set(sessionId, current)
+            }
+            current.add(listener)
+            return () => {
+              current.delete(listener)
+              if (current.size === 0) listeners.delete(sessionId)
+            }
+          },
+        }
+        sources.set(sessionId, source)
+        return source
+      }
+      const toggleSkill = (sessionId, skill) => {
+        update(sessionId, (previous) => {
+          const exists = previous.skills.some(item => item.name === skill.name)
+          const skills = exists
+            ? previous.skills.filter(item => item.name !== skill.name)
+            : [...previous.skills, skill]
+          return { ...previous, skills }
+        })
+      }
+      const removeSkill = (sessionId, name) => {
+        update(sessionId, (previous) => previous.skills.some(item => item.name === name)
+          ? { ...previous, skills: previous.skills.filter(item => item.name !== name) }
+          : previous)
+      }
+      const toggleMcp = (sessionId, server) => {
+        update(sessionId, (previous) => {
+          const exists = previous.mcp.some(item => item.id === server.id)
+          const mcp = exists
+            ? previous.mcp.filter(item => item.id !== server.id)
+            : [...previous.mcp, server]
+          return { ...previous, mcp }
+        })
+      }
+      const removeMcp = (sessionId, id) => {
+        update(sessionId, (previous) => previous.mcp.some(item => item.id === id)
+          ? { ...previous, mcp: previous.mcp.filter(item => item.id !== id) }
+          : previous)
+      }
+      const openPanel = (sessionId, kind) => {
+        panelSeq += 1
+        update(sessionId, previous => ({ ...previous, panel: { kind, seq: panelSeq } }))
+      }
+      const closePanel = (sessionId) => {
+        update(sessionId, previous => previous.panel === null ? previous : { ...previous, panel: null })
+      }
+      const suffixFor = (sessionId, t) => {
+        const current = stateFor(sessionId)
+        const parts = []
+        if (current.skills.length > 0) parts.push(current.skills.map(skill => '/' + skill.name).join(' '))
+        if (current.mcp.length > 0) parts.push(t('composer.mcpPrompt', { names: current.mcp.map(server => server.name).join(', ') }))
+        return parts.length === 0 ? undefined : parts.join('\n')
+      }
+      return { sourceFor, stateFor, toggleSkill, removeSkill, toggleMcp, removeMcp, openPanel, closePanel, suffixFor }
+    }
+
+    function ComposerChips({
+      sessionId, t, useComposer, useSeat, useSessions, useSessionRetainInfo,
+      openPanel, removeSkill, removeMcp, selectSeat, loadSeat,
+    }) {
+      const composer = useComposer(snapshot => snapshot)
+      const seat = useSeat(snapshot => snapshot)
+      const summary = useSessions(sessions => sessions.byId[sessionId])
+      const main = useSessionRetainInfo(info => (info?.retainedBy.mainView ?? 0) > 0)
+
+      useEffect(() => {
+        if (seat.options.length === 0) void loadSeat()
+      }, [seat.options.length, loadSeat])
+
+      const current = typeof seat.current === 'string' ? seat.current : ''
+      const isExpert = current.startsWith(COMPOSER_EXPERT_PREFIX)
+      const expertOption = isExpert ? seat.options.find(option => option.id === current) : undefined
+      let expertName = ''
+      if (isExpert) {
+        expertName = expertOption && expertOption.name ? expertOption.name : current.slice(COMPOSER_EXPERT_PREFIX.length)
+      }
+      const selectable = main && summary !== undefined
+        && (summary.blank === true || summary.projectionValues?.agentPresetSelectable === true)
+      const removable = selectable && seat.mode !== '' && !seat.busy
+      const chips = []
+
+      if (isExpert) {
+        const label = t('composer.chip.expert', { name: expertName })
+        const title = expertOption && expertOption.description ? expertOption.description : label
+        const icon = h(Icon, { name: 'user', size: 12 })
+        chips.push(h('span', { key: 'expert', className: 'skl-composer-chip expert', title },
+          selectable
+            ? h('button', {
+              type: 'button', className: 'skl-composer-chip-label', onClick: () => openPanel('experts'),
+            }, icon, h('span', { className: 'skl-composer-chip-text' }, label))
+            : h('span', { className: 'skl-composer-chip-label' }, icon, h('span', { className: 'skl-composer-chip-text' }, label)),
+          removable
+            ? h('button', {
+              type: 'button',
+              className: 'skl-composer-chip-x',
+              'aria-label': t('composer.remove', { name: label }),
+              onClick: () => { void selectSeat(seat.mode) },
+            }, h(Icon, { name: 'x', size: 10 }))
+            : null))
+      }
+      for (const skill of composer.skills) {
+        const label = t('composer.chip.skill', { name: skill.name })
+        const description = skill.whenToUse || skill.description || ''
+        const title = [description, t('composer.chip.skillTitle', { name: skill.name })].filter(Boolean).join(' · ')
+        chips.push(h('span', { key: 'skill:' + skill.name, className: 'skl-composer-chip skill', title },
+          h('button', {
+            type: 'button', className: 'skl-composer-chip-label', onClick: () => openPanel('skills'),
+          }, h(Icon, { name: 'book', size: 12 }), h('span', { className: 'skl-composer-chip-text' }, label)),
+          h('button', {
+            type: 'button',
+            className: 'skl-composer-chip-x',
+            'aria-label': t('composer.remove', { name: label }),
+            onClick: () => removeSkill(skill.name),
+          }, h(Icon, { name: 'x', size: 10 }))))
+      }
+      for (const server of composer.mcp) {
+        const label = t('composer.chip.mcp', { name: server.name })
+        chips.push(h('span', { key: 'mcp:' + server.id, className: 'skl-composer-chip mcp', title: server.description || label },
+          h('button', {
+            type: 'button', className: 'skl-composer-chip-label', onClick: () => openPanel('mcp'),
+          }, h(Icon, { name: 'plug', size: 12 }), h('span', { className: 'skl-composer-chip-text' }, label)),
+          h('button', {
+            type: 'button',
+            className: 'skl-composer-chip-x',
+            'aria-label': t('composer.remove', { name: label }),
+            onClick: () => removeMcp(server.id),
+          }, h(Icon, { name: 'x', size: 10 }))))
+      }
+      if (chips.length === 0) return null
+      return h('div', { className: 'skl-composer-chips' }, chips)
+    }
+
+    function ComposerAddButton({
+      sessionId, locked, commandsAvailable, openCommands, openFilePicker, t,
+      useDocumentPortal, useComposer, useSeat, useSessions, useSessionRetainInfo,
+      openPanel, closePanel, toggleSkill, toggleMcp, openConnectors,
+      loadSeat, selectSeat, loadSkills, loadMcp, hasSeats,
+    }) {
+      const composer = useComposer(snapshot => snapshot)
+      const seat = useSeat(snapshot => snapshot)
+      const summary = useSessions(sessions => sessionId === undefined ? undefined : sessions.byId[sessionId])
+      const main = useSessionRetainInfo(info => (info?.retainedBy.mainView ?? 0) > 0)
+      const Portal = useDocumentPortal()
+      const triggerRef = useRef(null)
+      const menuRef = useRef(null)
+      const searchRef = useRef(null)
+      const [query, setQuery] = useState('')
+      const [placement, setPlacement] = useState({ left: 12, bottom: 12, maxHeight: 360, width: 384 })
+      const [skillsState, setSkillsState] = useState({ status: 'idle', items: [], error: '' })
+      const [mcpState, setMcpState] = useState({
+        status: 'idle', items: [], available: true, reason: '', error: '',
+      })
+      const [expertsLoading, setExpertsLoading] = useState(false)
+      const [panelError, setPanelError] = useState('')
+      const [reloadKey, setReloadKey] = useState(0)
+
+      const panel = composer.panel
+      const panelKind = panel === null ? null : panel.kind
+      const panelSeq = panel === null ? 0 : panel.seq
+      const isOpen = panel !== null
+      const seatsReady = hasSeats()
+
+      const expertSelectableNow = () => {
+        if (sessionId === undefined || !main || summary === undefined || !seatsReady) return false
+        return summary.blank === true || summary.projectionValues?.agentPresetSelectable === true
+      }
+
+      useEffect(() => {
+        setQuery('')
+        setPanelError('')
+      }, [panelSeq])
+
+      useEffect(() => {
+        if (panelKind === null || panelKind === 'root') return
+        const input = searchRef.current
+        if (input && typeof input.focus === 'function') input.focus()
+      }, [panelKind, panelSeq])
+
+      useEffect(() => {
+        if (panelKind !== 'experts' || !seatsReady) return undefined
+        let active = true
+        setExpertsLoading(true)
+        Promise.resolve(loadSeat()).then(() => {
+          if (active) setExpertsLoading(false)
+        }, () => {
+          if (active) setExpertsLoading(false)
+        })
+        return () => { active = false }
+      }, [panelKind, panelSeq, seatsReady, loadSeat])
+
+      useEffect(() => {
+        if (panelKind !== 'skills' || sessionId === undefined) return undefined
+        const controller = new AbortController()
+        setSkillsState({ status: 'loading', items: [], error: '' })
+        Promise.resolve(loadSkills(controller.signal)).then((skills) => {
+          if (controller.signal.aborted) return
+          setSkillsState({ status: 'ready', items: Array.isArray(skills) ? skills : [], error: '' })
+        }, (error) => {
+          if (controller.signal.aborted) return
+          setSkillsState({ status: 'error', items: [], error: errorMessage(error, t, 'error.read') })
+        })
+        return () => { controller.abort() }
+      }, [panelKind, panelSeq, reloadKey, sessionId, loadSkills, t])
+
+      useEffect(() => {
+        if (panelKind !== 'mcp') return undefined
+        let active = true
+        setMcpState({ status: 'loading', items: [], available: true, reason: '', error: '' })
+        Promise.resolve(loadMcp()).then((result) => {
+          if (!active) return
+          setMcpState({
+            status: 'ready',
+            items: result && Array.isArray(result.servers) ? result.servers : [],
+            available: !result || result.available !== false,
+            reason: result && typeof result.reason === 'string' ? result.reason : '',
+            error: '',
+          })
+        }, (error) => {
+          if (!active) return
+          setMcpState({
+            status: 'error', items: [], available: true, reason: '', error: errorMessage(error, t, 'error.read'),
+          })
+        })
+        return () => { active = false }
+      }, [panelKind, panelSeq, reloadKey, loadMcp, t])
+
+      useEffect(() => {
+        if (!isOpen) return undefined
+        const update = () => {
+          const trigger = triggerRef.current
+          if (!trigger) return
+          const rect = trigger.getBoundingClientRect()
+          const margin = 12
+          const gap = 10
+          const width = Math.max(280, Math.min(384, window.innerWidth - margin * 2))
+          const above = rect.top - margin - gap
+          const below = window.innerHeight - rect.bottom - margin - gap
+          const placeBelow = above < 220 && below > above
+          const maxHeight = Math.max(160, placeBelow ? below : above)
+          const left = Math.min(Math.max(margin, rect.left), Math.max(margin, window.innerWidth - margin - width))
+          setPlacement(placeBelow
+            ? { left, width, maxHeight, top: rect.bottom + gap, bottom: undefined }
+            : { left, width, maxHeight, top: undefined, bottom: window.innerHeight - rect.top + gap })
+        }
+        update()
+        window.addEventListener('resize', update)
+        return () => { window.removeEventListener('resize', update) }
+      }, [isOpen])
+
+      useEffect(() => {
+        if (!isOpen) return undefined
+        const onPointerDown = (event) => {
+          const target = event.target
+          if (menuRef.current && menuRef.current.contains(target)) return
+          if (triggerRef.current && triggerRef.current.contains(target)) return
+          closePanel()
+        }
+        document.addEventListener('pointerdown', onPointerDown)
+        document.addEventListener('mousedown', onPointerDown)
+        return () => {
+          document.removeEventListener('pointerdown', onPointerDown)
+          document.removeEventListener('mousedown', onPointerDown)
+        }
+      }, [isOpen, closePanel])
+
+      const onPortalKeyDown = useCallback((event) => {
+        if (event.key !== 'Escape') return
+        event.preventDefault()
+        event.stopPropagation()
+        closePanel()
+        if (triggerRef.current && typeof triggerRef.current.focus === 'function') triggerRef.current.focus()
+      }, [closePanel])
+
+      const chooseExpert = (id) => {
+        if (typeof id !== 'string' || id === '') return
+        setPanelError('')
+        Promise.resolve(selectSeat(id)).then((reason) => {
+          if (typeof reason === 'string' && reason !== '') {
+            setPanelError(reason)
+            return
+          }
+          closePanel()
+        }, (error) => {
+          setPanelError(errorMessage(error, t, 'error.generic'))
+        })
+      }
+
+      const panelHeader = title => h('div', { className: 'skl-composer-panel-head' },
+        h('button', {
+          type: 'button',
+          className: 'skl-composer-iconbtn back',
+          'aria-label': t('composer.back'),
+          title: t('composer.back'),
+          onClick: () => openPanel('root'),
+        }, h(Icon, { name: 'chevron-right', size: 14 })),
+        h('span', { className: 'skl-composer-panel-title' }, title),
+        h('button', {
+          type: 'button',
+          className: 'skl-composer-iconbtn',
+          'aria-label': t('common.close'),
+          title: t('common.close'),
+          onClick: closePanel,
+        }, h(Icon, { name: 'x', size: 14 })))
+
+      const searchField = placeholder => h('div', { className: 'skl-composer-search' },
+        h(Icon, { name: 'search', size: 14 }),
+        h('input', {
+          ref: searchRef,
+          type: 'text',
+          className: 'skl-composer-search-input',
+          value: query,
+          placeholder,
+          autoComplete: 'off',
+          spellCheck: false,
+          'aria-label': placeholder,
+          onChange: event => setQuery(event.target.value),
+        }))
+
+      const renderRoot = () => {
+        const current = typeof seat.current === 'string' ? seat.current : ''
+        const isExpert = current.startsWith(COMPOSER_EXPERT_PREFIX)
+        const expertOption = isExpert ? seat.options.find(option => option.id === current) : undefined
+        let expertName = ''
+        if (isExpert) {
+          expertName = expertOption && expertOption.name ? expertOption.name : current.slice(COMPOSER_EXPERT_PREFIX.length)
+        }
+        const expertSelectable = expertSelectableNow()
+        let expertTitle
+        if (!seatsReady) expertTitle = t('experts.unavailable')
+        else if (!expertSelectable) expertTitle = t('composer.expertFixed')
+        const countLabel = count => count > 0 ? t('composer.selected', { count }) : t('composer.none')
+        const menuItem = options => h('button', {
+          type: 'button',
+          role: 'menuitem',
+          className: 'skl-composer-item',
+          disabled: Boolean(options.disabled),
+          title: options.title,
+          onClick: options.onClick,
+        },
+          h('span', { className: cx('skl-composer-item-icon', options.tone) }, h(Icon, { name: options.icon, size: 16 })),
+          h('span', { className: 'skl-composer-item-body' },
+            h('span', { className: 'skl-composer-item-title' }, options.titleText),
+            h('span', { className: 'skl-composer-item-desc' }, options.desc)),
+          options.meta === undefined
+            ? null
+            : h('span', { className: cx('skl-composer-item-meta', options.metaOn && 'on') }, options.meta),
+          options.chevron
+            ? h('span', { className: 'skl-composer-item-chevron' }, h(Icon, { name: 'chevron-right', size: 12 }))
+            : null)
+        return h(React.Fragment, null,
+          h('div', { className: 'skl-composer-caption' }, t('composer.caption')),
+          menuItem({
+            tone: 'expert',
+            icon: 'user',
+            titleText: t('composer.expert'),
+            desc: t('composer.expertDesc'),
+            meta: expertName || t('composer.none'),
+            metaOn: Boolean(expertName),
+            chevron: true,
+            disabled: !expertSelectable,
+            title: expertTitle,
+            onClick: () => { setPanelError(''); openPanel('experts') },
+          }),
+          menuItem({
+            tone: 'skill',
+            icon: 'book',
+            titleText: t('composer.skill'),
+            desc: t('composer.skillDesc'),
+            meta: countLabel(composer.skills.length),
+            metaOn: composer.skills.length > 0,
+            chevron: true,
+            onClick: () => openPanel('skills'),
+          }),
+          menuItem({
+            tone: 'mcp',
+            icon: 'plug',
+            titleText: t('composer.mcp'),
+            desc: t('composer.mcpDesc'),
+            meta: countLabel(composer.mcp.length),
+            metaOn: composer.mcp.length > 0,
+            chevron: true,
+            onClick: () => openPanel('mcp'),
+          }),
+          h('div', { className: 'skl-composer-divider' }),
+          menuItem({
+            icon: 'upload',
+            titleText: t('composer.upload'),
+            desc: t('composer.uploadDesc'),
+            disabled: locked,
+            onClick: () => { closePanel(); if (typeof openFilePicker === 'function') openFilePicker() },
+          }),
+          menuItem({
+            icon: 'code',
+            titleText: t('composer.command'),
+            desc: t('composer.commandDesc'),
+            disabled: locked || !commandsAvailable,
+            onClick: () => { closePanel(); if (typeof openCommands === 'function') openCommands() },
+          }))
+      }
+
+      const renderExperts = () => {
+        const selectable = expertSelectableNow()
+        const queryText = query.trim().toLowerCase()
+        const experts = seat.options.filter(option => typeof option.id === 'string'
+          && option.id.startsWith(COMPOSER_EXPERT_PREFIX))
+        const filtered = queryText === ''
+          ? experts
+          : experts.filter((option) => {
+            const name = String(option.name || option.id).toLowerCase()
+            const desc = String(option.description || '').toLowerCase()
+            return name.includes(queryText) || desc.includes(queryText)
+          })
+        const current = typeof seat.current === 'string' ? seat.current : ''
+        const currentIsExpert = current.startsWith(COMPOSER_EXPERT_PREFIX)
+        let body
+        if (!seatsReady) {
+          body = h('div', { className: 'skl-composer-empty' }, t('experts.unavailable'))
+        } else if (expertsLoading && experts.length === 0) {
+          body = h('div', { className: 'skl-composer-empty' }, t('hub.loading'))
+        } else if (typeof seat.error === 'string' && seat.error !== '' && experts.length === 0) {
+          body = h('div', { className: 'skl-composer-empty error' }, seat.error)
+        } else if (filtered.length === 0) {
+          body = h('div', { className: 'skl-composer-empty' },
+            experts.length === 0 ? t('composer.empty.experts') : t('composer.noMatch'))
+        } else {
+          body = h('div', {
+            className: 'skl-composer-list',
+            role: 'listbox',
+            'aria-label': t('composer.panel.experts'),
+          }, filtered.map((option) => {
+            const name = option.name || option.id.slice(COMPOSER_EXPERT_PREFIX.length)
+            const selected = option.id === current
+            return h('button', {
+              key: option.id,
+              type: 'button',
+              role: 'option',
+              'aria-selected': selected ? 'true' : 'false',
+              className: 'skl-composer-row',
+              disabled: !selectable || seat.busy,
+              onClick: () => { chooseExpert(option.id) },
+            },
+              h('span', { className: 'skl-composer-avatar' }, h(Icon, { name: 'user', size: 16 })),
+              h('span', { className: 'skl-composer-row-body' },
+                h('span', { className: 'skl-composer-row-title' }, name),
+                h('span', { className: 'skl-composer-row-desc' }, option.description || t('composer.noDescription'))),
+              h('span', { className: cx('skl-composer-check radio', selected && 'on') }, h(Icon, { name: 'check', size: 11 })))
+          }))
+        }
+        let footerText = t('composer.expertFixed')
+        if (!seatsReady) footerText = t('experts.unavailable')
+        else if (selectable) footerText = t('composer.expertsFooter')
+        return h(React.Fragment, null,
+          panelHeader(t('composer.panel.experts')),
+          searchField(t('composer.search.experts')),
+          panelError !== '' ? h('div', { className: 'skl-composer-error' }, panelError) : null,
+          body,
+          h('div', { className: 'skl-composer-foot' },
+            h('span', null, footerText),
+            currentIsExpert && selectable && seat.mode !== '' && !seat.busy
+              ? h('button', {
+                type: 'button',
+                className: 'skl-composer-link',
+                onClick: () => { chooseExpert(seat.mode) },
+              }, t('composer.noExpert'))
+              : null))
+      }
+
+      const renderSkills = () => {
+        const queryText = query.trim().toLowerCase()
+        const selectedNames = new Set(composer.skills.map(skill => skill.name))
+        const items = skillsState.status === 'ready' ? skillsState.items : []
+        const filtered = queryText === ''
+          ? items
+          : items.filter((skill) => {
+            const name = String(skill.name || '').toLowerCase()
+            const desc = String(skill.description || '').toLowerCase()
+            const when = String(skill.whenToUse || '').toLowerCase()
+            return name.includes(queryText) || desc.includes(queryText) || when.includes(queryText)
+          })
+        let body
+        if (skillsState.status === 'loading' || skillsState.status === 'idle') {
+          body = h('div', { className: 'skl-composer-empty' }, t('hub.loading'))
+        } else if (skillsState.status === 'error') {
+          body = h('div', { className: 'skl-composer-error-row' },
+            h('span', null, skillsState.error),
+            h('button', {
+              type: 'button',
+              className: 'skl-composer-link',
+              onClick: () => setReloadKey(key => key + 1),
+            }, t('common.retry')))
+        } else if (filtered.length === 0) {
+          body = h('div', { className: 'skl-composer-empty' },
+            items.length === 0 ? t('composer.empty.skills') : t('composer.noMatch'))
+        } else {
+          body = h('div', {
+            className: 'skl-composer-list',
+            role: 'listbox',
+            'aria-label': t('composer.panel.skills'),
+            'aria-multiselectable': 'true',
+          }, filtered.map((skill) => {
+            const selected = selectedNames.has(skill.name)
+            const desc = [skill.description, skill.whenToUse].filter(Boolean).join(' · ')
+            return h('button', {
+              key: skill.name,
+              type: 'button',
+              role: 'option',
+              'aria-selected': selected ? 'true' : 'false',
+              className: 'skl-composer-row',
+              onClick: () => toggleSkill({
+                name: skill.name,
+                description: skill.description,
+                whenToUse: skill.whenToUse,
+              }),
+            },
+              h('span', { className: cx('skl-composer-check', selected && 'on') }, h(Icon, { name: 'check', size: 11 })),
+              h('span', { className: 'skl-composer-row-body' },
+                h('span', { className: 'skl-composer-row-title' },
+                  h('span', { className: 'skl-composer-code' }, skill.name)),
+                h('span', { className: 'skl-composer-row-desc' }, desc || t('composer.noDescription'))))
+          }))
+        }
+        return h(React.Fragment, null,
+          panelHeader(t('composer.panel.skills')),
+          searchField(t('composer.search.skills')),
+          body,
+          h('div', { className: 'skl-composer-foot' },
+            h('span', null, t('composer.skillsFooter', { count: composer.skills.length })),
+            h('button', { type: 'button', className: 'skl-composer-done', onClick: closePanel }, t('composer.done'))))
+      }
+
+      const renderMcp = () => {
+        const queryText = query.trim().toLowerCase()
+        const selectedIds = new Set(composer.mcp.map(item => item.id))
+        const items = mcpState.status === 'ready' ? mcpState.items : []
+        const filtered = queryText === ''
+          ? items
+          : items.filter((server) => {
+            const name = String(server.name || '').toLowerCase()
+            const desc = String(server.description || '').toLowerCase()
+            return name.includes(queryText) || desc.includes(queryText)
+          })
+        let body
+        if (mcpState.status === 'loading' || mcpState.status === 'idle') {
+          body = h('div', { className: 'skl-composer-empty' }, t('hub.loading'))
+        } else if (mcpState.status === 'error') {
+          body = h('div', { className: 'skl-composer-error-row' },
+            h('span', null, mcpState.error),
+            h('button', {
+              type: 'button',
+              className: 'skl-composer-link',
+              onClick: () => setReloadKey(key => key + 1),
+            }, t('common.retry')))
+        } else if (!mcpState.available) {
+          body = h('div', { className: 'skl-composer-empty' }, mcpState.reason || t('composer.mcpUnavailable'))
+        } else if (filtered.length === 0) {
+          body = h('div', { className: 'skl-composer-empty' },
+            items.length === 0 ? t('composer.empty.mcp') : t('composer.noMatch'))
+        } else {
+          body = h('div', {
+            className: 'skl-composer-list',
+            role: 'listbox',
+            'aria-label': t('composer.panel.mcp'),
+            'aria-multiselectable': 'true',
+          }, filtered.map((server) => {
+            const enabled = server.state === 'on'
+            const selected = selectedIds.has(server.id)
+            const desc = enabled
+              ? (server.description || server.target || '')
+              : (server.error || t('composer.mcpUnavailable'))
+            return h('button', {
+              key: server.id,
+              type: 'button',
+              role: 'option',
+              'aria-selected': selected ? 'true' : 'false',
+              'aria-disabled': enabled ? undefined : 'true',
+              className: cx('skl-composer-row', !enabled && 'disabled'),
+              onClick: () => {
+                if (!enabled) {
+                  closePanel()
+                  openConnectors(server)
+                  return
+                }
+                toggleMcp({ id: server.id, name: server.name, description: server.description })
+              },
+            },
+              h('span', { className: cx('skl-composer-check', selected && 'on') }, h(Icon, { name: 'check', size: 11 })),
+              h('span', { className: 'skl-composer-row-body' },
+                h('span', { className: 'skl-composer-row-title' },
+                  h('span', { className: cx('skl-composer-dot', server.state) }),
+                  server.name,
+                  enabled ? null : h('span', { className: 'skl-composer-badge' }, t('composer.mcpDisabled'))),
+                h('span', { className: cx('skl-composer-row-desc', !enabled && 'warn') },
+                  desc || t('composer.noDescription'))))
+          }))
+        }
+        return h(React.Fragment, null,
+          panelHeader(t('composer.panel.mcp')),
+          searchField(t('composer.search.mcp')),
+          body,
+          h('div', { className: 'skl-composer-foot' },
+            h('span', null, t('composer.selected', { count: composer.mcp.length })),
+            h('button', { type: 'button', className: 'skl-composer-done', onClick: closePanel }, t('composer.done'))))
+      }
+
+      let panelTitle = t('composer.add')
+      if (panelKind === 'experts') panelTitle = t('composer.panel.experts')
+      else if (panelKind === 'skills') panelTitle = t('composer.panel.skills')
+      else if (panelKind === 'mcp') panelTitle = t('composer.panel.mcp')
+      let content
+      if (panelKind === 'root') content = renderRoot()
+      else if (panelKind === 'experts') content = renderExperts()
+      else if (panelKind === 'skills') content = renderSkills()
+      else content = renderMcp()
+      const popoverStyle = {
+        position: 'fixed',
+        left: placement.left + 'px',
+        width: placement.width + 'px',
+        maxHeight: placement.maxHeight + 'px',
+        ...(placement.top !== undefined ? { top: placement.top + 'px' } : { bottom: placement.bottom + 'px' }),
+      }
+
+      let popover = null
+      if (isOpen && panel !== null) {
+        popover = h(Portal, { onKeyDown: onPortalKeyDown },
+          h(MenuSurface, {
+            ref: menuRef,
+            className: 'skl-composer-popover',
+            phase: 'enter',
+            role: panelKind === 'root' ? 'menu' : 'dialog',
+            'aria-label': panelTitle,
+            style: popoverStyle,
+          }, content))
+      }
+      return h(React.Fragment, null,
+        h('button', {
+          ref: triggerRef,
+          type: 'button',
+          className: 'skl-composer-add',
+          'aria-label': t('composer.add'),
+          title: t('composer.add'),
+          'aria-haspopup': 'menu',
+          'aria-expanded': isOpen ? 'true' : 'false',
+          disabled: locked || sessionId === undefined,
+          onMouseDown: (event) => { event.preventDefault() },
+          onClick: () => {
+            if (locked || sessionId === undefined) return
+            if (isOpen) closePanel()
+            else openPanel('root')
+          },
+        }, h(Icon, { name: 'plus', size: 14 })),
+        popover)
+    }
+
+export const inject = ['slots', 'locale', 'uiWorkspace', 'uiConversation', 'sessions', 'remote', 'remote:skills']
 
 export function apply(ctx) {
         ctx.effect(
@@ -5845,6 +6652,204 @@ export function apply(ctx) {
           navigation.openSection('connectors', entryId)
           return true
         }
+
+        const composerStore = createComposerStore()
+        const seatSources = new Map()
+        const seatLoads = new Map()
+        const seatFace = () => (typeof ctx.get === 'function' ? ctx.get('agentPresetSeats') : undefined)
+
+        const seatSourceFor = (sessionId) => {
+          const existing = seatSources.get(sessionId)
+          if (existing) return existing.source
+          const listeners = new Set()
+          let bound
+          let unbind
+          const notify = () => {
+            for (const listener of [...listeners]) {
+              try { listener() } catch (error) {
+                console.error('[skills-library] seat listener failed:', error)
+              }
+            }
+          }
+          const bind = () => {
+            const face = seatFace()
+            const next = sessionId === undefined || !face ? undefined : face.stateFor(sessionId)
+            if (next === bound) return false
+            if (unbind) {
+              const release = unbind
+              unbind = undefined
+              try { release() } catch (error) { console.error('[skills-library] seat unbind failed:', error) }
+            }
+            bound = next
+            if (next && typeof next.subscribe === 'function') {
+              const release = next.subscribe(notify)
+              unbind = typeof release === 'function' ? release : undefined
+            }
+            return true
+          }
+          const source = {
+            getSnapshot: () => {
+              if (sessionId === undefined) return COMPOSER_EMPTY_SEAT
+              const face = seatFace()
+              if (!face) return COMPOSER_EMPTY_SEAT
+              const state = face.stateFor(sessionId)
+              return state && typeof state.getSnapshot === 'function' ? state.getSnapshot() : COMPOSER_EMPTY_SEAT
+            },
+            subscribe: (listener) => {
+              listeners.add(listener)
+              bind()
+              return () => {
+                listeners.delete(listener)
+                if (listeners.size === 0 && unbind) {
+                  const release = unbind
+                  unbind = undefined
+                  bound = undefined
+                  try { release() } catch (error) { console.error('[skills-library] seat unbind failed:', error) }
+                }
+              }
+            },
+          }
+          seatSources.set(sessionId, {
+            source,
+            rebind: () => { if (bind()) notify() },
+          })
+          return source
+        }
+
+        ctx.on('internal/service', (name) => {
+          if (name !== 'agentPresetSeats') return
+          for (const entry of seatSources.values()) entry.rebind()
+        })
+
+        const loadSeat = (sessionId) => {
+          const face = seatFace()
+          if (!face) return Promise.resolve()
+          const existing = seatLoads.get(sessionId)
+          if (existing) return existing
+          const promise = Promise.resolve()
+            .then(() => face.load(sessionId))
+            .then(() => undefined, (error) => {
+              console.error('[skills-library] load agent presets failed:', error)
+            })
+            .finally(() => {
+              if (seatLoads.get(sessionId) === promise) seatLoads.delete(sessionId)
+            })
+          seatLoads.set(sessionId, promise)
+          return promise
+        }
+
+        const selectSeatFor = (sessionId, id) => {
+          const face = seatFace()
+          if (!face) return Promise.resolve(t('experts.unavailable'))
+          if (sessionId === undefined) return Promise.resolve(undefined)
+          return Promise.resolve()
+            .then(() => face.select(sessionId, id))
+            .then(reason => reason, (error) => (error instanceof Error ? error.message : String(error)))
+        }
+
+        const loadSessionSkills = (sessionId, signal) => {
+          const sessions = ctx.sessions
+          const skillsRemote = ctx.remote && ctx.remote.skills
+          if (!sessions || typeof sessions.using !== 'function' || !skillsRemote || typeof skillsRemote.list !== 'function') {
+            return Promise.reject(/* plain-error: composer skill catalog requires an active Session */ new Error(t('composer.skillsUnavailable')))
+          }
+          const abort = signal || new AbortController().signal
+          const options = { source: 'skillsLibraryComposer', signal: abort }
+          return sessions.using(sessionId, options, async (reference) => {
+            const state = reference.binding.session.getSnapshot()
+            if (state.openState !== 'open') {
+              throw state.openError || /* plain-error: composer skill catalog requires an open Session */ new Error(t('composer.skillsUnavailable'))
+            }
+            const result = await skillsRemote.list({ sessionId }, abort)
+            if (!result || result.ok !== true) {
+              const message = result && result.error && result.error.message
+                ? result.error.message
+                : t('error.read')
+              throw /* plain-error: skills/list refusal is shown as an inline panel error */ new Error(message)
+            }
+            const list = result.value && Array.isArray(result.value.skills) ? result.value.skills : []
+            return list
+              .filter(skill => skill && typeof skill.name === 'string' && skill.name !== '')
+              .map(skill => ({
+                name: skill.name,
+                description: typeof skill.description === 'string' ? skill.description : '',
+                whenToUse: typeof skill.whenToUse === 'string' ? skill.whenToUse : '',
+              }))
+          })
+        }
+
+        const loadMcpList = async () => {
+          const response = await api('mcp/list')
+          const servers = response && Array.isArray(response.servers) ? response.servers : []
+          return {
+            available: !response || response.available !== false,
+            reason: response && typeof response.reason === 'string' ? response.reason : '',
+            servers: servers
+              .filter(server => server && (server.id || server.name))
+              .map((server) => {
+                let state = 'off'
+                if (server.state === 'on') state = 'on'
+                else if (server.state === 'failed') state = 'failed'
+                return {
+                  id: String(server.id || server.name),
+                  name: String(server.name || server.id),
+                  description: typeof server.description === 'string' ? server.description : '',
+                  target: typeof server.target === 'string' ? server.target : '',
+                  state,
+                  error: typeof server.error === 'string' ? server.error : '',
+                }
+              }),
+          }
+        }
+
+        const composerInject = (sessionId) => ({
+          hooks: {
+            composer: composerStore.sourceFor(sessionId),
+            seat: seatSourceFor(sessionId),
+          },
+          openPanel: (kind) => composerStore.openPanel(sessionId, kind),
+          closePanel: () => composerStore.closePanel(sessionId),
+          toggleSkill: (skill) => composerStore.toggleSkill(sessionId, skill),
+          removeSkill: (name) => composerStore.removeSkill(sessionId, name),
+          toggleMcp: (server) => composerStore.toggleMcp(sessionId, server),
+          removeMcp: (id) => composerStore.removeMcp(sessionId, id),
+          loadSeat: () => loadSeat(sessionId),
+          selectSeat: (id) => selectSeatFor(sessionId, id),
+          loadSkills: (signal) => sessionId === undefined
+            ? Promise.reject(/* plain-error: composer skill catalog requires an active Session */ new Error(t('composer.skillsUnavailable')))
+            : loadSessionSkills(sessionId, signal),
+          loadMcp: () => loadMcpList(),
+          openConnectors: (server) => { openConnectors(server) },
+          hasSeats: () => seatFace() !== undefined,
+        })
+
+        ctx.effect(() => {
+          if (typeof document === 'undefined') return undefined
+          const style = document.createElement('style')
+          style.setAttribute('data-skills-library-composer', '')
+          style.textContent = COMPOSER_CSS
+          document.head.appendChild(style)
+          return () => { style.remove() }
+        }, 'skills-library: composer styles')
+
+        ctx.slots.inject('conversation.input.add', () => ctx.slots.register({
+          name: 'conversation.input.add',
+          locale: NS,
+          inject: composerInject,
+        }, ComposerAddButton))
+
+        ctx.slots.inject('conversation.input.chips', () => ctx.slots.register({
+          name: 'conversation.input.chips',
+          id: 'skills-library-composer',
+          order: 10,
+          locale: NS,
+          inject: composerInject,
+        }, ComposerChips))
+
+        ctx.effect(() => ctx.uiConversation.composerPrompt.register({
+          id: 'skills-library-composer',
+          suffix: (sessionId) => composerStore.suffixFor(sessionId, t),
+        }), 'skills-library: composer prompt')
 
         ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
           name: 'sidebar.panellist',

@@ -71,6 +71,23 @@ describe('reference submission', () => {
     })
   })
 
+  it('appends the plugin prompt suffix after the serialized draft', async () => {
+    const sink = vi.fn(() => Promise.resolve<SubmitOutcome>({ kind: 'success' }))
+    const shell = new SessionInputShell({
+      actx: {} as Context,
+      defaultSink: sink,
+      promptSuffix: () => '/lint\nprefer memory',
+      commandAttachments,
+    })
+    shell.setDraft('Fix the lint error')
+    shell.submit()
+    await vi.waitFor(() => {
+      expect(sink).toHaveBeenCalledWith(
+        'Fix the lint error\n/lint\nprefer memory', [], 'queue', expect.any(AbortSignal), expect.any(Function),
+      )
+    })
+  })
+
   it('retains the chip on Host failure and clears it only after a later accepted retry', async () => {
     const serializeReference = vi.fn(() => Promise.resolve(mention))
     const sink = vi.fn<(

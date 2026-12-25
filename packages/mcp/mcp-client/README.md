@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-mcp-client` lets the model use tools and resources from external Model Context Protocol (MCP) servers. Configure one server per entry; its tools use names such as `mcp__github__create_issue`. No server is enabled by default. Shipped profiles that run model turns provide [shared resource discovery and reading](../mcp-resources/README.md). An empty caller scope adds no MCP tools or prompt text. Server instructions join the logged system prompt as literal text; MCP prompt templates are unsupported. With `toolLoading: on-demand`, the system prompt lists the tools and each agent loads the ones it needs. Slow or crashed servers can delay startup or fail calls until recovery.
+`dsh-mcp-client` lets the model use tools and resources from external Model Context Protocol (MCP) servers. Configure one server per entry; its tools use names such as `mcp__github__create_issue`. No server is enabled by default. Shipped profiles provide [shared resource discovery and reading](../mcp-resources/README.md). An empty caller scope adds no MCP tools or text. Server instructions and an optional description join the logged system prompt as literal text; MCP prompt templates are unsupported. With `toolLoading: on-demand`, the system prompt lists the tools and each agent loads the ones it needs. Slow or crashed servers can delay startup or fail calls until recovery.
 
 ## Table of Contents
 
@@ -56,13 +56,14 @@ Add one entry per server; nothing else is required. After the harness starts, th
 |---|---|---|
 | `transport` | required | `stdio` or `streamable-http` |
 | `serverName` | required | Namespace for the server's tool names; `[A-Za-z0-9_-]{1,32}`, unique inside one registration scope |
+| `description` | `''` | Purpose or when-to-use hint shown to the model in the server's prompt section before the server's own instructions; at most 2,000 characters |
 | `command` / `args` / `env` / `cwd` | — | stdio: executable, arguments, extra env merged over scrubbed ambient env, working directory |
 | `url` / `headers` | — | streamable-http: endpoint URL and extra request headers |
 | `toolCallTimeoutMs` | `60,000` | Timeout per `tools/call` or resource request |
 | `startupTimeoutMs` | unset | Optional budget for template resolution, negotiation, connection, and the initial tool sync |
 | `closeTimeoutMs` | `5,000` | Budget for transport closure and pending local work to settle |
 | `expandTemplates` | `false` | Resolve `${credential:REF}` in transport strings at runtime and redact resolved values from diagnostics |
-| `maxInstructionBytes` | `32,768` | Maximum UTF-8 bytes of server instructions including attribution; an oversized value rejects the connection |
+| `maxInstructionBytes` | `32,768` | Maximum UTF-8 bytes of the server's attributed prompt text, its configured description and server instructions; an oversized value rejects the connection |
 | `failOnStartupError` | `false` | Reject plugin activation when the initial connection or tool synchronization fails |
 | `reconnect.enabled` | `true` | Reconnect automatically after a lost connection |
 | `reconnect.initialDelayMs` | `500` | First reconnect delay; doubles per consecutive failed attempt |
@@ -252,7 +253,7 @@ A load changes the agent's tool list. Routes that declare tool updates append th
 
 #### What the model sees
 
-One server-labeled section contains the nonblank instructions returned by each successful connection. Absent or blank instructions add no prompt text. Braces remain literal. A replacement connection publishes its instructions only after discovery succeeds; disposal, lost authorization, or exhausted recovery withdraws them. In a Session that already received a server's instructions, a change or withdrawal appends a system message with the notice `The earlier instructions supplied by MCP server "<name>" no longer apply.`, followed by the new instructions when there are any. The earlier text stays in history until compaction.
+One server-labeled section contains the configured `description`, when set, followed by the nonblank instructions returned by each successful connection. Absent or blank description and instructions add no prompt text. Braces remain literal. A replacement connection publishes its instructions only after discovery succeeds; disposal, lost authorization, or exhausted recovery withdraws them. In a Session that already received a server's prompt text, a change or withdrawal appends a system message with the notice `The earlier instructions supplied by MCP server "<name>" no longer apply.`, followed by the new text when there is any. The earlier text stays in history until compaction.
 
 #### Token effect
 

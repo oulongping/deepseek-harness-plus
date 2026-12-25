@@ -1,0 +1,555 @@
+/* skills-library: composer + menu, chips, and panels. Global injection keeps the composer styled without opening the Hub page. */
+.skl-composer-add .skl-i,
+.skl-composer-chips .skl-i,
+.skl-composer-popover .skl-i {
+  display: block;
+  flex: none;
+}
+
+.skl-composer-add {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  corner-shape: round;
+  background: var(--dsw-specific-selector);
+  color: var(--dsw-alias-label-primary);
+  cursor: pointer;
+  transition: background 0.12s ease, transform 0.12s ease;
+}
+
+.skl-composer-add[aria-expanded='true'] {
+  background: var(--dsw-alias-interactive-bg-active);
+}
+
+.skl-composer-add[aria-expanded='true'] .skl-i {
+  transform: rotate(45deg);
+}
+
+.skl-composer-add:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.skl-composer-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 12px 0;
+}
+
+.skl-composer-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  height: 26px;
+  padding: 0 4px 0 8px;
+  border-radius: var(--dsw-radius-sm);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.skl-composer-chip.expert {
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 12%, transparent);
+  color: var(--dsw-alias-state-business-primary);
+}
+
+.skl-composer-chip.skill {
+  background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 12%, transparent);
+  color: var(--dsw-alias-state-success-primary);
+}
+
+.skl-composer-chip.mcp {
+  background: color-mix(in srgb, var(--dsw-alias-state-done-primary) 12%, transparent);
+  color: var(--dsw-alias-state-done-primary);
+}
+
+.skl-composer-chip-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+span.skl-composer-chip-label {
+  cursor: default;
+}
+
+.skl-composer-chip-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.skl-composer-chip-x {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: var(--dsw-radius-xs);
+  background: transparent;
+  color: inherit;
+  opacity: 0.65;
+  cursor: pointer;
+}
+
+.skl-composer-popover,
+.skl-composer-popover *,
+.skl-composer-popover *::before,
+.skl-composer-popover *::after {
+  box-sizing: border-box;
+}
+
+.skl-composer-popover {
+  z-index: 1100;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  overflow-y: auto;
+  --dsw-elevation-stroke-color: var(--dsw-alias-border-l1);
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+  box-shadow: var(--dsw-elevation-prominent);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-primary);
+}
+
+.skl-composer-popover button {
+  font-family: inherit;
+}
+
+.skl-composer-caption {
+  padding: 6px 10px 4px;
+  font-size: 11.5px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.skl-composer-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 10px;
+  border: none;
+  border-radius: var(--dsw-radius-md);
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.skl-composer-item:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.skl-composer-item-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--dsw-radius-sm);
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 6%, transparent);
+  color: var(--dsw-alias-label-secondary);
+}
+
+.skl-composer-item-icon.expert {
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 12%, transparent);
+  color: var(--dsw-alias-state-business-primary);
+}
+
+.skl-composer-item-icon.skill {
+  background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 12%, transparent);
+  color: var(--dsw-alias-state-success-primary);
+}
+
+.skl-composer-item-icon.mcp {
+  background: color-mix(in srgb, var(--dsw-alias-state-done-primary) 12%, transparent);
+  color: var(--dsw-alias-state-done-primary);
+}
+
+.skl-composer-item-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.skl-composer-item-title {
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.skl-composer-item-desc {
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--dsw-alias-label-tertiary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.skl-composer-item-meta {
+  max-width: 120px;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--dsw-alias-label-tertiary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.skl-composer-item-meta.on {
+  color: var(--dsw-alias-label-secondary);
+}
+
+.skl-composer-item-chevron {
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.skl-composer-divider {
+  height: 0.5px;
+  margin: 6px 8px;
+  background: var(--dsw-alias-border-l2);
+}
+
+.skl-composer-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px 8px;
+}
+
+.skl-composer-iconbtn {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+}
+
+.skl-composer-iconbtn.back .skl-i {
+  transform: rotate(180deg);
+}
+
+.skl-composer-panel-title {
+  flex: 1;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.skl-composer-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  margin: 0 4px 8px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.skl-composer-search:focus-within {
+  border-color: var(--dsw-alias-border-l2);
+}
+
+.skl-composer-search-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font-family: inherit;
+  font-size: 13px;
+}
+
+.skl-composer-search-input::placeholder {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.skl-composer-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: min(296px, 34vh);
+  overflow-y: auto;
+  padding: 0 2px;
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+}
+
+.skl-composer-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px;
+  border: none;
+  border-radius: var(--dsw-radius-md);
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.skl-composer-row:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.skl-composer-row.disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.skl-composer-avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  corner-shape: round;
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 12%, transparent);
+  color: var(--dsw-alias-state-business-primary);
+}
+
+.skl-composer-row-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.skl-composer-row-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.skl-composer-row-desc {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--dsw-alias-label-tertiary);
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.skl-composer-row-desc.warn {
+  color: var(--dsw-alias-state-warn-primary);
+}
+
+.skl-composer-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.skl-composer-check {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid color-mix(in srgb, var(--dsw-alias-label-primary) 28%, transparent);
+  border-radius: var(--dsw-radius-xs);
+  background: transparent;
+  color: transparent;
+  transition: background 0.1s ease, border-color 0.1s ease;
+}
+
+.skl-composer-check.radio {
+  border-radius: 50%;
+  corner-shape: round;
+}
+
+.skl-composer-check.on {
+  border-color: var(--dsw-alias-state-business-primary);
+  background: var(--dsw-alias-state-business-primary);
+  color: var(--dsw-alias-label-on-color);
+}
+
+.skl-composer-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  corner-shape: round;
+}
+
+.skl-composer-dot.on {
+  background: var(--dsw-alias-state-success-primary);
+}
+
+.skl-composer-dot.off {
+  background: var(--dsw-alias-state-idle-primary);
+}
+
+.skl-composer-dot.failed {
+  background: var(--dsw-alias-state-error-primary);
+}
+
+.skl-composer-badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  corner-shape: round;
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 8%, transparent);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.skl-composer-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+  padding: 8px 8px 2px;
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+  font-size: 12px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.skl-composer-link {
+  padding: 4px 6px;
+  border: none;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-link);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.skl-composer-done {
+  height: 28px;
+  padding: 0 12px;
+  border: none;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-on-color);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.skl-composer-empty {
+  padding: 18px 12px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12.5px;
+  line-height: 1.6;
+  text-align: center;
+}
+
+.skl-composer-empty.error {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.skl-composer-error {
+  margin: 0 4px 8px;
+  padding: 8px 10px;
+  border-radius: var(--dsw-radius-sm);
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 10%, transparent);
+  color: var(--dsw-alias-state-error-primary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.skl-composer-error-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 4px 8px;
+  padding: 8px 10px;
+  border-radius: var(--dsw-radius-sm);
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 10%, transparent);
+  color: var(--dsw-alias-state-error-primary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.skl-composer-chip-label:focus-visible,
+.skl-composer-chip-x:focus-visible {
+  outline-offset: 1px;
+}
+
+@media (hover: hover) {
+  .skl-composer-add:hover:not(:disabled) {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+
+  .skl-composer-chip-x:hover {
+    opacity: 1;
+    background: color-mix(in srgb, currentColor 14%, transparent);
+  }
+
+  .skl-composer-item:hover:not(:disabled) {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+
+  .skl-composer-iconbtn:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
+  }
+
+  .skl-composer-row:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+
+  .skl-composer-row:disabled:hover,
+  .skl-composer-row.disabled:hover {
+    background: transparent;
+  }
+
+  .skl-composer-link:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+
+  .skl-composer-done:hover {
+    background: var(--dsw-alias-button-primary-hover);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skl-composer-add,
+  .skl-composer-check {
+    transition-duration: 0.001ms !important;
+  }
+}

@@ -168,6 +168,21 @@ async function bootRegistries(): Promise<{
 }
 
 describe('Conversation registries', () => {
+  it('joins composer prompt suffixes in registration order and stops after disposal', async () => {
+    const { uiConversation } = await bootRegistries()
+    const disposeFirst = uiConversation.composerPrompt.register({ id: 'first', suffix: () => ' /lint ' })
+    uiConversation.composerPrompt.register({
+      id: 'second',
+      suffix: id => id === SESSION_ID ? 'mcp: memory' : undefined,
+    })
+    uiConversation.composerPrompt.register({ id: 'blank', suffix: () => '   ' })
+    expect(uiConversation.composerPrompt.suffixFor(SESSION_ID)).toBe('/lint\nmcp: memory')
+    disposeFirst()
+    expect(uiConversation.composerPrompt.suffixFor(SESSION_ID)).toBe('mcp: memory')
+    expect(() => uiConversation.composerPrompt.register({ id: 'second', suffix: () => 'duplicate' }))
+      .toThrow(/already registered/)
+  })
+
   it('publishes open turns without an active view and detaches when the Session scope ends', async () => {
     const { uiConversation, binding } = await bootRegistries()
     const conversation = uiConversation.binding(binding)

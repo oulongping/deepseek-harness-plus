@@ -95,7 +95,8 @@ function mountBar(shell: SessionInputShell, over?: { running?: boolean; disabled
     useNotices: bindSnapshotSelector(shell.notices),
     useLexicon: bindSnapshotSelector(shell.lexicon),
     useMenuLauncher: bindSnapshotSelector(createSnapshotStore<string | null>(null)),
-    renderSlot: (() => null) as InputBarProps['renderSlot'],
+    renderSlot: ((key: string, _owner: object, options?: { fallback?: unknown }) =>
+      key === 'conversation.input.add' ? options?.fallback ?? null : null) as InputBarProps['renderSlot'],
     renderSlotChain: (_key, _owner, options) => options?.fallback,
     stop: vi.fn(),
     t: makeTranslate(zh, commonZh),

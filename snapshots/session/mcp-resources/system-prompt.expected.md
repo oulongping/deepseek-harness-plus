@@ -36,4 +36,6 @@ Use list_mcp_resources, list_mcp_resource_templates, or read_mcp_resource with o
 
 ### MCP server: catalog
 
+Use the catalog server for MCP resource snapshots.
+
 MCP_RESOURCE_INSTRUCTION: keep {{braces}} literal. Read resources from the catalog server.

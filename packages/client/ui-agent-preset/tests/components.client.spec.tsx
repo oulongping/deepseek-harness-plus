@@ -39,6 +39,7 @@ const SEAT_READY: AgentPresetSeatState = {
     { id: 'standard' },
     { id: 'mine' },
   ],
+  mode: 'standard',
   busy: false,
   error: null,
   introduce: false,
@@ -267,31 +268,43 @@ describe('the new-session chip', () => {
   }))
   const longOptions = [{ id: 'standard' }, { id: 'chat' }, { id: 'cordis' }, { id: 'mine' }, ...expertOptions]
 
-  it('folds experts behind a submenu once the roster is long enough to search', () => {
-    const actions = renderSeat({ options: longOptions })
-
-    fireEvent.click(screen.getByRole('button'))
-
-    expect(screen.getByRole('searchbox', { name: en.pickerSearch })).toBeTruthy()
-    expect(screen.queryByRole('menuitem', { name: /^Expert 1/ })).toBeNull()
-    fireEvent.click(screen.getByRole('menuitem', { name: en.expertsGroup.replace('{count}', '5') }))
-    fireEvent.click(screen.getByRole('menuitem', { name: /^Expert 3/ }))
-    expect(actions.select).toHaveBeenCalledWith('skills-expert-3')
-  })
-
-  it('searches modes and folded experts together and reports an empty result', () => {
+  it('keeps experts out of the mode picker', () => {
     renderSeat({ options: longOptions })
 
-    fireEvent.click(screen.getByRole('button'))
+    fireEvent.click(screen.getByRole('button', { name: en.presetStandardName }))
+    expect(screen.queryByRole('menuitem', { name: /^Expert 1/ })).toBeNull()
+    expect(screen.getByRole('menuitem', { name: /^mine/ })).toBeTruthy()
+    expect(screen.queryByRole('searchbox')).toBeNull()
+  })
+
+  it('searches the mode menu once it is long enough and reports an empty result', () => {
+    const modes = Array.from({ length: 9 }, (_, index) => ({
+      id: `mode-${index + 1}`,
+      name: `Mode ${index + 1}`,
+    }))
+    renderSeat({ options: [{ id: 'standard' }, ...modes] })
+
+    fireEvent.click(screen.getByRole('button', { name: en.presetStandardName }))
     const search = screen.getByRole('searchbox', { name: en.pickerSearch })
+    fireEvent.change(search, { target: { value: 'mode 4' } })
+    expect(screen.getByRole('menuitem', { name: /^Mode 4/ })).toBeTruthy()
 
-    fireEvent.change(search, { target: { value: 'expert 4' } })
-    expect(screen.getByRole('menuitem', { name: /^Expert 4/ })).toBeTruthy()
-    expect(screen.queryByRole('menuitem', { name: en.expertsGroup.replace('{count}', '5') })).toBeNull()
-
-    fireEvent.change(search, { target: { value: 'no-such-preset' } })
+    fireEvent.change(search, { target: { value: 'no-such-mode' } })
     expect(screen.queryAllByRole('menuitem')).toHaveLength(0)
     expect(screen.getByRole('status').textContent).toBe(en.pickerNoResults)
+  })
+
+  it('shows the remembered mode while an expert preset is current', () => {
+    renderSeat({
+      options: longOptions,
+      current: 'skills-expert-2',
+      mode: 'standard',
+    })
+
+    const trigger = screen.getByRole('button', { name: en.presetStandardName })
+    fireEvent.click(trigger)
+    expect(screen.queryByRole('menuitem', { name: /^Expert/ })).toBeNull()
+    expect(screen.getByRole('menuitem', { name: /^mine/ })).toBeTruthy()
   })
 
   it('closes the picker immediately when developer tools turn off without changing the staged preset', () => {
@@ -550,6 +563,19 @@ describe('the composer chip', () => {
     const trigger = screen.getByRole<HTMLButtonElement>('button')
     expect(trigger.getAttribute('title')).toBe('selection refused')
     expect(trigger.disabled).toBe(true)
+  })
+
+  it('keeps the mode chip on the remembered mode while an expert preset is current', () => {
+    renderComposerSeat(IMPORTED, {
+      options: [{ id: 'standard' }, { id: 'skills-expert-reviewer', name: 'Reviewer', description: 'Reviews changes' }],
+      current: 'skills-expert-reviewer',
+      mode: 'standard',
+    })
+
+    const trigger = screen.getByRole('button', { name: translate('composerSeatLabel', { name: en.presetStandardName }) })
+    fireEvent.click(trigger)
+    expect(screen.queryByRole('menuitem', { name: /^Reviewer/ })).toBeNull()
+    expect(screen.getByRole('menuitem', { name: /^Standard mode/ })).toBeTruthy()
   })
 })
 

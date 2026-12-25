@@ -11,7 +11,7 @@ import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-cli
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 // Type-only: the `useMediaQuery` standard prop merge.
 import type {} from '@deepseek-ai/dsh-client-ui-responsive/client'
-import type { AgentPresetSeatState } from './seat-store.ts'
+import { seatMode, type AgentPresetSeatState } from './seat-store.ts'
 import { presetDisplayText } from './locales.ts'
 import { PresetPicker } from './PresetPicker.tsx'
 import css from './AgentPresetSeat.module.css'
@@ -79,9 +79,10 @@ export function AgentPresetSeat({
     void load()
   }, [load])
 
-  const chosen = state.options.find(option => option.id === state.current)
+  const modeId = seatMode(state)
+  const chosen = state.options.find(option => option.id === modeId)
   const chosenText = chosen === undefined ? undefined : presetDisplayText(chosen, t)
-  const label = chosenText?.name ?? state.current
+  const label = chosenText?.name ?? modeId
   const ready = state.options.length > 0 && state.current !== ''
 
   // The introduce cue: the pick was staged from another screen (the settings

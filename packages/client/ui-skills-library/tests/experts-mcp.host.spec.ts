@@ -477,6 +477,7 @@ it('has unique valid MCP template names', () => {
 it('normalizes MCP drafts for the Connectors service', () => {
   const stdio = normalizeDraft({
     name: ' local ',
+    description: ' 搜索仓库与 Issue ',
     transport: 'stdio',
     command: 'npx',
     args: ['-y', 'pkg', ''],
@@ -488,6 +489,7 @@ it('normalizes MCP drafts for the Connectors service', () => {
   })
   expect(stdio).toMatchObject({
     name: 'local',
+    description: '搜索仓库与 Issue',
     transport: 'stdio',
     command: 'npx',
     args: ['-y', 'pkg'],
@@ -509,6 +511,7 @@ it('normalizes MCP drafts for the Connectors service', () => {
     env: [{ key: 'A', value: 'b' }],
   })
   expect(http).toMatchObject({
+    description: '',
     transport: 'streamable-http',
     url: 'https://example.com/mcp',
     headers: [{ key: 'Authorization', value: 'Bearer x', secret: true }],
@@ -570,6 +573,7 @@ it('maps custom MCP rows and requires confirmation for local commands', async ()
   expect(state.servers[0]).toMatchObject({
     id: 'mcp-server-test',
     name: 'test',
+    description: '',
     transport: 'stdio',
     target: 'npx -y pkg',
     state: 'on',
@@ -594,6 +598,7 @@ it('maps custom MCP rows and requires confirmation for local commands', async ()
     draft: {
       transport: 'stdio',
       name: 'local',
+      description: '本地代码索引',
       command: 'npx',
       args: ['-y', 'pkg'],
       env: [{ key: 'TOKEN', value: 'value' }],
@@ -605,9 +610,20 @@ it('maps custom MCP rows and requires confirmation for local commands', async ()
   expect(calls[0]?.draft).toMatchObject({
     transport: 'stdio',
     name: 'local',
+    description: '本地代码索引',
     command: 'npx',
     env: [{ key: 'TOKEN', value: 'value', secret: true }],
   })
+
+  await expect(saveMcpServer(ctx, {
+    revision: 'rev-1',
+    draft: {
+      transport: 'streamable-http',
+      name: 'remote',
+      url: 'https://example.com/mcp',
+      description: 'x'.repeat(2001),
+    },
+  })).rejects.toThrow('用途说明过长')
 
   await expect(toggleMcpServer(ctx, {
     id: 'mcp-server-test',

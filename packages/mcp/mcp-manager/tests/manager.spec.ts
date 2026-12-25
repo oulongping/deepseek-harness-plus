@@ -1229,7 +1229,7 @@ describe('server row schema', () => {
 
   it('resolves the registration defaults beside the server name, without the dictionary entry\'s enabled field', () => {
     expect(McpServerRow.Config({ serverName: 'a', transport: 'stdio', command: 'echo', startupTimeoutMs: 5_000 })).toEqual({
-      serverName: 'a', transport: 'stdio', command: 'echo', args: [], env: {}, cwd: '', url: '', headers: {}, startupTimeoutMs: 5_000, toolLoading: 'eager',
+      serverName: 'a', description: '', transport: 'stdio', command: 'echo', args: [], env: {}, cwd: '', url: '', headers: {}, startupTimeoutMs: 5_000, toolLoading: 'eager',
     })
   })
 })

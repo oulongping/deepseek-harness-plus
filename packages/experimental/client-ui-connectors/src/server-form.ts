@@ -5,6 +5,8 @@ import type { DraftEntry, DraftProblem, DraftRow, ServerDraft } from './types.ts
 export type { AuthKind, DraftEntry, DraftProblem, DraftRow, ServerDraft, Transport } from './types.ts'
 
 const SERVER_NAME = /^[A-Za-z0-9_-]{1,32}$/
+// Matches the MCP client's bound on the configured server description.
+const MAX_DESCRIPTION_LENGTH = 2_000
 // The OAuth grant's credential key `mcp-client/<name>` accepts only this segment form.
 const OAUTH_NAME = /^[a-z][a-z0-9-]*$/
 const SECRET_VALUE = /^\$\{credential:([A-Za-z_][A-Za-z0-9_]*)\}$/
@@ -13,7 +15,7 @@ const CREDENTIAL_TOKEN = /\$\{credential:([A-Za-z_][A-Za-z0-9_]*)\}/g
 // The Loader evaluates a map that carries this key as a `!!js` expression.
 const EXPRESSION_KEY = '__jsExpr'
 // A save writes these fields again, except `enabled`, which a server row refuses and a save therefore drops.
-const FORM_FIELDS = ['serverName', 'transport', 'url', 'headers', 'command', 'args', 'env', 'cwd', 'enabled', 'oauth']
+const FORM_FIELDS = ['serverName', 'description', 'transport', 'url', 'headers', 'command', 'args', 'env', 'cwd', 'enabled', 'oauth']
 // A save writes these `oauth` fields again and keeps the others, such as the credential key of the grant.
 const OAUTH_FORM_FIELDS = ['clientId', 'scope']
 
@@ -23,7 +25,7 @@ const OAUTH_FORM_FIELDS = ['clientId', 'scope']
  */
 export function emptyDraft(): ServerDraft {
   return {
-    name: '', transport: 'streamable-http', url: '', headers: [], command: '', args: [], env: [], cwd: '',
+    name: '', description: '', transport: 'streamable-http', url: '', headers: [], command: '', args: [], env: [], cwd: '',
     auth: 'none', token: '', clientId: '', scope: '',
   }
 }
@@ -84,6 +86,7 @@ export function draftFromEntry(name: string, raw: Readonly<Record<string, JsonVa
   const otherHeaders = Object.fromEntries(Object.entries(headers).filter(([key]) => bearer === null || key !== authorization))
   return {
     name,
+    description: text(raw.description),
     transport: raw.transport === 'stdio' ? 'stdio' : 'streamable-http',
     url: text(raw.url),
     headers: rows(otherHeaders),
@@ -111,6 +114,7 @@ export function validateDraft(draft: ServerDraft, taken: readonly string[], raw:
   if (!SERVER_NAME.test(draft.name)) problems.push('name-invalid')
   // Names and keys that differ only in case, `-`, or `_` would share a credential reference.
   else if (taken.some(other => credentialRef(other, '') === credentialRef(draft.name, ''))) problems.push('name-taken')
+  if (draft.description.length > MAX_DESCRIPTION_LENGTH) problems.push('description-too-long')
   const keyed = draft.transport === 'stdio' ? draft.env : draft.headers
   if (keyed.some(row => row.key.trim() === '')) problems.push('row-key-missing')
   // The Loader would run the row's value as code when the server row starts.
@@ -163,7 +167,11 @@ function rowValues(
  * @returns the entry, which names the server in `serverName`, and the secret values entered in the form.
  */
 export function entryFromDraft(draft: ServerDraft, raw: Readonly<Record<string, JsonValue>> = {}): DraftEntry {
-  const kept = { serverName: draft.name, ...unedited(raw, FORM_FIELDS) }
+  const kept = {
+    serverName: draft.name,
+    ...draft.description.trim() === '' ? {} : { description: draft.description.trim() },
+    ...unedited(raw, FORM_FIELDS),
+  }
   const secrets: { ref: string; value: string }[] = []
   if (draft.transport === 'stdio') {
     const args = draft.args.map(arg => arg.trim()).filter(arg => arg !== '')

@@ -79,6 +79,7 @@ function stubApi(overrides: {
   onExpertUpdate?: (body: Record<string, unknown>) => void
   onExpertAdopt?: (body: Record<string, unknown>) => void
   onSkillUpdate?: (body: Record<string, unknown>) => void
+  onMcpSave?: (body: Record<string, unknown>) => void
 } = {}) {
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
@@ -117,6 +118,11 @@ function stubApi(overrides: {
     }
     if (url.endsWith('/skills-library/api/mcp/list')) {
       return jsonResponse({ available: true, revision: 'r1', servers: [{ ...server, ...overrides.server }], catalog: [] })
+    }
+    if (url.endsWith('/skills-library/api/mcp/save')) {
+      const body = typeof init?.body === 'string' ? JSON.parse(init.body) as Record<string, unknown> : {}
+      overrides.onMcpSave?.(body)
+      return jsonResponse({ available: true, revision: 'r2', servers: [{ ...server, ...overrides.server }], catalog: [] })
     }
     if (url.endsWith('/skills-library/api/mcp/test') || url.endsWith('/skills-library/api/mcp/probe')) {
       return jsonResponse({
@@ -166,6 +172,7 @@ function renderHub(openMarket?: () => void) {
   const injected: Record<string, Record<string, unknown>> = {}
   const ctx = {
     effect(fn: () => void) { fn() },
+    on() { return () => {} },
     locale: { register() {}, bind: () => translate },
     slots: {
       inject(_name: string, fn: () => void) { fn() },
@@ -176,6 +183,9 @@ function renderHub(openMarket?: () => void) {
       },
     },
     uiWorkspace: { startSession() {} },
+    uiConversation: { composerPrompt: { register: () => () => {} } },
+    sessions: {},
+    remote: {},
     get(name: string) { return name === 'pluginNavigation' ? navigation : undefined },
   }
   const applyPlugin = apply as (context: object) => void
@@ -440,7 +450,8 @@ it('renders the add-MCP form with transport choices and safety confirmation', as
 })
 
 it('tests an MCP draft before allowing add and lists tools in the server detail', async () => {
-  stubApi()
+  const saved: Record<string, unknown>[] = []
+  stubApi({ onMcpSave: (body) => { saved.push(body) } })
   renderHub()
   await screen.findByText('Reviewer')
   fireEvent.click(screen.getByRole('tab', { name: /hub\.tab\.mcp/ }))
@@ -457,6 +468,7 @@ it('tests an MCP draft before allowing add and lists tools in the server detail'
   fireEvent.click(screen.getByRole('button', { name: /mcp\.add/ }))
   const dialog = await screen.findByRole('dialog')
   fireEvent.change(within(dialog).getByPlaceholderText('mcp.placeholder.name'), { target: { value: 'demo' } })
+  fireEvent.change(within(dialog).getByPlaceholderText('mcp.placeholder.description'), { target: { value: '搜索仓库与 Issue' } })
   fireEvent.change(within(dialog).getByPlaceholderText('mcp.placeholder.url'), { target: { value: 'https://example.com/mcp' } })
   const submit = within(dialog).getByRole('button', { name: /mcp\.submit/ })
   expect(submit.hasAttribute('disabled')).toBe(true)
@@ -466,6 +478,11 @@ it('tests an MCP draft before allowing add and lists tools in the server detail'
   })
   expect(within(dialog).getByText('read_graph')).toBeTruthy()
   expect(submit.hasAttribute('disabled')).toBe(false)
+  fireEvent.click(submit)
+  await waitFor(() => {
+    expect(saved).toHaveLength(1)
+  })
+  expect(saved[0]?.draft).toMatchObject({ name: 'demo', description: '搜索仓库与 Issue' })
 })
 
 it('fills the import example with stdio and remote HTTP entries', async () => {
