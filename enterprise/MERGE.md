@@ -1,6 +1,6 @@
 # 上游合并流程
 
-本手册说明如何把上游 `deepseek-harness` 的新 tag 或分支合并进企业私有分支，并保持分叉改动、生成物、品牌名称和校验检查一致。操作前先阅读根 [AGENTS.md](../AGENTS.md) 与 [.gitattributes](../.gitattributes) 中的 `merge=ours` / `merge=brand` 策略。
+本手册说明如何把上游 `deepseek-harness` 的新 tag 或分支合并进企业私有分支，并保持分叉改动、生成物、品牌名称和校验检查一致。操作前先阅读根 [AGENTS.md](../AGENTS.md) 与 [.gitattributes](../.gitattributes) 中的 `merge=ours` / `merge=brand` / `merge=generated-region` 策略。
 
 > 注意：`.gitattributes` 的无斜杠模式（例如 `README.md`）在 git 中会匹配任意层级的同名文件，必须写成带前导 `/` 的根锚定模式；`pnpm enterprise policy` 会拒绝无斜杠且非 `*.` 后缀的 `merge=ours` 模式。
 
@@ -183,7 +183,7 @@ git commit -m "build(enterprise): reconcile <上游tag> merge artifacts"
 
 | 现象 | 处理 |
 |---|---|
-| 合并时受保护文件出现大量普通文本冲突 | 当前 clone 缺少合并驱动配置；先运行 `node enterprise/tools/setup-git.mjs`，确认两项 `git config --get` 输出正确后重新合并 |
+| 合并时受保护文件出现大量普通文本冲突 | 当前 clone 缺少合并驱动配置；先运行 `node enterprise/tools/setup-git.mjs`，确认三项 `git config --get` 输出正确后重新合并 |
 | `pnpm enterprise policy` 或 `post-merge` 报驱动未配置 | 运行 `node enterprise/tools/setup-git.mjs`（或 `pnpm install` 触发 postinstall），再重新运行检查 |
 | `pnpm enterprise policy` 报清单不一致 | `.gitattributes` 的 `merge=ours` 必须与 `merge-policy.ts` 的 `PROTECTED_GROUPS` 一一对应，`merge=brand` 必须与 `brand-files.json` 的 `merge` 一一对应；修正清单后重新运行 |
 | `pnpm enterprise policy` 报 merge=ours pattern matches basenames at any depth | 该规则在 git 中会匹配任意层级的同名文件；给模式加前导 `/` 根锚定（例如 `/README.md`、`/pnpm-lock.yaml`），并同步 `PROTECTED_GROUPS` |
