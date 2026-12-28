@@ -1,9 +1,11 @@
 /** Prepare Desktop resources and publish their versions after every preparation stage succeeds. */
 
 import { execFileSync } from 'node:child_process'
-import { chmodSync, cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash, randomUUID } from 'node:crypto'
+import { chmodSync, cpSync, createReadStream, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
+import { pipeline } from 'node:stream/promises'
 import { parseArgs } from 'node:util'
 import { downloadArtifact } from '@electron/get'
 import extractZip from 'extract-zip'
@@ -16,15 +18,81 @@ import { prepareCommandLink } from './prepare-command-link.ts'
 
 const BUILD_PATHS = resolveDesktopTargetBuildPaths()
 const RUNTIME_ROOT = BUILD_PATHS.runtime
+const ELECTRON_CHECKSUMS = join(BUILD_PATHS.downloads, 'electron-checksums')
+const SHA256_PATTERN = /^[0-9a-f]{64}$/u
 
 type DesktopTarget = ReturnType<typeof desktopTargetPlatform>
+
+/**
+ * Return the release archive name Electron publishes for one target.
+ * @param version - Installed Electron package version, with or without a leading `v`.
+ * @param platform - Target operating system.
+ * @param arch - Target CPU architecture.
+ * @returns Archive file name inside the Electron release directory.
+ */
+function electronArchiveName(version: string, platform: string, arch: string): string {
+  return `electron-${version.startsWith('v') ? version : `v${version}`}-${platform}-${arch}.zip`
+}
+
+/**
+ * Read the SHA-256 checksum recorded for an archive verified against Electron release metadata.
+ * @param fileName - Electron archive file name.
+ * @returns Lowercase hexadecimal digest, or undefined when no checksum is recorded.
+ */
+function readElectronChecksum(fileName: string): string | undefined {
+  const path = join(ELECTRON_CHECKSUMS, `${fileName}.sha256`)
+  let content: string
+  try { content = readFileSync(path, 'utf8') } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
+    throw error
+  }
+  const checksum = content.trim()
+  if (!SHA256_PATTERN.test(checksum)) throw new Error(`desktop runtime: cached Electron checksum is not a SHA-256 digest: ${path}`)
+  return checksum
+}
+
+/**
+ * Record a verified archive checksum so later preparations validate the cached archive locally.
+ * @param fileName - Electron archive file name.
+ * @param checksum - Lowercase hexadecimal SHA-256 digest.
+ */
+function writeElectronChecksum(fileName: string, checksum: string): void {
+  mkdirSync(ELECTRON_CHECKSUMS, { recursive: true })
+  const temporary = join(ELECTRON_CHECKSUMS, `.${fileName}.${randomUUID()}`)
+  try {
+    writeFileSync(temporary, `${checksum}\n`)
+    renameSync(temporary, join(ELECTRON_CHECKSUMS, `${fileName}.sha256`))
+  } finally {
+    rmSync(temporary, { force: true })
+  }
+}
+
+/**
+ * Compute a file's SHA-256 digest.
+ * @param path - Existing archive path.
+ * @returns Lowercase hexadecimal digest.
+ */
+async function sha256File(path: string): Promise<string> {
+  const hasher = createHash('sha256')
+  await pipeline(createReadStream(path), hasher)
+  return hasher.digest('hex')
+}
 
 /** Extract the target Electron distribution and return its embedded Node version. */
 async function prepareElectron({ platform, arch }: DesktopTarget): Promise<string> {
   const require = createRequire(import.meta.url)
   const { version } = require('electron/package.json') as { version: string }
-  const archive = await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'download:electron',
-    () => downloadArtifact({ version, platform, arch, artifactName: 'electron', cacheRoot: BUILD_PATHS.downloads }))
+  const fileName = electronArchiveName(version, platform, arch)
+  const archive = await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'download:electron', async () => {
+    const checksum = readElectronChecksum(fileName)
+    // With a recorded checksum, @electron/get validates a cached archive locally instead of fetching SHASUMS256.txt.
+    const path = await downloadArtifact({
+      version, platform, arch, artifactName: 'electron', cacheRoot: BUILD_PATHS.downloads,
+      ...(checksum === undefined ? {} : { checksums: { [fileName]: checksum } }),
+    })
+    if (checksum === undefined) writeElectronChecksum(fileName, await sha256File(path))
+    return path
+  })
   rmSync(BUILD_PATHS.electron, { recursive: true, force: true })
   await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'extract:electron', () => extractZip(archive, { dir: BUILD_PATHS.electron }))
   const executable = preparedElectronExecutable(BUILD_PATHS.electron, platform)

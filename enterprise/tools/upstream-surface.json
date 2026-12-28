@@ -51,6 +51,7 @@
     "apps/desktop/scripts/macos-local-signature.mjs",
     "apps/desktop/scripts/package-macos.ts",
     "apps/desktop/scripts/package-target.ts",
+    "apps/desktop/scripts/prepare-runtime.ts",
     "apps/desktop/scripts/retain-desktop-ci.ts",
     "apps/desktop/scripts/smoke-packaged-runtime.ts",
     "apps/desktop/scripts/smoke-runtime.ts",
@@ -366,6 +367,7 @@
     "packages/skill/tool-skill/README.zh.md": "Chinese counterpart documenting the whenToUse guidance in the skill catalog.",
     "packages/skill/tool-skill/src/index.ts": "Advertises each skill's optional whenToUse guidance in the model-facing catalog.",
     "packages/skill/tool-skill/tests/tool-skill.spec.ts": "Covers whenToUse catalog output and catalog source entries.",
-    "scripts/persistence-schema.ts": "Allows JSDoc-typed JavaScript sources in the persistence schema program so the new whenToUse field is typed."
+    "scripts/persistence-schema.ts": "Allows JSDoc-typed JavaScript sources in the persistence schema program so the new whenToUse field is typed.",
+    "apps/desktop/scripts/prepare-runtime.ts": "Cached Electron archives are validated against recorded SHA-256 digests so repeated or offline desktop preparation does not fetch Electron release metadata."
   }
 }

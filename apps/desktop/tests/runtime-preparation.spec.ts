@@ -1,11 +1,17 @@
 /** Desktop resource preparation publishes versions only for complete resources. */
 
 import { desktopTargetPlatform } from '../scripts/desktop-build-paths.mjs'
+import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+
+const electronVersion = (createRequire(import.meta.url)('electron/package.json') as { version: string }).version
+const electronFixture = 'electron archive fixture'
+const electronFixtureSha256 = createHash('sha256').update(electronFixture).digest('hex')
 
 const state = vi.hoisted(() => ({
   root: '',
@@ -13,6 +19,7 @@ const state = vi.hoisted(() => ({
   pnpm: '11.7.0' as string | undefined,
   failure: undefined as 'electron' | 'primary' | 'cli' | undefined,
   preparePrimary: vi.fn(),
+  downloadArtifact: vi.fn(),
   extractElectron: vi.fn(),
   commandLink: vi.fn(),
 }))
@@ -23,7 +30,7 @@ vi.mock('../scripts/desktop-build-paths.mjs', async importOriginal => ({
     runtime: join(state.root, 'runtime'), electron: join(state.root, 'electron'), downloads: join(state.root, 'downloads'),
   }),
 }))
-vi.mock('@electron/get', () => ({ downloadArtifact: async () => 'electron.zip' }))
+vi.mock('@electron/get', () => ({ downloadArtifact: state.downloadArtifact }))
 vi.mock('extract-zip', () => ({ default: state.extractElectron }))
 vi.mock('node:child_process', async importOriginal => ({
   ...await importOriginal<typeof import('node:child_process')>(),
@@ -54,6 +61,11 @@ beforeEach(() => {
   state.failure = undefined
   process.argv = [process.execPath, 'prepare-runtime.ts']
   vi.stubEnv('DSH_DESKTOP_PACKAGING_RUN_DIR', undefined)
+  state.downloadArtifact.mockImplementation(async () => {
+    const archive = join(state.root, 'electron.zip')
+    writeFileSync(archive, electronFixture)
+    return archive
+  })
   state.extractElectron.mockImplementation(async () => {
     if (state.failure === 'electron') throw new Error('Electron extraction failed')
   })
@@ -96,6 +108,40 @@ it.each(['mac-arm64', 'mac-x64', 'win-x64', 'win-arm64', 'linux-x64'] as const)(
   expect(state.preparePrimary).toHaveBeenCalledWith({ deferSmoke: windows })
   if (!target.startsWith('mac-')) expect(state.commandLink).not.toHaveBeenCalled()
   else expect(state.commandLink).toHaveBeenCalledWith(join(runtime, 'cli'), arch, '12.0')
+  expect(state.downloadArtifact).toHaveBeenCalledWith({
+    version: electronVersion, platform, arch, artifactName: 'electron', cacheRoot: join(state.root, 'downloads'),
+  })
+  const checksum = join(state.root, 'downloads', 'electron-checksums', `electron-v${electronVersion}-${platform}-${arch}.zip.sha256`)
+  expect(readFileSync(checksum, 'utf8')).toBe(`${electronFixtureSha256}\n`)
+})
+
+it.each(['mac-arm64', 'mac-x64', 'win-x64', 'win-arm64', 'linux-x64'] as const)('validates the cached %s Electron archive with its recorded checksum', async (target) => {
+  state.target = target
+  const { platform, arch } = desktopTargetPlatform(target)
+  const deferred = platform === 'win32' ? ['--defer-primary-runtime-smoke'] : []
+  process.argv.push(...deferred)
+  await import('../scripts/prepare-runtime.ts')
+  vi.resetModules()
+  process.argv = [process.execPath, 'prepare-runtime.ts', ...deferred]
+  await import('../scripts/prepare-runtime.ts')
+  const fileName = `electron-v${electronVersion}-${platform}-${arch}.zip`
+  expect(state.downloadArtifact).toHaveBeenNthCalledWith(1, {
+    version: electronVersion, platform, arch, artifactName: 'electron', cacheRoot: join(state.root, 'downloads'),
+  })
+  expect(state.downloadArtifact).toHaveBeenNthCalledWith(2, {
+    version: electronVersion, platform, arch, artifactName: 'electron', cacheRoot: join(state.root, 'downloads'),
+    checksums: { [fileName]: electronFixtureSha256 },
+  })
+})
+
+it('rejects a malformed cached Electron checksum before downloading', async () => {
+  const { platform, arch } = desktopTargetPlatform(state.target)
+  const directory = join(state.root, 'downloads', 'electron-checksums')
+  mkdirSync(directory, { recursive: true })
+  writeFileSync(join(directory, `electron-v${electronVersion}-${platform}-${arch}.zip.sha256`), 'not-a-digest\n')
+  await expect(import('../scripts/prepare-runtime.ts')).rejects.toThrow('cached Electron checksum is not a SHA-256 digest')
+  expect(state.downloadArtifact).not.toHaveBeenCalled()
+  expect(existsSync(join(state.root, 'runtime', 'versions.json'))).toBe(false)
 })
 
 it.each([
