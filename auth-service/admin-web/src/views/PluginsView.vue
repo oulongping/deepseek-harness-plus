@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import {
   createPlugin,
@@ -10,15 +10,24 @@ import {
   fetchPlugins,
   updatePlugin,
   uploadPluginArtifact,
+  type PluginCounts,
   type PluginEntry,
+  type PluginGroup,
   type PluginInput,
 } from '../api'
 import { confirmAction } from '../confirm'
+import { downloadBlob } from '../download'
 import { formatBytes, formatDate } from '../format'
+import { pendingPlugins } from '../nav-badge'
 
 type PluginTab = 'ALL' | 'APPROVED' | 'REVIEW' | 'REJECTED' | 'DISABLED'
 
-const plugins = ref<PluginEntry[]>([])
+const PAGE_SIZE = 20
+
+const groups = ref<PluginGroup[]>([])
+const counts = ref<PluginCounts>({ ALL: 0, APPROVED: 0, REVIEW: 0, REJECTED: 0, DISABLED: 0 })
+const total = ref(0)
+const page = ref(0)
 const departments = ref<string[]>([])
 const indexUrl = ref('')
 const loading = ref(false)
@@ -27,6 +36,7 @@ const error = ref('')
 const notice = ref('')
 const editingId = ref('')
 const editingEntry = ref<PluginEntry | null>(null)
+const editingVersions = ref<PluginEntry[]>([])
 const formOpen = ref(false)
 const settingsOpen = ref(false)
 const form = ref<PluginInput>(emptyForm())
@@ -34,6 +44,8 @@ const tab = ref<PluginTab>('ALL')
 const typeFilter = ref('ALL')
 const route = useRoute()
 const query = ref(typeof route.query.q === 'string' ? route.query.q : '')
+let filterTimer: ReturnType<typeof setTimeout> | undefined
+let loadSeq = 0
 
 type PluginView = 'list' | 'cards'
 const VIEW_STORAGE_KEY = 'dsh-admin-plugins-view'
@@ -111,49 +123,6 @@ function relativeTime(value: string): string {
   return new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short' }).format(new Date(time))
 }
 
-type PluginGroupStatus = PluginEntry['status']
-
-interface PluginGroup {
-  name: string
-  versions: PluginEntry[]
-  status: PluginGroupStatus
-  primary: PluginEntry
-}
-
-/** @param versions - one package's entries, newest first. @returns the status that best represents the package. */
-function groupStatus(versions: PluginEntry[]): PluginGroupStatus {
-  if (versions.some((entry) => entry.status === 'REVIEW')) return 'REVIEW'
-  if (versions.some((entry) => entry.status === 'APPROVED')) return 'APPROVED'
-  if (versions.some((entry) => entry.status === 'REJECTED')) return 'REJECTED'
-  return 'DISABLED'
-}
-
-const pluginGroups = computed<PluginGroup[]>(() => {
-  const byName = new Map<string, PluginEntry[]>()
-  for (const entry of plugins.value) {
-    const versions = byName.get(entry.name)
-    if (versions) versions.push(entry)
-    else byName.set(entry.name, [entry])
-  }
-  return [...byName.entries()].map(([name, versions]) => {
-    const status = groupStatus(versions)
-    return {
-      name,
-      versions,
-      status,
-      primary: versions.find((entry) => entry.status === status) ?? versions[0]!,
-    }
-  })
-})
-
-const counts = computed(() => ({
-  ALL: pluginGroups.value.length,
-  APPROVED: pluginGroups.value.filter((group) => group.status === 'APPROVED').length,
-  REVIEW: pluginGroups.value.filter((group) => group.status === 'REVIEW').length,
-  REJECTED: pluginGroups.value.filter((group) => group.status === 'REJECTED').length,
-  DISABLED: pluginGroups.value.filter((group) => group.status === 'DISABLED').length,
-}))
-
 const pluginTypes = [
   { value: 'PLUGIN', label: '插件' },
   { value: 'MCP', label: 'MCP' },
@@ -168,36 +137,11 @@ function typeLabel(type: string): string {
   return pluginTypes.find((item) => item.value === type)?.label ?? type
 }
 
-const filteredGroups = computed(() => {
-  const statusBase =
-    tab.value === 'ALL'
-      ? pluginGroups.value
-      : pluginGroups.value.filter((group) => group.status === tab.value)
-  const base =
-    typeFilter.value === 'ALL'
-      ? statusBase
-      : statusBase.filter((group) =>
-          group.versions.some((entry) => entry.type === typeFilter.value),
-        )
-  const needle = query.value.trim().toLowerCase()
-  if (needle === '') return base
-  return base.filter((group) =>
-    group.versions.some((entry) =>
-      [entry.name, entry.title, entry.description, entry.tags]
-        .filter((value): value is string => value !== null)
-        .some((value) => value.toLowerCase().includes(needle)),
-    ),
-  )
-})
-
 const filteredRows = computed(() =>
-  filteredGroups.value.map((group) => ({ group, entry: group.primary })),
+  groups.value.map((group) => ({ group, entry: group.primary })),
 )
 
-const editingVersions = computed<PluginEntry[]>(() => {
-  const current = editingEntry.value
-  return current === null ? [] : plugins.value.filter((entry) => entry.name === current.name)
-})
+const pageCount = computed(() => Math.max(1, Math.ceil(total.value / PAGE_SIZE)))
 
 const tabs: Array<{ id: PluginTab; label: string }> = [
   { id: 'ALL', label: '全部' },
@@ -270,30 +214,67 @@ async function setStatus(entry: PluginEntry, status: PluginEntry['status']): Pro
     else if (status === 'REJECTED') notice.value = `${name} 已标记为未通过`
     else if (status === 'DISABLED') notice.value = `${name} 已停用`
     else notice.value = `${name} 已进入审核`
-    await load()
+    await loadPlugins()
   } catch (failure) {
     error.value = failure instanceof Error ? failure.message : String(failure)
   }
 }
 
-async function load(): Promise<void> {
+async function loadPlugins(): Promise<void> {
+  const seq = ++loadSeq
   loading.value = true
   error.value = ''
   try {
-    const [rows, overview, org] = await Promise.all([fetchPlugins(), fetchOverview(), fetchOrg()])
-    plugins.value = rows
-    indexUrl.value = overview.indexUrl
-    departments.value = org.units.map((unit) => unit.department)
+    const response = await fetchPlugins({
+      query: query.value.trim(),
+      status: tab.value,
+      type: typeFilter.value,
+      page: page.value,
+      size: PAGE_SIZE,
+    })
+    if (seq !== loadSeq) return
+    groups.value = response.items
+    counts.value = response.counts
+    total.value = response.total
+    page.value = response.page
+    pendingPlugins.value = response.counts.REVIEW
+    if (response.items.length === 0 && response.page > 0 && response.total > 0) {
+      page.value = Math.max(0, Math.ceil(response.total / PAGE_SIZE) - 1)
+      await loadPlugins()
+    }
   } catch (failure) {
-    error.value = failure instanceof Error ? failure.message : String(failure)
+    if (seq === loadSeq) {
+      error.value = failure instanceof Error ? failure.message : String(failure)
+    }
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
+}
+
+async function loadMeta(): Promise<void> {
+  const [overviewResult, orgResult] = await Promise.allSettled([fetchOverview(), fetchOrg()])
+  if (overviewResult.status === 'fulfilled') indexUrl.value = overviewResult.value.indexUrl
+  if (orgResult.status === 'fulfilled') {
+    departments.value = orgResult.value.units.map((unit) => unit.department)
+  }
+}
+
+async function load(): Promise<void> {
+  await loadPlugins()
+  await loadMeta()
+}
+
+function changePage(delta: number): void {
+  const next = page.value + delta
+  if (next < 0 || next >= pageCount.value) return
+  page.value = next
+  void loadPlugins()
 }
 
 function startCreate(): void {
   editingId.value = ''
   editingEntry.value = null
+  editingVersions.value = []
   editingArtifact.value = null
   artifactFile.value = null
   form.value = emptyForm()
@@ -303,6 +284,7 @@ function startCreate(): void {
 function startEdit(entry: PluginEntry): void {
   editingId.value = entry.id
   editingEntry.value = entry
+  editingVersions.value = groups.value.find((group) => group.name === entry.name)?.versions ?? [entry]
   editingArtifact.value = entry.artifactSize === null && entry.submittedBy === null ? null : entry
   artifactFile.value = null
   form.value = {
@@ -326,6 +308,7 @@ function cancel(): void {
   formOpen.value = false
   editingId.value = ''
   editingEntry.value = null
+  editingVersions.value = []
   editingArtifact.value = null
   artifactFile.value = null
   form.value = emptyForm()
@@ -341,12 +324,10 @@ async function downloadArtifact(entry: PluginEntry): Promise<void> {
   notice.value = ''
   try {
     const blob = await downloadPluginArtifact(entry.id)
-    const url = URL.createObjectURL(blob)
-    const anchor = document.createElement('a')
-    anchor.href = url
-    anchor.download = `${entry.name.replace(/^@/u, '').replaceAll('/', '-')}-${entry.version}.tgz`
-    anchor.click()
-    URL.revokeObjectURL(url)
+    downloadBlob(
+      blob,
+      `${entry.name.replace(/^@/u, '').replaceAll('/', '-')}-${entry.version}.tgz`,
+    )
     notice.value = '插件包已下载'
   } catch (failure) {
     error.value = failure instanceof Error ? failure.message : String(failure)
@@ -380,7 +361,7 @@ async function save(decision?: PluginDecision): Promise<void> {
       }
     }
     cancel()
-    await load()
+    await loadPlugins()
   } catch (failure) {
     error.value = failure instanceof Error ? failure.message : String(failure)
   } finally {
@@ -404,7 +385,7 @@ async function remove(entry: PluginEntry): Promise<void> {
   try {
     await deletePlugin(entry.id)
     notice.value = '插件已删除'
-    await load()
+    await loadPlugins()
   } catch (failure) {
     error.value = failure instanceof Error ? failure.message : String(failure)
   }
@@ -419,7 +400,27 @@ async function copyIndex(): Promise<void> {
   }
 }
 
-onMounted(load)
+watch([tab, typeFilter], () => {
+  page.value = 0
+  if (filterTimer !== undefined) clearTimeout(filterTimer)
+  void loadPlugins()
+})
+
+watch(query, () => {
+  page.value = 0
+  if (filterTimer !== undefined) clearTimeout(filterTimer)
+  filterTimer = setTimeout(() => {
+    filterTimer = undefined
+    void loadPlugins()
+  }, 250)
+})
+
+onMounted(() => {
+  void load()
+})
+onBeforeUnmount(() => {
+  if (filterTimer !== undefined) clearTimeout(filterTimer)
+})
 </script>
 
 <template>
@@ -505,7 +506,7 @@ onMounted(load)
             </tr>
           </thead>
           <tbody>
-            <tr v-if="loading && plugins.length === 0">
+            <tr v-if="loading && groups.length === 0">
               <td colspan="12">
                 <div class="loading-row"><span class="spinner" aria-hidden="true"></span>加载中…</div>
               </td>
@@ -605,7 +606,7 @@ onMounted(load)
       </div>
 
       <div v-else class="card-body">
-        <div v-if="loading && plugins.length === 0" class="loading-row">
+        <div v-if="loading && groups.length === 0" class="loading-row">
           <span class="spinner" aria-hidden="true"></span>加载中…
         </div>
         <div v-else-if="filteredRows.length === 0" class="empty">
@@ -675,6 +676,18 @@ onMounted(load)
             </div>
           </li>
         </ul>
+      </div>
+
+      <div v-if="total > 0" class="pagination">
+        <span>第 {{ page + 1 }} / {{ pageCount }} 页 · 共 {{ total }} 个插件包</span>
+        <div class="pagination-actions">
+          <button type="button" class="btn btn-sm" :disabled="page === 0 || loading" @click="changePage(-1)">
+            上一页
+          </button>
+          <button type="button" class="btn btn-sm" :disabled="page + 1 >= pageCount || loading" @click="changePage(1)">
+            下一页
+          </button>
+        </div>
       </div>
     </article>
 

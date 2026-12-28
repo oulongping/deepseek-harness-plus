@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
+  bulkUpdateOrg,
   createOrgDepartment,
   createOrgTeam,
   deleteOrgDepartment,
@@ -13,6 +14,7 @@ import {
   rotateScimToken,
   updateOrg,
   type OrgMember,
+  type OrgMembersResponse,
   type OrgResponse,
   type ScimStatus,
 } from '../api'
@@ -20,9 +22,12 @@ import { confirmAction } from '../confirm'
 import { formatDate, formatRelative } from '../format'
 
 const UNASSIGNED_VALUE = '__unassigned__'
+const PAGE_SIZE = 20
 
 const org = ref<OrgResponse | null>(null)
 const members = ref<OrgMember[]>([])
+const total = ref(0)
+const page = ref(0)
 const scim = ref<ScimStatus | null>(null)
 const statusFilter = ref<'ALL' | 'ACTIVE' | 'DISABLED'>('ALL')
 const memberQuery = ref('')
@@ -38,6 +43,8 @@ const selectedIds = ref<string[]>([])
 const bulkDepartment = ref('')
 const bulkBusy = ref(false)
 const savedOwnership = ref<Record<string, string>>({})
+let filterTimer: ReturnType<typeof setTimeout> | undefined
+let loadSeq = 0
 
 function ownershipKey(member: OrgMember): string {
   return `${member.department ?? ''}|${member.team ?? ''}`
@@ -59,25 +66,71 @@ const orgDialog = ref<{
 } | null>(null)
 const orgBusy = ref(false)
 
-const filteredMembers = computed(() => {
-  const needle = memberQuery.value.trim().toLowerCase()
-  return members.value.filter((member) => {
-    if (statusFilter.value !== 'ALL' && member.status !== statusFilter.value) return false
-    const department = member.department ?? '未分组'
-    const team = member.team ?? '未分组'
-    if (selectedDepartment.value !== '' && department !== selectedDepartment.value) return false
-    if (selectedTeam.value !== '' && team !== selectedTeam.value) return false
-    if (needle === '') return true
-    return [member.displayName, member.username, member.dshInstance ?? '']
-      .some((value) => value.toLowerCase().includes(needle))
-  })
-})
+const pageCount = computed(() => Math.max(1, Math.ceil(total.value / PAGE_SIZE)))
+
+function memberParams(pageIndex = page.value) {
+  return {
+    query: memberQuery.value.trim(),
+    status: statusFilter.value === 'ALL' ? '' : statusFilter.value,
+    department: selectedDepartment.value,
+    team: selectedTeam.value,
+    page: pageIndex,
+    size: PAGE_SIZE,
+  }
+}
+
+function mapMembers(rows: OrgMember[]): OrgMember[] {
+  return rows.map((row) => ({
+    ...row,
+    department: row.department ?? '',
+    team: row.team ?? '',
+  }))
+}
+
+function applyMembers(response: OrgMembersResponse): void {
+  members.value = mapMembers(response.items)
+  total.value = response.total
+  page.value = response.page
+  const pageIds = new Set(members.value.map((member) => member.userId))
+  selectedIds.value = selectedIds.value.filter((id) => pageIds.has(id))
+  savedOwnership.value = {
+    ...savedOwnership.value,
+    ...Object.fromEntries(members.value.map((member) => [member.userId, ownershipKey(member)])),
+  }
+}
+
+async function loadMembers(): Promise<void> {
+  const seq = ++loadSeq
+  loading.value = true
+  error.value = ''
+  try {
+    const response = await fetchOrgMembers(memberParams())
+    if (seq !== loadSeq) return
+    applyMembers(response)
+    if (response.items.length === 0 && response.page > 0 && response.total > 0) {
+      page.value = Math.max(0, Math.ceil(response.total / PAGE_SIZE) - 1)
+      await loadMembers()
+    }
+  } catch (failure) {
+    if (seq === loadSeq) error.value = failure instanceof Error ? failure.message : String(failure)
+  } finally {
+    if (seq === loadSeq) loading.value = false
+  }
+}
+
+function changePage(delta: number): void {
+  const next = page.value + delta
+  if (next < 0 || next >= pageCount.value) return
+  page.value = next
+  clearSelection()
+  void loadMembers()
+}
 
 function initials(value: string): string {
   return value.trim().slice(0, 2).toUpperCase()
 }
 
-const visibleIds = computed(() => filteredMembers.value.map((member) => member.userId))
+const visibleIds = computed(() => members.value.map((member) => member.userId))
 const allVisibleSelected = computed(
   () => visibleIds.value.length > 0 && visibleIds.value.every((id) => selectedIds.value.includes(id)),
 )
@@ -129,16 +182,23 @@ function onDraftDepartmentChange(): void {
 
 async function applyBulkDepartment(): Promise<void> {
   if (bulkDepartment.value === '') return
-  if (selectedIds.value.length === 0) return
+  const targets = [...selectedIds.value]
+  if (targets.length === 0) return
   const department = bulkDepartment.value === UNASSIGNED_VALUE ? '' : bulkDepartment.value
+  if (
+    !(await confirmAction({
+      title: '批量调整组织归属',
+      message: `确定将 ${targets.length} 名成员调整至 ${department || '未分组'}？其团队归属将被清空。`,
+      confirmText: '调整',
+    }))
+  ) {
+    return
+  }
   bulkBusy.value = true
   error.value = ''
   notice.value = ''
   try {
-    const targets = members.value.filter((member) => selectedIds.value.includes(member.userId))
-    for (const member of targets) {
-      await updateOrg(member.userId, { department, team: '' })
-    }
+    await bulkUpdateOrg(targets, department, '')
     notice.value = `已将 ${targets.length} 名成员调整至 ${department || '未分组'}`
     clearSelection()
     await load()
@@ -328,27 +388,24 @@ async function removeTeam(department: string, team: string): Promise<void> {
 }
 
 async function load(): Promise<void> {
+  const seq = ++loadSeq
   loading.value = true
   error.value = ''
   try {
-    const [summary, rows, scimStatus] = await Promise.all([
+    const [summary, response, scimStatus] = await Promise.all([
       fetchOrg(),
-      fetchOrgMembers(),
+      fetchOrgMembers(memberParams()),
       fetchScimStatus(),
     ])
+    if (seq !== loadSeq) return
     org.value = summary
-    members.value = rows.map((row) => ({
-      ...row,
-      department: row.department ?? '',
-      team: row.team ?? '',
-    }))
-    savedOwnership.value = Object.fromEntries(members.value.map((member) => [member.userId, ownershipKey(member)]))
+    applyMembers(response)
     scim.value = scimStatus
     selectedMember.value = null
   } catch (failure) {
-    error.value = failure instanceof Error ? failure.message : String(failure)
+    if (seq === loadSeq) error.value = failure instanceof Error ? failure.message : String(failure)
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 
@@ -417,7 +474,20 @@ async function saveSelectedMember(): Promise<void> {
   await saveMember(member)
 }
 
+watch([statusFilter, selectedDepartment, selectedTeam, memberQuery], () => {
+  page.value = 0
+  clearSelection()
+  if (filterTimer !== undefined) clearTimeout(filterTimer)
+  filterTimer = setTimeout(() => {
+    filterTimer = undefined
+    void loadMembers()
+  }, 250)
+})
+
 onMounted(load)
+onBeforeUnmount(() => {
+  if (filterTimer !== undefined) clearTimeout(filterTimer)
+})
 </script>
 
 <template>
@@ -471,6 +541,7 @@ onMounted(load)
             tabindex="0"
             @click="clearFilter"
             @keydown.enter="clearFilter"
+            @keydown.space.prevent="clearFilter"
           >
             <span class="tree-chev is-hidden" aria-hidden="true">
               <svg class="i"><use href="#i-chevron-d" /></svg>
@@ -488,6 +559,7 @@ onMounted(load)
               tabindex="0"
               @click="selectUnit(unit.department)"
               @keydown.enter="selectUnit(unit.department)"
+              @keydown.space.prevent="selectUnit(unit.department)"
             >
               <button
                 v-if="unit.department !== '未分组' && unit.teams.length > 0"
@@ -519,6 +591,7 @@ onMounted(load)
                   tabindex="0"
                   @click="selectUnit(unit.department, team.team)"
                   @keydown.enter="selectUnit(unit.department, team.team)"
+                  @keydown.space.prevent="selectUnit(unit.department, team.team)"
                 >
                   <span class="truncate" :title="team.team">{{ team.team }}</span>
                   <span
@@ -559,6 +632,8 @@ onMounted(load)
                   role="button"
                   tabindex="0"
                   @click="selectUnit(unit.department, team.team)"
+                  @keydown.enter="selectUnit(unit.department, team.team)"
+                  @keydown.space.prevent="selectUnit(unit.department, team.team)"
                 >
                   <span class="truncate">{{ team.team }}</span>
                   <span class="tree-count">{{ team.members }}</span>
@@ -577,7 +652,7 @@ onMounted(load)
         <header class="card-head">
           <div>
             <div class="card-title">成员</div>
-            <div class="card-sub">{{ filterLabel }} · 显示 <b>{{ filteredMembers.length }}</b> 人</div>
+            <div class="card-sub">{{ filterLabel }} · 显示 <b>{{ total }}</b> 人</div>
           </div>
           <div class="seg" role="group" aria-label="成员状态">
             <button
@@ -647,7 +722,7 @@ onMounted(load)
                   <div class="loading-row"><span class="spinner" aria-hidden="true"></span>加载中…</div>
                 </td>
               </tr>
-              <tr v-else-if="filteredMembers.length === 0">
+              <tr v-else-if="members.length === 0">
                 <td colspan="8">
                   <div class="empty">
                     <span class="empty-icon">
@@ -659,7 +734,7 @@ onMounted(load)
                 </td>
               </tr>
               <tr
-                v-for="member in filteredMembers"
+                v-for="member in members"
                 :key="member.userId"
                 class="row-click"
                 @click="openMember(member)"
@@ -748,8 +823,20 @@ onMounted(load)
             </tbody>
           </table>
         </div>
+        <div v-if="total > 0" class="pagination">
+          <span>第 {{ page + 1 }} / {{ pageCount }} 页 · 共 {{ total }} 人</span>
+          <div class="pagination-actions">
+            <button type="button" class="btn btn-sm" :disabled="page === 0 || loading" @click="changePage(-1)">
+              上一页
+            </button>
+            <button type="button" class="btn btn-sm" :disabled="page + 1 >= pageCount || loading" @click="changePage(1)">
+              下一页
+            </button>
+          </div>
+        </div>
+
         <div class="card-foot">
-          <span>共 {{ org.totalMembers }} 名成员 · 当前显示 {{ filteredMembers.length }} 人</span>
+          <span>共 {{ org.totalMembers }} 名成员 · 当前筛选 {{ total }} 人</span>
           <span>成员归属变更后立即生效</span>
         </div>
       </article>

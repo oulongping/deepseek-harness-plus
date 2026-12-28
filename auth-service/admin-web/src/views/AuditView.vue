@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { exportAudit, listAudit, type AuditEntry } from '../api'
+import { downloadBlob } from '../download'
 
 const PAGE_SIZE = 30
 
@@ -13,13 +14,32 @@ const ACTION_LABELS: Record<string, string> = {
   USER_DISABLED: '禁用用户',
   USER_ENABLED: '启用用户',
   PASSWORD_RESET: '重置密码',
+  PASSWORD_CHANGED: '修改密码',
   USER_DELETED: '删除用户',
-  SESSIONS_REVOKED: '撤销会话',
+  USER_INVITED: '发送邀请',
+  USER_ORG_UPDATED: '调整组织归属',
+  SESSIONS_REVOKED: '撤销全部会话',
+  SESSION_REVOKED: '撤销单个会话',
+  MFA_TOTP_ENABLED: '启用动态口令',
+  MFA_TOTP_DISABLED: '停用动态口令',
+  MFA_WEBAUTHN_REGISTERED: '注册安全密钥',
+  MFA_WEBAUTHN_REMOVED: '移除安全密钥',
   ENTERPRISE_CONFIG_UPDATED: '企业配置变更',
+  FEDERATION_CONFIG_UPDATED: '联邦登录配置变更',
+  ROLE_CREATED: '新建角色',
+  ROLE_UPDATED: '更新角色',
+  ROLE_DELETED: '删除角色',
+  PROVIDER_CREDENTIAL_UPDATED: '更新供应商密钥',
+  PROVIDER_CREDENTIAL_CLEARED: '清除供应商密钥',
   UPDATE_RELEASE_DELETED: '删除更新版本',
   DESKTOP_UPDATE_PACKAGE_UPLOADED: '上传客户端安装包',
   DESKTOP_UPDATE_PACKAGE_DELETED: '删除客户端安装包',
   CLIENT_DEVICE_DELETED: '清理客户端记录',
+  CLIENT_DEVICE_REVOKED: '撤销客户端设备',
+  CLIENT_DEVICE_RESTORED: '恢复客户端设备',
+  CLIENT_DIAGNOSTIC_DELETED: '删除客户端诊断',
+  TOKEN_CREATED: '签发访问令牌',
+  TOKEN_REVOKED: '撤销访问令牌',
   ORG_DEPARTMENT_CREATED: '新建部门',
   ORG_DEPARTMENT_UPDATED: '重命名部门',
   ORG_DEPARTMENT_DELETED: '删除部门',
@@ -48,6 +68,7 @@ const outcome = ref('')
 const actions = Object.keys(ACTION_LABELS)
 const selectedEntry = ref<AuditEntry | null>(null)
 
+const exporting = ref(false)
 const pageCount = computed(() => Math.max(1, Math.ceil(total.value / PAGE_SIZE)))
 
 function startOfDay(date: Date): number {
@@ -167,15 +188,31 @@ function actionTone(action: string): string {
     action === 'UPDATE_RELEASE_DELETED' ||
     action === 'DESKTOP_UPDATE_PACKAGE_DELETED' ||
     action === 'PASSWORD_RESET' ||
+    action === 'PASSWORD_CHANGED' ||
+    action === 'USER_INVITED' ||
     action === 'SESSIONS_REVOKED' ||
+    action === 'SESSION_REVOKED' ||
+    action === 'CLIENT_DEVICE_DELETED' ||
+    action === 'CLIENT_DEVICE_REVOKED' ||
+    action === 'CLIENT_DEVICE_RESTORED' ||
+    action === 'CLIENT_DIAGNOSTIC_DELETED' ||
+    action === 'TOKEN_CREATED' ||
+    action === 'TOKEN_REVOKED' ||
+    action === 'PROVIDER_CREDENTIAL_UPDATED' ||
+    action === 'PROVIDER_CREDENTIAL_CLEARED' ||
+    action === 'ROLE_DELETED' ||
     action === 'QUOTA_UPDATED'
   ) {
     return 'badge-warn'
   }
   if (
     action === 'ENTERPRISE_CONFIG_UPDATED' ||
+    action === 'FEDERATION_CONFIG_UPDATED' ||
     action === 'SCIM_DIRECTORY_SYNCED' ||
     action === 'USER_CREATED' ||
+    action === 'USER_ORG_UPDATED' ||
+    action.startsWith('ROLE_') ||
+    action.startsWith('MFA_') ||
     action.startsWith('ORG_') ||
     action.startsWith('PLUGIN_')
   ) {
@@ -185,17 +222,16 @@ function actionTone(action: string): string {
 }
 
 async function downloadExport(): Promise<void> {
+  if (exporting.value) return
+  exporting.value = true
   error.value = ''
   try {
     const blob = await exportAudit(filters())
-    const url = URL.createObjectURL(blob)
-    const anchor = document.createElement('a')
-    anchor.href = url
-    anchor.download = `audit-${new Date().toISOString().slice(0, 10)}.csv`
-    anchor.click()
-    URL.revokeObjectURL(url)
+    downloadBlob(blob, `audit-${new Date().toISOString().slice(0, 10)}.csv`)
   } catch (failure) {
     error.value = failure instanceof Error ? failure.message : String(failure)
+  } finally {
+    exporting.value = false
   }
 }
 
@@ -211,9 +247,9 @@ onMounted(load)
       </div>
       <div class="page-actions">
         <RouterLink to="/settings" class="btn">保留策略</RouterLink>
-        <button type="button" class="btn" @click="downloadExport">
+        <button type="button" class="btn" :disabled="exporting" @click="downloadExport">
           <svg class="i"><use href="#i-download" /></svg>
-          导出
+          {{ exporting ? '导出中…' : '导出' }}
         </button>
       </div>
     </div>

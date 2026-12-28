@@ -510,9 +510,9 @@ function pluginTone(plugin: PublicPluginRow): number {
         <div class="home-shell">
           <div class="section-head">
             <span class="section-kicker">产品演示</span>
-            <h2>半分钟看懂桌面端工作流</h2>
+            <h2>六个场景，六段独立演示</h2>
             <p>
-              从企业统一登录、自然语言发起任务，到工具审批与报告生成，一段模拟演示带你走完 DeepSeek Harness Plus 桌面端的典型工作流。
+              智能会话、专家与技能、企业插件、自动化任务、代码评审与企业策略，每个使用场景各有一段独立的桌面端演示视频，滚动到可视区域自动循环播放。
             </p>
           </div>
           <DesktopDemo />

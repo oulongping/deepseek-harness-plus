@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import {
   createUser,
   deleteUser,
+  fetchEnterpriseConfig,
   fetchRoleDefinitions,
   fetchUserSessions,
   inviteUser,
@@ -17,6 +18,7 @@ import {
   type UserSessionRow,
 } from '../api'
 import { confirmAction } from '../confirm'
+import { downloadCsv } from '../download'
 import { formatDate } from '../format'
 
 const PAGE_SIZE = 20
@@ -27,19 +29,36 @@ const route = useRoute()
 const page = ref(0)
 const query = ref(typeof route.query.q === 'string' ? route.query.q : '')
 const loading = ref(false)
+const exporting = ref(false)
 const error = ref('')
 const notice = ref('')
 const roleOptions = ref<RoleDefinition[]>([])
 const roleFilter = ref('')
 const statusFilter = ref<'ALL' | 'ACTIVE' | 'DISABLED'>('ALL')
+const passwordPolicy = ref<{ minLength: number; requireComplexity: boolean } | null>(null)
 
-const visibleItems = computed(() =>
-  items.value.filter((user) => {
-    if (roleFilter.value !== '' && !user.roles.includes(roleFilter.value)) return false
-    if (statusFilter.value !== 'ALL' && user.status !== statusFilter.value) return false
-    return true
-  }),
-)
+const passwordHint = computed(() => {
+  const policy = passwordPolicy.value
+  if (policy === null) return '至少 8 位'
+  if (policy.requireComplexity) {
+    return `至少 ${policy.minLength} 位，需包含大写字母、小写字母、数字与特殊字符`
+  }
+  return `至少 ${policy.minLength} 位`
+})
+
+function validatePassword(value: string): string {
+  const policy = passwordPolicy.value
+  const minimum = policy?.minLength ?? 8
+  if (value.length < minimum) return `密码至少需要 ${minimum} 个字符`
+  if (value.length > 200) return '密码不能超过 200 个字符'
+  if (
+    policy?.requireComplexity &&
+    !(/[A-Z]/.test(value) && /[a-z]/.test(value) && /\d/.test(value) && /[^A-Za-z0-9]/.test(value))
+  ) {
+    return '密码需同时包含大写字母、小写字母、数字与特殊字符'
+  }
+  return ''
+}
 
 const showCreate = ref(false)
 const createBusy = ref(false)
@@ -88,46 +107,94 @@ function roleTagClass(role: string): string {
   return ''
 }
 
-function exportCsv(): void {
-  const rows: string[][] = [
-    ['用户名', '显示名', '邮箱', '角色', '实例标识', 'Host URL', '状态', '创建时间'],
-    ...visibleItems.value.map((user) => [
-      user.username,
-      user.displayName,
-      user.email ?? '',
-      user.roles.join(' '),
-      user.dshInstance ?? '',
-      user.hostUrl ?? '',
-      user.status,
-      user.createdAt,
-    ]),
-  ]
-  const csv = rows
-    .map((row) => row.map((value) => `"${String(value).replaceAll('"', '""')}"`).join(','))
-    .join('\n')
-  const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
-  const anchor = document.createElement('a')
-  anchor.href = url
-  anchor.download = `users-${new Date().toISOString().slice(0, 10)}.csv`
-  anchor.click()
-  URL.revokeObjectURL(url)
+async function exportCsv(): Promise<void> {
+  if (exporting.value) return
+  exporting.value = true
+  error.value = ''
+  try {
+    const rows: Array<Array<string | number>> = [
+      ['用户名', '显示名', '邮箱', '角色', '实例标识', 'Host URL', '状态', '创建时间'],
+    ]
+    let pageIndex = 0
+    let collected = 0
+    let expected = 0
+    do {
+      const result = await listUsers(
+        query.value.trim(),
+        pageIndex,
+        100,
+        roleFilter.value,
+        statusFilter.value === 'ALL' ? '' : statusFilter.value,
+      )
+      expected = result.total
+      for (const user of result.items) {
+        rows.push([
+          user.username,
+          user.displayName,
+          user.email ?? '',
+          user.roles.join(' '),
+          user.dshInstance ?? '',
+          user.hostUrl ?? '',
+          user.status,
+          user.createdAt,
+        ])
+      }
+      collected += result.items.length
+      pageIndex += 1
+      if (result.items.length === 0) break
+    } while (collected < expected && pageIndex < 1000)
+    downloadCsv(rows, `users-${new Date().toISOString().slice(0, 10)}.csv`)
+  } catch (failure) {
+    error.value = messageOf(failure)
+  } finally {
+    exporting.value = false
+  }
 }
 
 async function load(): Promise<void> {
   loading.value = true
   error.value = ''
   try {
-    const result = await listUsers(query.value.trim(), page.value, PAGE_SIZE)
+    const result = await listUsers(
+      query.value.trim(),
+      page.value,
+      PAGE_SIZE,
+      roleFilter.value,
+      statusFilter.value === 'ALL' ? '' : statusFilter.value,
+    )
     items.value = result.items
     total.value = result.total
-    roleOptions.value = (await fetchRoleDefinitions()).roles
   } catch (failure) {
     error.value = messageOf(failure)
   } finally {
     loading.value = false
   }
 }
+
+async function loadRoleOptions(): Promise<void> {
+  try {
+    roleOptions.value = (await fetchRoleDefinitions()).roles
+  } catch {
+    // Role options are optional; the account list remains usable without them.
+  }
+}
+
+async function loadPasswordPolicy(): Promise<void> {
+  try {
+    const system = (await fetchEnterpriseConfig()).system
+    passwordPolicy.value = {
+      minLength: system.passwordMinLength,
+      requireComplexity: system.passwordRequireComplexity,
+    }
+  } catch {
+    // Fall back to the default password hint when the policy cannot be read.
+  }
+}
+
+watch([roleFilter, statusFilter], () => {
+  page.value = 0
+  void load()
+})
 
 async function search(): Promise<void> {
   page.value = 0
@@ -163,6 +230,12 @@ function openCreate(): void {
 async function submitCreate(): Promise<void> {
   createBusy.value = true
   createError.value = ''
+  const passwordError = validatePassword(createForm.password)
+  if (passwordError !== '') {
+    createError.value = passwordError
+    createBusy.value = false
+    return
+  }
   try {
     const username = createForm.username.trim()
     await createUser({
@@ -299,6 +372,12 @@ async function submitReset(): Promise<void> {
   }
   resetBusy.value = true
   resetError.value = ''
+  const passwordError = validatePassword(resetValue.value)
+  if (passwordError !== '') {
+    resetError.value = passwordError
+    resetBusy.value = false
+    return
+  }
   try {
     await resetPassword(target.id, resetValue.value)
     resetTarget.value = null
@@ -375,7 +454,11 @@ async function remove(user: User): Promise<void> {
   }
 }
 
-onMounted(load)
+onMounted(() => {
+  void loadRoleOptions()
+  void loadPasswordPolicy()
+  void load()
+})
 </script>
 
 <template>
@@ -386,9 +469,9 @@ onMounted(load)
         <p class="page-sub">管理本地账号、角色，以及每个用户绑定的 DSH 实例。</p>
       </div>
       <div class="page-actions">
-        <button type="button" class="btn" :disabled="visibleItems.length === 0" @click="exportCsv">
+        <button type="button" class="btn" :disabled="exporting || total === 0" @click="exportCsv">
           <svg class="i"><use href="#i-download" /></svg>
-          导出
+          {{ exporting ? '导出中…' : '导出' }}
         </button>
         <button type="button" class="btn btn-primary" @click="openCreate">
           <svg class="i"><use href="#i-plus" /></svg>
@@ -446,7 +529,7 @@ onMounted(load)
                 <div class="loading-row"><span class="spinner" aria-hidden="true"></span>加载中…</div>
               </td>
             </tr>
-            <tr v-else-if="visibleItems.length === 0">
+            <tr v-else-if="items.length === 0">
               <td colspan="6">
                 <div class="empty">
                   <span class="empty-icon"><svg class="i"><use href="#i-user" /></svg></span>
@@ -456,7 +539,7 @@ onMounted(load)
               </td>
             </tr>
             <tr
-              v-for="user in visibleItems"
+              v-for="user in items"
               :key="user.id"
               class="row-click"
               @click="openEdit(user)"
@@ -549,8 +632,8 @@ onMounted(load)
               </div>
               <div class="field">
                 <label class="field-label" for="create-password">初始密码 <span class="req">*</span></label>
-                <input id="create-password" v-model="createForm.password" class="input" type="password" minlength="8" required autocomplete="new-password" />
-                <span class="field-hint">至少 8 位</span>
+                <input id="create-password" v-model="createForm.password" class="input" type="password" :minlength="passwordPolicy?.minLength ?? 8" required autocomplete="new-password" />
+                <span class="field-hint">{{ passwordHint }}</span>
               </div>
               <div class="field span-2">
                 <label class="field-label" for="create-instance">DSH 实例标识</label>
@@ -739,8 +822,8 @@ onMounted(load)
             <div v-if="resetError" class="alert alert-error" role="alert">{{ resetError }}</div>
             <div class="field">
               <label class="field-label" for="reset-password">新密码 <span class="req">*</span></label>
-              <input id="reset-password" v-model="resetValue" class="input" type="password" minlength="8" required autocomplete="new-password" />
-              <span class="field-hint">至少 8 位；已签发的访问令牌将在到期后失效。</span>
+              <input id="reset-password" v-model="resetValue" class="input" type="password" :minlength="passwordPolicy?.minLength ?? 8" required autocomplete="new-password" />
+              <span class="field-hint">{{ passwordHint }}；已签发的访问令牌将在到期后失效。</span>
             </div>
           </div>
           <footer class="drawer-foot">

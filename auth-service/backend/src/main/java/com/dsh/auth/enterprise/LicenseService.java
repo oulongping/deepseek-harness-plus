@@ -17,7 +17,7 @@ import java.security.PublicKey;
 import java.security.Signature;
 import java.security.spec.X509EncodedKeySpec;
 import java.time.LocalDate;
-import java.time.ZoneOffset;
+import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.util.Base64;
@@ -172,11 +172,17 @@ public class LicenseService {
     return evaluated(subject, expiresAt, seats, used, "settings", enforced);
   }
 
-  private static LicenseStatus evaluated(
+  private ZoneId zone() {
+    String value = properties.timezone();
+    return ZoneId.of(value == null || value.isBlank() ? "UTC" : value.trim());
+  }
+
+  private LicenseStatus evaluated(
       String subject, String expiresAt, int seats, long used, String source, boolean enforced) {
     long daysRemaining;
     try {
-      daysRemaining = ChronoUnit.DAYS.between(LocalDate.now(ZoneOffset.UTC), LocalDate.parse(expiresAt));
+      daysRemaining =
+          ChronoUnit.DAYS.between(LocalDate.now(zone()), LocalDate.parse(expiresAt));
     } catch (DateTimeParseException malformed) {
       return new LicenseStatus(subject, expiresAt, seats, used, "INVALID", 0, source, enforced);
     }

@@ -26,6 +26,14 @@ public interface ClientDeviceRepository extends JpaRepository<ClientDevice, UUID
   List<ClientDevice> findAllByOrderByLastSeenAtDesc();
 
   /**
+   * Lists one account's installations newest heartbeat first.
+   *
+   * @param userId account UUID
+   * @return that account's device rows ordered by last heartbeat
+   */
+  List<ClientDevice> findByUserIdOrderByLastSeenAtDesc(UUID userId);
+
+  /**
    * Finds installations whose latest heartbeat predates the cutoff.
    *
    * @param cutoff earliest heartbeat time to retain

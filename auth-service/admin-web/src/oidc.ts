@@ -6,6 +6,8 @@
  * move them behind a same-origin backend-for-frontend.
  */
 
+import { ref } from 'vue'
+
 const ISSUER = stripTrailingSlash(String(import.meta.env.VITE_OIDC_ISSUER ?? 'http://localhost:8080'))
 const CLIENT_ID = String(import.meta.env.VITE_ADMIN_CLIENT_ID ?? 'dsh-admin')
 const REDIRECT_URI = String(import.meta.env.VITE_REDIRECT_URI ?? `${window.location.origin}/callback`)
@@ -13,6 +15,9 @@ const SCOPE = 'openid profile admin'
 
 const TOKEN_KEY = 'dsh.auth.tokens'
 const PENDING_KEY = 'dsh.auth.pending'
+
+/** Increments whenever the stored token set changes so reactive readers can refresh. */
+export const tokenRevision = ref(0)
 
 interface DiscoveryDocument {
   issuer: string
@@ -146,6 +151,9 @@ export async function completeLogin(search: string): Promise<string> {
     client_id: CLIENT_ID,
     code_verifier: pending.codeVerifier,
   })
+  if (pending.nonce !== '' && tokens.claims.nonce !== pending.nonce) {
+    throw new Error('登录校验失败，请重新登录')
+  }
   writeTokens(tokens)
   return safeReturnTo(pending.returnTo)
 }
@@ -318,6 +326,7 @@ function writeTokens(tokens: TokenSet | null): void {
   } else {
     sessionStorage.removeItem(TOKEN_KEY)
   }
+  tokenRevision.value += 1
 }
 
 function decodeJwtClaims(token: string): IdTokenClaims {

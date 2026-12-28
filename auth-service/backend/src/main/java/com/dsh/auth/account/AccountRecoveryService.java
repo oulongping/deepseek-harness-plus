@@ -4,6 +4,7 @@ import com.dsh.auth.audit.AuditAction;
 import com.dsh.auth.audit.AuditOutcome;
 import com.dsh.auth.audit.AuditService;
 import com.dsh.auth.config.AuthProperties;
+import com.dsh.auth.security.AdminDataScopeService;
 import com.dsh.auth.user.User;
 import com.dsh.auth.user.UserRepository;
 import com.dsh.auth.user.UserService;
@@ -35,6 +36,7 @@ public class AccountRecoveryService {
   private final AuthProperties properties;
   private final AuditService audit;
   private final MeterRegistry meterRegistry;
+  private final AdminDataScopeService dataScope;
 
   /**
    * Creates the service.
@@ -46,6 +48,7 @@ public class AccountRecoveryService {
    * @param properties issuer configuration
    * @param audit audit writer
    * @param meterRegistry metric registry
+   * @param dataScope current administrator data scope
    */
   public AccountRecoveryService(
       UserRepository users,
@@ -54,7 +57,8 @@ public class AccountRecoveryService {
       MailService mail,
       AuthProperties properties,
       AuditService audit,
-      MeterRegistry meterRegistry) {
+      MeterRegistry meterRegistry,
+      AdminDataScopeService dataScope) {
     this.users = users;
     this.userService = userService;
     this.tokens = tokens;
@@ -62,6 +66,7 @@ public class AccountRecoveryService {
     this.properties = properties;
     this.audit = audit;
     this.meterRegistry = meterRegistry;
+    this.dataScope = dataScope;
   }
 
   /** Outcome of an administrator invitation. */
@@ -80,6 +85,7 @@ public class AccountRecoveryService {
         users
             .findById(userId)
             .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "USER_NOT_FOUND", "账号不存在"));
+    dataScope.requireVisible(user);
     String raw = tokens.create(userId, AccountActionTokenService.INVITE, Duration.ofHours(24));
     String link = resetLink(raw, "invite");
     boolean delivered = false;

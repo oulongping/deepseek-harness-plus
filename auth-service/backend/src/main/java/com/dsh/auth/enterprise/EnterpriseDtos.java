@@ -6,6 +6,7 @@ import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
@@ -83,11 +84,16 @@ public final class EnterpriseDtos {
       String name, String description, String dataScope, List<String> permissions) {}
 
   /** One team inside a department. */
-  public record TeamSummary(String team, long members, long activeMembers) {}
+  public record TeamSummary(
+      String team, long members, long activeMembers, long authorizedMembers) {}
 
   /** One department and its teams. */
   public record OrgUnit(
-      String department, long members, long activeMembers, List<TeamSummary> teams) {}
+      String department,
+      long members,
+      long activeMembers,
+      long authorizedMembers,
+      List<TeamSummary> teams) {}
 
   /** Organization directory. */
   public record OrgResponse(List<OrgUnit> units, long totalMembers, long unassigned) {}
@@ -105,6 +111,18 @@ public final class EnterpriseDtos {
       String hostUrl,
       Instant lastLoginAt,
       boolean clientAuthorized) {}
+
+  /** Counts across every member visible to the signed-in administrator. */
+  public record OrgMembersSummary(
+      long total, long active, long disabled, long authorized, long unauthorized) {}
+
+  /** One page of organization members with unfiltered directory totals. */
+  public record OrgMembersResponse(
+      List<OrgMember> items,
+      long total,
+      int page,
+      int size,
+      OrgMembersSummary summary) {}
 
   /** One administration search hit. */
   public record SearchHit(String id, String title, String subtitle, String route) {}
@@ -232,8 +250,40 @@ public final class EnterpriseDtos {
   public record ProviderCredentialStatus(
       String providerId, boolean configured, Instant updatedAt, String maskedKey) {}
 
-  /** Client management dashboard. */
-  public record ClientsResponse(List<ClientRow> clients, EnterpriseConfig.ClientPolicy policy) {}
+  /** One grouped client row: an account's latest installation plus its installation history. */
+  public record ClientGroup(
+      String key, ClientRow primary, List<ClientRow> rows, int installationCount) {}
+
+  /** One client version and how many latest installations run it. */
+  public record ClientVersionSummary(String version, long total, long online) {}
+
+  /** One platform target and version count across latest installations. */
+  public record ClientTargetSummary(String target, String version, long count) {}
+
+  /** Deployment-wide client counts used by overview and update dashboards. */
+  public record ClientSummary(
+      long installations,
+      long offlineInstallations,
+      long devices,
+      long onlineDevices,
+      long offlineDevices,
+      long pendingUpdateDevices,
+      long nonCompliantDevices,
+      List<ClientVersionSummary> versions,
+      List<ClientTargetSummary> targets) {}
+
+  /** Filter values present across every client visible to the signed-in administrator. */
+  public record ClientFacets(List<String> departments, List<String> versions) {}
+
+  /** One page of grouped clients with unfiltered summary and filter facets. */
+  public record ClientsResponse(
+      List<ClientGroup> items,
+      long total,
+      int page,
+      int size,
+      ClientSummary summary,
+      ClientFacets facets,
+      EnterpriseConfig.ClientPolicy policy) {}
 
   /** Result of removing stale client installations. */
   public record DeviceCleanupResponse(long deleted) {}
@@ -276,9 +326,27 @@ public final class EnterpriseDtos {
       String overLimitAction,
       String degradeModel) {}
 
-  /** Quota dashboard. */
+  /** Aggregates across every member quota visible to the signed-in administrator. */
+  public record QuotaSummary(
+      long members,
+      long totalTokens,
+      BigDecimal totalCost,
+      long activeMembers,
+      long personalCount,
+      long overCount,
+      long nearCount,
+      BigDecimal totalCostLimit) {}
+
+  /** One page of member quotas with unfiltered aggregates and department policies. */
   public record QuotaResponse(
-      List<QuotaRow> rows, EnterpriseConfig.QuotaDefaults defaults, List<OrgQuotaRow> organizations) {}
+      String month,
+      List<QuotaRow> items,
+      long total,
+      int page,
+      int size,
+      QuotaSummary summary,
+      EnterpriseConfig.QuotaDefaults defaults,
+      List<OrgQuotaRow> organizations) {}
 
   /** Catalog entry representation. */
   public record PluginResponse(
@@ -304,6 +372,22 @@ public final class EnterpriseDtos {
       String submittedBy,
       Instant submittedAt,
       Long artifactSize) {}
+
+  /** One package with its newest status representative and every recorded version. */
+  public record PluginGroupResponse(
+      String name, String status, PluginResponse primary, List<PluginResponse> versions) {}
+
+  /** Package counts per grouped status across the whole catalog. */
+  public record PluginCounts(
+      long ALL, long APPROVED, long REVIEW, long REJECTED, long DISABLED) {}
+
+  /** One page of grouped plugin packages with catalog-wide counts. */
+  public record PluginCatalogResponse(
+      List<PluginGroupResponse> items,
+      long total,
+      int page,
+      int size,
+      PluginCounts counts) {}
 
   /** One plugin package submission recorded for the signed-in account. */
   public record PluginSubmissionRow(
@@ -358,6 +442,16 @@ public final class EnterpriseDtos {
 
   /** Department or team name request. */
   public record OrgNameRequest(String name) {}
+
+  /**
+   * Batch organization-assignment request.
+   *
+   * @param userIds selected account UUIDs
+   * @param department target department, or empty to clear
+   * @param team target team, or empty to clear
+   */
+  public record BulkOrgUpdateRequest(
+      @NotEmpty List<@NotNull UUID> userIds, String department, String team) {}
 
   /** Per-account quota request. */
   public record QuotaUpdateRequest(

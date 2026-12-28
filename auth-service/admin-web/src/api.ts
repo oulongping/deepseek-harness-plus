@@ -95,11 +95,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     redirectToLogin()
     throw new Error('登录已过期，请重新登录')
   }
-  if (response.status === 403) {
-    throw new Error('当前账号没有管理权限')
-  }
   if (!response.ok) {
-    let message = `请求失败（HTTP ${response.status}）`
+    let message =
+      response.status === 403 ? '当前账号没有管理权限' : `请求失败（HTTP ${response.status}）`
     try {
       const failure = (await response.json()) as { message?: string }
       if (failure.message) {
@@ -121,6 +119,47 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 /**
+ * Sends an authenticated request for binary or upload responses and converts failures into typed
+ * errors, sharing the token and 401 handling of {@link request}.
+ *
+ * @param path API path below the configured base URL
+ * @param init fetch options
+ * @param fallbackMessage error message template where `{status}` is replaced by the HTTP status
+ * @returns successful response
+ */
+async function authorizedFetch(
+  path: string,
+  init: RequestInit = {},
+  fallbackMessage = '请求失败（HTTP {status}）',
+): Promise<Response> {
+  const token = await getAccessToken()
+  if (!token) {
+    redirectToLogin()
+    throw new Error('登录已过期，请重新登录')
+  }
+  const headers = new Headers(init.headers)
+  headers.set('Authorization', `Bearer ${token}`)
+  const response = await fetch(`${API_BASE}${path}`, { ...init, headers })
+  if (response.status === 401) {
+    redirectToLogin()
+    throw new Error('登录已过期，请重新登录')
+  }
+  if (!response.ok) {
+    let message = fallbackMessage.replace('{status}', String(response.status))
+    try {
+      const failure = (await response.json()) as { message?: string }
+      if (failure.message) {
+        message = failure.message
+      }
+    } catch {
+      // Error bodies are optional; keep the fallback message.
+    }
+    throw new Error(message)
+  }
+  return response
+}
+
+/**
  * Returns the signed-in administrator.
  *
  * @returns account summary
@@ -130,16 +169,78 @@ export function fetchMe(): Promise<Me> {
 }
 
 /**
- * Lists accounts.
+ * Lists accounts inside the caller's data scope.
  *
- * @param query username or display-name fragment
+ * @param query username, display-name, or email fragment
  * @param page zero-based page index
  * @param size page size
+ * @param role optional role filter
+ * @param status optional account status filter
  * @returns one page of accounts
  */
-export function listUsers(query: string, page: number, size: number): Promise<Page<User>> {
+export function listUsers(
+  query: string,
+  page: number,
+  size: number,
+  role = '',
+  status = '',
+): Promise<Page<User>> {
   const params = new URLSearchParams({ query, page: String(page), size: String(size) })
+  if (role !== '') params.set('role', role)
+  if (status !== '') params.set('status', status)
   return request<Page<User>>(`/api/admin/users?${params.toString()}`)
+}
+
+/**
+ * Grants or revokes client authorization for a batch of accounts.
+ *
+ * @param userIds selected account ids
+ * @param clientAuthorized whether client access is granted
+ * @returns updated accounts
+ */
+export function bulkSetClientAuthorized(
+  userIds: string[],
+  clientAuthorized: boolean,
+): Promise<User[]> {
+  return request<User[]>('/api/admin/users/client-authorization', {
+    method: 'PATCH',
+    body: JSON.stringify({ userIds, clientAuthorized }),
+  })
+}
+
+/**
+ * Grants or revokes client authorization for every member in one organization scope.
+ *
+ * @param input organization scope and target authorization state
+ * @returns number of accounts whose authorization state changed
+ */
+export function setClientAuthorizedScope(input: {
+  department: string
+  team: string
+  clientAuthorized: boolean
+}): Promise<{ updated: number }> {
+  return request<{ updated: number }>('/api/admin/users/client-authorization/scope', {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  })
+}
+
+/**
+ * Replaces the department and team assignment of a batch of accounts.
+ *
+ * @param userIds selected account ids
+ * @param department target department, or an empty string to clear
+ * @param team target team, or an empty string to clear
+ */
+export function bulkUpdateOrg(
+  userIds: string[],
+  department: string,
+  team: string,
+): Promise<void> {
+  return request<void>('/api/admin/enterprise/users/org', {
+    method: 'PATCH',
+    body: JSON.stringify({ userIds, department, team }),
+  })
 }
 
 /**
@@ -272,22 +373,16 @@ export function listAudit(
 export async function exportAudit(
   filters: { query?: string; action?: string; outcome?: string } = {},
 ): Promise<Blob> {
-  const token = await getAccessToken()
-  if (!token) {
-    redirectToLogin()
-    throw new Error('登录已过期，请重新登录')
-  }
   const params = new URLSearchParams()
   if (filters.query) params.set('query', filters.query)
   if (filters.action) params.set('action', filters.action)
   if (filters.outcome) params.set('outcome', filters.outcome)
   const suffix = params.toString() === '' ? '' : `?${params.toString()}`
-  const response = await fetch(`${API_BASE}/api/admin/audit/export${suffix}`, {
-    headers: { Authorization: `Bearer ${token}` },
-  })
-  if (!response.ok) {
-    throw new Error(`导出失败（HTTP ${response.status}）`)
-  }
+  const response = await authorizedFetch(
+    `/api/admin/audit/export${suffix}`,
+    {},
+    '导出失败（HTTP {status}）',
+  )
   return response.blob()
 }
 
@@ -542,12 +637,6 @@ export interface Overview {
   recentAudit: AuditEntry[]
 }
 
-export interface RoleSummary {
-  role: string
-  userCount: number
-  permissions: string[]
-}
-
 export interface PermissionDescriptor {
   id: string
   label: string
@@ -579,12 +668,14 @@ export interface TeamSummary {
   team: string
   members: number
   activeMembers: number
+  authorizedMembers: number
 }
 
 export interface OrgUnit {
   department: string
   members: number
   activeMembers: number
+  authorizedMembers: number
   teams: TeamSummary[]
 }
 
@@ -618,6 +709,32 @@ export interface OrgMember {
   hostUrl: string | null
   lastLoginAt: string | null
   clientAuthorized: boolean
+}
+
+export interface OrgMembersSummary {
+  total: number
+  active: number
+  disabled: number
+  authorized: number
+  unauthorized: number
+}
+
+export interface OrgMembersResponse {
+  items: OrgMember[]
+  total: number
+  page: number
+  size: number
+  summary: OrgMembersSummary
+}
+
+export interface OrgMembersQuery {
+  query?: string
+  status?: string
+  authorization?: string
+  department?: string
+  team?: string
+  page?: number
+  size?: number
 }
 
 export interface SearchHit {
@@ -732,9 +849,60 @@ export interface ToolScope {
   denied: string[]
 }
 
+export interface ClientGroup {
+  key: string
+  primary: ClientRow
+  rows: ClientRow[]
+  installationCount: number
+}
+
+export interface ClientVersionSummary {
+  version: string | null
+  total: number
+  online: number
+}
+
+export interface ClientTargetSummary {
+  target: string
+  version: string | null
+  count: number
+}
+
+export interface ClientSummary {
+  installations: number
+  offlineInstallations: number
+  devices: number
+  onlineDevices: number
+  offlineDevices: number
+  pendingUpdateDevices: number
+  nonCompliantDevices: number
+  versions: ClientVersionSummary[]
+  targets: ClientTargetSummary[]
+}
+
+export interface ClientFacets {
+  departments: string[]
+  versions: string[]
+}
+
 export interface ClientsResponse {
-  clients: ClientRow[]
+  items: ClientGroup[]
+  total: number
+  page: number
+  size: number
+  summary: ClientSummary
+  facets: ClientFacets
   policy: ClientPolicy
+}
+
+export interface ClientQuery {
+  query?: string
+  department?: string
+  status?: string
+  version?: string
+  groupBy?: 'user' | 'installation'
+  page?: number
+  size?: number
 }
 
 export interface QuotaRow {
@@ -775,10 +943,35 @@ export interface OrgQuotaInput {
   degradeModel: string
 }
 
+export interface QuotaSummary {
+  members: number
+  totalTokens: number
+  totalCost: number
+  activeMembers: number
+  personalCount: number
+  overCount: number
+  nearCount: number
+  totalCostLimit: number
+}
+
 export interface QuotaResponse {
-  rows: QuotaRow[]
+  month: string
+  items: QuotaRow[]
+  total: number
+  page: number
+  size: number
+  summary: QuotaSummary
   defaults: QuotaDefaults
   organizations: OrgQuotaRow[]
+}
+
+export interface QuotaQuery {
+  query?: string
+  department?: string
+  status?: string
+  sort?: string
+  page?: number
+  size?: number
 }
 
 export interface PluginEntry {
@@ -804,6 +997,37 @@ export interface PluginEntry {
   submittedBy: string | null
   submittedAt: string | null
   artifactSize: number | null
+}
+
+export interface PluginGroup {
+  name: string
+  status: PluginEntry['status']
+  primary: PluginEntry
+  versions: PluginEntry[]
+}
+
+export interface PluginCounts {
+  ALL: number
+  APPROVED: number
+  REVIEW: number
+  REJECTED: number
+  DISABLED: number
+}
+
+export interface PluginCatalogResponse {
+  items: PluginGroup[]
+  total: number
+  page: number
+  size: number
+  counts: PluginCounts
+}
+
+export interface PluginQuery {
+  query?: string
+  status?: string
+  type?: string
+  page?: number
+  size?: number
 }
 
 export interface PluginInput {
@@ -834,63 +1058,32 @@ export function fetchReconciliation(days: number): Promise<ReconciliationRespons
 }
 
 export async function exportUsage(days: number): Promise<Blob> {
-  const token = await getAccessToken()
-  if (!token) {
-    redirectToLogin()
-    throw new Error('登录已过期，请重新登录')
-  }
-  const response = await fetch(`${API_BASE}/api/admin/enterprise/usage/export?days=${days}`, {
-    headers: { Authorization: `Bearer ${token}` },
-  })
-  if (!response.ok) {
-    throw new Error(`导出失败（HTTP ${response.status}）`)
-  }
+  const response = await authorizedFetch(
+    `/api/admin/enterprise/usage/export?days=${days}`,
+    {},
+    '导出失败（HTTP {status}）',
+  )
   return response.blob()
 }
 
 export async function downloadPluginArtifact(id: string): Promise<Blob> {
-  const token = await getAccessToken()
-  if (!token) {
-    redirectToLogin()
-    throw new Error('登录已过期，请重新登录')
-  }
-  const response = await fetch(`${API_BASE}/api/admin/enterprise/plugins/${id}/artifact`, {
-    headers: { Authorization: `Bearer ${token}` },
-  })
-  if (!response.ok) {
-    throw new Error(`下载插件包失败（HTTP ${response.status}）`)
-  }
+  const response = await authorizedFetch(
+    `/api/admin/enterprise/plugins/${id}/artifact`,
+    {},
+    '下载插件包失败（HTTP {status}）',
+  )
   return response.blob()
 }
 
 export async function uploadPluginArtifact(id: string, file: File): Promise<PluginEntry> {
-  const token = await getAccessToken()
-  if (!token) {
-    redirectToLogin()
-    throw new Error('登录已过期，请重新登录')
-  }
   const body = new FormData()
   body.append('file', file)
-  const response = await fetch(`${API_BASE}/api/admin/enterprise/plugins/${id}/artifact`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}` },
-    body,
-  })
-  if (!response.ok) {
-    let message = `上传插件包失败（HTTP ${response.status}）`
-    try {
-      const failure = (await response.json()) as { message?: string }
-      if (failure.message) message = failure.message
-    } catch {
-      // Error bodies are optional; keep the status-only message.
-    }
-    throw new Error(message)
-  }
+  const response = await authorizedFetch(
+    `/api/admin/enterprise/plugins/${id}/artifact`,
+    { method: 'POST', body },
+    '上传插件包失败（HTTP {status}）',
+  )
   return (await response.json()) as PluginEntry
-}
-
-export function fetchRoles(): Promise<{ roles: RoleSummary[] }> {
-  return request<{ roles: RoleSummary[] }>('/api/admin/enterprise/roles')
 }
 
 export function fetchRoleDefinitions(): Promise<RoleDefinitions> {
@@ -919,8 +1112,19 @@ export function fetchOrg(): Promise<OrgResponse> {
   return request<OrgResponse>('/api/admin/enterprise/org')
 }
 
-export function fetchOrgMembers(): Promise<OrgMember[]> {
-  return request<OrgMember[]>('/api/admin/enterprise/org/members')
+export function fetchOrgMembers(params: OrgMembersQuery = {}): Promise<OrgMembersResponse> {
+  const search = new URLSearchParams()
+  if (params.query) search.set('query', params.query)
+  if (params.status) search.set('status', params.status)
+  if (params.authorization) search.set('authorization', params.authorization)
+  if (params.department) search.set('department', params.department)
+  if (params.team) search.set('team', params.team)
+  if (params.page !== undefined) search.set('page', String(params.page))
+  if (params.size !== undefined) search.set('size', String(params.size))
+  const suffix = search.toString()
+  return request<OrgMembersResponse>(
+    `/api/admin/enterprise/org/members${suffix === '' ? '' : `?${suffix}`}`,
+  )
 }
 
 export function searchAdmin(query: string): Promise<SearchResponse> {
@@ -986,8 +1190,29 @@ export function deleteOrgTeam(department: string, name: string): Promise<void> {
   )
 }
 
-export function fetchClients(): Promise<ClientsResponse> {
-  return request<ClientsResponse>('/api/admin/enterprise/clients')
+export function fetchClients(params: ClientQuery = {}): Promise<ClientsResponse> {
+  const search = new URLSearchParams()
+  if (params.query) search.set('query', params.query)
+  if (params.department) search.set('department', params.department)
+  if (params.status) search.set('status', params.status)
+  if (params.version) search.set('version', params.version)
+  if (params.groupBy) search.set('groupBy', params.groupBy)
+  if (params.page !== undefined) search.set('page', String(params.page))
+  if (params.size !== undefined) search.set('size', String(params.size))
+  const suffix = search.toString()
+  return request<ClientsResponse>(
+    `/api/admin/enterprise/clients${suffix === '' ? '' : `?${suffix}`}`,
+  )
+}
+
+export function fetchClientSummary(): Promise<ClientSummary> {
+  return request<ClientSummary>('/api/admin/enterprise/clients/summary')
+}
+
+export function fetchClientHistory(userId: string): Promise<ClientRow[]> {
+  return request<ClientRow[]>(
+    `/api/admin/enterprise/clients/${encodeURIComponent(userId)}/history`,
+  )
 }
 
 export function deleteClientDevice(userId: string, deviceId: string): Promise<void> {
@@ -1063,36 +1288,35 @@ export function revokeToken(id: string): Promise<void> {
   return request<void>(`/api/admin/enterprise/tokens/${encodeURIComponent(id)}`, { method: 'DELETE' })
 }
 
-export function fetchQuotas(): Promise<QuotaResponse> {
-  return request<QuotaResponse>('/api/admin/enterprise/quotas')
+export function fetchQuotas(params: QuotaQuery = {}): Promise<QuotaResponse> {
+  const search = new URLSearchParams()
+  if (params.query) search.set('query', params.query)
+  if (params.department) search.set('department', params.department)
+  if (params.status) search.set('status', params.status)
+  if (params.sort) search.set('sort', params.sort)
+  if (params.page !== undefined) search.set('page', String(params.page))
+  if (params.size !== undefined) search.set('size', String(params.size))
+  const suffix = search.toString()
+  return request<QuotaResponse>(
+    `/api/admin/enterprise/quotas${suffix === '' ? '' : `?${suffix}`}`,
+  )
+}
+
+export function fetchOrgQuotas(): Promise<OrgQuotaRow[]> {
+  return request<OrgQuotaRow[]>('/api/admin/enterprise/quotas/orgs')
 }
 
 export function fetchQuotaLedger(month: string): Promise<QuotaLedgerResponse> {
-  return request<QuotaLedgerResponse>(
-    `/api/admin/enterprise/quotas/ledger?month=${encodeURIComponent(month)}`,
-  )
+  const suffix = month === '' ? '' : `?month=${encodeURIComponent(month)}`
+  return request<QuotaLedgerResponse>(`/api/admin/enterprise/quotas/ledger${suffix}`)
 }
 
 export async function exportQuotaLedger(month: string): Promise<Blob> {
-  const token = await getAccessToken()
-  if (!token) {
-    redirectToLogin()
-    throw new Error('登录已过期，请重新登录')
-  }
-  const response = await fetch(
-    `${API_BASE}/api/admin/enterprise/quotas/ledger/export?month=${encodeURIComponent(month)}`,
-    { headers: { Authorization: `Bearer ${token}` } },
+  const response = await authorizedFetch(
+    `/api/admin/enterprise/quotas/ledger/export?month=${encodeURIComponent(month)}`,
+    {},
+    '导出失败（HTTP {status}）',
   )
-  if (!response.ok) {
-    let message = `导出失败（HTTP ${response.status}）`
-    try {
-      const failure = (await response.json()) as { message?: string }
-      if (failure.message) message = failure.message
-    } catch {
-      // Keep the status-only message when the error response is not JSON.
-    }
-    throw new Error(message)
-  }
   return response.blob()
 }
 
@@ -1183,8 +1407,17 @@ export function fetchPublicDesktopUpdatePackages(): Promise<PublicDesktopUpdateP
   return publicRequest<PublicDesktopUpdatePackageRow[]>('/api/enterprise/updates/packages')
 }
 
-export function fetchPlugins(): Promise<PluginEntry[]> {
-  return request<PluginEntry[]>('/api/admin/enterprise/plugins')
+export function fetchPlugins(params: PluginQuery = {}): Promise<PluginCatalogResponse> {
+  const search = new URLSearchParams()
+  if (params.query) search.set('query', params.query)
+  if (params.status) search.set('status', params.status)
+  if (params.type) search.set('type', params.type)
+  if (params.page !== undefined) search.set('page', String(params.page))
+  if (params.size !== undefined) search.set('size', String(params.size))
+  const suffix = search.toString()
+  return request<PluginCatalogResponse>(
+    `/api/admin/enterprise/plugins${suffix === '' ? '' : `?${suffix}`}`,
+  )
 }
 
 export function createPlugin(input: PluginInput): Promise<PluginEntry> {
@@ -1309,31 +1542,16 @@ export async function uploadDesktopUpdatePackage(input: {
   version: string
   target: string
 }): Promise<DesktopUpdatePackageRow> {
-  const token = await getAccessToken()
-  if (!token) {
-    redirectToLogin()
-    throw new Error('登录已过期，请重新登录')
-  }
   const body = new FormData()
   body.append('file', input.file)
   body.append('channel', input.channel)
   body.append('version', input.version)
   body.append('target', input.target)
-  const response = await fetch(`${API_BASE}/api/admin/enterprise/updates/packages`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}` },
-    body,
-  })
-  if (!response.ok) {
-    let message = `上传安装包失败（HTTP ${response.status}）`
-    try {
-      const failure = (await response.json()) as { message?: string }
-      if (failure.message) message = failure.message
-    } catch {
-      // Error bodies are optional; keep the status-only message.
-    }
-    throw new Error(message)
-  }
+  const response = await authorizedFetch(
+    '/api/admin/enterprise/updates/packages',
+    { method: 'POST', body },
+    '上传安装包失败（HTTP {status}）',
+  )
   return (await response.json()) as DesktopUpdatePackageRow
 }
 

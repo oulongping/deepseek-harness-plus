@@ -66,6 +66,7 @@ services:
       AUTH_LOGIN_ATTEMPT_STORE: ${AUTH_LOGIN_ATTEMPT_STORE:-redis}
       AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
       AUTH_SESSION_TIMEOUT: ${AUTH_SESSION_TIMEOUT:-30d}
+      AUTH_TIMEZONE: ${AUTH_TIMEZONE:-UTC}
       AUTH_REFRESH_TOKEN_TTL: ${AUTH_REFRESH_TOKEN_TTL:-P30D}
       AUTH_LICENSE_FILE: ${AUTH_LICENSE_FILE:-}
       AUTH_LICENSE_PUBLIC_KEY: ${AUTH_LICENSE_PUBLIC_KEY:-}
@@ -129,6 +130,9 @@ services:
         VITE_REDIRECT_URI: ${ADMIN_CONSOLE_URL:-http://localhost:5173}/callback
         VITE_API_BASE_URL: ${AUTH_ISSUER:-http://localhost:8080}
     restart: unless-stopped
+    environment:
+      # The console only connects to its own origin, the API base, and the OIDC issuer.
+      CSP_CONNECT_ORIGINS: ${AUTH_ISSUER:-http://localhost:8080}
     ports:
       - "127.0.0.1:5173:80"
     healthcheck:

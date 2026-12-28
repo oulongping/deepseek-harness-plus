@@ -1,21 +1,28 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import {
   cleanupClientDevices,
   deleteClientDevice,
   restoreClientDevice,
   revokeClientDevice,
+  fetchClientHistory,
   fetchClients,
   fetchEnterpriseConfig,
+  fetchOrg,
   saveEnterpriseConfig,
+  type ClientGroup,
   type ClientRow,
+  type ClientSummary,
   type EnterpriseConfig,
   type PolicyGroup,
 } from '../api'
 import { confirmAction } from '../confirm'
-import { clientDeviceKey, latestClientRows } from '../clients'
+import { downloadCsv } from '../download'
 import { formatDate, formatRelative } from '../format'
+import { useUnsavedChanges } from '../unsaved'
+
+const PAGE_SIZE = 20
 
 interface EditablePolicyGroup {
   name: string
@@ -25,12 +32,18 @@ interface EditablePolicyGroup {
   telemetry: 'inherit' | 'on' | 'off'
 }
 
-const clients = ref<ClientRow[]>([])
+const groups = ref<ClientGroup[]>([])
+const total = ref(0)
+const page = ref(0)
+const summary = ref<ClientSummary | null>(null)
+const departments = ref<string[]>([])
+const versions = ref<string[]>([])
 const config = ref<EnterpriseConfig | null>(null)
 const minVersion = ref('')
 const updateChannel = ref('')
 const telemetryEnabled = ref(true)
 const loading = ref(false)
+const exporting = ref(false)
 const saving = ref(false)
 const error = ref('')
 const notice = ref('')
@@ -41,6 +54,7 @@ const statusFilter = ref<'ALL' | 'ONLINE' | 'OFFLINE' | 'NONCOMPLIANT'>('ALL')
 const versionFilter = ref('')
 const policyGroups = ref<EditablePolicyGroup[]>([])
 const selectedClient = ref<ClientRow | null>(null)
+const selectedHistory = ref<ClientRow[]>([])
 const policyOpen = ref(false)
 const showInstallations = ref(false)
 const expandedGroups = ref<string[]>([])
@@ -48,13 +62,25 @@ const deletingDevice = ref('')
 const revokingDevice = ref('')
 const cleanupDays = ref(30)
 const cleaningDevices = ref(false)
+const orgDepartments = ref<string[]>([])
+const savedPolicySnapshot = ref('')
 
-interface ClientGroup {
-  key: string
-  primary: ClientRow
-  rows: ClientRow[]
-  installationCount: number
+let filterTimer: ReturnType<typeof setTimeout> | undefined
+let loadSeq = 0
+
+function policySnapshot(): string {
+  return JSON.stringify({
+    minVersion: minVersion.value,
+    updateChannel: updateChannel.value,
+    telemetryEnabled: telemetryEnabled.value,
+    policyGroups: policyGroups.value,
+  })
 }
+
+const policyDirty = computed(
+  () => savedPolicySnapshot.value !== '' && policySnapshot() !== savedPolicySnapshot.value,
+)
+useUnsavedChanges(policyDirty)
 
 function editableGroup(group: PolicyGroup): EditablePolicyGroup {
   return {
@@ -97,8 +123,6 @@ function groupPayload(): PolicyGroup[] {
     }))
 }
 
-const departments = computed(() => [...new Set(clients.value.map((client) => client.department).filter((value): value is string => value !== null && value !== ''))].sort())
-const versions = computed(() => [...new Set(clients.value.map((client) => client.version).filter((value): value is string => value !== null && value !== ''))].sort())
 const policyVersions = computed(() => {
   const values = new Set<string>()
   for (const channel of config.value?.updates ?? []) {
@@ -112,58 +136,73 @@ const policyVersions = computed(() => {
   return [...values].sort((left, right) => left.localeCompare(right, undefined, { numeric: true }))
 })
 
-const filtered = computed(() => {
-  const needle = query.value.trim().toLowerCase()
-  return clients.value.filter((client) => {
-    if (departmentFilter.value !== '' && client.department !== departmentFilter.value) return false
-    if (statusFilter.value === 'ONLINE' && !client.online) return false
-    if (statusFilter.value === 'OFFLINE' && client.online) return false
-    if (statusFilter.value === 'NONCOMPLIANT' && client.compliant) return false
-    if (versionFilter.value !== '' && client.version !== versionFilter.value) return false
-    if (needle === '') return true
-    return [client.displayName, client.username, client.deviceName ?? '', client.deviceId ?? '', client.dshInstance, client.department ?? '', client.team ?? '']
-      .some((value) => value.toLowerCase().includes(needle))
-  })
-})
+const pageCount = computed(() => Math.max(1, Math.ceil(total.value / PAGE_SIZE)))
+const deviceCount = computed(() => summary.value?.devices ?? 0)
+const totalInstallations = computed(() => summary.value?.installations ?? 0)
+const offlineInstallations = computed(() => summary.value?.offlineInstallations ?? 0)
+const onlineDevices = computed(() => summary.value?.onlineDevices ?? 0)
+const pendingUpdateDevices = computed(() => summary.value?.pendingUpdateDevices ?? 0)
+const nonCompliantDevices = computed(() => summary.value?.nonCompliantDevices ?? 0)
 
-const groups = computed<ClientGroup[]>(() => {
-  if (showInstallations.value) {
-    return filtered.value.map((row) => ({
-      key: row.deviceId ?? row.userId,
-      primary: row,
-      rows: [row],
-      installationCount: 1,
-    }))
+function filterParams() {
+  return {
+    query: query.value.trim(),
+    department: departmentFilter.value,
+    status: statusFilter.value === 'ALL' ? '' : statusFilter.value,
+    version: versionFilter.value,
+    groupBy: showInstallations.value ? ('installation' as const) : ('user' as const),
   }
-  const byDevice = new Map<string, ClientRow[]>()
-  for (const row of filtered.value) {
-    const key = clientDeviceKey(row)
-    const rows = byDevice.get(key) ?? []
-    rows.push(row)
-    byDevice.set(key, rows)
+}
+
+function applyConfig(policy: EnterpriseConfig): void {
+  config.value = policy
+  minVersion.value = policy.clientPolicy.minVersion
+  updateChannel.value = policy.clientPolicy.updateChannel
+  telemetryEnabled.value = policy.clientPolicy.telemetryEnabled
+  policyGroups.value = (policy.policyGroups ?? []).map(editableGroup)
+  savedPolicySnapshot.value = policySnapshot()
+}
+
+function applyResponse(response: Awaited<ReturnType<typeof fetchClients>>): void {
+  groups.value = response.items
+  total.value = response.total
+  page.value = response.page
+  summary.value = response.summary
+  departments.value = response.facets.departments
+  versions.value = response.facets.versions
+}
+
+async function loadClients(): Promise<void> {
+  const seq = ++loadSeq
+  loading.value = true
+  error.value = ''
+  try {
+    const response = await fetchClients({
+      ...filterParams(),
+      page: page.value,
+      size: PAGE_SIZE,
+    })
+    if (seq !== loadSeq) return
+    applyResponse(response)
+    if (response.items.length === 0 && response.page > 0 && response.total > 0) {
+      page.value = Math.max(0, Math.ceil(response.total / PAGE_SIZE) - 1)
+      await loadClients()
+    }
+  } catch (failure) {
+    if (seq === loadSeq) {
+      error.value = failure instanceof Error ? failure.message : String(failure)
+    }
+  } finally {
+    if (seq === loadSeq) loading.value = false
   }
-  return [...byDevice.entries()].map(([key, rows]) => {
-    const sorted = [...rows].sort((left, right) =>
-      Date.parse(right.lastSeenAt ?? '') - Date.parse(left.lastSeenAt ?? ''))
-    return { key, primary: sorted[0]!, rows: sorted, installationCount: rows.length }
-  })
-})
+}
 
-const overviewGroups = computed(() => latestClientRows(clients.value))
-const selectedHistory = computed(() => {
-  const current = selectedClient.value
-  if (!current) return []
-  const key = clientDeviceKey(current)
-  return clients.value
-    .filter((row) => clientDeviceKey(row) === key)
-    .sort((left, right) => Date.parse(right.lastSeenAt ?? '') - Date.parse(left.lastSeenAt ?? ''))
-})
-
-const totalInstallations = computed(() => clients.value.length)
-const offlineInstallations = computed(() => clients.value.filter((client) => !client.online).length)
-const onlineDevices = computed(() => overviewGroups.value.filter((client) => client.online).length)
-const pendingUpdateDevices = computed(() => overviewGroups.value.filter((client) => client.updateStatus === 'PENDING').length)
-const nonCompliantDevices = computed(() => overviewGroups.value.filter((client) => !client.compliant).length)
+function changePage(delta: number): void {
+  const next = page.value + delta
+  if (next < 0 || next >= pageCount.value) return
+  page.value = next
+  void loadClients()
+}
 
 function isExpanded(key: string): boolean {
   return expandedGroups.value.includes(key)
@@ -173,6 +212,21 @@ function toggleGroup(key: string): void {
   expandedGroups.value = isExpanded(key)
     ? expandedGroups.value.filter((item) => item !== key)
     : [...expandedGroups.value, key]
+}
+
+function isCurrentRow(row: ClientRow): boolean {
+  const current = selectedClient.value
+  return current !== null && row.userId === current.userId && row.deviceId === current.deviceId
+}
+
+async function selectClient(row: ClientRow): Promise<void> {
+  selectedClient.value = row
+  selectedHistory.value = []
+  try {
+    selectedHistory.value = await fetchClientHistory(row.userId)
+  } catch {
+    selectedHistory.value = [row]
+  }
 }
 
 async function removeInstallation(row: ClientRow): Promise<void> {
@@ -192,14 +246,37 @@ async function removeInstallation(row: ClientRow): Promise<void> {
   notice.value = ''
   try {
     await deleteClientDevice(row.userId, row.deviceId)
-    clients.value = clients.value.filter((client) =>
-      !(client.userId === row.userId && client.deviceId === row.deviceId))
-    if (selectedClient.value?.deviceId === row.deviceId) selectedClient.value = null
+    if (selectedClient.value?.deviceId === row.deviceId) {
+      selectedClient.value = null
+      selectedHistory.value = []
+    } else if (selectedClient.value !== null) {
+      selectedHistory.value = await fetchClientHistory(selectedClient.value.userId).catch(
+        () => selectedHistory.value,
+      )
+    }
     notice.value = '离线安装记录已删除'
+    await loadClients()
   } catch (failure) {
     error.value = failure instanceof Error ? failure.message : String(failure)
   } finally {
     deletingDevice.value = ''
+  }
+}
+
+function applyRevoked(userId: string, deviceId: string, revoked: boolean): void {
+  groups.value = groups.value.map((group) => {
+    if (group.primary.userId !== userId || !group.rows.some((row) => row.deviceId === deviceId)) {
+      return group
+    }
+    const rows = group.rows.map((row) =>
+      row.userId === userId && row.deviceId === deviceId ? { ...row, revoked } : row)
+    const primary = rows.find((row) => row.deviceId === group.primary.deviceId) ?? rows[0]!
+    return { ...group, primary, rows }
+  })
+  selectedHistory.value = selectedHistory.value.map((row) =>
+    row.userId === userId && row.deviceId === deviceId ? { ...row, revoked } : row)
+  if (selectedClient.value?.userId === userId && selectedClient.value.deviceId === deviceId) {
+    selectedClient.value = { ...selectedClient.value, revoked }
   }
 }
 
@@ -224,13 +301,7 @@ async function toggleDeviceRevoked(row: ClientRow): Promise<void> {
   try {
     if (revoke) await revokeClientDevice(row.userId, row.deviceId)
     else await restoreClientDevice(row.userId, row.deviceId)
-    clients.value = clients.value.map((client) =>
-      client.userId === row.userId && client.deviceId === row.deviceId
-        ? { ...client, revoked: revoke }
-        : client)
-    if (selectedClient.value?.deviceId === row.deviceId) {
-      selectedClient.value = { ...selectedClient.value, revoked: revoke }
-    }
+    applyRevoked(row.userId, row.deviceId, revoke)
     notice.value = revoke ? '设备已撤销' : '设备已恢复'
   } catch (failure) {
     error.value = failure instanceof Error ? failure.message : String(failure)
@@ -256,7 +327,7 @@ async function removeStaleDevices(): Promise<void> {
   try {
     const result = await cleanupClientDevices(cleanupDays.value)
     notice.value = result.deleted > 0 ? `已清理 ${result.deleted} 条长期离线安装记录` : '没有符合条件的离线记录'
-    await load()
+    await loadClients()
   } catch (failure) {
     error.value = failure instanceof Error ? failure.message : String(failure)
   } finally {
@@ -264,55 +335,80 @@ async function removeStaleDevices(): Promise<void> {
   }
 }
 
-function exportCsv(): void {
-  const header = ['成员', '账号', '部门', '团队', '设备', '最近设备ID', '历史实例数', '系统', '架构', '版本', '实例', '合规', '在线', '最近在线']
-  const lines = groups.value.map((group) => {
-    const client = group.primary
-    return [
-      client.displayName,
-      client.username,
-      client.department ?? '',
-      client.team ?? '',
-      client.deviceName ?? '',
-      client.deviceId ?? '',
-      group.installationCount,
-      client.platform ?? '',
-      client.arch ?? '',
-      client.version ?? '',
-      client.dshInstance,
-      client.compliant ? '合规' : '不合规',
-      client.online ? '在线' : '离线',
-      client.lastSeenAt === null ? '' : formatDate(client.lastSeenAt),
-    ]
-  })
-  const csv = [header, ...lines]
-    .map((row) => row.map((value) => `"${String(value).replaceAll('"', '""')}"`).join(','))
-    .join('\n')
-  const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
-  const anchor = document.createElement('a')
-  anchor.href = url
-  anchor.download = `clients-${new Date().toISOString().slice(0, 10)}.csv`
-  anchor.click()
-  URL.revokeObjectURL(url)
+async function exportCsv(): Promise<void> {
+  if (exporting.value) return
+  exporting.value = true
+  error.value = ''
+  try {
+    const collected: ClientGroup[] = []
+    let pageIndex = 0
+    let expected = 0
+    do {
+      const response = await fetchClients({
+        ...filterParams(),
+        page: pageIndex,
+        size: 200,
+      })
+      expected = response.total
+      collected.push(...response.items)
+      pageIndex += 1
+      if (response.items.length === 0) break
+    } while (collected.length < expected && pageIndex < 1000)
+    const header = ['成员', '账号', '部门', '团队', '设备', '最近设备ID', '历史实例数', '系统', '架构', '版本', '实例', '合规', '在线', '最近在线']
+    const lines = collected.map((group) => {
+      const client = group.primary
+      return [
+        client.displayName,
+        client.username,
+        client.department ?? '',
+        client.team ?? '',
+        client.deviceName ?? '',
+        client.deviceId ?? '',
+        group.installationCount,
+        client.platform ?? '',
+        client.arch ?? '',
+        client.version ?? '',
+        client.dshInstance,
+        client.compliant ? '合规' : '不合规',
+        client.online ? '在线' : '离线',
+        client.lastSeenAt === null ? '' : formatDate(client.lastSeenAt),
+      ]
+    })
+    downloadCsv([header, ...lines], `clients-${new Date().toISOString().slice(0, 10)}.csv`)
+  } catch (failure) {
+    error.value = failure instanceof Error ? failure.message : String(failure)
+  } finally {
+    exporting.value = false
+  }
+}
+
+async function loadDepartments(): Promise<void> {
+  try {
+    const org = await fetchOrg()
+    orgDepartments.value = org.units
+      .map((unit) => unit.department)
+      .filter((name) => name !== '未分组')
+  } catch {
+    // Department validation is skipped when the organization directory is unavailable.
+  }
 }
 
 async function load(): Promise<void> {
   loading.value = true
   error.value = ''
   try {
-    const [response, policy] = await Promise.all([fetchClients(), fetchEnterpriseConfig()])
-    clients.value = response.clients
-    config.value = policy
-    minVersion.value = policy.clientPolicy.minVersion
-    updateChannel.value = policy.clientPolicy.updateChannel
-    telemetryEnabled.value = policy.clientPolicy.telemetryEnabled
-    policyGroups.value = (policy.policyGroups ?? []).map(editableGroup)
+    const [response, policy] = await Promise.all([
+      fetchClients({ ...filterParams(), page: 0, size: PAGE_SIZE }),
+      fetchEnterpriseConfig(),
+    ])
+    applyConfig(policy)
+    applyResponse(response)
   } catch (failure) {
     error.value = failure instanceof Error ? failure.message : String(failure)
   } finally {
     loading.value = false
   }
+  void loadDepartments()
 }
 
 function hasIssue(client: ClientRow, issue: string): boolean {
@@ -349,6 +445,17 @@ function shortDeviceId(client: ClientRow): string {
 
 async function savePolicy(): Promise<void> {
   if (!config.value) return
+  const groups = groupPayload()
+  if (orgDepartments.value.length > 0) {
+    const known = new Set(orgDepartments.value)
+    const unknown = groups
+      .flatMap((group) => group.departments)
+      .filter((department) => !known.has(department))
+    if (unknown.length > 0) {
+      error.value = `策略组引用了不存在的部门：${[...new Set(unknown)].join('、')}`
+      return
+    }
+  }
   saving.value = true
   error.value = ''
   notice.value = ''
@@ -361,13 +468,12 @@ async function savePolicy(): Promise<void> {
         updateChannel: updateChannel.value,
         telemetryEnabled: telemetryEnabled.value,
       },
-      policyGroups: groupPayload(),
+      policyGroups: groups,
     })
-    config.value = saved
-    policyGroups.value = (saved.policyGroups ?? []).map(editableGroup)
+    applyConfig(saved)
     notice.value = '客户端策略已保存并下发'
     policyOpen.value = false
-    await load()
+    await loadClients()
   } catch (failure) {
     error.value = failure instanceof Error ? failure.message : String(failure)
   } finally {
@@ -375,7 +481,19 @@ async function savePolicy(): Promise<void> {
   }
 }
 
+watch([query, departmentFilter, statusFilter, versionFilter, showInstallations], () => {
+  page.value = 0
+  if (filterTimer !== undefined) clearTimeout(filterTimer)
+  filterTimer = setTimeout(() => {
+    filterTimer = undefined
+    void loadClients()
+  }, 250)
+})
+
 onMounted(load)
+onBeforeUnmount(() => {
+  if (filterTimer !== undefined) clearTimeout(filterTimer)
+})
 </script>
 
 <template>
@@ -386,9 +504,9 @@ onMounted(load)
         <p class="page-sub">查看已绑定实例的客户端，并下发最低版本、更新通道与用量上报策略。</p>
       </div>
       <div class="page-actions">
-        <button type="button" class="btn" @click="exportCsv">
+        <button type="button" class="btn" :disabled="exporting" @click="exportCsv">
           <svg class="i"><use href="#i-download" /></svg>
-          导出清单
+          {{ exporting ? '导出中…' : '导出清单' }}
         </button>
         <button type="button" class="btn btn-primary" @click="policyOpen = true">编辑策略</button>
       </div>
@@ -403,7 +521,7 @@ onMounted(load)
           <span class="metric-icon brand"><svg class="i"><use href="#i-monitor" /></svg></span>设备 / 安装实例
         </div>
         <div class="metric-value">
-          {{ overviewGroups.length }}<small> / {{ totalInstallations }}</small>
+          {{ deviceCount }}<small> / {{ totalInstallations }}</small>
         </div>
         <div class="metric-foot">按成员与设备合并展示</div>
       </article>
@@ -494,7 +612,7 @@ onMounted(load)
           <option value="">全部版本</option>
           <option v-for="version in versions" :key="version" :value="version">{{ version }}</option>
         </select>
-        <span class="filter-count spacer tiny muted">{{ filtered.length }} / {{ clients.length }} 台</span>
+        <span class="filter-count spacer tiny muted">{{ total }} 个分组</span>
       </div>
 
       <div class="device-bar">
@@ -545,7 +663,7 @@ onMounted(load)
               <template v-for="group in groups" :key="group.key">
                 <tr
                   class="device-group-row row-click"
-                  @click="selectedClient = group.primary"
+                  @click="selectClient(group.primary)"
                 >
                   <td class="cell-main">
                     <div class="cell-stack">
@@ -602,7 +720,7 @@ onMounted(load)
                         class="btn btn-ghost btn-sm btn-icon"
                         aria-label="查看客户端"
                         title="查看详情"
-                        @click="selectedClient = group.primary"
+                        @click="selectClient(group.primary)"
                       >
                         <svg class="i"><use href="#i-chevron-r" /></svg>
                       </button>
@@ -663,8 +781,20 @@ onMounted(load)
         </div>
       </div>
 
+      <div v-if="total > 0" class="pagination">
+        <span>第 {{ page + 1 }} / {{ pageCount }} 页 · 共 {{ total }} 组</span>
+        <div class="pagination-actions">
+          <button type="button" class="btn btn-sm" :disabled="page === 0 || loading" @click="changePage(-1)">
+            上一页
+          </button>
+          <button type="button" class="btn btn-sm" :disabled="page + 1 >= pageCount || loading" @click="changePage(1)">
+            下一页
+          </button>
+        </div>
+      </div>
+
       <div class="table-foot">
-        <span>{{ groups.length }} 个设备组 · {{ totalInstallations }} 条安装实例</span>
+        <span>本页 {{ groups.length }} 组 · 全部 {{ totalInstallations }} 条安装实例</span>
         <span>在线状态以最近 5 分钟心跳为准；长期离线记录可按天数批量清理</span>
       </div>
     </article>
@@ -883,7 +1013,7 @@ onMounted(load)
             <div v-for="row in selectedHistory" :key="row.deviceId ?? row.userId" class="history-item">
               <span class="installation-dot" :class="{ online: row.online }" />
               <code class="mono grow truncate" :title="row.deviceId ?? ''">{{ row.deviceId ?? '—' }}</code>
-              <span v-if="row === selectedClient" class="badge badge-info">最近活跃</span>
+              <span v-if="isCurrentRow(row)" class="badge badge-info">最近活跃</span>
               <span class="tiny muted nowrap">{{ row.lastSeenAt ? formatDate(row.lastSeenAt) : '—' }}</span>
             </div>
           </div>

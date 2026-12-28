@@ -1,21 +1,36 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
+  bulkSetClientAuthorized,
   fetchLicenseStatus,
   fetchOrg,
   fetchOrgMembers,
+  setClientAuthorizedScope,
   updateUser,
   type LicenseStatus,
   type OrgMember,
+  type OrgMembersResponse,
+  type OrgMembersSummary,
   type OrgResponse,
 } from '../api'
 import { confirmAction } from '../confirm'
 
 type Filter = 'ALL' | 'AUTHORIZED' | 'UNAUTHORIZED'
 
+const PAGE_SIZE = 20
+
 const license = ref<LicenseStatus | null>(null)
 const org = ref<OrgResponse | null>(null)
 const members = ref<OrgMember[]>([])
+const total = ref(0)
+const page = ref(0)
+const summary = ref<OrgMembersSummary>({
+  total: 0,
+  active: 0,
+  disabled: 0,
+  authorized: 0,
+  unauthorized: 0,
+})
 const query = ref('')
 const filter = ref<Filter>('ALL')
 const selectedDepartment = ref('')
@@ -25,13 +40,16 @@ const selectedIds = ref<string[]>([])
 const loading = ref(false)
 const toggling = ref<string | null>(null)
 const bulkBusy = ref(false)
-const bulkProgress = ref({ done: 0, total: 0 })
 const error = ref('')
 const notice = ref('')
 let noticeTimer: number | undefined
+let filterTimer: ReturnType<typeof setTimeout> | undefined
+let loadSeq = 0
 
-const authorizedCount = computed(() => members.value.filter((member) => member.clientAuthorized).length)
-const unauthorizedCount = computed(() => members.value.length - authorizedCount.value)
+const authorizedCount = computed(() => summary.value.authorized)
+const unauthorizedCount = computed(() => summary.value.unauthorized)
+const memberTotal = computed(() => summary.value.total)
+const pageCount = computed(() => Math.max(1, Math.ceil(total.value / PAGE_SIZE)))
 
 const scopeLabel = computed(() => {
   if (selectedDepartment.value === '') return '全部成员'
@@ -48,42 +66,12 @@ function memberTeam(member: OrgMember): string {
   return member.team ?? '未分组'
 }
 
-function inScope(member: OrgMember): boolean {
-  if (selectedDepartment.value === '') return true
-  if (memberDepartment(member) !== selectedDepartment.value) return false
-  return selectedTeam.value === '' || memberTeam(member) === selectedTeam.value
+function countTone(authorized: number, totalCount: number): string {
+  if (totalCount === 0 || authorized === 0) return 'none'
+  return authorized === totalCount ? 'full' : 'partial'
 }
 
-function departmentMembers(department: string): OrgMember[] {
-  return members.value.filter((member) => memberDepartment(member) === department)
-}
-
-function teamMembers(department: string, team: string): OrgMember[] {
-  return departmentMembers(department).filter((member) => memberTeam(member) === team)
-}
-
-function authorizedIn(rows: OrgMember[]): number {
-  return rows.filter((member) => member.clientAuthorized).length
-}
-
-function countTone(authorized: number, total: number): string {
-  if (total === 0 || authorized === 0) return 'none'
-  return authorized === total ? 'full' : 'partial'
-}
-
-const filteredMembers = computed(() => {
-  const needle = query.value.trim().toLowerCase()
-  return members.value.filter((member) => {
-    if (!inScope(member)) return false
-    if (filter.value === 'AUTHORIZED' && !member.clientAuthorized) return false
-    if (filter.value === 'UNAUTHORIZED' && member.clientAuthorized) return false
-    if (needle === '') return true
-    return [member.displayName, member.username, member.dshInstance ?? '', memberDepartment(member), memberTeam(member)]
-      .some((value) => value.toLowerCase().includes(needle))
-  })
-})
-
-const visibleIds = computed(() => filteredMembers.value.map((member) => member.userId))
+const visibleIds = computed(() => members.value.map((member) => member.userId))
 const selectedVisibleCount = computed(
   () => visibleIds.value.filter((id) => selectedIds.value.includes(id)).length,
 )
@@ -128,11 +116,26 @@ const selectedAuthorized = computed(
   () => selectedMembers.value.filter((member) => member.clientAuthorized),
 )
 
-const scopeMembers = computed(() => (
-  selectedDepartment.value === '' ? [] : members.value.filter(inScope)
-))
-const scopeUnauthorized = computed(() => scopeMembers.value.filter((member) => !member.clientAuthorized))
-const scopeAuthorized = computed(() => scopeMembers.value.filter((member) => member.clientAuthorized))
+const scopeStats = computed(() => {
+  const unit = org.value?.units.find((item) => item.department === selectedDepartment.value)
+  if (selectedDepartment.value === '' || !unit) {
+    return { members: 0, authorized: 0, unauthorized: 0 }
+  }
+  if (selectedTeam.value === '') {
+    return {
+      members: unit.members,
+      authorized: unit.authorizedMembers,
+      unauthorized: unit.members - unit.authorizedMembers,
+    }
+  }
+  const team = unit.teams.find((item) => item.team === selectedTeam.value)
+  if (!team) return { members: 0, authorized: 0, unauthorized: 0 }
+  return {
+    members: team.members,
+    authorized: team.authorizedMembers,
+    unauthorized: team.members - team.authorizedMembers,
+  }
+})
 
 function toggleUnit(department: string): void {
   collapsed.value = { ...collapsed.value, [department]: !collapsed.value[department] }
@@ -219,30 +222,82 @@ function showNotice(message: string): void {
   noticeTimer = window.setTimeout(() => { notice.value = '' }, 3500)
 }
 
-function updateMemberFlag(userId: string, clientAuthorized: boolean): void {
-  members.value = members.value.map((member) =>
-    member.userId === userId ? { ...member, clientAuthorized } : member)
+function memberParams(pageIndex = page.value) {
+  return {
+    query: query.value.trim(),
+    authorization: filter.value === 'ALL' ? '' : filter.value,
+    department: selectedDepartment.value,
+    team: selectedTeam.value,
+    page: pageIndex,
+    size: PAGE_SIZE,
+  }
+}
+
+function applyMembers(response: OrgMembersResponse): void {
+  members.value = response.items
+  total.value = response.total
+  page.value = response.page
+  summary.value = response.summary
+  const pageIds = new Set(response.items.map((member) => member.userId))
+  selectedIds.value = selectedIds.value.filter((id) => pageIds.has(id))
+}
+
+async function loadMembers(): Promise<void> {
+  const seq = ++loadSeq
+  loading.value = true
+  error.value = ''
+  try {
+    const response = await fetchOrgMembers(memberParams())
+    if (seq !== loadSeq) return
+    applyMembers(response)
+    if (response.items.length === 0 && response.page > 0 && response.total > 0) {
+      page.value = Math.max(0, Math.ceil(response.total / PAGE_SIZE) - 1)
+      await loadMembers()
+    }
+  } catch (failure) {
+    if (seq === loadSeq) error.value = messageOf(failure)
+  } finally {
+    if (seq === loadSeq) loading.value = false
+  }
+}
+
+async function loadOrg(): Promise<void> {
+  try {
+    org.value = await fetchOrg()
+  } catch (failure) {
+    error.value = messageOf(failure)
+  }
+}
+
+async function reloadData(): Promise<void> {
+  await Promise.all([loadOrg(), loadMembers()])
 }
 
 async function load(): Promise<void> {
   loading.value = true
   error.value = ''
   try {
-    const [licenseStatus, organization, orgMembers] = await Promise.all([
+    const [licenseStatus, organization, response] = await Promise.all([
       fetchLicenseStatus(),
       fetchOrg(),
-      fetchOrgMembers(),
+      fetchOrgMembers(memberParams()),
     ])
     license.value = licenseStatus
     org.value = organization
-    members.value = orgMembers
-    const known = new Set(orgMembers.map((member) => member.userId))
-    selectedIds.value = selectedIds.value.filter((id) => known.has(id))
+    applyMembers(response)
   } catch (failure) {
     error.value = messageOf(failure)
   } finally {
     loading.value = false
   }
+}
+
+function changePage(delta: number): void {
+  const next = page.value + delta
+  if (next < 0 || next >= pageCount.value) return
+  page.value = next
+  clearSelection()
+  void loadMembers()
 }
 
 async function toggleMemberAuth(member: OrgMember): Promise<void> {
@@ -251,10 +306,10 @@ async function toggleMemberAuth(member: OrgMember): Promise<void> {
   error.value = ''
   try {
     const updated = await updateUser(member.userId, { clientAuthorized: !member.clientAuthorized })
-    updateMemberFlag(updated.id, updated.clientAuthorized)
     showNotice(updated.clientAuthorized
       ? `已授予 ${updated.username} 客户端使用授权`
       : `已收回 ${updated.username} 客户端使用授权`)
+    await reloadData()
   } catch (failure) {
     error.value = messageOf(failure)
   } finally {
@@ -274,36 +329,83 @@ async function applyAuthorization(targets: OrgMember[], clientAuthorized: boolea
     if (!confirmed) return
   }
   bulkBusy.value = true
-  bulkProgress.value = { done: 0, total: targets.length }
   error.value = ''
-  let changed = 0
   try {
-    for (const target of targets) {
-      const updated = await updateUser(target.userId, { clientAuthorized })
-      updateMemberFlag(updated.id, updated.clientAuthorized)
-      changed += 1
-      bulkProgress.value = { done: changed, total: targets.length }
-    }
-    showNotice(clientAuthorized
-      ? `已授予 ${changed} 名成员客户端使用授权`
-      : `已收回 ${changed} 名成员客户端使用授权`)
+    await bulkSetClientAuthorized(
+      targets.map((target) => target.userId),
+      clientAuthorized,
+    )
+    showNotice(
+      clientAuthorized
+        ? `已授予 ${targets.length} 名成员客户端使用授权`
+        : `已收回 ${targets.length} 名成员客户端使用授权`,
+    )
     clearSelection()
+    await reloadData()
   } catch (failure) {
-    error.value = `已完成 ${changed}/${targets.length} 名成员，后续操作中断：${messageOf(failure)}`
-    await load()
+    error.value = messageOf(failure)
+    await reloadData()
   } finally {
     bulkBusy.value = false
-    bulkProgress.value = { done: 0, total: 0 }
+  }
+}
+
+async function applyScopeAuthorization(clientAuthorized: boolean): Promise<void> {
+  if (bulkBusy.value || selectedDepartment.value === '') return
+  const targets = clientAuthorized
+    ? scopeStats.value.unauthorized
+    : scopeStats.value.authorized
+  if (targets === 0) return
+  if (!clientAuthorized && targets > 1) {
+    const confirmed = await confirmAction({
+      title: '批量收回客户端授权',
+      message: `确定收回 ${scopeLabel.value} ${targets} 名成员的客户端使用授权？收回后其客户端会在下次读取策略时被拦截。`,
+      confirmText: '收回授权',
+      danger: true,
+    })
+    if (!confirmed) return
+  }
+  bulkBusy.value = true
+  error.value = ''
+  try {
+    const result = await setClientAuthorizedScope({
+      department: selectedDepartment.value,
+      team: selectedTeam.value,
+      clientAuthorized,
+    })
+    showNotice(
+      clientAuthorized
+        ? `已授予 ${result.updated} 名成员客户端使用授权`
+        : `已收回 ${result.updated} 名成员客户端使用授权`,
+    )
+    clearSelection()
+    await reloadData()
+  } catch (failure) {
+    error.value = messageOf(failure)
+    await reloadData()
+  } finally {
+    bulkBusy.value = false
   }
 }
 
 function bulkBusyLabel(): string {
-  return `处理中 ${bulkProgress.value.done}/${bulkProgress.value.total}`
+  return '处理中…'
 }
+
+watch([query, filter, selectedDepartment, selectedTeam], () => {
+  page.value = 0
+  clearSelection()
+  if (filterTimer !== undefined) clearTimeout(filterTimer)
+  filterTimer = setTimeout(() => {
+    filterTimer = undefined
+    void loadMembers()
+  }, 250)
+})
 
 onMounted(load)
 onBeforeUnmount(() => {
   if (noticeTimer !== undefined) window.clearTimeout(noticeTimer)
+  if (filterTimer !== undefined) clearTimeout(filterTimer)
 })
 </script>
 
@@ -385,7 +487,7 @@ onBeforeUnmount(() => {
           </div>
           <div class="seat-stat">
             <span class="seat-stat-label">成员总数</span>
-            <b class="seat-stat-value">{{ members.length }}</b>
+            <b class="seat-stat-value">{{ memberTotal }}</b>
           </div>
           <div class="seat-stat">
             <span class="seat-stat-label">客户端已授权</span>
@@ -414,14 +516,15 @@ onBeforeUnmount(() => {
             tabindex="0"
             @click="clearScope"
             @keydown.enter="clearScope"
+            @keydown.space.prevent="clearScope"
           >
             <svg class="i"><use href="#i-users" /></svg>
             <span>全部成员</span>
             <span
               class="tree-count tree-auth-count"
-              :class="countTone(authorizedCount, members.length)"
+              :class="countTone(authorizedCount, memberTotal)"
               title="已授权 / 成员总数"
-            >{{ authorizedCount }}/{{ members.length }}</span>
+            >{{ authorizedCount }}/{{ memberTotal }}</span>
           </div>
 
           <div class="tree-label">部门与团队</div>
@@ -433,6 +536,7 @@ onBeforeUnmount(() => {
               tabindex="0"
               @click="selectUnit(unit.department)"
               @keydown.enter="selectUnit(unit.department)"
+              @keydown.space.prevent="selectUnit(unit.department)"
             >
               <button
                 v-if="unit.department !== '未分组' && unit.teams.length > 0"
@@ -451,9 +555,9 @@ onBeforeUnmount(() => {
               <span class="truncate" :title="unit.department">{{ unit.department }}</span>
               <span
                 class="tree-count tree-auth-count"
-                :class="countTone(authorizedIn(departmentMembers(unit.department)), departmentMembers(unit.department).length)"
+                :class="countTone(unit.authorizedMembers, unit.members)"
                 title="已授权 / 成员总数"
-              >{{ authorizedIn(departmentMembers(unit.department)) }}/{{ departmentMembers(unit.department).length }}</span>
+              >{{ unit.authorizedMembers }}/{{ unit.members }}</span>
             </div>
             <div
               v-if="unit.department !== '未分组'"
@@ -471,13 +575,14 @@ onBeforeUnmount(() => {
                 tabindex="0"
                 @click="selectUnit(unit.department, team.team)"
                 @keydown.enter="selectUnit(unit.department, team.team)"
+                @keydown.space.prevent="selectUnit(unit.department, team.team)"
               >
                 <span class="truncate" :title="team.team">{{ team.team }}</span>
                 <span
                   class="tree-count tree-auth-count"
-                  :class="countTone(authorizedIn(teamMembers(unit.department, team.team)), teamMembers(unit.department, team.team).length)"
+                  :class="countTone(team.authorizedMembers, team.members)"
                   title="已授权 / 成员总数"
-                >{{ authorizedIn(teamMembers(unit.department, team.team)) }}/{{ teamMembers(unit.department, team.team).length }}</span>
+                >{{ team.authorizedMembers }}/{{ team.members }}</span>
               </div>
             </div>
           </div>
@@ -493,12 +598,12 @@ onBeforeUnmount(() => {
           <div class="members-heading">
             <div class="card-title">成员客户端授权</div>
             <div class="card-sub">
-              {{ scopeLabel }} · 显示 {{ filteredMembers.length }} 人 · 未授权成员仍可登录，但客户端会被拦截
+              {{ scopeLabel }} · 显示 {{ total }} 人 · 未授权成员仍可登录，但客户端会被拦截
             </div>
           </div>
           <div class="members-summary">
             <span class="summary-num">{{ authorizedCount }}</span>
-            <span class="summary-text">/ {{ members.length }} 人已授权</span>
+            <span class="summary-text">/ {{ memberTotal }} 人已授权</span>
           </div>
         </header>
 
@@ -506,24 +611,24 @@ onBeforeUnmount(() => {
           <span class="scope-icon"><svg class="i"><use href="#i-folder" /></svg></span>
           <div class="scope-text">
             <span class="scope-title">{{ scopeLabel }}</span>
-            <span class="scope-sub">{{ scopeMembers.length }} 人 · 已授权 {{ authorizedIn(scopeMembers) }} 人</span>
+            <span class="scope-sub">{{ scopeStats.members }} 人 · 已授权 {{ scopeStats.authorized }} 人</span>
           </div>
           <div class="scope-actions">
             <button
               type="button"
               class="btn btn-sm btn-primary"
-              :disabled="bulkBusy || scopeUnauthorized.length === 0"
-              @click="applyAuthorization(scopeUnauthorized, true)"
+              :disabled="bulkBusy || scopeStats.unauthorized === 0"
+              @click="applyScopeAuthorization(true)"
             >
-              {{ bulkBusy ? bulkBusyLabel() : `授权本组织全部${scopeUnauthorized.length > 0 ? ` (${scopeUnauthorized.length})` : ''}` }}
+              {{ bulkBusy ? bulkBusyLabel() : `授权本组织全部${scopeStats.unauthorized > 0 ? ` (${scopeStats.unauthorized})` : ''}` }}
             </button>
             <button
               type="button"
               class="btn btn-sm"
-              :disabled="bulkBusy || scopeAuthorized.length === 0"
-              @click="applyAuthorization(scopeAuthorized, false)"
+              :disabled="bulkBusy || scopeStats.authorized === 0"
+              @click="applyScopeAuthorization(false)"
             >
-              {{ bulkBusy ? bulkBusyLabel() : `收回本组织授权${scopeAuthorized.length > 0 ? ` (${scopeAuthorized.length})` : ''}` }}
+              {{ bulkBusy ? bulkBusyLabel() : `收回本组织授权${scopeStats.authorized > 0 ? ` (${scopeStats.authorized})` : ''}` }}
             </button>
           </div>
         </div>
@@ -549,7 +654,7 @@ onBeforeUnmount(() => {
               :aria-selected="filter === 'ALL'"
               @click="filter = 'ALL'"
             >
-              全部<span class="tab-count">{{ members.length }}</span>
+              全部<span class="tab-count">{{ memberTotal }}</span>
             </button>
             <button
               type="button"
@@ -584,7 +689,7 @@ onBeforeUnmount(() => {
                     class="row-check"
                     :checked="allVisibleSelected"
                     :indeterminate.prop="someVisibleSelected"
-                    :disabled="bulkBusy || filteredMembers.length === 0"
+                    :disabled="bulkBusy || members.length === 0"
                     aria-label="选择当前列表全部成员"
                     @change="toggleAllVisible(($event.target as HTMLInputElement).checked)"
                   >
@@ -603,7 +708,7 @@ onBeforeUnmount(() => {
                   <div class="loading-row"><span class="spinner" aria-hidden="true"></span>加载中…</div>
                 </td>
               </tr>
-              <tr v-else-if="filteredMembers.length === 0">
+              <tr v-else-if="members.length === 0">
                 <td colspan="7">
                   <div class="empty">
                     <span class="empty-icon"><svg class="i"><use href="#i-award" /></svg></span>
@@ -613,7 +718,7 @@ onBeforeUnmount(() => {
                 </td>
               </tr>
               <tr
-                v-for="member in filteredMembers"
+                v-for="member in members"
                 :key="member.userId"
                 class="authz-row"
                 :class="{ denied: !member.clientAuthorized, selected: isSelected(member) }"
@@ -692,8 +797,20 @@ onBeforeUnmount(() => {
           </table>
         </div>
 
+        <div v-if="total > 0" class="pagination">
+          <span>第 {{ page + 1 }} / {{ pageCount }} 页 · 共 {{ total }} 人</span>
+          <div class="pagination-actions">
+            <button type="button" class="btn btn-sm" :disabled="page === 0 || loading" @click="changePage(-1)">
+              上一页
+            </button>
+            <button type="button" class="btn btn-sm" :disabled="page + 1 >= pageCount || loading" @click="changePage(1)">
+              下一页
+            </button>
+          </div>
+        </div>
+
         <div class="table-foot authz-foot">
-          <span>共 <b class="num">{{ members.length }}</b> 个成员 · <b class="num">{{ authorizedCount }}</b> 个已授权客户端使用</span>
+          <span>共 <b class="num">{{ memberTotal }}</b> 个成员 · <b class="num">{{ authorizedCount }}</b> 个已授权客户端使用</span>
           <span>变更在客户端下次读取策略时生效，模型网关立即生效。</span>
         </div>
       </article>

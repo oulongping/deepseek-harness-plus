@@ -3,6 +3,7 @@ import App from './App.vue'
 import router from './router'
 import './styles.css'
 import './console.css'
+import { installDialogHandling } from './dialogs'
 import { locale } from './i18n'
 
 document.documentElement.lang = locale.value === 'en' ? 'en' : 'zh-CN'
@@ -29,17 +30,6 @@ const tableLabels: Directive<HTMLTableElement> = {
   updated: applyTableLabels,
 }
 
-function closeTopModalOnEscape(event: KeyboardEvent): void {
-  if (event.key !== 'Escape') return
-  const backdrops = [...document.querySelectorAll<HTMLElement>('.modal-backdrop')]
-  const top = backdrops.at(-1)
-  if (!top) return
-  const close = top.querySelector<HTMLButtonElement>('.modal-close:not(:disabled)')
-  if (!close) return
-  event.preventDefault()
-  close.click()
-}
-
-document.addEventListener('keydown', closeTopModalOnEscape)
+installDialogHandling()
 
 createApp(App).directive('table-labels', tableLabels).use(router).mount('#app')

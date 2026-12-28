@@ -11,6 +11,7 @@ import {
   type SystemSettings,
   type WebhookTestResult,
 } from '../api'
+import { useUnsavedChanges } from '../unsaved'
 
 const config = ref<EnterpriseConfig | null>(null)
 const system = ref<SystemSettings | null>(null)
@@ -30,6 +31,7 @@ function snapshot(): string {
 }
 
 const dirty = computed(() => savedSnapshot.value !== '' && snapshot() !== savedSnapshot.value)
+useUnsavedChanges(dirty)
 
 const sections = [
   { id: 'general', label: '组织信息', icon: 'i-building' },

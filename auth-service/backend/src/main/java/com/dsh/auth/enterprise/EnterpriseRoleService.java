@@ -127,7 +127,7 @@ public class EnterpriseRoleService {
     roles.save(role);
     audit.record(
         actor,
-        AuditAction.ENTERPRISE_CONFIG_UPDATED,
+        AuditAction.ROLE_CREATED,
         "ROLE",
         role.getId().toString(),
         AuditOutcome.SUCCESS,
@@ -153,7 +153,7 @@ public class EnterpriseRoleService {
     roles.save(role);
     audit.record(
         actor,
-        AuditAction.ENTERPRISE_CONFIG_UPDATED,
+        AuditAction.ROLE_UPDATED,
         "ROLE",
         id.toString(),
         AuditOutcome.SUCCESS,
@@ -178,7 +178,7 @@ public class EnterpriseRoleService {
     roles.delete(role);
     audit.record(
         actor,
-        AuditAction.ENTERPRISE_CONFIG_UPDATED,
+        AuditAction.ROLE_DELETED,
         "ROLE",
         id.toString(),
         AuditOutcome.SUCCESS,

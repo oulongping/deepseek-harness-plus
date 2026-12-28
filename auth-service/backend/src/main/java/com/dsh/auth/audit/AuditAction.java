@@ -39,6 +39,18 @@ public enum AuditAction {
   /** Enterprise policy or organization settings updated. */
   ENTERPRISE_CONFIG_UPDATED,
   FEDERATION_CONFIG_UPDATED,
+  /** An administrator-defined role was created. */
+  ROLE_CREATED,
+  /** An administrator-defined role was updated. */
+  ROLE_UPDATED,
+  /** An administrator-defined role was deleted. */
+  ROLE_DELETED,
+  /** One upstream provider credential was stored or replaced. */
+  PROVIDER_CREDENTIAL_UPDATED,
+  /** One upstream provider credential was removed. */
+  PROVIDER_CREDENTIAL_CLEARED,
+  /** One or more accounts were moved to another department or team. */
+  USER_ORG_UPDATED,
   /** One recorded update release was removed from update history. */
   UPDATE_RELEASE_DELETED,
   /** A desktop installer package was uploaded or replaced for a channel target. */

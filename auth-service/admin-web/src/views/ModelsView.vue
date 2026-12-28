@@ -18,6 +18,7 @@ import {
   type ToolScope,
 } from '../api'
 import { confirmAction } from '../confirm'
+import { useUnsavedChanges } from '../unsaved'
 
 interface EditableModel extends ModelEntry {
   capabilitiesText: string
@@ -54,6 +55,7 @@ const loading = ref(false)
 const saving = ref(false)
 const error = ref('')
 const notice = ref('')
+const savedSnapshot = ref('')
 const editingProvider = ref<number | null>(null)
 const providerDraft = ref<ModelProvider | null>(null)
 const editingModel = ref<number | null>(null)
@@ -96,27 +98,50 @@ function splitCapabilities(value: string): string[] {
   return value.split(/[、,，]/u).map((entry) => entry.trim()).filter((entry) => entry !== '')
 }
 
+function snapshot(): string {
+  return JSON.stringify({
+    providers: providers.value,
+    models: models.value,
+    scopes: scopes.value,
+    toolScopes: toolScopes.value,
+    defaultModel: defaultModel.value,
+    reasoningEffort: reasoningEffort.value,
+    degradeModel: degradeModel.value,
+    allowCustomModels: allowCustomModels.value,
+    telemetryEnabled: telemetryEnabled.value,
+    allowExternalEndpoints: allowExternalEndpoints.value,
+  })
+}
+
+const dirty = computed(() => savedSnapshot.value !== '' && snapshot() !== savedSnapshot.value)
+useUnsavedChanges(dirty)
+
 async function load(): Promise<void> {
   loading.value = true
   error.value = ''
   try {
-    const [policy, org, credentials, providerHealth] = await Promise.all([
-      fetchEnterpriseConfig(),
-      fetchOrg(),
-      fetchProviderCredentials(),
-      fetchProviderHealth(),
-    ])
+    const policy = await fetchEnterpriseConfig()
     applyConfig(policy)
-    departments.value = org.units.map((unit) => unit.department)
-    credentialStatuses.value = Object.fromEntries(
-      credentials.map((status) => [status.providerId, status]),
-    )
-    health.value = providerHealth
+    savedSnapshot.value = snapshot()
   } catch (failure) {
     error.value = failure instanceof Error ? failure.message : String(failure)
-  } finally {
     loading.value = false
+    return
   }
+  loading.value = false
+  const [orgResult, credentialResult] = await Promise.allSettled([
+    fetchOrg(),
+    fetchProviderCredentials(),
+  ])
+  if (orgResult.status === 'fulfilled') {
+    departments.value = orgResult.value.units.map((unit) => unit.department)
+  }
+  if (credentialResult.status === 'fulfilled') {
+    credentialStatuses.value = Object.fromEntries(
+      credentialResult.value.map((status) => [status.providerId, status]),
+    )
+  }
+  void refreshHealth()
 }
 
 function applyConfig(policy: EnterpriseConfig): void {
@@ -394,19 +419,73 @@ function contextLabel(value: number): string {
   return `${Number((value / 1000).toFixed(value % 1000 === 0 ? 0 : 1))}K`
 }
 
+function validate(): string {
+  const providerIds = new Set<string>()
+  for (const provider of providers.value) {
+    const id = provider.id.trim()
+    if (id === '') return '供应商 ID 不能为空'
+    if (providerIds.has(id)) return `供应商 ID 重复：${id}`
+    providerIds.add(id)
+    if (provider.name.trim() === '') return `供应商 ${id} 的名称不能为空`
+    const endpoint = provider.endpoint.trim()
+    if (endpoint === '') return `供应商 ${id} 的接口地址不能为空`
+    try {
+      const url = new URL(endpoint)
+      if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+        return `供应商 ${id} 的接口地址需以 http:// 或 https:// 开头`
+      }
+    } catch {
+      return `供应商 ${id} 的接口地址格式无效`
+    }
+  }
+  const modelIds = new Set<string>()
+  for (const model of models.value) {
+    const id = model.id.trim()
+    if (id === '') return '模型 ID 不能为空'
+    if (modelIds.has(id)) return `模型 ID 重复：${id}`
+    modelIds.add(id)
+    if (model.name.trim() === '') return `模型 ${id} 的名称不能为空`
+    if (!providerIds.has(model.providerId.trim())) return `模型 ${id} 未选择有效的供应商`
+  }
+  for (const scope of scopes.value) {
+    const name = scope.scope.trim()
+    if (name === '') return '模型范围的组织标识不能为空'
+    if (scope.defaultModel !== '' && !modelIds.has(scope.defaultModel)) {
+      return `范围 ${name} 的默认模型不存在`
+    }
+    for (const modelId of scope.modelIds) {
+      if (!modelIds.has(modelId)) return `范围 ${name} 引用了不存在的模型 ${modelId}`
+    }
+  }
+  if (defaultModel.value !== '' && !modelIds.has(defaultModel.value)) {
+    return '默认模型不存在'
+  }
+  return ''
+}
+
 async function save(): Promise<void> {
   if (!config.value) return
+  const invalid = validate()
+  if (invalid !== '') {
+    error.value = invalid
+    return
+  }
   saving.value = true
   error.value = ''
   notice.value = ''
   try {
     const saved = await saveEnterpriseConfig({
       ...config.value,
-      providers: providers.value.map((provider) => ({ ...provider })),
+      providers: providers.value.map((provider) => ({
+        ...provider,
+        id: provider.id.trim(),
+        name: provider.name.trim(),
+        endpoint: provider.endpoint.trim(),
+      })),
       models: models.value.map((model) => ({
-        id: model.id,
-        name: model.name,
-        providerId: model.providerId,
+        id: model.id.trim(),
+        name: model.name.trim(),
+        providerId: model.providerId.trim(),
         provider: providerName(model.providerId),
         capabilities: splitCapabilities(model.capabilitiesText),
         enabled: model.enabled,
@@ -431,6 +510,7 @@ async function save(): Promise<void> {
       quotaDefaults: { ...config.value.quotaDefaults, degradeModel: degradeModel.value },
     })
     applyConfig(saved)
+    savedSnapshot.value = snapshot()
     notice.value = '模型配置已保存并下发，客户端将在下次心跳读取新策略'
   } catch (failure) {
     error.value = failure instanceof Error ? failure.message : String(failure)

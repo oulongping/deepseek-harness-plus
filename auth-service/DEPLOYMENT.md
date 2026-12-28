@@ -217,6 +217,7 @@ Copy-Item .env.example .env
 | `MINIO_BUCKET` | `dsh-plugins` | 客户端提交插件包的桶；endpoint 为空时回退到 PostgreSQL |
 | `AUTH_COOKIE_SECURE` | `false` | HTTPS 部署时必须改为 `true` |
 | `AUTH_SESSION_TIMEOUT` | `30d` | 登录会话有效期与 `AUTH_SESSION` 持久 Cookie 的 max-age；桌面客户端更新重启后保持登录，可按安全要求调整 |
+| `AUTH_TIMEZONE` | `UTC` | 统计、额度与审计的日期/月份边界时区；部署在中国时区时设为 `Asia/Shanghai` |
 | `AUTH_REFRESH_TOKEN_TTL` | `P30D` | 刷新令牌有效期；决定客户端离线或休眠多久后仍可自动续期，可按安全要求调整 |
 | `AUTH_LICENSE_FILE` / `AUTH_LICENSE_PUBLIC_KEY` / `AUTH_LICENSE_ENFORCE` | 留空 / 留空 / `false` | Ed25519 签名许可证文件、Base64 SPKI 公钥，以及是否在许可证缺失/无效/过期时拦截客户端与网关并限制席位 |
 | `AUTH_LOCAL_LOGIN_ENABLED` | `true` | 设为 `false` 时隐藏并拒绝本地账号密码登录，只保留 OIDC/LDAP 等企业身份入口 |
@@ -246,6 +247,8 @@ Copy-Item .env.example .env
 | `VITE_REDIRECT_URI` | `${ADMIN_CONSOLE_URL}/callback` |
 
 修改地址后执行 `docker compose up -d --build admin-web`（三个平台相同，Windows 在 PowerShell 中运行）。
+
+`admin-web` 的 CSP `connect-src` 只允许自身源、构建时写入的 `VITE_API_BASE_URL` 与 `VITE_OIDC_ISSUER`；Compose 在运行时把 `CSP_CONNECT_ORIGINS` 设为 `'self'` 加 `${AUTH_ISSUER}`。如果 API 或 OIDC issuer 与 `AUTH_ISSUER` 不同，或直接运行镜像而非 Compose，请在启动容器时显式设置 `CSP_CONNECT_ORIGINS`（空格分隔的额外源，例如 `https://auth.example.com`）。
 
 ### 4.3 客户端注册只会在首次启动写入
 
@@ -1158,6 +1161,7 @@ pnpm dsh web --dump-config | Select-String -Pattern 'enterprise-auth|plugin-mark
 - 账号可在管理端通过 `/api/mfa/*` 自助绑定 TOTP（动态口令 + 一次性恢复码）和 WebAuthn 安全密钥（ES256/RS256）；启用后本地密码与 OIDC/LDAP 登录都会先进入 `/login/mfa` 或 `/admin/login/mfa` 完成二次验证。
 - 多实例高可用：各实例共享 PostgreSQL（签名密钥、OAuth 授权、账号）与 Redis（会话、登录限流、WebAuthn 挑战实际落 PostgreSQL 表）；无需会话粘滞。删除 Redis 数据会导致现有浏览器会话失效，但不丢账号、授权记录与已注册 MFA；生产建议为 Redis 开启持久化（Compose 已启用 AOF）并备份 `redis-data` 卷。
 - 反向代理保留 `Host`、`X-Forwarded-*`，并确保 issuer 与 DSH Web 在同一站点下提供。
+- 管理端容器通过 `CSP_CONNECT_ORIGINS` 收紧 `connect-src`，默认只包含自身源、API 地址与 OIDC issuer；变更 API 或 issuer 域名后同步更新该环境变量并重启 `admin-web`。
 - 备份 PostgreSQL；审计记录按合规要求保留。使用 `./scripts/backup.sh` 生成带 SHA-256 与 `PGDMP` 校验的备份，恢复前确认 `RESTORE_CONFIRM=YES ./scripts/restore.sh <dump>`，并定期演练恢复；脚本需在 POSIX shell（macOS/Linux/WSL/Git Bash）中执行。
 - 监控与日志：`/actuator/prometheus` 仅管理员可访问，指标与日志串联方式见 18.1。
 - 许可证签发、挂载与强制校验按 4.6 配置；签发私钥离线保管，不要提交到仓库。

@@ -43,7 +43,7 @@ Both the ID Token and the Access Token carry:
 
 `roles` authorizes management API calls through the role definitions in the console: `ADMIN` grants every permission, while each custom role grants its configured permission ids and data scope. The management filter reads roles from the database on every request, so a permission change takes effect without a new token; requesting the `admin` scope alone grants no management permission.
 
-Optional external OIDC federation (authorization code + PKCE + JWKS-verified ID token), LDAP/AD, and SAML 2.0 sign-in can be configured through `AUTH_OIDC_FEDERATION_*`, `AUTH_LDAP_*`, and `AUTH_SAML_*`, or in the admin console under Federated sign-in; saved overrides take effect on the next sign-in and take precedence over environment defaults. Directory and SAML users map to local accounts by normalized username or email and are provisioned on first sign-in when enabled. The admin console offers a Chinese/English language switcher, per-provider connection tests, and a link to the SP metadata at `/login/saml/metadata`. Enterprise system settings also configure password length and complexity rules, and an optional webhook signing secret that adds `X-DSH-Signature: sha256=<hex>` and `X-DSH-Event` headers to outbound webhook requests.
+Optional external OIDC federation (authorization code + PKCE + JWKS-verified ID token), LDAP/AD, and SAML 2.0 sign-in can be configured through `AUTH_OIDC_FEDERATION_*`, `AUTH_LDAP_*`, and `AUTH_SAML_*`, or in the admin console under Federated sign-in; saved overrides take effect on the next sign-in and take precedence over environment defaults. Directory and SAML users map to local accounts by normalized username or email and are provisioned on first sign-in when enabled. The admin console offers a Chinese/English language switcher (currently covering sign-in, the navigation shell, federated sign-in, client diagnostics, and access-token pages), per-provider connection tests, and a link to the SP metadata at `/login/saml/metadata`. Enterprise system settings also configure password length and complexity rules, and an optional webhook signing secret that adds `X-DSH-Signature: sha256=<hex>` and `X-DSH-Event` headers to outbound webhook requests.
 
 ## Quick start (Docker Compose)
 
@@ -122,10 +122,12 @@ Every endpoint requires `Authorization: Bearer <access_token>`; the account's ro
 | Method | Path | Description |
 |---|---|---|
 | GET | `/api/admin/me` | Current administrator |
-| GET | `/api/admin/users?query=&page=&size=` | User list |
+| GET | `/api/admin/users?query=&role=&status=&page=&size=` | Accounts inside the caller's data scope, filterable by text, role, and status |
 | POST | `/api/admin/users` | Create a user |
 | GET | `/api/admin/users/{id}` | User details |
 | PATCH | `/api/admin/users/{id}` | Update profile, roles, instance, or status |
+| PATCH | `/api/admin/users/client-authorization` | Grant or revoke client access for a batch of accounts |
+| PATCH | `/api/admin/users/client-authorization/scope` | Grant or revoke client access for every member in one department/team scope |
 | POST | `/api/admin/users/{id}/reset-password` | Reset the password and revoke authorizations |
 | POST | `/api/admin/users/{id}/revoke-sessions` | Revoke refresh tokens and authorizations |
 | DELETE | `/api/admin/users/{id}` | Delete a user |
@@ -142,13 +144,16 @@ Every endpoint requires `Authorization: Bearer <access_token>`; the account's ro
 | GET | `/api/admin/enterprise/roles/definitions` | Built-in and custom roles with the permission catalog |
 | POST / PUT / DELETE | `/api/admin/enterprise/roles[/{id}]` | Create, replace, or delete a custom role |
 | GET | `/api/admin/enterprise/org` | Department and team aggregates, including registered empty departments |
-| GET | `/api/admin/enterprise/org/members` | Member assignments |
+| GET | `/api/admin/enterprise/org/members?query=&status=&authorization=&department=&team=&page=&size=` | Paged member assignments with unfiltered directory totals |
 | PATCH | `/api/admin/enterprise/users/{id}/org` | Replace a member's department and team |
+| PATCH | `/api/admin/enterprise/users/org` | Replace the department and team of a batch of members |
 | POST / PATCH / DELETE | `/api/admin/enterprise/org/departments[/{department}]` | Create, rename, or delete departments |
 | POST / PATCH / DELETE | `/api/admin/enterprise/org/departments/{department}/teams[/{team}]` | Create, rename, or delete teams |
 | GET | `/api/admin/enterprise/scim` | SCIM token state, endpoint, and last sync |
 | POST | `/api/admin/enterprise/scim/token` | Rotate the SCIM bearer token; shown once |
-| GET | `/api/admin/enterprise/clients` | Clients and policy; installation rows are grouped by member and physical device |
+| GET | `/api/admin/enterprise/clients?query=&department=&status=&version=&groupBy=&page=&size=` | Paged clients grouped by member or flat installations, with summary, facets, and policy |
+| GET | `/api/admin/enterprise/clients/summary` | Deployment-wide client, version, and update target counts |
+| GET | `/api/admin/enterprise/clients/{userId}/history` | Every installation recorded for one account |
 | DELETE | `/api/admin/enterprise/clients/devices?days=30` | Delete installations offline beyond the retention window, with an audit record; accounts and usage remain intact |
 | DELETE | `/api/admin/enterprise/clients/{userId}/devices/{deviceId}` | Delete one offline installation; online records are rejected with a conflict |
 | POST / DELETE | `/api/admin/enterprise/clients/{userId}/devices/{deviceId}/revoke` | Revoke or restore one installation; revoked clients see `deviceRevoked` and clear their gateway token |
@@ -157,7 +162,7 @@ Every endpoint requires `Authorization: Bearer <access_token>`; the account's ro
 | DELETE | `/api/admin/enterprise/diagnostics/{id}` | Delete one diagnostics report, with an audit record |
 | GET | `/api/admin/enterprise/instances/{userId}/provision` | Render a per-user Host deployment bundle: cordis patch, ingress snippet, and operator steps |
 | GET / POST / DELETE | `/api/admin/enterprise/tokens[/{id}]` | List, issue for a selected account, or revoke personal access tokens |
-| GET | `/api/admin/enterprise/quotas` | Current-month member usage, effective personal/department/default quota source, and department risk counts |
+| GET | `/api/admin/enterprise/quotas?query=&department=&status=&sort=&page=&size=` | Paged member quotas and current-month usage with unfiltered totals, quota source, and department risk counts |
 | GET | `/api/admin/enterprise/quotas/ledger?month=` | Per-account usage rows behind the quota dashboard |
 | GET | `/api/admin/enterprise/quotas/ledger/export?month=` | Export the selected month's quota ledger as CSV with an export audit record |
 | PUT | `/api/admin/enterprise/quotas/{userId}` | Update a member quota |
@@ -167,7 +172,7 @@ Every endpoint requires `Authorization: Bearer <access_token>`; the account's ro
 | GET | `/api/admin/enterprise/updates/rollout` | Department rollout batches and pre-release checks |
 | POST | `/api/admin/enterprise/updates/publish` | Record a release and make it current |
 | POST | `/api/admin/enterprise/updates/{id}/rollback` | Roll a channel back to a recorded release |
-| GET / POST | `/api/admin/enterprise/plugins` | List or add private-market plugins |
+| GET / POST | `/api/admin/enterprise/plugins?query=&status=&type=&page=&size=` | List grouped private-market plugin packages or add one |
 | PUT / DELETE | `/api/admin/enterprise/plugins/{id}` | Update or delete a plugin |
 | POST | `/api/admin/enterprise/plugins/{id}/artifact` | Upload or replace a plugin package for review |
 | GET | `/api/admin/enterprise/plugins/{id}/artifact` | Download a client-submitted package for review |
@@ -237,6 +242,7 @@ Catalog-model usage is metered authoritatively by the model gateway from upstrea
 | `ADMIN_CONSOLE_ORIGINS` | `http://localhost:5173` | Admin console CORS origins |
 | `AUTH_COOKIE_SECURE` | `false` | Set to `true` for HTTPS deployments |
 | `AUTH_SESSION_TIMEOUT` | `30d` | Login session lifetime and persistent `AUTH_SESSION` cookie max-age; keeps Desktop clients signed in across update restarts |
+| `AUTH_TIMEZONE` | `UTC` | Zone for calendar-day and month boundaries in usage, quota, and audit summaries; set `Asia/Shanghai` for a China-timezone deployment |
 | `AUTH_ACCESS_TOKEN_TTL` / `AUTH_REFRESH_TOKEN_TTL` | `PT15M` / `P30D` | Token lifetimes |
 | `AUTH_REFRESH_TOKEN_HASH_KEY` | empty (derived from issuer and `DSH_OIDC_CLIENT_SECRET`) | Base64 32-byte HMAC key hashing stored refresh tokens; every instance must share the same key |
 | `MINIO_ENDPOINT` / `MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY` / `MINIO_BUCKET` | empty / empty / empty / `dsh-plugins` | Object storage for client-submitted plugin packages; a blank endpoint keeps them in PostgreSQL. Compose maps its MinIO root credentials into the backend. |

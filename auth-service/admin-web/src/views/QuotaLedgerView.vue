@@ -6,9 +6,10 @@ import {
   fetchQuotaLedger,
   type QuotaLedgerResponse,
 } from '../api'
+import { downloadBlob } from '../download'
 const PAGE_SIZE = 40
 
-const month = ref(new Date().toISOString().slice(0, 7))
+const month = ref('')
 const ledger = ref<QuotaLedgerResponse | null>(null)
 const loading = ref(false)
 const exporting = ref(false)
@@ -22,7 +23,7 @@ let noticeTimer: ReturnType<typeof setTimeout> | undefined
 
 const monthLabel = computed(() => {
   const [year, value] = month.value.split('-').map(Number)
-  if (!year || !value) return month.value
+  if (!year || !value) return '本月'
   return new Intl.DateTimeFormat('zh-CN', {
     year: 'numeric',
     month: 'long',
@@ -54,17 +55,6 @@ function cost(value: number, maximumFractionDigits = 4): string {
   }).format(Number.isFinite(value) ? value : 0)
 }
 
-function download(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob)
-  const anchor = document.createElement('a')
-  anchor.href = url
-  anchor.download = filename
-  document.body.appendChild(anchor)
-  anchor.click()
-  anchor.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 0)
-}
-
 function notify(message: string): void {
   notice.value = message
   if (noticeTimer) clearTimeout(noticeTimer)
@@ -88,13 +78,13 @@ async function load(): Promise<void> {
 }
 
 async function exportCsv(): Promise<void> {
-  if (exporting.value) return
+  if (exporting.value || month.value === '') return
   exporting.value = true
   error.value = ''
   try {
     const blob = await exportQuotaLedger(month.value)
-    download(blob, `quota-ledger-${month.value}.csv`)
-    notify(`${monthLabel}完整流水已导出`)
+    downloadBlob(blob, `quota-ledger-${month.value}.csv`)
+    notify(`${monthLabel.value}完整流水已导出`)
   } catch (failure) {
     error.value = failure instanceof Error ? failure.message : String(failure)
   } finally {

@@ -63,6 +63,10 @@ export const english: Record<string, string> = {
   '修改密码': 'Change password',
   '退出登录': 'Sign out',
   '当前账号没有管理权限': 'This account has no admin access',
+  '无法确认管理权限': 'Unable to verify admin access',
+  '暂时无法连接认证服务或读取账号权限，请稍后重试。':
+    'Unable to reach the authentication service or read account permissions. Try again shortly.',
+  '重试': 'Retry',
   '该账号可以正常使用 DeepSeek Harness 客户端，但不能访问企业管理控制台。如需管理权限，请联系组织管理员。':
     'This account can use the DeepSeek Harness client, but it cannot access the enterprise admin console. Contact your organization administrator for admin access.',
   '当前登录账号：': 'Signed in as: ',
@@ -162,7 +166,7 @@ export const english: Record<string, string> = {
   // Diagnostics
   '查看客户端上传的脱敏诊断报告，用于排查版本、策略与运行环境问题。':
     'Inspect redacted diagnostics uploaded by clients to troubleshoot version, policy, and environment issues.',
-  '搜索账号': 'Search account',
+  '搜索账号': 'Search accounts',
   '搜索诊断记录': 'Search diagnostics',
   '搜索': 'Search',
   '时间': 'Time',
@@ -192,6 +196,8 @@ export const english: Record<string, string> = {
   '复制密钥': 'Copy secret',
   '签发令牌': 'Issue token',
   '选择账号': 'Select account',
+  '搜索令牌': 'Search tokens',
+  '清除': 'Clear',
   '全部账号': 'All accounts',
   '令牌名称': 'Token name',
   '例如：ci-pipeline': 'For example: ci-pipeline',

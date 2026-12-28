@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import {
-  fetchClients,
+  fetchClientSummary,
   fetchDesktopUpdatePackages,
   fetchEnterpriseConfig,
   fetchUpdateHistory,
@@ -13,7 +13,7 @@ import {
   rollbackUpdate,
   saveEnterpriseConfig,
   uploadDesktopUpdatePackage,
-  type ClientRow,
+  type ClientSummary,
   type DesktopUpdatePackageRow,
   type EnterpriseConfig,
   type UpdateChannel,
@@ -22,8 +22,8 @@ import {
   type UpdateRollout,
 } from '../api'
 import { confirmAction } from '../confirm'
-import { latestClientRows } from '../clients'
 import { formatDate } from '../format'
+import { useUnsavedChanges } from '../unsaved'
 
 interface EditableUpdate extends UpdateChannel {
   releaseNotesText: string
@@ -33,7 +33,7 @@ const HISTORY_PAGE_SIZE = 8
 
 const config = ref<EnterpriseConfig | null>(null)
 const updates = ref<EditableUpdate[]>([])
-const clients = ref<ClientRow[]>([])
+const summary = ref<ClientSummary | null>(null)
 const history = ref<UpdateReleaseRow[]>([])
 const rollout = ref<UpdateRollout | null>(null)
 const loading = ref(false)
@@ -73,16 +73,10 @@ const rolloutHighlight = ref(false)
 const rolloutTarget = ref('')
 let rolloutHighlightTimer: number | undefined
 
-function clientTarget(row: ClientRow): string {
-  const platform = (row.platform ?? '').trim().toLowerCase()
-  const arch = (row.arch ?? '').trim().toLowerCase()
-  if (platform.includes('win')) return 'win-x64'
-  if (platform.includes('mac') || platform.includes('darwin')) {
-    return arch.includes('arm') || arch.includes('aarch') ? 'mac-arm64' : 'mac-x64'
-  }
-  if (platform.includes('linux')) return 'linux-x64'
-  return ''
-}
+const hasUnsavedEdits = computed(
+  () => channelDraft.value !== null || (installerUploadOpen.value && uploadFile.value !== null),
+)
+useUnsavedChanges(hasUnsavedEdits)
 
 const uploadChannelOptions = computed(() => {
   const channels = new Map<string, string>()
@@ -178,6 +172,15 @@ function historyState(entry: UpdateReleaseRow): { label: string; tone: string } 
   const current = index >= 0 ? updates.value[index] : undefined
   if (current?.paused) return { label: '已暂停', tone: 'badge-warn' }
   return { label: '当前版本', tone: 'badge-ok' }
+}
+
+function releaseSummary(entry: UpdateReleaseRow): string {
+  const summary = (entry.notes ?? '').trim()
+  if (summary !== '') return summary
+  return (entry.releaseNotes ?? [])
+    .map((line) => line.trim())
+    .filter((line) => line !== '')
+    .join(' · ')
 }
 
 function entryProgress(entry: UpdateReleaseRow): string {
@@ -451,20 +454,23 @@ function changeHistoryPage(delta: number): void {
   historyPage.value = next
 }
 
-const latestClients = computed(() => latestClientRows(clients.value))
-
 const channelCards = computed(() =>
   updates.value.map((row, index) => {
     const releasePlatforms = releaseTargets(row)
     const rowTarget = row.target.trim()
-    const clientPool =
+    const targets = summary.value?.targets ?? []
+    const pool = targets.filter((entry) =>
       rowTarget !== ''
-        ? latestClients.value.filter((client) => clientTarget(client) === rowTarget)
+        ? entry.target === rowTarget
         : releasePlatforms.length > 0
-          ? latestClients.value.filter((client) => releasePlatforms.includes(clientTarget(client)))
-          : latestClients.value
-    const installed = clientPool.filter((client) => client.version === row.version).length
-    const percent = clientPool.length === 0 ? 0 : Math.round((installed / clientPool.length) * 100)
+          ? releasePlatforms.includes(entry.target)
+          : true,
+    )
+    const total = pool.reduce((sum, entry) => sum + entry.count, 0)
+    const installed = pool
+      .filter((entry) => entry.version === row.version)
+      .reduce((sum, entry) => sum + entry.count, 0)
+    const percent = total === 0 ? 0 : Math.round((installed / total) * 100)
     const currentTargets = currentTargetsForIndex(index)
     return {
       ...row,
@@ -472,7 +478,7 @@ const channelCards = computed(() =>
       releasePlatforms,
       hasPackage:
         rowTarget !== '' ? releasePlatforms.includes(rowTarget) : releasePlatforms.length > 0,
-      total: clientPool.length,
+      total,
       installed,
       percent,
       currentTargets,
@@ -556,8 +562,6 @@ function channelStatus(
     : { label: '已发布', tone: 'badge-info' }
 }
 
-const pendingClients = computed(() => latestClients.value.filter((client) => client.updateStatus === 'PENDING').length)
-
 async function scrollToRollout(target: string): Promise<void> {
   if (rolloutTarget.value !== target) {
     rolloutTarget.value = target
@@ -584,11 +588,22 @@ async function scrollToRollout(target: string): Promise<void> {
   }, 1600)
 }
 
+function mergedReleaseNotes(row: UpdateChannel): string {
+  const lines: string[] = []
+  const summary = (row.notes ?? '').trim()
+  if (summary !== '') lines.push(summary)
+  for (const item of row.releaseNotes ?? []) {
+    const line = item.trim()
+    if (line !== '' && !lines.includes(line)) lines.push(line)
+  }
+  return lines.join('\n')
+}
+
 function editable(row: UpdateChannel): EditableUpdate {
   return {
     ...row,
     supportedSystems: row.supportedSystems ?? [],
-    releaseNotesText: (row.releaseNotes ?? []).join('\n'),
+    releaseNotesText: mergedReleaseNotes(row),
   }
 }
 
@@ -596,16 +611,16 @@ async function load(): Promise<void> {
   loading.value = true
   error.value = ''
   try {
-    const [response, clientResponse, releases, rolloutResponse, packageRows] = await Promise.all([
+    const [response, clientSummary, releases, rolloutResponse, packageRows] = await Promise.all([
       fetchEnterpriseConfig(),
-      fetchClients(),
+      fetchClientSummary().catch(() => null),
       fetchUpdateHistory(),
       fetchUpdateRollout(rolloutTarget.value),
       fetchDesktopUpdatePackages(),
     ])
     config.value = response
     updates.value = response.updates.map(editable)
-    clients.value = clientResponse.clients
+    summary.value = clientSummary
     history.value = releases
     rollout.value = rolloutResponse
     packages.value = packageRows
@@ -635,6 +650,12 @@ const draftTargets = computed(() => {
   const target = channelDraft.value?.target.trim() ?? ''
   return target === '' ? PACKAGE_TARGETS : [target]
 })
+
+const draftReady = computed(
+  () =>
+    (channelDraft.value?.channel.trim() ?? '') !== '' &&
+    (channelDraft.value?.version.trim() ?? '') !== '',
+)
 
 function onDraftTargetChange(): void {
   draftFiles.value = {}
@@ -783,6 +804,8 @@ function closeChannelDrawer(): void {
 function startChannelEdit(index: number): void {
   const row = updates.value[index]
   if (row === undefined) return
+  error.value = ''
+  notice.value = ''
   const target =
     (row.target ?? '').trim() ||
     inferTargetFromPackages(row.channel, row.version, uploadTarget.value)
@@ -863,6 +886,8 @@ const selectedSystemRequirement = computed({
 })
 
 function startAddChannel(): void {
+  error.value = ''
+  notice.value = ''
   updates.value.push({
     channel: '',
     version: '',
@@ -889,6 +914,7 @@ function startAddChannel(): void {
 function cancelChannelEdit(): void {
   const index = editingChannel.value
   if (channelIsNew.value && index !== null) updates.value.splice(index, 1)
+  error.value = ''
   closeChannelDrawer()
 }
 
@@ -900,6 +926,10 @@ async function commitChannelEdit(): Promise<void> {
   const index = editingChannel.value
   const draft = channelDraft.value
   if (index === null || draft === null || updates.value[index] === undefined) return
+  if (draft.channel.trim() === '' || draft.version.trim() === '') {
+    error.value = '请先填写通道名称和版本'
+    return
+  }
   const channelName = draft.channel.trim().toLowerCase()
   const versionName = draft.version.trim().toLowerCase()
   const targetName = draft.target.trim().toLowerCase()
@@ -954,7 +984,10 @@ async function publishDraft(): Promise<void> {
   if (index === null || draft === null || updates.value[index] === undefined) return
   const channel = draft.channel.trim()
   const version = draft.version.trim()
-  if (channel === '' || version === '') return
+  if (channel === '' || version === '') {
+    error.value = '请先填写通道名称和版本'
+    return
+  }
   const pending = Object.keys(draftFiles.value).length
   const targetName = draft.target.trim()
   const platform = targetName === '' ? rowPlatformText(draft) : targetLabel(targetName)
@@ -973,8 +1006,9 @@ async function publishDraft(): Promise<void> {
   publishing.value = `${channel}:${version}`
   error.value = ''
   notice.value = ''
+  let uploaded = 0
   try {
-    const uploaded = await uploadDraftInstallers()
+    uploaded = await uploadDraftInstallers()
     await publishUpdate(payload(draft))
     notice.value = uploaded > 0
       ? `${channel} ${version}（${platform}）已发布，已上传 ${uploaded} 个安装包`
@@ -982,7 +1016,10 @@ async function publishDraft(): Promise<void> {
     closeChannelDrawer()
     await load()
   } catch (failure) {
-    error.value = failure instanceof Error ? failure.message : String(failure)
+    const detail = failure instanceof Error ? failure.message : String(failure)
+    error.value = uploaded > 0
+      ? `已上传 ${uploaded} 个安装包，但发布失败：${detail}`
+      : detail
   } finally {
     publishing.value = ''
   }
@@ -1016,8 +1053,11 @@ function payload(row: EditableUpdate): UpdateChannel {
     paused: row.paused,
     publishedAt: row.publishedAt === '' ? null : row.publishedAt,
     deadline: row.deadline === '' ? null : row.deadline,
-    notes: row.notes,
-    releaseNotes: row.releaseNotesText.split('\n').map((line) => line.trim()).filter((line) => line !== ''),
+    notes: '',
+    releaseNotes: row.releaseNotesText
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line !== ''),
     supportedSystems: row.supportedSystems,
   }
 }
@@ -1565,7 +1605,11 @@ onUnmounted(() => {
               <td>
                 <div class="cell-stack">
                   <span class="mono">{{ entry.version }}</span>
-                  <span v-if="entry.notes" class="cell-sub truncate" :title="entry.notes">{{ entry.notes }}</span>
+                  <span
+                    v-if="releaseSummary(entry)"
+                    class="cell-sub truncate"
+                    :title="releaseSummary(entry)"
+                  >{{ releaseSummary(entry) }}</span>
                 </div>
               </td>
               <td class="nowrap">{{ entry.createdBy ?? '—' }}</td>
@@ -1751,7 +1795,7 @@ onUnmounted(() => {
             <div class="drawer-title">
               {{ channelIsNew ? '发布新版本' : `编辑通道 · ${channelDraft.channel || '未命名'}` }}
             </div>
-            <div class="drawer-sub">通道版本、灰度范围、更新说明与平台安装包；客户端按通道读取版本</div>
+            <div class="drawer-sub">配置通道版本、灰度与更新说明，并上传平台安装包；客户端按通道读取版本</div>
           </div>
           <button
             type="button"
@@ -1771,123 +1815,138 @@ onUnmounted(() => {
             aria-hidden="true"
             @change="onDraftFileChange"
           >
-          <div class="form-grid">
-            <label class="field">
-              <span class="field-label">通道名称 <span class="req">*</span></span>
-              <input v-model="channelDraft.channel" class="input mono" placeholder="stable">
-            </label>
-            <label class="field">
-              <span class="field-label">版本 <span class="req">*</span></span>
-              <input v-model="channelDraft.version" class="input mono" placeholder="0.3.0">
-            </label>
-            <label class="field">
-              <span class="field-label">发布平台 <span class="req">*</span></span>
-              <select
-                v-model="channelDraft.target"
-                class="select"
-                aria-label="发布平台"
-                @change="onDraftTargetChange"
-              >
-                <option v-for="target in PACKAGE_TARGETS" :key="target" :value="target">
-                  {{ targetLabel(target) }}（{{ target }}）
-                </option>
-              </select>
-            </label>
-            <label class="field">
-              <span class="field-label">灰度 %</span>
-              <input v-model.number="channelDraft.rolloutPercent" type="number" min="0" max="100" class="input num">
-            </label>
-            <label class="field">
-              <span class="field-label">发布时间</span>
-              <span class="input-group">
-                <input v-model="channelDraft.publishedAt" type="date" class="input">
-                <button type="button" class="btn btn-sm" @click="publishToday">今天</button>
-              </span>
-            </label>
-            <label class="field">
-              <span class="field-label">强制截止</span>
-              <input v-model="channelDraft.deadline" type="date" class="input">
-            </label>
-            <label class="field">
-              <span class="field-label">说明</span>
-              <input v-model="channelDraft.notes" class="input" placeholder="更新说明">
-            </label>
-            <div class="field span-2 row-wrap">
-              <label class="checkbox">
-                <input v-model="channelDraft.mandatory" type="checkbox">
-                <span>强制更新</span>
+          <div v-if="error" class="alert alert-error" role="alert">{{ error }}</div>
+          <section class="drawer-section">
+            <div class="sec-title">版本信息</div>
+            <div class="form-grid">
+              <label class="field">
+                <span class="field-label">通道名称 <span class="req">*</span></span>
+                <input v-model="channelDraft.channel" class="input mono" placeholder="stable">
               </label>
-              <label class="checkbox">
-                <input v-model="channelDraft.paused" type="checkbox">
-                <span>暂停灰度</span>
+              <label class="field">
+                <span class="field-label">版本 <span class="req">*</span></span>
+                <input v-model="channelDraft.version" class="input mono" placeholder="0.3.0">
+              </label>
+              <label class="field">
+                <span class="field-label">发布平台 <span class="req">*</span></span>
+                <select
+                  v-model="channelDraft.target"
+                  class="select"
+                  aria-label="发布平台"
+                  @change="onDraftTargetChange"
+                >
+                  <option v-for="target in PACKAGE_TARGETS" :key="target" :value="target">
+                    {{ targetLabel(target) }}（{{ target }}）
+                  </option>
+                </select>
+              </label>
+              <label class="field">
+                <span class="field-label">灰度 %</span>
+                <input v-model.number="channelDraft.rolloutPercent" type="number" min="0" max="100" class="input num">
+              </label>
+              <label class="field">
+                <span class="field-label">发布时间</span>
+                <span class="input-group">
+                  <input v-model="channelDraft.publishedAt" type="date" class="input">
+                  <button type="button" class="btn btn-sm" @click="publishToday">今天</button>
+                </span>
+              </label>
+              <label class="field">
+                <span class="field-label">强制截止</span>
+                <input v-model="channelDraft.deadline" type="date" class="input">
+              </label>
+              <div class="field span-2">
+                <span class="field-label">发布选项</span>
+                <div class="release-toggles">
+                  <label class="checkbox">
+                    <input v-model="channelDraft.mandatory" type="checkbox">
+                    <span>强制更新</span>
+                  </label>
+                  <label class="checkbox">
+                    <input v-model="channelDraft.paused" type="checkbox">
+                    <span>暂停灰度</span>
+                  </label>
+                </div>
+                <span class="field-hint">勾选「强制更新」并设置强制截止后，超过截止日期仍未升级的设备会标记为不合规。</span>
+              </div>
+            </div>
+          </section>
+          <section class="drawer-section">
+            <div class="sec-title">更新说明（每行一条）</div>
+            <div class="form-grid">
+              <label class="field span-2">
+                <textarea
+                  v-model="channelDraft.releaseNotesText"
+                  class="textarea"
+                  rows="5"
+                  aria-label="更新说明"
+                  placeholder="修复长时间会话的内存增长&#10;插件市场支持离线包导入"
+                />
+                <span class="field-hint">展示在客户端更新弹窗、发布记录与安装包版本页；留空表示不展示更新说明。</span>
               </label>
             </div>
-            <label class="field span-2">
-              <span class="field-label">最低支持系统</span>
-              <select v-model="selectedSystemRequirement" class="select" aria-label="最低支持系统">
-                <option v-if="selectedSystemRequirement === ''" value="">请选择最低支持系统</option>
-                <option v-for="requirement in systemRequirementOptions" :key="requirement" :value="requirement">
-                  {{ requirement }}
-                </option>
-              </select>
-              <span class="field-hint">
-                按当前平台列出最近几个大版本；选择最低版本即表示该版本及以上均受支持，首页安装包卡片会展示该要求。上传安装包时会根据文件类型自动匹配平台。
-              </span>
-            </label>
-            <label class="field span-2">
-              <span class="field-label">更新要点（每行一条）</span>
-              <textarea
-                v-model="channelDraft.releaseNotesText"
-                class="textarea"
-                rows="4"
-                placeholder="修复长时间会话的内存增长&#10;插件市场支持离线包导入"
-              />
-            </label>
-            <div class="field span-2">
-              <span class="field-label">平台安装包</span>
-              <div class="release-installers">
-                <div
-                  v-for="target in draftTargets"
-                  :key="target"
-                  class="release-installer-row"
-                  :class="{ 'is-drag': draftDragTarget === target }"
-                  @dragenter.prevent="onDraftDragEnter(target)"
-                  @dragover.prevent="onDraftDragOver(target, $event)"
-                  @dragleave.prevent="onDraftDragLeave(target, $event)"
-                  @drop.prevent="onDraftDrop(target, $event)"
-                >
-                  <div class="release-installer-info">
-                    <span class="release-installer-platform">{{ targetLabel(target) }}</span>
-                    <span v-if="draftFiles[target]" class="release-installer-state is-pending">
-                      待上传：{{ draftFiles[target]?.name }} · {{ formatBytes(draftFiles[target]?.size ?? 0) }}
-                    </span>
-                    <span v-else-if="draftPackage(target)" class="release-installer-state">
-                      已上传：{{ draftPackage(target)?.filename }} · {{ formatBytes(draftPackage(target)?.size ?? 0) }}
-                    </span>
-                    <span v-else class="release-installer-state">未上传</span>
-                  </div>
-                  <div class="release-installer-actions">
-                    <button
-                      type="button"
-                      class="btn btn-sm"
-                      :disabled="saving || publishing !== ''"
-                      @click="pickDraftInstaller(target)"
-                    >{{ draftFiles[target] || draftPackage(target) ? '替换文件' : '选择文件' }}</button>
-                    <button
-                      v-if="draftFiles[target]"
-                      type="button"
-                      class="btn btn-sm btn-ghost"
-                      :disabled="saving || publishing !== ''"
-                      @click="clearDraftInstaller(target)"
-                    >取消选择</button>
+          </section>
+          <section class="drawer-section">
+            <div class="sec-title">系统与安装包</div>
+            <div class="form-grid">
+              <label class="field span-2">
+                <span class="field-label">最低支持系统</span>
+                <select v-model="selectedSystemRequirement" class="select" aria-label="最低支持系统">
+                  <option v-if="selectedSystemRequirement === ''" value="">请选择最低支持系统</option>
+                  <option v-for="requirement in systemRequirementOptions" :key="requirement" :value="requirement">
+                    {{ requirement }}
+                  </option>
+                </select>
+                <span class="field-hint">
+                  按当前平台列出最近几个大版本；选择最低版本后，该版本及以上均受支持。
+                </span>
+              </label>
+              <div class="field span-2">
+                <span class="field-label">平台安装包</span>
+                <div class="release-installers">
+                  <div
+                    v-for="target in draftTargets"
+                    :key="target"
+                    class="release-installer-row"
+                    :class="{ 'is-drag': draftDragTarget === target }"
+                    @dragenter.prevent="onDraftDragEnter(target)"
+                    @dragover.prevent="onDraftDragOver(target, $event)"
+                    @dragleave.prevent="onDraftDragLeave(target, $event)"
+                    @drop.prevent="onDraftDrop(target, $event)"
+                  >
+                    <div class="release-installer-info">
+                      <span class="release-installer-platform">{{ targetLabel(target) }}</span>
+                      <span v-if="draftFiles[target]" class="release-installer-state is-pending">
+                        待上传：{{ draftFiles[target]?.name }} · {{ formatBytes(draftFiles[target]?.size ?? 0) }}
+                      </span>
+                      <span v-else-if="draftPackage(target)" class="release-installer-state">
+                        已上传：{{ draftPackage(target)?.filename }} · {{ formatBytes(draftPackage(target)?.size ?? 0) }}
+                      </span>
+                      <span v-else class="release-installer-state">未上传 · 可点击右侧按钮选择，或直接拖入文件</span>
+                    </div>
+                    <div class="release-installer-actions">
+                      <button
+                        type="button"
+                        class="btn btn-sm"
+                        :disabled="saving || publishing !== ''"
+                        @click="pickDraftInstaller(target)"
+                      >{{ draftFiles[target] || draftPackage(target) ? '替换文件' : '选择文件' }}</button>
+                      <button
+                        v-if="draftFiles[target]"
+                        type="button"
+                        class="btn btn-sm btn-ghost"
+                        :disabled="saving || publishing !== ''"
+                        @click="clearDraftInstaller(target)"
+                      >取消选择</button>
+                    </div>
                   </div>
                 </div>
+                <p class="field-hint">
+                  仅影响当前平台客户端；相同「通道 / 版本 / 平台」的安装包会被覆盖，macOS 自动更新需要 zip 安装包。未选择文件不会改动已有安装包；可将文件拖入该行上传，系统会按文件类型自动匹配平台。
+                </p>
               </div>
-              <p class="field-hint">
-                当前平台发布只影响对应平台客户端；相同「通道 / 版本 / 平台」的安装包会被覆盖，macOS 自动更新需要 zip 安装包。未选择文件的平台不会改动已有安装包。
-              </p>
             </div>
-          </div>
+          </section>
         </div>
         <footer class="drawer-foot">
           <button
@@ -1897,6 +1956,7 @@ onUnmounted(() => {
             :disabled="saving || publishing !== ''"
             @click="removeChannel(editingChannel)"
           >删除该版本</button>
+          <span v-if="!draftReady" class="field-hint">请先填写通道名称和版本</span>
           <span class="grow"></span>
           <button
             type="button"
@@ -1904,19 +1964,34 @@ onUnmounted(() => {
             :disabled="saving || publishing !== ''"
             @click="cancelChannelEdit"
           >取消</button>
-          <button
-            v-if="channelDraft.channel.trim() !== '' && channelDraft.version.trim() !== ''"
-            type="button"
-            class="btn"
-            :disabled="saving || publishing !== ''"
-            @click="publishDraft"
-          >{{ publishing !== '' ? '发布中…' : Object.keys(draftFiles).length > 0 ? '上传并发布' : '发布' }}</button>
-          <button
-            type="button"
-            class="btn btn-primary"
-            :disabled="saving || publishing !== ''"
-            @click="commitChannelEdit"
-          >{{ saving ? '保存中…' : Object.keys(draftFiles).length > 0 ? '保存并上传' : '保存' }}</button>
+          <template v-if="channelIsNew">
+            <button
+              type="button"
+              class="btn"
+              :disabled="saving || publishing !== '' || !draftReady"
+              @click="commitChannelEdit"
+            >{{ saving ? '保存中…' : Object.keys(draftFiles).length > 0 ? '保存并上传' : '保存草稿' }}</button>
+            <button
+              type="button"
+              class="btn btn-primary"
+              :disabled="saving || publishing !== '' || !draftReady"
+              @click="publishDraft"
+            >{{ publishing !== '' ? '发布中…' : Object.keys(draftFiles).length > 0 ? '上传并发布' : '发布' }}</button>
+          </template>
+          <template v-else>
+            <button
+              type="button"
+              class="btn"
+              :disabled="saving || publishing !== '' || !draftReady"
+              @click="publishDraft"
+            >{{ publishing !== '' ? '发布中…' : Object.keys(draftFiles).length > 0 ? '上传并发布' : '发布' }}</button>
+            <button
+              type="button"
+              class="btn btn-primary"
+              :disabled="saving || publishing !== '' || !draftReady"
+              @click="commitChannelEdit"
+            >{{ saving ? '保存中…' : Object.keys(draftFiles).length > 0 ? '保存并上传' : '保存' }}</button>
+          </template>
         </footer>
       </aside>
     </template>
@@ -1924,6 +1999,19 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+.release-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 24px;
+  min-height: 34px;
+}
+
+.release-toggles .checkbox {
+  min-height: 0;
+  font-size: 12.5px;
+}
+
 .channel-platforms {
   display: flex;
   flex-wrap: wrap;

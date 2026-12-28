@@ -43,7 +43,7 @@ ID Token 与 Access Token 都会写入：
 
 `roles` 通过控制台中的角色定义管理 API 鉴权：`ADMIN` 拥有全部权限，自定义角色拥有其配置的权限 ID 与数据范围。管理过滤器在每次请求时从数据库读取角色，因此权限变更无需重新签发令牌；请求 `admin` scope 本身不代表有管理权限。
 
-可选的外部 OIDC 联邦登录（授权码 + PKCE + JWKS 校验 ID Token）、LDAP/AD 与 SAML 2.0 登录可通过 `AUTH_OIDC_FEDERATION_*`、`AUTH_LDAP_*`、`AUTH_SAML_*` 配置，也可在管理控制台的“联邦登录”页面修改；保存后的覆盖配置在下次登录时生效并优先于环境变量默认值。目录与 SAML 用户按归一化用户名或邮箱映射到本地账号，并在允许时首次登录自动开通。管理控制台提供中英文语言切换、各身份源的连接测试，以及 `/login/saml/metadata` 的 SP 元数据链接。企业系统设置还可配置密码长度与复杂度规则，以及可选的 Webhook 签名密钥；配置后外发 Webhook 请求会附带 `X-DSH-Signature: sha256=<hex>` 与 `X-DSH-Event` 头。
+可选的外部 OIDC 联邦登录（授权码 + PKCE + JWKS 校验 ID Token）、LDAP/AD 与 SAML 2.0 登录可通过 `AUTH_OIDC_FEDERATION_*`、`AUTH_LDAP_*`、`AUTH_SAML_*` 配置，也可在管理控制台的“联邦登录”页面修改；保存后的覆盖配置在下次登录时生效并优先于环境变量默认值。目录与 SAML 用户按归一化用户名或邮箱映射到本地账号，并在允许时首次登录自动开通。管理控制台提供中英文语言切换（当前覆盖登录、导航壳层、联邦登录、客户端诊断与访问令牌页面）、各身份源的连接测试，以及 `/login/saml/metadata` 的 SP 元数据链接。企业系统设置还可配置密码长度与复杂度规则，以及可选的 Webhook 签名密钥；配置后外发 Webhook 请求会附带 `X-DSH-Signature: sha256=<hex>` 与 `X-DSH-Event` 头。
 
 ## 快速开始（Docker Compose）
 
@@ -122,10 +122,12 @@ npm run dev
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/api/admin/me` | 当前管理员 |
-| GET | `/api/admin/users?query=&page=&size=` | 用户列表 |
+| GET | `/api/admin/users?query=&role=&status=&page=&size=` | 当前数据范围内的用户列表，支持按文本、角色与状态筛选 |
 | POST | `/api/admin/users` | 创建用户 |
 | GET | `/api/admin/users/{id}` | 用户详情 |
 | PATCH | `/api/admin/users/{id}` | 更新资料、角色、实例、状态 |
+| PATCH | `/api/admin/users/client-authorization` | 批量授予或收回成员的客户端使用授权 |
+| PATCH | `/api/admin/users/client-authorization/scope` | 按部门/团队范围授予或收回全部成员的客户端使用授权 |
 | POST | `/api/admin/users/{id}/reset-password` | 重置密码并撤销授权 |
 | POST | `/api/admin/users/{id}/revoke-sessions` | 撤销刷新令牌与授权 |
 | DELETE | `/api/admin/users/{id}` | 删除用户 |
@@ -142,13 +144,16 @@ npm run dev
 | GET | `/api/admin/enterprise/roles/definitions` | 内置与自定义角色及权限目录 |
 | POST / PUT / DELETE | `/api/admin/enterprise/roles[/{id}]` | 创建、替换或删除自定义角色 |
 | GET | `/api/admin/enterprise/org` | 部门与团队聚合，包含已创建但暂无成员的部门 |
-| GET | `/api/admin/enterprise/org/members` | 成员归属列表 |
+| GET | `/api/admin/enterprise/org/members?query=&status=&authorization=&department=&team=&page=&size=` | 分页成员归属列表，附带未筛选的目录汇总 |
 | PATCH | `/api/admin/enterprise/users/{id}/org` | 替换成员的部门与团队 |
+| PATCH | `/api/admin/enterprise/users/org` | 批量替换成员的部门与团队 |
 | POST / PATCH / DELETE | `/api/admin/enterprise/org/departments[/{department}]` | 新建、重命名或删除部门 |
 | POST / PATCH / DELETE | `/api/admin/enterprise/org/departments/{department}/teams[/{team}]` | 新建、重命名或删除团队 |
 | GET | `/api/admin/enterprise/scim` | SCIM 令牌状态、地址与最近同步 |
 | POST | `/api/admin/enterprise/scim/token` | 轮换 SCIM Bearer 令牌，仅显示一次 |
-| GET | `/api/admin/enterprise/clients` | 客户端与客户端策略；列表按成员和设备聚合展示安装实例 |
+| GET | `/api/admin/enterprise/clients?query=&department=&status=&version=&groupBy=&page=&size=` | 分页客户端列表，可按成员分组或平铺安装实例，附带汇总、筛选项与客户端策略 |
+| GET | `/api/admin/enterprise/clients/summary` | 全量客户端、版本与更新目标统计 |
+| GET | `/api/admin/enterprise/clients/{userId}/history` | 单个账号的全部安装记录 |
 | DELETE | `/api/admin/enterprise/clients/devices?days=30` | 清理超过指定天数未活跃的安装记录并记录审计，不影响账号与用量数据 |
 | DELETE | `/api/admin/enterprise/clients/{userId}/devices/{deviceId}` | 删除一条离线安装记录；在线记录返回冲突错误 |
 | POST / DELETE | `/api/admin/enterprise/clients/{userId}/devices/{deviceId}/revoke` | 撤销或恢复一台安装实例；被撤销的客户端会看到 `deviceRevoked` 并清除网关令牌 |
@@ -157,7 +162,7 @@ npm run dev
 | DELETE | `/api/admin/enterprise/diagnostics/{id}` | 删除一条诊断报告并记录审计 |
 | GET | `/api/admin/enterprise/instances/{userId}/provision` | 渲染单个账号专属 Host 的部署包：cordis patch、入口片段与操作步骤 |
 | GET / POST / DELETE | `/api/admin/enterprise/tokens[/{id}]` | 列出、为指定账号签发或撤销个人访问令牌 |
-| GET | `/api/admin/enterprise/quotas` | 成员本月用量、生效额度来源（个人/部门/全局默认）与部门风险人数；部门额度是成员个人上限，不是部门共享总池 |
+| GET | `/api/admin/enterprise/quotas?query=&department=&status=&sort=&page=&size=` | 分页成员额度与本月用量，附带全量汇总、生效额度来源与部门风险人数；部门额度是成员个人上限，不是部门共享总池 |
 | GET | `/api/admin/enterprise/quotas/ledger?month=` | 额度面板背后的按成员用量明细 |
 | GET | `/api/admin/enterprise/quotas/ledger/export?month=` | 导出指定月份的额度流水 CSV，并记录导出审计 |
 | PUT | `/api/admin/enterprise/quotas/{userId}` | 更新成员额度 |
@@ -167,7 +172,7 @@ npm run dev
 | GET | `/api/admin/enterprise/updates/rollout` | 部门灰度批次与发布前检查 |
 | POST | `/api/admin/enterprise/updates/publish` | 记录发布并设为通道当前版本 |
 | POST | `/api/admin/enterprise/updates/{id}/rollback` | 将通道回滚到已记录版本 |
-| GET / POST | `/api/admin/enterprise/plugins` | 私有市场插件列表 / 新增 |
+| GET / POST | `/api/admin/enterprise/plugins?query=&status=&type=&page=&size=` | 分页列出按包名聚合的私有市场插件 / 新增 |
 | PUT / DELETE | `/api/admin/enterprise/plugins/{id}` | 修改 / 删除插件 |
 | POST | `/api/admin/enterprise/plugins/{id}/artifact` | 上传或替换待审核的插件包 |
 | GET | `/api/admin/enterprise/plugins/{id}/artifact` | 下载客户端提交的插件包用于审核 |
@@ -237,6 +242,7 @@ npm run dev
 | `ADMIN_CONSOLE_ORIGINS` | `http://localhost:5173` | 管理端 CORS 来源 |
 | `AUTH_COOKIE_SECURE` | `false` | HTTPS 部署时设为 `true` |
 | `AUTH_SESSION_TIMEOUT` | `30d` | 登录会话有效期与 `AUTH_SESSION` 持久 Cookie 的 max-age；让桌面客户端更新重启后保持登录 |
+| `AUTH_TIMEZONE` | `UTC` | 统计、额度与审计的日期/月份边界时区；部署在中国时区时设为 `Asia/Shanghai` |
 | `AUTH_ACCESS_TOKEN_TTL` / `AUTH_REFRESH_TOKEN_TTL` | `PT15M` / `P30D` | 令牌有效期 |
 | `AUTH_REFRESH_TOKEN_HASH_KEY` | 留空（由 issuer 与 `DSH_OIDC_CLIENT_SECRET` 派生） | Base64 32 字节 HMAC 密钥，用于哈希存储刷新令牌；所有实例必须共享同一密钥 |
 | `MINIO_ENDPOINT` / `MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY` / `MINIO_BUCKET` | 空 / 空 / 空 / `dsh-plugins` | 客户端提交插件包的对象存储；endpoint 为空时仍保存在 PostgreSQL。Compose 会把 MinIO root 凭据映射给后端。 |

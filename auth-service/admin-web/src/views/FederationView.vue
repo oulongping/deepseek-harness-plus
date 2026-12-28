@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { fetchFederation, samlMetadataUrl, saveFederation, testFederation, type FederationTestResult, type FederationView } from '../api'
 import { t } from '../i18n'
+import { useUnsavedChanges } from '../unsaved'
 
 const view = ref<FederationView | null>(null)
 const oidcSecret = ref('')
@@ -30,6 +31,7 @@ function snapshot(): string {
 }
 
 const dirty = computed(() => savedSnapshot.value !== '' && snapshot() !== savedSnapshot.value)
+useUnsavedChanges(dirty)
 
 async function load(): Promise<void> {
   loading.value = true

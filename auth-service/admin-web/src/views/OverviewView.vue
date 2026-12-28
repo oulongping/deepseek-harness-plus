@@ -2,22 +2,22 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import {
-  fetchClients,
+  fetchClientSummary,
+  fetchOrgQuotas,
   fetchOverview,
-  fetchQuotas,
   fetchUsage,
-  type ClientRow,
+  type ClientSummary,
   type OrgQuotaRow,
   type Overview,
   type UsageResponse,
 } from '../api'
 import { formatCurrency, formatNumber } from '../format'
-import { latestClientRows } from '../clients'
+import { downloadCsv } from '../download'
 
 const router = useRouter()
 const data = ref<Overview | null>(null)
 const usage = ref<UsageResponse | null>(null)
-const clients = ref<ClientRow[]>([])
+const summary = ref<ClientSummary | null>(null)
 const quotas = ref<OrgQuotaRow[]>([])
 const loading = ref(false)
 const error = ref('')
@@ -28,7 +28,7 @@ const rangeOptions = [
   { value: 30, label: '30 天' },
 ]
 
-const latestClients = computed(() => latestClientRows(clients.value))
+const deviceCount = computed(() => summary.value?.devices ?? 0)
 
 const modelShares = computed(() => {
   const models = usage.value?.models ?? []
@@ -41,17 +41,15 @@ const modelShares = computed(() => {
     }))
 })
 
-const versionRows = computed(() => {
-  const groups = new Map<string, { version: string; total: number; online: number }>()
-  for (const client of latestClients.value) {
-    const version = client.version ?? '未上报'
-    const row = groups.get(version) ?? { version, total: 0, online: 0 }
-    row.total += 1
-    if (client.online) row.online += 1
-    groups.set(version, row)
-  }
-  return [...groups.values()].sort((left, right) => right.total - left.total)
-})
+const versionRows = computed(() =>
+  [...(summary.value?.versions ?? [])]
+    .map((row) => ({
+      version: row.version ?? '未上报',
+      total: row.total,
+      online: row.online,
+    }))
+    .sort((left, right) => right.total - left.total),
+)
 
 const maxVersionTotal = computed(() =>
   Math.max(1, ...versionRows.value.map((row) => row.total)),
@@ -78,7 +76,7 @@ interface Attention {
 
 const attention = computed<Attention[]>(() => {
   const rows: Attention[] = []
-  const nonCompliant = latestClients.value.filter((client) => !client.compliant).length
+  const nonCompliant = summary.value?.nonCompliantDevices ?? 0
   if (nonCompliant > 0) {
     rows.push({
       tone: 'bad',
@@ -88,7 +86,7 @@ const attention = computed<Attention[]>(() => {
       to: '/clients',
     })
   }
-  const offline = latestClients.value.filter((client) => !client.online).length
+  const offline = summary.value?.offlineDevices ?? 0
   if (offline > 0) {
     rows.push({
       tone: 'warn',
@@ -98,7 +96,7 @@ const attention = computed<Attention[]>(() => {
       to: '/clients',
     })
   }
-  const pending = latestClients.value.filter((client) => client.updateStatus === 'PENDING').length
+  const pending = summary.value?.pendingUpdateDevices ?? 0
   if (pending > 0) {
     rows.push({
       tone: 'info',
@@ -135,9 +133,9 @@ const attention = computed<Attention[]>(() => {
   return rows.slice(0, 5)
 })
 
-const nonCompliantClients = computed(() => latestClients.value.filter((client) => !client.compliant).length)
-const offlineClients = computed(() => latestClients.value.filter((client) => !client.online).length)
-const onlineClients = computed(() => latestClients.value.filter((client) => client.online).length)
+const nonCompliantClients = computed(() => summary.value?.nonCompliantDevices ?? 0)
+const offlineClients = computed(() => summary.value?.offlineDevices ?? 0)
+const onlineClients = computed(() => summary.value?.onlineDevices ?? 0)
 
 const trendDays = computed(() => usage.value?.days ?? [])
 const maxTrendTokens = computed(() =>
@@ -245,32 +243,37 @@ function showXLabel(index: number, count: number): boolean {
 async function load(): Promise<void> {
   loading.value = true
   error.value = ''
-  try {
-    const [overview, usageResponse, clientResponse, quotaResponse] = await Promise.all([
-      fetchOverview(),
-      fetchUsage(rangeDays.value),
-      fetchClients(),
-      fetchQuotas(),
-    ])
-    data.value = overview
-    usage.value = usageResponse
-    clients.value = clientResponse.clients
-    quotas.value = quotaResponse.organizations
-  } catch (failure) {
-    error.value = failure instanceof Error ? failure.message : String(failure)
-  } finally {
-    loading.value = false
-  }
+  const [overviewResult, usageResult, clientResult, quotaResult] = await Promise.allSettled([
+    fetchOverview(),
+    fetchUsage(rangeDays.value),
+    fetchClientSummary(),
+    fetchOrgQuotas(),
+  ])
+  const failures: string[] = []
+  if (overviewResult.status === 'fulfilled') data.value = overviewResult.value
+  else failures.push(`概览：${failureMessage(overviewResult.reason)}`)
+  if (usageResult.status === 'fulfilled') usage.value = usageResult.value
+  else failures.push(`用量：${failureMessage(usageResult.reason)}`)
+  if (clientResult.status === 'fulfilled') summary.value = clientResult.value
+  else failures.push(`客户端：${failureMessage(clientResult.reason)}`)
+  if (quotaResult.status === 'fulfilled') quotas.value = quotaResult.value
+  else failures.push(`额度：${failureMessage(quotaResult.reason)}`)
+  error.value = failures.join('；')
+  loading.value = false
+}
+
+function failureMessage(failure: unknown): string {
+  return failure instanceof Error ? failure.message : String(failure)
 }
 
 function exportReport(): void {
   if (!data.value) return
-  const rows: string[][] = [
+  const rows: Array<Array<string | number>> = [
     ['指标', '数值'],
     ['企业成员', String(data.value.members)],
     ['启用账号', String(data.value.activeMembers)],
     ['禁用账号', String(data.value.disabledMembers)],
-    ['活跃客户端', String(latestClients.value.length)],
+    ['活跃客户端', String(deviceCount.value)],
     ['今日审计', String(data.value.auditToday)],
     ['待审核插件', String(data.value.pendingReviews)],
     ['本月 Token', String(data.value.usage.tokens)],
@@ -288,16 +291,7 @@ function exportReport(): void {
     ['关注项', '级别', '说明'],
     ...attention.value.map((item) => [item.title, item.label, item.detail]),
   ]
-  const csv = rows
-    .map((row) => row.map((value) => `"${String(value).replaceAll('"', '""')}"`).join(','))
-    .join('\n')
-  const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
-  const anchor = document.createElement('a')
-  anchor.href = url
-  anchor.download = `overview-${new Date().toISOString().slice(0, 10)}.csv`
-  anchor.click()
-  URL.revokeObjectURL(url)
+  downloadCsv(rows, `overview-${new Date().toISOString().slice(0, 10)}.csv`)
 }
 
 onMounted(load)
@@ -345,7 +339,7 @@ onMounted(load)
           <div class="metric-label">
             <span class="metric-icon info"><svg class="i"><use href="#i-monitor" /></svg></span>活跃客户端
           </div>
-          <div class="metric-value">{{ formatNumber(latestClients.length) }} <small>台</small></div>
+          <div class="metric-value">{{ formatNumber(deviceCount) }} <small>台</small></div>
           <div class="metric-foot">
             {{ onlineClients }} 台在线 · {{ offlineClients }} 台离线
           </div>
@@ -478,6 +472,7 @@ onMounted(load)
               tabindex="0"
               @click="router.push(item.to)"
               @keydown.enter="router.push(item.to)"
+              @keydown.space.prevent="router.push(item.to)"
             >
               <span class="attention-bar" :class="item.tone === 'bad' ? 'bad' : item.tone === 'info' ? 'info' : ''" />
               <div class="grow">
@@ -547,7 +542,7 @@ onMounted(load)
               <div class="card-title">客户端版本分布</div>
               <div class="card-sub">按安装数量排序 · {{ onlineClients }} 台在线</div>
             </div>
-            <span class="badge">{{ latestClients.length }} 台</span>
+            <span class="badge">{{ deviceCount }} 台</span>
           </header>
           <div class="card-body">
             <div v-if="versionRows.length === 0" class="empty">
@@ -566,7 +561,7 @@ onMounted(load)
             </div>
           </div>
           <div class="card-foot">
-            <span>{{ latestClients.length }} 台受管 · {{ nonCompliantClients }} 台不符合策略</span>
+            <span>{{ deviceCount }} 台受管 · {{ nonCompliantClients }} 台不符合策略</span>
             <button type="button" class="btn-link" @click="router.push('/updates')">更新推送 →</button>
           </div>
         </article>

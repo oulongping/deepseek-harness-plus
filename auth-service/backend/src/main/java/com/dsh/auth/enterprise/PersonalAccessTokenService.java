@@ -2,6 +2,7 @@ package com.dsh.auth.enterprise;
 
 import com.dsh.auth.enterprise.EnterpriseDtos.CreatedToken;
 import com.dsh.auth.enterprise.EnterpriseDtos.TokenRow;
+import com.dsh.auth.security.AdminDataScopeService;
 import com.dsh.auth.user.User;
 import com.dsh.auth.user.UserRepository;
 import com.dsh.auth.user.UserStatus;
@@ -14,7 +15,9 @@ import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -35,6 +38,7 @@ public class PersonalAccessTokenService {
   private final PersonalAccessTokenRepository tokens;
   private final UserRepository users;
   private final MeterRegistry meterRegistry;
+  private final AdminDataScopeService dataScope;
   private final SecureRandom random = new SecureRandom();
 
   /**
@@ -43,12 +47,17 @@ public class PersonalAccessTokenService {
    * @param tokens token persistence
    * @param users account persistence
    * @param meterRegistry metric registry
+   * @param dataScope current administrator data scope
    */
   public PersonalAccessTokenService(
-      PersonalAccessTokenRepository tokens, UserRepository users, MeterRegistry meterRegistry) {
+      PersonalAccessTokenRepository tokens,
+      UserRepository users,
+      MeterRegistry meterRegistry,
+      AdminDataScopeService dataScope) {
     this.tokens = tokens;
     this.users = users;
     this.meterRegistry = meterRegistry;
+    this.dataScope = dataScope;
   }
 
   /**
@@ -63,6 +72,7 @@ public class PersonalAccessTokenService {
   @Transactional
   public CreatedToken create(UUID userId, String name, Instant expiresAt) {
     User user = requireUser(userId);
+    dataScope.requireVisible(user);
     String label = name == null ? "" : name.trim();
     if (label.isEmpty() || label.length() > MAX_NAME_LENGTH) {
       throw new ApiException(
@@ -99,29 +109,37 @@ public class PersonalAccessTokenService {
   @Transactional(readOnly = true)
   public List<TokenRow> list(UUID userId) {
     User user = requireUser(userId);
+    dataScope.requireVisible(user);
     return tokens.findByUserIdOrderByCreatedAtDesc(userId).stream()
         .map(row -> row(row, user))
         .toList();
   }
 
   /**
-   * Lists every account's tokens newest first.
+   * Lists every account's tokens newest first, limited to the current actor's data scope.
    *
    * @param userId optional account filter
    * @return token metadata
    */
   @Transactional(readOnly = true)
   public List<TokenRow> listAll(UUID userId) {
-    List<PersonalAccessToken> rows =
-        userId == null
-            ? tokens.findAllByOrderByCreatedAtDesc()
-            : tokens.findByUserIdOrderByCreatedAtDesc(userId);
-    return rows.stream()
-        .map(
-            row -> {
-              User user = users.findById(row.getUserId()).orElse(null);
-              return row(row, user);
-            })
+    if (userId != null) {
+      User user = requireUser(userId);
+      dataScope.requireVisible(user);
+      return tokens.findByUserIdOrderByCreatedAtDesc(userId).stream()
+          .map(row -> row(row, user))
+          .toList();
+    }
+    AdminDataScopeService.DataScope scope = dataScope.current();
+    Map<UUID, User> visibleUsers = new LinkedHashMap<>();
+    for (User user : users.findAllByOrderByUsernameAsc()) {
+      if (scope.visible(user)) {
+        visibleUsers.put(user.getId(), user);
+      }
+    }
+    return tokens.findAllByOrderByCreatedAtDesc().stream()
+        .filter(row -> visibleUsers.containsKey(row.getUserId()))
+        .map(row -> row(row, visibleUsers.get(row.getUserId())))
         .toList();
   }
 
@@ -140,11 +158,14 @@ public class PersonalAccessTokenService {
             .filter(candidate -> ownerId == null || candidate.getUserId().equals(ownerId))
             .orElseThrow(
                 () -> new ApiException(HttpStatus.NOT_FOUND, "TOKEN_NOT_FOUND", "令牌不存在"));
+    User user = users.findById(row.getUserId()).orElse(null);
+    if (ownerId == null && user != null) {
+      dataScope.requireVisible(user);
+    }
     if (row.getRevokedAt() == null) {
       row.setRevokedAt(Instant.now());
       tokens.save(row);
     }
-    User user = users.findById(row.getUserId()).orElse(null);
     return row(row, user);
   }
 

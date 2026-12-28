@@ -1,32 +1,43 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
-import { changeOwnPassword, fetchEnterpriseConfig, fetchPlugins, searchAdmin, type SearchHit, type SearchResponse } from '../api'
-import { currentClaims, logout } from '../oidc'
+import { changeOwnPassword, fetchEnterpriseConfig, searchAdmin, type SearchHit, type SearchResponse } from '../api'
+import { currentClaims, logout, tokenRevision } from '../oidc'
 import { locale, t, toggleLocale } from '../i18n'
+import { pendingPlugins, refreshPendingPlugins } from '../nav-badge'
+import { hasPermission } from '../session'
+
+interface NavItem {
+  to: string
+  label: string
+  icon: string
+  permission?: string
+}
 
 const route = useRoute()
 const router = useRouter()
-const claims = currentClaims()
+const claims = computed(() => {
+  tokenRevision.value
+  return currentClaims()
+})
 const displayName = computed(
   () =>
-    (typeof claims?.name === 'string' ? claims.name : undefined) ??
-    (typeof claims?.preferred_username === 'string' ? claims.preferred_username : undefined) ??
+    (typeof claims.value?.name === 'string' ? claims.value.name : undefined) ??
+    (typeof claims.value?.preferred_username === 'string' ? claims.value.preferred_username : undefined) ??
     t('管理员'),
 )
 const username = computed(() =>
-  typeof claims?.preferred_username === 'string' ? claims.preferred_username : '',
+  typeof claims.value?.preferred_username === 'string' ? claims.value.preferred_username : '',
 )
 const avatarInitial = computed(() => (displayName.value || 'A').slice(0, 1).toUpperCase())
 const roleLabel = computed(() => {
-  const roles = Array.isArray(claims?.roles) ? claims.roles : []
+  const roles = Array.isArray(claims.value?.roles) ? claims.value.roles : []
   if (roles.length === 0) return username.value ? `@${username.value}` : t('管理员')
   const labels: Record<string, string> = { ADMIN: '系统管理员', USER: '成员', AUDITOR: '审计员' }
   if (roles.includes('ADMIN')) return t('系统管理员')
   if (roles.includes('AUDITOR')) return t('审计员')
-  return roles.map((role) => labels[role] ?? role).join(' · ')
+  return roles.map((role) => t(labels[role] ?? role)).join(' · ')
 })
-const pendingPlugins = ref(0)
 const passwordOpen = ref(false)
 const passwordBusy = ref(false)
 const passwordError = ref('')
@@ -57,48 +68,59 @@ async function submitPassword(): Promise<void> {
   }
 }
 
-const groups = [
+const groups: Array<{ label: string; items: NavItem[] }> = [
   {
     label: '工作台',
     items: [
       { to: '/overview', label: '概览', icon: 'i-grid' },
-      { to: '/usage', label: '使用分析', icon: 'i-chart' },
+      { to: '/usage', label: '使用分析', icon: 'i-chart', permission: 'usage.read' },
     ],
   },
   {
     label: '身份与权限',
     items: [
-      { to: '/org', label: '组织与成员', icon: 'i-users' },
-      { to: '/users', label: '用户管理', icon: 'i-user' },
-      { to: '/authorization', label: '授权管理', icon: 'i-award' },
-      { to: '/roles', label: '角色与权限', icon: 'i-shield' },
-      { to: '/federation', label: '联邦登录', icon: 'i-shield' },
-      { to: '/tokens', label: '访问令牌', icon: 'i-key' },
-      { to: '/audit', label: '审计日志', icon: 'i-file' },
+      { to: '/org', label: '组织与成员', icon: 'i-users', permission: 'org.read' },
+      { to: '/users', label: '用户管理', icon: 'i-user', permission: 'org.read' },
+      { to: '/authorization', label: '授权管理', icon: 'i-award', permission: 'org.read' },
+      { to: '/roles', label: '角色与权限', icon: 'i-shield', permission: 'roles.read' },
+      { to: '/federation', label: '联邦登录', icon: 'i-shield', permission: 'settings.read' },
+      { to: '/tokens', label: '访问令牌', icon: 'i-key', permission: 'org.read' },
+      { to: '/audit', label: '审计日志', icon: 'i-file', permission: 'audit.read' },
     ],
   },
   {
     label: '客户端与分发',
     items: [
-      { to: '/clients', label: '客户端管理', icon: 'i-monitor' },
-      { to: '/diagnostics', label: '客户端诊断', icon: 'i-activity' },
-      { to: '/instances', label: '实例绑定', icon: 'i-server' },
-      { to: '/updates', label: '更新推送', icon: 'i-download' },
-      { to: '/plugins', label: '插件市场', icon: 'i-box' },
+      { to: '/clients', label: '客户端管理', icon: 'i-monitor', permission: 'clients.read' },
+      { to: '/diagnostics', label: '客户端诊断', icon: 'i-activity', permission: 'clients.read' },
+      { to: '/instances', label: '实例绑定', icon: 'i-server', permission: 'org.read' },
+      { to: '/updates', label: '更新推送', icon: 'i-download', permission: 'updates.read' },
+      { to: '/plugins', label: '插件市场', icon: 'i-box', permission: 'plugins.read' },
     ],
   },
   {
     label: '模型与额度',
     items: [
-      { to: '/models', label: '模型配置', icon: 'i-sparkles' },
-      { to: '/quota', label: '额度与计费', icon: 'i-wallet' },
+      { to: '/models', label: '模型配置', icon: 'i-sparkles', permission: 'models.read' },
+      { to: '/quota', label: '额度与计费', icon: 'i-wallet', permission: 'quota.read' },
     ],
   },
   {
     label: '系统',
-    items: [{ to: '/settings', label: '系统设置', icon: 'i-sliders' }],
+    items: [{ to: '/settings', label: '系统设置', icon: 'i-sliders', permission: 'settings.read' }],
   },
 ]
+
+const visibleGroups = computed(() =>
+  groups
+    .map((group) => ({
+      ...group,
+      items: group.items.filter(
+        (item) => item.permission === undefined || hasPermission(item.permission),
+      ),
+    }))
+    .filter((group) => group.items.length > 0),
+)
 
 const labels: Record<string, string> = {
   '/overview': '概览',
@@ -131,39 +153,39 @@ const searching = ref(false)
 const searchResults = ref<SearchResponse | null>(null)
 const searchInput = ref<HTMLInputElement | null>(null)
 const searchBox = ref<HTMLElement | null>(null)
+const activeSearchIndex = ref(-1)
 let searchTimer: ReturnType<typeof setTimeout> | null = null
+let searchSeq = 0
+
+const shortcutLabel = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K'
 
 function runSearch(): void {
   if (searchTimer !== null) clearTimeout(searchTimer)
   const query = searchQuery.value.trim()
+  const seq = ++searchSeq
+  activeSearchIndex.value = -1
   if (query === '') {
     searchResults.value = null
     searchOpen.value = false
+    searching.value = false
     return
   }
   searchTimer = setTimeout(async () => {
     searching.value = true
     try {
-      searchResults.value = await searchAdmin(query)
+      const result = await searchAdmin(query)
+      if (seq !== searchSeq) return
+      searchResults.value = result
       searchOpen.value = true
+      activeSearchIndex.value = -1
     } catch {
+      if (seq !== searchSeq) return
       searchResults.value = null
       searchOpen.value = false
     } finally {
-      searching.value = false
+      if (seq === searchSeq) searching.value = false
     }
   }, 220)
-}
-
-function selectHit(hit: SearchHit): void {
-  closeSearch()
-  void router.push(hit.route)
-}
-
-function closeSearch(): void {
-  searchOpen.value = false
-  searchQuery.value = ''
-  searchResults.value = null
 }
 
 const hitGroups = computed(() => {
@@ -175,6 +197,51 @@ const hitGroups = computed(() => {
     { label: '插件', items: results.plugins },
   ].filter((group) => group.items.length > 0)
 })
+
+const flatHits = computed(() =>
+  hitGroups.value.flatMap((group) =>
+    group.items.map((hit) => ({ group: group.label, hit })),
+  ),
+)
+
+function selectHit(hit: SearchHit): void {
+  closeSearch()
+  void router.push(hit.route)
+}
+
+function onSearchKeydown(event: KeyboardEvent): void {
+  if (event.key === 'Escape') {
+    searchOpen.value = false
+    return
+  }
+  const hits = flatHits.value
+  if (hits.length === 0) return
+  if (event.key === 'ArrowDown') {
+    event.preventDefault()
+    activeSearchIndex.value = (activeSearchIndex.value + 1) % hits.length
+    searchOpen.value = true
+  } else if (event.key === 'ArrowUp') {
+    event.preventDefault()
+    activeSearchIndex.value =
+      activeSearchIndex.value <= 0 ? hits.length - 1 : activeSearchIndex.value - 1
+    searchOpen.value = true
+  } else if (event.key === 'Enter') {
+    const target = hits[activeSearchIndex.value] ?? hits[0]
+    if (target) {
+      event.preventDefault()
+      selectHit(target.hit)
+    }
+  }
+}
+
+function closeSearch(): void {
+  searchSeq += 1
+  searchOpen.value = false
+  searchQuery.value = ''
+  searchResults.value = null
+  activeSearchIndex.value = -1
+  searching.value = false
+}
 
 function onDocumentPointerDown(event: MouseEvent): void {
   if (searchOpen.value && !searchBox.value?.contains(event.target as Node)) {
@@ -197,15 +264,15 @@ async function signOut(): Promise<void> {
 onMounted(async () => {
   document.addEventListener('mousedown', onDocumentPointerDown)
   document.addEventListener('keydown', onGlobalKeydown)
-  try {
-    orgName.value = (await fetchEnterpriseConfig()).system.orgName || t('企业空间')
-  } catch {
-    // The shell keeps a neutral label when the organization name is unavailable.
+  if (hasPermission('settings.read') || hasPermission('models.read') || hasPermission('quota.read') || hasPermission('updates.read') || hasPermission('clients.read')) {
+    try {
+      orgName.value = (await fetchEnterpriseConfig()).system.orgName || t('企业空间')
+    } catch {
+      // The shell keeps a neutral label when the organization name is unavailable.
+    }
   }
-  try {
-    pendingPlugins.value = (await fetchPlugins()).filter((entry) => entry.status === 'REVIEW').length
-  } catch {
-    // The shell omits the review badge when the plugin list is unavailable.
+  if (hasPermission('plugins.read')) {
+    void refreshPendingPlugins()
   }
 })
 
@@ -363,10 +430,6 @@ onBeforeUnmount(() => {
       <symbol id="i-activity" viewBox="0 0 24 24">
         <path d="M3 12h4l2.5-7 5 14 2.5-7h4" />
       </symbol>
-      <symbol id="i-alert" viewBox="0 0 24 24">
-        <path d="M12 4l9 16H3L12 4z" />
-        <path d="M12 10v4M12 17h.01" />
-      </symbol>
     </svg>
 
     <aside class="side" :aria-label="t('主导航')">
@@ -387,7 +450,7 @@ onBeforeUnmount(() => {
       </button>
 
       <nav class="side-nav">
-        <div v-for="group in groups" :key="group.label" class="nav-group">
+        <div v-for="group in visibleGroups" :key="group.label" class="nav-group">
           <div class="nav-group-label">{{ t(group.label) }}</div>
           <RouterLink v-for="item in group.items" :key="item.to" :to="item.to" class="nav-link">
             <svg class="nav-icon"><use :href="`#${item.icon}`" /></svg>
@@ -439,21 +502,35 @@ onBeforeUnmount(() => {
             v-model="searchQuery"
             :placeholder="t('搜索成员、客户端、插件…')"
             :aria-label="t('全局搜索')"
+            role="combobox"
+            aria-autocomplete="list"
+            aria-controls="admin-search-results"
+            :aria-expanded="searchOpen"
+            :aria-activedescendant="activeSearchIndex >= 0 ? `admin-search-hit-${activeSearchIndex}` : undefined"
             @input="runSearch"
             @focus="searchQuery.trim() !== '' && (searchOpen = true)"
-            @keydown.esc="searchOpen = false"
+            @keydown="onSearchKeydown"
           />
-          <span class="kbd" aria-hidden="true">⌘K</span>
-          <div v-if="searchOpen" class="search-pop">
+          <span class="kbd" aria-hidden="true">{{ shortcutLabel }}</span>
+          <div v-if="searchOpen" id="admin-search-results" class="search-pop" role="listbox">
             <div v-if="searching" class="search-empty">{{ t('搜索中…') }}</div>
             <template v-else-if="hitGroups.length > 0">
               <div v-for="group in hitGroups" :key="group.label" class="search-group">
                 <div class="search-group-label">{{ t(group.label) }}</div>
                 <button
                   v-for="hit in group.items"
+                  :id="`admin-search-hit-${flatHits.findIndex((entry) => entry.hit === hit)}`"
                   :key="`${group.label}:${hit.id}`"
                   type="button"
                   class="search-hit"
+                  :class="{
+                    active:
+                      flatHits.findIndex((entry) => entry.hit === hit) === activeSearchIndex,
+                  }"
+                  role="option"
+                  :aria-selected="
+                    flatHits.findIndex((entry) => entry.hit === hit) === activeSearchIndex
+                  "
                   @mousedown.prevent="selectHit(hit)"
                 >
                   <span class="search-hit-title">{{ hit.title }}</span>
@@ -466,7 +543,6 @@ onBeforeUnmount(() => {
         </div>
 
         <button type="button" class="btn btn-ghost" :title="t('切换语言')" :aria-label="t('切换语言')" @click="toggleLocale">{{ locale === 'en' ? '中文' : 'EN' }}</button>
-        <span class="env-chip"><span class="status-dot"></span>{{ t('认证服务正常') }}</span>
         <RouterLink
           to="/"
           class="btn btn-ghost topbar-home"
@@ -486,7 +562,7 @@ onBeforeUnmount(() => {
 
         <template v-if="passwordOpen">
           <div class="drawer-backdrop" @click="passwordOpen = false"></div>
-          <aside class="drawer" role="dialog" aria-modal="true"  :aria-label="t('修改密码')">
+          <aside class="drawer" role="dialog" aria-modal="true" :aria-label="t('修改密码')">
             <form class="drawer-form" @submit.prevent="submitPassword">
               <header class="drawer-head">
                 <div>

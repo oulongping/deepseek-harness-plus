@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { fetchProvisionBundle, listInstances, type InstanceInfo } from '../api'
+import { downloadBlob } from '../download'
 
 const items = ref<InstanceInfo[]>([])
 const loading = ref(false)
@@ -55,12 +56,7 @@ async function downloadBundle(instance: InstanceInfo): Promise<void> {
   try {
     const bundle = await fetchProvisionBundle(instance.userId)
     const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' })
-    const url = URL.createObjectURL(blob)
-    const anchor = document.createElement('a')
-    anchor.href = url
-    anchor.download = `dsh-provision-${instance.username}.json`
-    anchor.click()
-    URL.revokeObjectURL(url)
+    downloadBlob(blob, `dsh-provision-${instance.username}.json`)
   } catch (failure) {
     error.value = failure instanceof Error ? failure.message : String(failure)
   } finally {

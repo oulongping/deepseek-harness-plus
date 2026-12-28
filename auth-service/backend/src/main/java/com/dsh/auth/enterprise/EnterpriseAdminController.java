@@ -4,6 +4,7 @@ import com.dsh.auth.audit.AuditAction;
 import com.dsh.auth.audit.AuditOutcome;
 import com.dsh.auth.audit.AuditService;
 import com.dsh.auth.enterprise.EnterpriseDtos.AdminTokenRequest;
+import com.dsh.auth.enterprise.EnterpriseDtos.BulkOrgUpdateRequest;
 import com.dsh.auth.enterprise.EnterpriseDtos.ClientsResponse;
 import com.dsh.auth.enterprise.EnterpriseDtos.CreatedToken;
 import com.dsh.auth.enterprise.EnterpriseDtos.DesktopUpdatePackageRow;
@@ -331,11 +332,25 @@ public class EnterpriseAdminController {
   /**
    * Lists organization members with their assignments.
    *
-   * @return member rows
+   * @param query text matched against member, instance, and organization fields
+   * @param status optional account status filter
+   * @param authorization optional client-authorization filter
+   * @param department optional department filter
+   * @param team optional team filter
+   * @param page zero-based page index
+   * @param size page size
+   * @return one page of members with unfiltered directory totals
    */
   @GetMapping("/org/members")
-  public List<EnterpriseDtos.OrgMember> orgMembers() {
-    return enterprise.orgMembers();
+  public EnterpriseDtos.OrgMembersResponse orgMembers(
+      @RequestParam(defaultValue = "") String query,
+      @RequestParam(defaultValue = "") String status,
+      @RequestParam(defaultValue = "") String authorization,
+      @RequestParam(defaultValue = "") String department,
+      @RequestParam(defaultValue = "") String team,
+      @RequestParam(defaultValue = "0") int page,
+      @RequestParam(defaultValue = "20") int size) {
+    return enterprise.orgMembers(query, status, authorization, department, team, page, size);
   }
 
   /**
@@ -373,6 +388,19 @@ public class EnterpriseAdminController {
       @PathVariable UUID id,
       @RequestBody OrgUpdateRequest request) {
     enterprise.updateOrg(Actor.from(authentication).name(), id, request);
+  }
+
+  /**
+   * Assigns a batch of accounts to one department and team.
+   *
+   * @param authentication validated bearer token
+   * @param request selected accounts and target assignment
+   */
+  @PatchMapping("/users/org")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void updateOrgBulk(
+      JwtAuthenticationToken authentication, @Valid @RequestBody BulkOrgUpdateRequest request) {
+    enterprise.updateOrgBulk(Actor.from(authentication).name(), request);
   }
 
   /**
@@ -468,13 +496,48 @@ public class EnterpriseAdminController {
   }
 
   /**
-   * Lists managed clients.
+   * Lists managed clients, grouped by account or as individual installations.
    *
-   * @return clients and rollout policy
+   * @param query text matched against member, device, instance, and organization fields
+   * @param department optional department filter
+   * @param status optional online or compliance status filter
+   * @param version optional client version filter
+   * @param groupBy {@code user} for account groups or {@code installation} for flat rows
+   * @param page zero-based page index
+   * @param size page size
+   * @return one page of client groups with summary and filter facets
    */
   @GetMapping("/clients")
-  public ClientsResponse clients() {
-    return enterprise.clients();
+  public ClientsResponse clients(
+      @RequestParam(defaultValue = "") String query,
+      @RequestParam(defaultValue = "") String department,
+      @RequestParam(defaultValue = "") String status,
+      @RequestParam(defaultValue = "") String version,
+      @RequestParam(defaultValue = "user") String groupBy,
+      @RequestParam(defaultValue = "0") int page,
+      @RequestParam(defaultValue = "20") int size) {
+    return enterprise.clients(query, department, status, version, groupBy, page, size);
+  }
+
+  /**
+   * Returns deployment-wide client counts for overview and update dashboards.
+   *
+   * @return client summary
+   */
+  @GetMapping("/clients/summary")
+  public EnterpriseDtos.ClientSummary clientSummary() {
+    return enterprise.clientSummary();
+  }
+
+  /**
+   * Lists every installation recorded for one account.
+   *
+   * @param userId account UUID
+   * @return installations newest heartbeat first
+   */
+  @GetMapping("/clients/{userId}/history")
+  public List<EnterpriseDtos.ClientRow> clientHistory(@PathVariable UUID userId) {
+    return enterprise.clientHistory(userId);
   }
 
   /**
@@ -641,11 +704,23 @@ public class EnterpriseAdminController {
   /**
    * Lists quotas and current-month usage.
    *
-   * @return quota data
+   * @param query text matched against member, department, and main model fields
+   * @param department optional department filter
+   * @param status optional quota status filter
+   * @param sort ordering key: {@code usage}, {@code cost}, {@code risk}, or {@code name}
+   * @param page zero-based page index
+   * @param size page size
+   * @return one page of quotas with unfiltered aggregates and department policies
    */
   @GetMapping("/quotas")
-  public QuotaResponse quotas() {
-    return enterprise.quotas();
+  public QuotaResponse quotas(
+      @RequestParam(defaultValue = "") String query,
+      @RequestParam(defaultValue = "") String department,
+      @RequestParam(defaultValue = "") String status,
+      @RequestParam(defaultValue = "usage") String sort,
+      @RequestParam(defaultValue = "0") int page,
+      @RequestParam(defaultValue = "20") int size) {
+    return enterprise.quotas(query, department, status, sort, page, size);
   }
 
   /**
@@ -708,7 +783,7 @@ public class EnterpriseAdminController {
    */
   @GetMapping("/quotas/orgs")
   public List<OrgQuotaRow> orgQuotas() {
-    return enterprise.quotas().organizations();
+    return enterprise.orgQuotas();
   }
 
   /**
@@ -912,13 +987,23 @@ public class EnterpriseAdminController {
   }
 
   /**
-   * Lists catalog entries.
+   * Lists catalog entries grouped by package name.
    *
-   * @return catalog entries
+   * @param query text matched against package name, title, description, and tags
+   * @param status optional grouped status filter
+   * @param type optional package type filter
+   * @param page zero-based page index
+   * @param size page size
+   * @return one page of plugin groups with catalog-wide status counts
    */
   @GetMapping("/plugins")
-  public List<PluginResponse> plugins() {
-    return enterprise.plugins();
+  public EnterpriseDtos.PluginCatalogResponse plugins(
+      @RequestParam(defaultValue = "") String query,
+      @RequestParam(defaultValue = "") String status,
+      @RequestParam(defaultValue = "") String type,
+      @RequestParam(defaultValue = "0") int page,
+      @RequestParam(defaultValue = "20") int size) {
+    return enterprise.plugins(query, status, type, page, size);
   }
 
   /**

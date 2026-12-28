@@ -6,6 +6,9 @@ import com.dsh.auth.audit.AuditService;
 import com.dsh.auth.security.Actor;
 import com.dsh.auth.security.SessionAdminService;
 import com.dsh.auth.web.ApiException;
+import com.dsh.auth.user.dto.BulkClientAuthorizationRequest;
+import com.dsh.auth.user.dto.ClientAuthorizationScopeRequest;
+import com.dsh.auth.user.dto.ClientAuthorizationScopeResponse;
 import com.dsh.auth.user.dto.CreateUserRequest;
 import com.dsh.auth.user.dto.InstanceResponse;
 import com.dsh.auth.user.dto.MeResponse;
@@ -64,9 +67,11 @@ public class AdminUserController {
   }
 
   /**
-   * Lists accounts.
+   * Lists accounts inside the caller's data scope.
    *
-   * @param query optional username or display-name fragment
+   * @param query optional username, display-name, or email fragment
+   * @param role optional role filter
+   * @param status optional account status filter
    * @param page zero-based page index
    * @param size page size
    * @return one page of accounts
@@ -74,9 +79,43 @@ public class AdminUserController {
   @GetMapping("/users")
   public PageResponse<UserResponse> listUsers(
       @RequestParam(defaultValue = "") String query,
+      @RequestParam(defaultValue = "") String role,
+      @RequestParam(defaultValue = "") String status,
       @RequestParam(defaultValue = "0") int page,
       @RequestParam(defaultValue = "20") int size) {
-    return userService.list(query, page, size);
+    return userService.list(query, role, status, page, size);
+  }
+
+  /**
+   * Grants or revokes client authorization for a batch of accounts.
+   *
+   * @param authentication validated bearer token
+   * @param request selected account ids and target authorization state
+   * @return updated accounts
+   */
+  @PatchMapping("/users/client-authorization")
+  public List<UserResponse> setClientAuthorization(
+      JwtAuthenticationToken authentication, @Valid @RequestBody BulkClientAuthorizationRequest request) {
+    return userService.setClientAuthorized(
+        Actor.from(authentication), request.userIds(), request.clientAuthorized());
+  }
+
+  /**
+   * Grants or revokes client authorization for every member in one organization scope.
+   *
+   * @param authentication validated bearer token
+   * @param request organization scope and target authorization state
+   * @return number of accounts whose authorization state changed
+   */
+  @PatchMapping("/users/client-authorization/scope")
+  public ClientAuthorizationScopeResponse setClientAuthorizationScope(
+      JwtAuthenticationToken authentication,
+      @Valid @RequestBody ClientAuthorizationScopeRequest request) {
+    return userService.setClientAuthorizedScope(
+        Actor.from(authentication),
+        request.department(),
+        request.team(),
+        request.clientAuthorized());
   }
 
   /**

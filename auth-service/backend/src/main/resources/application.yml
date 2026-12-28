@@ -1,6 +1,9 @@
 server:
   port: ${SERVER_PORT:8080}
   forward-headers-strategy: framework
+  compression:
+    enabled: true
+    mime-types: application/json,text/html,text/plain,text/css,application/javascript,text/csv
   servlet:
     session:
       timeout: ${AUTH_SESSION_TIMEOUT:30d}
@@ -68,6 +71,7 @@ auth:
   refresh-token-ttl: ${AUTH_REFRESH_TOKEN_TTL:P30D}
   admin-access-token-ttl: ${AUTH_ADMIN_ACCESS_TOKEN_TTL:PT15M}
   password-min-length: ${AUTH_PASSWORD_MIN_LENGTH:8}
+  timezone: ${AUTH_TIMEZONE:UTC}
   signing-key-file: ${AUTH_SIGNING_KEY_FILE:}
   license-file: ${AUTH_LICENSE_FILE:}
   license-public-key: ${AUTH_LICENSE_PUBLIC_KEY:}

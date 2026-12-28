@@ -100,6 +100,47 @@ class UserServiceTest {
         .isEqualTo("CANNOT_DELETE_SELF");
   }
 
+  /** A non-administrator actor cannot assign the ADMIN role or modify an ADMIN account. */
+  @Test
+  void blocksAdminRoleEscalationByNonAdmin() {
+    String suffix = UUID.randomUUID().toString().substring(0, 8);
+    UserResponse operator = create("operator-" + suffix, null);
+    Actor operatorActor = new Actor(operator.id(), operator.username());
+    UserResponse admin = create("target-admin-" + suffix, null, Set.of("ADMIN"));
+
+    assertThatThrownBy(
+            () ->
+                userService.create(
+                    operatorActor,
+                    new CreateUserRequest(
+                        "escalate-" + suffix,
+                        "Secret123!",
+                        "Escalate",
+                        null,
+                        Set.of("ADMIN"),
+                        null,
+                        null)))
+        .isInstanceOf(ApiException.class)
+        .extracting(exception -> ((ApiException) exception).getCode())
+        .isEqualTo("FORBIDDEN_ADMIN_ROLE");
+
+    assertThatThrownBy(
+            () ->
+                userService.update(
+                    operatorActor,
+                    admin.id(),
+                    new UpdateUserRequest(null, null, null, null, null, UserStatus.DISABLED, null)))
+        .isInstanceOf(ApiException.class)
+        .extracting(exception -> ((ApiException) exception).getCode())
+        .isEqualTo("FORBIDDEN_ADMIN_TARGET");
+
+    assertThatThrownBy(
+            () -> userService.resetPassword(operatorActor, admin.id(), "Secret123!"))
+        .isInstanceOf(ApiException.class)
+        .extracting(exception -> ((ApiException) exception).getCode())
+        .isEqualTo("FORBIDDEN_ADMIN_TARGET");
+  }
+
   private UserResponse create(String username, String instance) {
     return create(username, instance, Set.of("USER"));
   }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import {
   fetchEnterpriseConfig,
@@ -9,7 +9,9 @@ import {
   updateQuota,
   type EnterpriseConfig,
   type OrgQuotaRow,
+  type QuotaResponse,
   type QuotaRow,
+  type QuotaSummary,
 } from '../api'
 type WorkspaceTab = 'members' | 'departments'
 type StatusFilter = 'all' | 'near' | 'over' | 'healthy'
@@ -17,6 +19,7 @@ type SortOrder = 'usage' | 'cost' | 'risk' | 'name'
 type MemberStatus = 'over' | 'near' | 'normal' | 'unlimited'
 type PolicyEditorMode = 'create' | 'org' | 'global'
 
+const PAGE_SIZE = 20
 const UNASSIGNED = '未分组'
 const ACTIONS = [
   { value: 'WARN', label: '超额告警', description: '达到上限后继续放行，并记录告警。' },
@@ -25,12 +28,19 @@ const ACTIONS = [
 ] as const
 
 const rows = ref<QuotaRow[]>([])
+const total = ref(0)
+const page = ref(0)
+const summary = ref<QuotaSummary | null>(null)
 const organizations = ref<OrgQuotaRow[]>([])
 const config = ref<EnterpriseConfig | null>(null)
 const loading = ref(false)
 const error = ref('')
 const notice = ref('')
 let noticeTimer: ReturnType<typeof setTimeout> | undefined
+let filterTimer: ReturnType<typeof setTimeout> | undefined
+let pickerTimer: ReturnType<typeof setTimeout> | undefined
+let loadSeq = 0
+let pickerSeq = 0
 
 const tab = ref<WorkspaceTab>('members')
 const search = ref('')
@@ -44,6 +54,7 @@ const memberError = ref('')
 const savingMember = ref(false)
 const pickerOpen = ref(false)
 const pickerQuery = ref('')
+const pickerRows = ref<QuotaRow[]>([])
 
 interface PolicyEditorState {
   mode: PolicyEditorMode
@@ -58,14 +69,15 @@ const policyEditor = ref<PolicyEditorState | null>(null)
 const policyError = ref('')
 const savingPolicy = ref(false)
 
-const currentMonth = new Date().toISOString().slice(0, 7)
+const currentMonth = ref('')
 const monthLabel = computed(() => {
-  const [year, month] = currentMonth.split('-').map(Number)
+  const [year, month] = currentMonth.value.split('-').map(Number)
+  if (!year || !month) return ''
   return new Intl.DateTimeFormat('zh-CN', {
     year: 'numeric',
     month: 'long',
     timeZone: 'UTC',
-  }).format(new Date(Date.UTC(year ?? 1970, (month ?? 1) - 1, 1)))
+  }).format(new Date(Date.UTC(year, month - 1, 1)))
 })
 
 const defaults = computed(() => config.value?.quotaDefaults ?? null)
@@ -203,17 +215,17 @@ function progressTitle(row: QuotaRow, metric: 'token' | 'cost'): string {
   return `${cost(used)} / ${limit > 0 ? cost(limit) : '不限'}`
 }
 
-const totalTokens = computed(() => rows.value.reduce((sum, row) => sum + row.usedTokens, 0))
-const totalCost = computed(() => rows.value.reduce((sum, row) => sum + row.usedCost, 0))
-const activeMembers = computed(() => rows.value.filter((row) => row.usedTokens > 0 || row.usedCost > 0).length)
-const personalCount = computed(() => rows.value.filter((row) => row.quotaSource === 'USER').length)
+const totalTokens = computed(() => summary.value?.totalTokens ?? 0)
+const totalCost = computed(() => summary.value?.totalCost ?? 0)
+const activeMembers = computed(() => summary.value?.activeMembers ?? 0)
+const personalCount = computed(() => summary.value?.personalCount ?? 0)
 const configuredDepartments = computed(() => organizations.value.filter((row) => row.configured).length)
-const overCount = computed(() => rows.value.filter((row) => statusOf(row) === 'over').length)
-const nearCount = computed(() => rows.value.filter((row) => statusOf(row) === 'near').length)
+const overCount = computed(() => summary.value?.overCount ?? 0)
+const nearCount = computed(() => summary.value?.nearCount ?? 0)
 const riskCount = computed(() => overCount.value + nearCount.value)
-const totalCostLimit = computed(() =>
-  rows.value.reduce((sum, row) => sum + (row.monthlyCost > 0 ? row.monthlyCost : 0), 0),
-)
+const totalCostLimit = computed(() => summary.value?.totalCostLimit ?? 0)
+const memberCount = computed(() => summary.value?.members ?? 0)
+const pageCount = computed(() => Math.max(1, Math.ceil(total.value / PAGE_SIZE)))
 const budgetPercent = computed(() =>
   totalCostLimit.value > 0
     ? Math.min(100, Math.round((totalCost.value / totalCostLimit.value) * 100))
@@ -225,35 +237,6 @@ const departmentOptions = computed(() =>
     .filter((row) => row.department !== UNASSIGNED)
     .map((row) => row.department),
 )
-
-const filteredRows = computed(() => {
-  const needle = search.value.trim().toLocaleLowerCase('zh-CN')
-  const filtered = rows.value.filter((row) => {
-    if (departmentFilter.value !== 'all') {
-      const department = row.department ?? UNASSIGNED
-      if (department !== departmentFilter.value) return false
-    }
-    const status = statusOf(row)
-    if (statusFilter.value === 'near' && status !== 'near') return false
-    if (statusFilter.value === 'over' && status !== 'over') return false
-    if (statusFilter.value === 'healthy' && status !== 'normal' && status !== 'unlimited') return false
-    if (needle === '') return true
-    return [row.displayName, row.username, row.department, row.mainModel]
-      .some((value) => value?.toLocaleLowerCase('zh-CN').includes(needle))
-  })
-  return filtered.sort((left, right) => {
-    if (sortOrder.value === 'name') {
-      return left.displayName.localeCompare(right.displayName, 'zh-CN')
-    }
-    if (sortOrder.value === 'cost') return right.usedCost - left.usedCost
-    if (sortOrder.value === 'risk') {
-      const leftRisk = Math.max(left.tokenPercent, left.costPercent)
-      const rightRisk = Math.max(right.tokenPercent, right.costPercent)
-      return rightRisk - leftRisk
-    }
-    return right.usedTokens - left.usedTokens
-  })
-})
 
 const departmentCards = computed(() =>
   [...organizations.value].sort((left, right) => {
@@ -268,20 +251,74 @@ const hasFilters = computed(
   () => search.value.trim() !== '' || departmentFilter.value !== 'all' || statusFilter.value !== 'all',
 )
 
-const pickerRows = computed(() => {
-  const needle = pickerQuery.value.trim().toLocaleLowerCase('zh-CN')
-  return [...rows.value]
-    .filter((row) => {
-      if (needle === '') return true
-      return [row.displayName, row.username, row.department ?? UNASSIGNED]
-        .some((value) => value.toLocaleLowerCase('zh-CN').includes(needle))
+function quotaParams(pageIndex = page.value) {
+  return {
+    query: search.value.trim(),
+    department: departmentFilter.value === 'all' ? '' : departmentFilter.value,
+    status: statusFilter.value === 'all' ? '' : statusFilter.value,
+    sort: sortOrder.value,
+    page: pageIndex,
+    size: PAGE_SIZE,
+  }
+}
+
+function applyResponse(response: QuotaResponse): void {
+  rows.value = response.items
+  total.value = response.total
+  page.value = response.page
+  summary.value = response.summary
+  organizations.value = response.organizations
+  currentMonth.value = response.month
+}
+
+async function loadQuotas(): Promise<void> {
+  const seq = ++loadSeq
+  loading.value = true
+  error.value = ''
+  try {
+    const response = await fetchQuotas(quotaParams())
+    if (seq !== loadSeq) return
+    applyResponse(response)
+    if (response.items.length === 0 && response.page > 0 && response.total > 0) {
+      page.value = Math.max(0, Math.ceil(response.total / PAGE_SIZE) - 1)
+      await loadQuotas()
+    }
+  } catch (failure) {
+    if (seq === loadSeq) {
+      error.value = failure instanceof Error ? failure.message : String(failure)
+    }
+  } finally {
+    if (seq === loadSeq) loading.value = false
+  }
+}
+
+function changePage(delta: number): void {
+  const next = page.value + delta
+  if (next < 0 || next >= pageCount.value) return
+  page.value = next
+  void loadQuotas()
+}
+
+async function loadPicker(): Promise<void> {
+  const seq = ++pickerSeq
+  try {
+    const response = await fetchQuotas({
+      query: pickerQuery.value.trim(),
+      sort: 'risk',
+      page: 0,
+      size: 50,
     })
-    .sort((left, right) => maxPercent(right) - maxPercent(left))
-})
+    if (seq === pickerSeq) pickerRows.value = response.items
+  } catch {
+    if (seq === pickerSeq) pickerRows.value = []
+  }
+}
 
 function openPicker(): void {
   pickerQuery.value = ''
+  pickerRows.value = []
   pickerOpen.value = true
+  void loadPicker()
 }
 
 function closePicker(): void {
@@ -326,9 +363,11 @@ async function load(): Promise<void> {
   loading.value = true
   error.value = ''
   try {
-    const [quotaResponse, policy] = await Promise.all([fetchQuotas(), fetchEnterpriseConfig()])
-    rows.value = quotaResponse.rows
-    organizations.value = quotaResponse.organizations
+    const [quotaResponse, policy] = await Promise.all([
+      fetchQuotas(quotaParams(0)),
+      fetchEnterpriseConfig(),
+    ])
+    applyResponse(quotaResponse)
     config.value = policy
   } catch (failure) {
     error.value = failure instanceof Error ? failure.message : String(failure)
@@ -364,25 +403,14 @@ async function saveMember(): Promise<void> {
   savingMember.value = true
   memberError.value = ''
   try {
-    const updated = await updateQuota(target.userId, { monthlyTokens, monthlyCost })
-    const index = rows.value.findIndex((row) => row.userId === target.userId)
-    if (index >= 0) rows.value[index] = updated
+    await updateQuota(target.userId, { monthlyTokens, monthlyCost })
     editingMember.value = null
     notify(`已更新 ${target.displayName} 的个人额度`)
-    await refreshOrganizations()
+    await loadQuotas()
   } catch (failure) {
     memberError.value = failure instanceof Error ? failure.message : String(failure)
   } finally {
     savingMember.value = false
-  }
-}
-
-async function refreshOrganizations(): Promise<void> {
-  try {
-    const response = await fetchQuotas()
-    organizations.value = response.organizations
-  } catch (failure) {
-    error.value = `个人额度已保存，但部门风险汇总刷新失败：${failure instanceof Error ? failure.message : String(failure)}`
   }
 }
 
@@ -501,18 +529,31 @@ async function savePolicy(): Promise<void> {
       notify(`已保存 ${department} 的部门策略`)
     }
     policyEditor.value = null
-    if (editor.mode === 'global') await load()
-    else {
-      const response = await fetchQuotas()
-      rows.value = response.rows
-      organizations.value = response.organizations
-    }
+    await loadQuotas()
   } catch (failure) {
     policyError.value = failure instanceof Error ? failure.message : String(failure)
   } finally {
     savingPolicy.value = false
   }
 }
+
+watch([search, departmentFilter, statusFilter, sortOrder], () => {
+  page.value = 0
+  if (filterTimer !== undefined) clearTimeout(filterTimer)
+  filterTimer = setTimeout(() => {
+    filterTimer = undefined
+    void loadQuotas()
+  }, 250)
+})
+
+watch(pickerQuery, () => {
+  if (!pickerOpen.value) return
+  if (pickerTimer !== undefined) clearTimeout(pickerTimer)
+  pickerTimer = setTimeout(() => {
+    pickerTimer = undefined
+    void loadPicker()
+  }, 250)
+})
 
 onMounted(() => {
   window.addEventListener('keydown', handleDialogKeydown)
@@ -521,6 +562,8 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleDialogKeydown)
   if (noticeTimer) clearTimeout(noticeTimer)
+  if (filterTimer !== undefined) clearTimeout(filterTimer)
+  if (pickerTimer !== undefined) clearTimeout(pickerTimer)
 })
 </script>
 
@@ -656,7 +699,7 @@ onBeforeUnmount(() => {
           </div>
           <div class="row-between" style="margin-top: 10px">
             <span class="tiny muted">
-              {{ monthLabel }}用量 · 按 UTC 自然月统计，成本最多保留 4 位小数
+              {{ monthLabel }}用量 · 按服务端时区自然月统计，成本最多保留 4 位小数
             </span>
             <span class="tiny muted">按成员已配置的成本额度合计估算</span>
           </div>
@@ -672,7 +715,7 @@ onBeforeUnmount(() => {
             :aria-pressed="tab === 'members'"
             @click="tab = 'members'"
           >
-            成员额度 <span class="tab-count">{{ rows.length }}</span>
+            成员额度 <span class="tab-count">{{ memberCount }}</span>
           </button>
           <button
             type="button"
@@ -712,7 +755,7 @@ onBeforeUnmount(() => {
               </button>
             </div>
             <span class="spacer tiny muted">
-              显示 <b class="num">{{ filteredRows.length }}</b> / {{ rows.length }} 名成员
+              显示 <b class="num">{{ total }}</b> / {{ memberCount }} 名成员
             </span>
             <button v-if="hasFilters" type="button" class="btn-link" @click="clearFilters">清除筛选</button>
           </div>
@@ -755,7 +798,7 @@ onBeforeUnmount(() => {
                     </div>
                   </td>
                 </tr>
-                <tr v-else-if="filteredRows.length === 0">
+                <tr v-else-if="rows.length === 0">
                   <td colspan="7">
                     <div class="empty">
                       <span class="empty-icon">
@@ -774,7 +817,7 @@ onBeforeUnmount(() => {
                     </div>
                   </td>
                 </tr>
-                <tr v-for="row in filteredRows" :key="row.userId">
+                <tr v-for="row in rows" :key="row.userId">
                   <td>
                     <div class="member-cell">
                       <span class="member-avatar" aria-hidden="true">
@@ -845,6 +888,18 @@ onBeforeUnmount(() => {
                 </tr>
               </tbody>
             </table>
+          </div>
+
+          <div v-if="total > 0" class="pagination">
+            <span>第 {{ page + 1 }} / {{ pageCount }} 页 · 共 {{ total }} 名成员</span>
+            <div class="pagination-actions">
+              <button type="button" class="btn btn-sm" :disabled="page === 0 || loading" @click="changePage(-1)">
+                上一页
+              </button>
+              <button type="button" class="btn btn-sm" :disabled="page + 1 >= pageCount || loading" @click="changePage(1)">
+                下一页
+              </button>
+            </div>
           </div>
 
           <div class="table-foot">

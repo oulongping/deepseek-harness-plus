@@ -565,34 +565,34 @@ class EnterpriseIntegrationTest {
     mockMvc
         .perform(get("/api/admin/enterprise/plugins").with(admin()))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.length()").value(1))
-        .andExpect(jsonPath("$[0].installs").value(1));
+        .andExpect(jsonPath("$.total").value(1))
+        .andExpect(jsonPath("$.items[0].primary.installs").value(1));
 
     reportInstalledPlugins("device-b", List.of(Map.of("name", "@acme/kb", "version", "1.0.1")));
     mockMvc
         .perform(get("/api/admin/enterprise/plugins").with(admin()))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$[0].installs").value(2));
+        .andExpect(jsonPath("$.items[0].primary.installs").value(2));
 
     // A heartbeat without the field leaves the last reported plugins in place.
     heartbeat("device-a", "0.2.3");
     mockMvc
         .perform(get("/api/admin/enterprise/plugins").with(admin()))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$[0].installs").value(2));
+        .andExpect(jsonPath("$.items[0].primary.installs").value(2));
 
     // An empty report clears that installation's plugins; re-reporting the same package keeps one row.
     reportInstalledPlugins("device-b", List.of());
     mockMvc
         .perform(get("/api/admin/enterprise/plugins").with(admin()))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$[0].installs").value(1));
+        .andExpect(jsonPath("$.items[0].primary.installs").value(1));
 
     reportInstalledPlugins("device-a", List.of(Map.of("name", "@acme/kb", "version", "1.0.2")));
     mockMvc
         .perform(get("/api/admin/enterprise/plugins").with(admin()))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$[0].installs").value(1));
+        .andExpect(jsonPath("$.items[0].primary.installs").value(1));
     assertThat(pluginInstalls.findAll())
         .extracting(ClientPluginInstall::getPluginName, ClientPluginInstall::getPluginVersion)
         .containsExactly(org.assertj.core.groups.Tuple.tuple("@acme/kb", "1.0.2"));
@@ -710,7 +710,7 @@ class EnterpriseIntegrationTest {
     mockMvc
         .perform(get("/api/admin/enterprise/plugins").with(admin()))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.length()").value(2));
+        .andExpect(jsonPath("$.total").value(2));
     JsonNode updated =
         pluginNamed(
             objectMapper.readTree(
@@ -736,8 +736,9 @@ class EnterpriseIntegrationTest {
     mockMvc
         .perform(get("/api/admin/enterprise/plugins").with(admin()))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$[0].downloads").value(0))
-        .andExpect(jsonPath("$[1].downloads").value(0));
+        .andExpect(jsonPath("$.total").value(1))
+        .andExpect(jsonPath("$.items[0].versions.length()").value(2))
+        .andExpect(jsonPath("$.items[0].primary.downloads").value(0));
 
     mockMvc.perform(get("/api/enterprise/plugin-artifacts/{id}", first)).andExpect(status().isOk());
     mockMvc.perform(get("/api/enterprise/plugin-artifacts/{id}", first)).andExpect(status().isOk());
@@ -753,7 +754,9 @@ class EnterpriseIntegrationTest {
                 .andReturn()
                 .getResponse()
                 .getContentAsString());
-    for (JsonNode row : adminRows) {
+    JsonNode versions = adminRows.path("items").get(0).path("versions");
+    assertThat(versions).hasSize(2);
+    for (JsonNode row : versions) {
       assertThat(row.path("downloads").asLong()).isEqualTo(3L);
     }
     mockMvc
@@ -823,9 +826,10 @@ class EnterpriseIntegrationTest {
   }
 
   private static JsonNode pluginNamed(JsonNode rows, String name) {
-    for (JsonNode row : rows) {
+    JsonNode items = rows.isObject() && rows.has("items") ? rows.path("items") : rows;
+    for (JsonNode row : items) {
       if (name.equals(row.path("name").asText())) {
-        return row;
+        return row.has("primary") ? row.path("primary") : row;
       }
     }
     throw new AssertionError("plugin row not found: " + name);
@@ -881,17 +885,17 @@ class EnterpriseIntegrationTest {
     mockMvc
         .perform(get("/api/admin/enterprise/clients").with(admin()))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.clients[0].deviceId").value("device-1"))
-        .andExpect(jsonPath("$.clients[0].deviceName").value("MacBook Pro"))
-        .andExpect(jsonPath("$.clients[0].platform").value("macOS"))
-        .andExpect(jsonPath("$.clients[0].arch").value("arm64"))
-        .andExpect(jsonPath("$.clients[0].version").value("0.2.3"))
-        .andExpect(jsonPath("$.clients[0].online").value(true))
-        .andExpect(jsonPath("$.clients[0].policyUpToDate").value(true))
-        .andExpect(jsonPath("$.clients[0].compliant").value(true))
-        .andExpect(jsonPath("$.clients[0].complianceIssues").isEmpty())
-        .andExpect(jsonPath("$.clients[0].updateStatus").value("CURRENT"))
-        .andExpect(jsonPath("$.clients[0].lastSeenAt").exists());
+        .andExpect(jsonPath("$.items[0].primary.deviceId").value("device-1"))
+        .andExpect(jsonPath("$.items[0].primary.deviceName").value("MacBook Pro"))
+        .andExpect(jsonPath("$.items[0].primary.platform").value("macOS"))
+        .andExpect(jsonPath("$.items[0].primary.arch").value("arm64"))
+        .andExpect(jsonPath("$.items[0].primary.version").value("0.2.3"))
+        .andExpect(jsonPath("$.items[0].primary.online").value(true))
+        .andExpect(jsonPath("$.items[0].primary.policyUpToDate").value(true))
+        .andExpect(jsonPath("$.items[0].primary.compliant").value(true))
+        .andExpect(jsonPath("$.items[0].primary.complianceIssues").isEmpty())
+        .andExpect(jsonPath("$.items[0].primary.updateStatus").value("CURRENT"))
+        .andExpect(jsonPath("$.items[0].primary.lastSeenAt").exists());
 
     mockMvc
         .perform(
@@ -907,8 +911,8 @@ class EnterpriseIntegrationTest {
     mockMvc
         .perform(get("/api/admin/enterprise/clients").with(admin()))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.clients[0].policyVersion").value("stale"))
-        .andExpect(jsonPath("$.clients[0].policyUpToDate").value(false));
+        .andExpect(jsonPath("$.items[0].primary.policyVersion").value("stale"))
+        .andExpect(jsonPath("$.items[0].primary.policyUpToDate").value(false));
 
     assertThat(devices.count()).isEqualTo(1);
   }
@@ -989,9 +993,9 @@ class EnterpriseIntegrationTest {
     mockMvc
         .perform(get("/api/admin/enterprise/clients").with(admin()))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.clients[0].compliant").value(false))
-        .andExpect(jsonPath("$.clients[0].complianceIssues[0]").value("VERSION"))
-        .andExpect(jsonPath("$.clients[0].complianceIssues[1]").value("PLATFORM"));
+        .andExpect(jsonPath("$.items[0].primary.compliant").value(false))
+        .andExpect(jsonPath("$.items[0].primary.complianceIssues[0]").value("VERSION"))
+        .andExpect(jsonPath("$.items[0].primary.complianceIssues[1]").value("PLATFORM"));
   }
 
   /** Rejects a heartbeat without a bearer token. */
@@ -1035,7 +1039,230 @@ class EnterpriseIntegrationTest {
     mockMvc
         .perform(get("/api/admin/enterprise/org/members").with(admin()))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$[0].username").exists());
+        .andExpect(jsonPath("$.items[0].username").exists())
+        .andExpect(jsonPath("$.summary.total").isNumber());
+  }
+
+  /** Filters and paginates the grouped console lists on the server. */
+  @Test
+  void paginatesAndFiltersGroupedAdminLists() throws Exception {
+    User admin = adminUser();
+    UUID bobId = null;
+    try {
+      String created =
+          mockMvc
+              .perform(
+                  post("/api/admin/users")
+                      .with(admin())
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .content(
+                          objectMapper.writeValueAsString(
+                              Map.of(
+                                  "username", "bob.paged",
+                                  "password", "StrongPass123!",
+                                  "displayName", "Bob Paged",
+                                  "email", "bob.paged@example.com",
+                                  "roles", List.of("USER")))))
+              .andExpect(status().isCreated())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+      bobId = UUID.fromString(objectMapper.readTree(created).get("id").asText());
+      mockMvc
+          .perform(
+              patch("/api/admin/enterprise/users/" + bobId + "/org")
+                  .with(admin())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(
+                      objectMapper.writeValueAsString(
+                          Map.of("department", "研发中心", "team", "平台组"))))
+          .andExpect(status().isNoContent());
+
+      heartbeat("device-old", "Studio", "macOS", "0.2.3");
+      heartbeat("device-new", "Studio", "macOS", "0.2.4");
+
+      mockMvc
+          .perform(get("/api/admin/enterprise/clients").with(admin()))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.total").value(1))
+          .andExpect(jsonPath("$.items[0].installationCount").value(2))
+          .andExpect(jsonPath("$.summary.installations").value(2))
+          .andExpect(jsonPath("$.summary.devices").value(1))
+          .andExpect(jsonPath("$.facets.versions[0]").value("0.2.3"));
+      mockMvc
+          .perform(
+              get("/api/admin/enterprise/clients")
+                  .param("groupBy", "installation")
+                  .param("page", "0")
+                  .param("size", "1")
+                  .with(admin()))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.total").value(2))
+          .andExpect(jsonPath("$.items.length()").value(1));
+      mockMvc
+          .perform(
+              get("/api/admin/enterprise/clients")
+                  .param("version", "0.2.3")
+                  .param("status", "ONLINE")
+                  .with(admin()))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.total").value(1))
+          .andExpect(jsonPath("$.items[0].primary.version").value("0.2.3"));
+      mockMvc
+          .perform(get("/api/admin/enterprise/clients/summary").with(admin()))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.installations").value(2))
+          .andExpect(jsonPath("$.versions.length()").value(1))
+          .andExpect(jsonPath("$.versions[0].version").value("0.2.4"))
+          .andExpect(jsonPath("$.targets[0].target").value("mac-x64"));
+      mockMvc
+          .perform(get("/api/admin/enterprise/clients/" + admin.getId() + "/history").with(admin()))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.length()").value(2));
+
+      mockMvc
+          .perform(
+              get("/api/admin/enterprise/quotas")
+                  .param("query", "admin")
+                  .param("status", "healthy")
+                  .param("sort", "name")
+                  .param("page", "0")
+                  .param("size", "1")
+                  .with(admin()))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.items.length()").value(1))
+          .andExpect(jsonPath("$.items[0].username").value("admin"))
+          .andExpect(jsonPath("$.total").value(1))
+          .andExpect(jsonPath("$.summary.members").isNumber())
+          .andExpect(jsonPath("$.summary.personalCount").isNumber());
+
+      for (Map<String, Object> plugin :
+          List.<Map<String, Object>>of(
+              Map.of(
+                  "name", "@acme/paged",
+                  "title", "分页插件",
+                  "version", "1.0.0",
+                  "spec", "@acme/paged@1.0.0",
+                  "type", "MCP",
+                  "status", "APPROVED"),
+              Map.of(
+                  "name", "@acme/paged",
+                  "title", "分页插件",
+                  "version", "1.1.0",
+                  "spec", "@acme/paged@1.1.0",
+                  "type", "PLUGIN",
+                  "status", "REVIEW"),
+              Map.of(
+                  "name", "@acme/other",
+                  "title", "其他插件",
+                  "version", "1.0.0",
+                  "spec", "@acme/other@1.0.0",
+                  "status", "APPROVED"))) {
+        mockMvc
+            .perform(
+                post("/api/admin/enterprise/plugins")
+                    .with(admin())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(plugin)))
+            .andExpect(status().isCreated());
+      }
+      mockMvc
+          .perform(get("/api/admin/enterprise/plugins").with(admin()))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.total").value(2))
+          .andExpect(jsonPath("$.counts.ALL").value(2))
+          .andExpect(jsonPath("$.counts.REVIEW").value(1))
+          .andExpect(jsonPath("$.counts.APPROVED").value(1));
+      mockMvc
+          .perform(
+              get("/api/admin/enterprise/plugins")
+                  .param("status", "REVIEW")
+                  .param("type", "MCP")
+                  .param("query", "分页")
+                  .with(admin()))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.total").value(1))
+          .andExpect(jsonPath("$.items[0].name").value("@acme/paged"))
+          .andExpect(jsonPath("$.items[0].status").value("REVIEW"))
+          .andExpect(jsonPath("$.items[0].primary.version").value("1.1.0"))
+          .andExpect(jsonPath("$.items[0].versions.length()").value(2));
+      mockMvc
+          .perform(
+              get("/api/admin/enterprise/plugins")
+                  .param("page", "0")
+                  .param("size", "1")
+                  .with(admin()))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.total").value(2))
+          .andExpect(jsonPath("$.items.length()").value(1));
+
+      mockMvc
+          .perform(
+              get("/api/admin/enterprise/org/members")
+                  .param("query", "bob")
+                  .with(admin()))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.total").value(1))
+          .andExpect(jsonPath("$.items[0].username").value("bob.paged"))
+          .andExpect(jsonPath("$.summary.total").value(org.hamcrest.Matchers.greaterThanOrEqualTo(2)));
+      mockMvc
+          .perform(
+              get("/api/admin/enterprise/org/members")
+                  .param("authorization", "UNAUTHORIZED")
+                  .param("department", "研发中心")
+                  .param("team", "平台组")
+                  .with(admin()))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.total").value(1))
+          .andExpect(jsonPath("$.items[0].username").value("bob.paged"));
+      mockMvc
+          .perform(
+              get("/api/admin/enterprise/org/members")
+                  .param("page", "0")
+                  .param("size", "1")
+                  .with(admin()))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.items.length()").value(1))
+          .andExpect(jsonPath("$.size").value(1));
+
+      mockMvc
+          .perform(
+              patch("/api/admin/users/client-authorization/scope")
+                  .with(admin())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(
+                      objectMapper.writeValueAsString(
+                          Map.of(
+                              "department", "研发中心",
+                              "team", "平台组",
+                              "clientAuthorized", true))))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.updated").value(1));
+      mockMvc
+          .perform(
+              get("/api/admin/enterprise/org/members")
+                  .param("query", "bob.paged")
+                  .with(admin()))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.items[0].clientAuthorized").value(true));
+      mockMvc
+          .perform(
+              patch("/api/admin/users/client-authorization/scope")
+                  .with(admin())
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(
+                      objectMapper.writeValueAsString(
+                          Map.of(
+                              "department", "研发中心",
+                              "team", "平台组",
+                              "clientAuthorized", false))))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.updated").value(1));
+    } finally {
+      if (bobId != null) {
+        users.deleteById(bobId);
+      }
+    }
   }
 
   /** Maintains departments and teams and replaces a member's previous organization. */
@@ -1230,7 +1457,8 @@ class EnterpriseIntegrationTest {
   }
 
   private static JsonNode findMember(JsonNode members, String username) {
-    for (JsonNode member : members) {
+    JsonNode items = members.isObject() && members.has("items") ? members.path("items") : members;
+    for (JsonNode member : items) {
       if (username.equals(member.path("username").asText())) {
         return member;
       }
@@ -1291,20 +1519,20 @@ class EnterpriseIntegrationTest {
     mockMvc
         .perform(get("/api/admin/enterprise/clients").with(admin()))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.clients[0].updateStatus").value("PENDING"));
+        .andExpect(jsonPath("$.items[0].primary.updateStatus").value("PENDING"));
 
     heartbeat("device-pending", "0.2.4");
     mockMvc
         .perform(get("/api/admin/enterprise/clients").with(admin()))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.clients[0].updateStatus").value("CURRENT"));
+        .andExpect(jsonPath("$.items[0].primary.updateStatus").value("CURRENT"));
 
     saveUpdates(updateRow(100, true));
     heartbeat("device-pending", "0.2.3");
     mockMvc
         .perform(get("/api/admin/enterprise/clients").with(admin()))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.clients[0].updateStatus").value("PAUSED"));
+        .andExpect(jsonPath("$.items[0].primary.updateStatus").value("PAUSED"));
   }
 
   /** Applies organization-scoped model visibility to the signed-in client. */
@@ -1446,10 +1674,10 @@ class EnterpriseIntegrationTest {
           .perform(get("/api/admin/enterprise/quotas").with(admin()))
           .andExpect(status().isOk())
           .andExpect(
-              jsonPath("$.rows[?(@.username == 'admin')].monthlyTokens")
+              jsonPath("$.items[?(@.username == 'admin')].monthlyTokens")
                   .value(org.hamcrest.Matchers.contains(1000)))
           .andExpect(
-              jsonPath("$.rows[?(@.username == 'admin')].quotaSource")
+              jsonPath("$.items[?(@.username == 'admin')].quotaSource")
                   .value(org.hamcrest.Matchers.contains("DEPARTMENT")));
 
       mockMvc
@@ -2267,7 +2495,10 @@ class EnterpriseIntegrationTest {
     mockMvc
         .perform(get("/api/admin/enterprise/clients").with(admin()))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.clients.length()").value(2));
+        .andExpect(jsonPath("$.items.length()").value(1))
+        .andExpect(jsonPath("$.items[0].installationCount").value(2))
+        .andExpect(jsonPath("$.summary.devices").value(1))
+        .andExpect(jsonPath("$.summary.installations").value(2));
     mockMvc
         .perform(get("/api/admin/enterprise/updates/rollout").with(admin()))
         .andExpect(status().isOk())

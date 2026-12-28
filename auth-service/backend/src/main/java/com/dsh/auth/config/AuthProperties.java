@@ -47,6 +47,8 @@ import org.springframework.validation.annotation.Validated;
  *     {@code dshRedirectUris} list is reused
  * @param refreshTokenHashKey optional Base64 32-byte key for HMAC-SHA-256 refresh-token hashing;
  *     when empty a key is derived from the issuer and {@code dshClientSecret}
+ * @param timezone zone id used for calendar-day and month boundaries in usage, quota, and audit
+ *     summaries; defaults to UTC
  */
 @Validated
 @ConfigurationProperties(prefix = "auth")
@@ -79,7 +81,8 @@ public record AuthProperties(
     String webauthnRpId,
     String desktopClientId,
     List<String> desktopRedirectUris,
-    String refreshTokenHashKey) {
+    String refreshTokenHashKey,
+    String timezone) {
 
   /** Applies defaults for optional durations, the password policy, and post-logout URLs. */
   public AuthProperties {
@@ -123,6 +126,7 @@ public record AuthProperties(
       desktopRedirectUris = List.copyOf(dshRedirectUris);
     }
     refreshTokenHashKey = refreshTokenHashKey == null ? "" : refreshTokenHashKey.trim();
+    timezone = timezone == null || timezone.isBlank() ? "UTC" : timezone.trim();
   }
 
   /**

@@ -17,6 +17,15 @@ public interface UsageDailyRepository extends JpaRepository<UsageDaily, UUID> {
   List<UsageDaily> findByUsageDateGreaterThanEqualOrderByUsageDateDesc(LocalDate from);
 
   /**
+   * Lists usage between two inclusive dates.
+   *
+   * @param from first included date
+   * @param to last included date
+   * @return usage rows newest first
+   */
+  List<UsageDaily> findByUsageDateBetweenOrderByUsageDateDesc(LocalDate from, LocalDate to);
+
+  /**
    * Lists usage for one account on or after a date.
    *
    * @param userId account UUID

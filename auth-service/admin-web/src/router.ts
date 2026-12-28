@@ -1,86 +1,117 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import AppLayout from './components/AppLayout.vue'
-import { fetchMe } from './api'
 import { getAccessToken } from './oidc'
-import AuditView from './views/AuditView.vue'
-import AuthorizationView from './views/AuthorizationView.vue'
-import CallbackView from './views/CallbackView.vue'
-import ClientsView from './views/ClientsView.vue'
-import DiagnosticsView from './views/DiagnosticsView.vue'
-import DownloadVersionsView from './views/DownloadVersionsView.vue'
-import FederationView from './views/FederationView.vue'
-import HomeView from './views/HomeView.vue'
-import InstancesView from './views/InstancesView.vue'
-import LoginView from './views/LoginView.vue'
-import ModelsView from './views/ModelsView.vue'
-import NoAccessView from './views/NoAccessView.vue'
-import OrgView from './views/OrgView.vue'
-import OverviewView from './views/OverviewView.vue'
-import PluginsView from './views/PluginsView.vue'
-import QuotaView from './views/QuotaView.vue'
-import QuotaLedgerView from './views/QuotaLedgerView.vue'
-import RolesView from './views/RolesView.vue'
-import SettingsView from './views/SettingsView.vue'
-import TokensView from './views/TokensView.vue'
-import UpdatesView from './views/UpdatesView.vue'
-import UsageView from './views/UsageView.vue'
-import UsersView from './views/UsersView.vue'
+import { hasAdminAccess, hasAnyPermission, loadMe } from './session'
 
 const router = createRouter({
   history: createWebHistory(),
   routes: [
-    { path: '/', component: HomeView, meta: { public: true } },
-    { path: '/login', component: LoginView, meta: { public: true } },
-    { path: '/callback', component: CallbackView, meta: { public: true } },
+    { path: '/', component: () => import('./views/HomeView.vue'), meta: { public: true } },
+    { path: '/login', component: () => import('./views/LoginView.vue'), meta: { public: true } },
+    { path: '/callback', component: () => import('./views/CallbackView.vue'), meta: { public: true } },
     {
       path: '/downloads/:target',
       name: 'download-versions',
-      component: DownloadVersionsView,
+      component: () => import('./views/DownloadVersionsView.vue'),
       meta: { public: true },
     },
-    { path: '/no-access', component: NoAccessView },
+    { path: '/no-access', component: () => import('./views/NoAccessView.vue') },
     {
       path: '/',
       component: AppLayout,
       children: [
         { path: '', redirect: '/overview' },
-        { path: 'overview', component: OverviewView },
-        { path: 'usage', component: UsageView },
-        { path: 'org', component: OrgView },
-        { path: 'users', component: UsersView },
-        { path: 'authorization', component: AuthorizationView },
-        { path: 'roles', component: RolesView },
-        { path: 'federation', component: FederationView },
-        { path: 'tokens', component: TokensView },
-        { path: 'audit', component: AuditView },
-        { path: 'clients', component: ClientsView },
-        { path: 'diagnostics', component: DiagnosticsView },
-        { path: 'instances', component: InstancesView },
-        { path: 'updates', component: UpdatesView },
-        { path: 'plugins', component: PluginsView },
-        { path: 'models', component: ModelsView },
-        { path: 'quota', component: QuotaView },
-        { path: 'quota/ledger', component: QuotaLedgerView },
-        { path: 'settings', component: SettingsView },
+        { path: 'overview', component: () => import('./views/OverviewView.vue') },
+        {
+          path: 'usage',
+          component: () => import('./views/UsageView.vue'),
+          meta: { permission: 'usage.read' },
+        },
+        {
+          path: 'org',
+          component: () => import('./views/OrgView.vue'),
+          meta: { permission: 'org.read' },
+        },
+        {
+          path: 'users',
+          component: () => import('./views/UsersView.vue'),
+          meta: { permission: 'org.read' },
+        },
+        {
+          path: 'authorization',
+          component: () => import('./views/AuthorizationView.vue'),
+          meta: { permission: 'org.read' },
+        },
+        {
+          path: 'roles',
+          component: () => import('./views/RolesView.vue'),
+          meta: { permission: 'roles.read' },
+        },
+        {
+          path: 'federation',
+          component: () => import('./views/FederationView.vue'),
+          meta: { permission: 'settings.read' },
+        },
+        {
+          path: 'tokens',
+          component: () => import('./views/TokensView.vue'),
+          meta: { permission: 'org.read' },
+        },
+        {
+          path: 'audit',
+          component: () => import('./views/AuditView.vue'),
+          meta: { permission: 'audit.read' },
+        },
+        {
+          path: 'clients',
+          component: () => import('./views/ClientsView.vue'),
+          meta: { permission: 'clients.read' },
+        },
+        {
+          path: 'diagnostics',
+          component: () => import('./views/DiagnosticsView.vue'),
+          meta: { permission: 'clients.read' },
+        },
+        {
+          path: 'instances',
+          component: () => import('./views/InstancesView.vue'),
+          meta: { permission: 'org.read' },
+        },
+        {
+          path: 'updates',
+          component: () => import('./views/UpdatesView.vue'),
+          meta: { permission: 'updates.read' },
+        },
+        {
+          path: 'plugins',
+          component: () => import('./views/PluginsView.vue'),
+          meta: { permission: 'plugins.read' },
+        },
+        {
+          path: 'models',
+          component: () => import('./views/ModelsView.vue'),
+          meta: { permission: 'models.read' },
+        },
+        {
+          path: 'quota',
+          component: () => import('./views/QuotaView.vue'),
+          meta: { permission: 'quota.read' },
+        },
+        {
+          path: 'quota/ledger',
+          component: () => import('./views/QuotaLedgerView.vue'),
+          meta: { permission: 'quota.read' },
+        },
+        {
+          path: 'settings',
+          component: () => import('./views/SettingsView.vue'),
+          meta: { permission: 'settings.read' },
+        },
       ],
     },
     { path: '/:pathMatch(.*)*', redirect: '/overview' },
   ],
 })
-
-let adminAccessPromise: Promise<boolean> | null = null
-
-async function hasAdminAccess(): Promise<boolean> {
-  if (!adminAccessPromise) {
-    adminAccessPromise = fetchMe()
-      .then((me) => me.roles.includes('ADMIN') || me.permissions.length > 0)
-      .catch((failure) => {
-        adminAccessPromise = null
-        throw failure
-      })
-  }
-  return adminAccessPromise
-}
 
 router.beforeEach(async (to) => {
   if (to.meta.public === true) {
@@ -90,17 +121,26 @@ router.beforeEach(async (to) => {
   if (!token) {
     return { path: '/login', query: { returnTo: to.fullPath } }
   }
-  let allowed = true
+  let me
   try {
-    allowed = await hasAdminAccess()
+    me = await loadMe()
   } catch {
-    // Expired sessions are redirected by the API client; other failures fall through to the
-    // console, whose views report their own loading errors.
+    // Sessions rejected with 401 are already redirected by the API client; other failures must
+    // not grant console access, so show the no-access screen with an unavailable reason.
+    return { path: '/no-access', query: { reason: 'unavailable' } }
   }
+  const allowed = hasAdminAccess(me)
   if (to.path === '/no-access') {
     return allowed ? { path: '/overview' } : true
   }
-  return allowed ? true : { path: '/no-access' }
+  if (!allowed) {
+    return { path: '/no-access' }
+  }
+  const required = typeof to.meta.permission === 'string' ? [to.meta.permission] : undefined
+  if (required && !hasAnyPermission(required)) {
+    return { path: '/overview' }
+  }
+  return true
 })
 
 export default router

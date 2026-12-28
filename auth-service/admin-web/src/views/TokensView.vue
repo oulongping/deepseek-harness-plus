@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import {
   createToken,
   fetchTokens,
@@ -13,8 +13,16 @@ import { confirmAction } from '../confirm'
 import { t } from '../i18n'
 
 const tokens = ref<TokenRow[]>([])
-const users = ref<User[]>([])
-const userId = ref('')
+const tokenQuery = ref('')
+const selectedUser = ref<User | null>(null)
+const userQuery = ref('')
+const userOptions = ref<User[]>([])
+const userSearching = ref(false)
+const userPickerOpen = ref(false)
+const userActiveIndex = ref(-1)
+const userPicker = ref<HTMLElement | null>(null)
+let userSearchTimer: ReturnType<typeof setTimeout> | null = null
+let userSearchSeq = 0
 const name = ref('')
 const expiresAt = ref('')
 const loading = ref(false)
@@ -24,11 +32,21 @@ const notice = ref('')
 const created = ref<CreatedToken | null>(null)
 const revoking = ref('')
 
+const filteredTokens = computed(() => {
+  const needle = tokenQuery.value.trim().toLowerCase()
+  if (needle === '') return tokens.value
+  return tokens.value.filter((row) =>
+    [row.displayName, row.username, row.name, row.prefix].some((value) =>
+      value.toLowerCase().includes(needle),
+    ),
+  )
+})
+
 async function loadTokens(): Promise<void> {
   loading.value = true
   error.value = ''
   try {
-    tokens.value = await fetchTokens(userId.value === '' ? undefined : userId.value)
+    tokens.value = await fetchTokens()
   } catch (failure) {
     error.value = failure instanceof Error ? failure.message : String(failure)
   } finally {
@@ -36,17 +54,78 @@ async function loadTokens(): Promise<void> {
   }
 }
 
-async function loadUsers(): Promise<void> {
-  try {
-    const result = await listUsers('', 0, 200)
-    users.value = result.items
-  } catch {
-    // The token list still loads when the account picker cannot be read.
+function runUserSearch(): void {
+  if (userSearchTimer !== null) clearTimeout(userSearchTimer)
+  const query = userQuery.value.trim()
+  const seq = ++userSearchSeq
+  userActiveIndex.value = -1
+  userSearchTimer = setTimeout(async () => {
+    userSearching.value = true
+    try {
+      const result = await listUsers(query, 0, 20)
+      if (seq !== userSearchSeq) return
+      userOptions.value = result.items
+      userPickerOpen.value = true
+    } catch {
+      if (seq !== userSearchSeq) return
+      userOptions.value = []
+      userPickerOpen.value = true
+    } finally {
+      if (seq === userSearchSeq) userSearching.value = false
+    }
+  }, 200)
+}
+
+function openUserPicker(): void {
+  userPickerOpen.value = true
+  if (userOptions.value.length === 0) runUserSearch()
+}
+
+function selectUser(user: User): void {
+  selectedUser.value = user
+  userPickerOpen.value = false
+  userQuery.value = ''
+  userOptions.value = []
+  userActiveIndex.value = -1
+}
+
+function clearSelectedUser(): void {
+  selectedUser.value = null
+}
+
+function onUserKeydown(event: KeyboardEvent): void {
+  if (event.key === 'Escape') {
+    userPickerOpen.value = false
+    return
+  }
+  const options = userOptions.value
+  if (options.length === 0) return
+  if (event.key === 'ArrowDown') {
+    event.preventDefault()
+    userActiveIndex.value = (userActiveIndex.value + 1) % options.length
+    userPickerOpen.value = true
+  } else if (event.key === 'ArrowUp') {
+    event.preventDefault()
+    userActiveIndex.value =
+      userActiveIndex.value <= 0 ? options.length - 1 : userActiveIndex.value - 1
+    userPickerOpen.value = true
+  } else if (event.key === 'Enter') {
+    const target = options[userActiveIndex.value] ?? options[0]
+    if (target) {
+      event.preventDefault()
+      selectUser(target)
+    }
+  }
+}
+
+function onDocumentPointerDown(event: MouseEvent): void {
+  if (userPickerOpen.value && !userPicker.value?.contains(event.target as Node)) {
+    userPickerOpen.value = false
   }
 }
 
 async function create(): Promise<void> {
-  if (userId.value === '' || name.value.trim() === '') {
+  if (selectedUser.value === null || name.value.trim() === '') {
     error.value = t('请选择账号并填写令牌名称')
     return
   }
@@ -55,7 +134,7 @@ async function create(): Promise<void> {
   notice.value = ''
   try {
     created.value = await createToken(
-      userId.value,
+      selectedUser.value.id,
       name.value.trim(),
       expiresAt.value === '' ? null : new Date(`${expiresAt.value}T23:59:59`).toISOString(),
     )
@@ -112,8 +191,13 @@ function statusLabel(row: TokenRow): string {
 }
 
 onMounted(() => {
-  void loadUsers()
+  document.addEventListener('mousedown', onDocumentPointerDown)
   void loadTokens()
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('mousedown', onDocumentPointerDown)
+  if (userSearchTimer !== null) clearTimeout(userSearchTimer)
 })
 </script>
 
@@ -141,15 +225,54 @@ onMounted(() => {
         <h2 class="card-title">{{ t('签发令牌') }}</h2>
       </div>
       <div class="form-row">
-        <label class="field">
-          <span class="field-label">{{ t('账号') }}</span>
-          <select v-model="userId" class="select" :aria-label="t('选择账号')">
-            <option value="">{{ t('全部账号') }}</option>
-            <option v-for="user in users" :key="user.id" :value="user.id">
-              {{ user.displayName }} ({{ user.username }})
-            </option>
-          </select>
-        </label>
+        <div class="field token-user-field">
+          <span class="field-label">{{ t('选择账号') }}</span>
+          <div v-if="selectedUser" class="token-selected">
+            <span class="truncate">{{ selectedUser.displayName }} ({{ selectedUser.username }})</span>
+            <button type="button" class="btn btn-sm btn-ghost" @click="clearSelectedUser">
+              {{ t('清除') }}
+            </button>
+          </div>
+          <div v-else ref="userPicker" class="token-picker">
+            <input
+              v-model="userQuery"
+              class="input"
+              :placeholder="t('搜索账号')"
+              :aria-label="t('搜索账号')"
+              role="combobox"
+              aria-autocomplete="list"
+              aria-controls="token-user-options"
+              :aria-expanded="userPickerOpen"
+              @input="runUserSearch"
+              @focus="openUserPicker"
+              @keydown="onUserKeydown"
+            />
+            <div
+              v-if="userPickerOpen"
+              id="token-user-options"
+              class="token-picker-pop"
+              role="listbox"
+            >
+              <div v-if="userSearching" class="token-picker-empty">{{ t('搜索中…') }}</div>
+              <div v-else-if="userOptions.length === 0" class="token-picker-empty">
+                {{ t('没有匹配结果') }}
+              </div>
+              <button
+                v-for="(user, index) in userOptions"
+                :key="user.id"
+                type="button"
+                class="token-picker-option"
+                :class="{ active: index === userActiveIndex }"
+                role="option"
+                :aria-selected="index === userActiveIndex"
+                @mousedown.prevent="selectUser(user)"
+              >
+                <span>{{ user.displayName }}</span>
+                <span class="muted tiny">{{ user.username }}</span>
+              </button>
+            </div>
+          </div>
+        </div>
         <label class="field">
           <span class="field-label">{{ t('令牌名称') }}</span>
           <input v-model="name" class="input" :placeholder="t('例如：ci-pipeline')" :aria-label="t('令牌名称')">
@@ -166,8 +289,17 @@ onMounted(() => {
 
     <article class="card">
       <div class="toolbar">
+        <div class="field-search">
+          <svg><use href="#i-search" /></svg>
+          <input
+            v-model="tokenQuery"
+            class="input"
+            :placeholder="t('搜索令牌')"
+            :aria-label="t('搜索令牌')"
+          />
+        </div>
         <div class="filter-count spacer tiny muted">
-          {{ t('共 {count} 个令牌', { count: tokens.length }) }}
+          {{ t('共 {count} 个令牌', { count: filteredTokens.length }) }}
         </div>
         <button type="button" class="btn btn-sm" :disabled="loading" @click="loadTokens">{{ t('刷新') }}</button>
       </div>
@@ -186,10 +318,10 @@ onMounted(() => {
             </tr>
           </thead>
           <tbody>
-            <tr v-if="!tokens.length">
+            <tr v-if="!filteredTokens.length">
               <td colspan="8" class="muted">{{ loading ? t('加载中…') : t('暂无访问令牌') }}</td>
             </tr>
-            <tr v-for="row in tokens" :key="row.id">
+            <tr v-for="row in filteredTokens" :key="row.id">
               <td>
                 <div>{{ row.displayName || row.username }}</div>
                 <div class="muted tiny">{{ row.username }}</div>
@@ -221,3 +353,69 @@ onMounted(() => {
     </article>
   </section>
 </template>
+
+<style scoped>
+.token-user-field {
+  position: relative;
+  min-width: 240px;
+}
+
+.token-picker {
+  position: relative;
+}
+
+.token-picker-pop {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 30;
+  width: 100%;
+  max-height: 240px;
+  padding: 4px;
+  overflow-y: auto;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  box-shadow: var(--shadow-md, 0 10px 24px rgba(24, 24, 27, 0.12));
+}
+
+.token-picker-empty {
+  padding: 10px 8px;
+  color: var(--ink-3);
+  font-size: 12px;
+}
+
+.token-picker-option {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: var(--ink);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.token-picker-option:hover,
+.token-picker-option.active {
+  background: var(--brand-soft);
+}
+
+.token-selected {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 34px;
+  padding: 4px 4px 4px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  font-size: 13px;
+}
+</style>

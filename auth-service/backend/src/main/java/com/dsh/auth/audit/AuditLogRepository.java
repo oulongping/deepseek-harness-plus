@@ -1,6 +1,8 @@
 package com.dsh.auth.audit;
 
 import java.time.Instant;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
@@ -62,6 +64,40 @@ public interface AuditLogRepository extends JpaRepository<AuditLog, UUID> {
    * @return the newest matching record, when any
    */
   Optional<AuditLog> findFirstByActorAndActionOrderByCreatedAtDesc(String actor, String action);
+
+  /**
+   * Finds the newest timestamp of one action for every listed actor in a single query.
+   *
+   * @param action event kind
+   * @param actors acting usernames
+   * @return one projection per actor that has a matching record
+   */
+  @Query(
+      """
+      select entry.actor as actor, max(entry.createdAt) as lastAt
+      from AuditLog entry
+      where entry.action = :action and entry.actor in :actors
+      group by entry.actor
+      """)
+  List<LastAction> findLatestByActionAndActors(
+      @Param("action") String action, @Param("actors") Collection<String> actors);
+
+  /** Projection of one actor's newest matching audit timestamp. */
+  interface LastAction {
+    /**
+     * Returns the acting username.
+     *
+     * @return acting username
+     */
+    String getActor();
+
+    /**
+     * Returns the newest matching timestamp.
+     *
+     * @return newest timestamp
+     */
+    Instant getLastAt();
+  }
 
   /**
    * Deletes records created before an instant.

@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { fetchReconciliation, fetchUsage, exportUsage, type ReconciliationResponse, type UsageResponse } from '../api'
+import { downloadBlob } from '../download'
 import { formatCurrency, formatNumber } from '../format'
 
 const router = useRouter()
@@ -133,7 +134,7 @@ async function load(): Promise<void> {
   try {
     const [usage, custom] = await Promise.all([
       fetchUsage(days.value),
-      fetchReconciliation(Math.min(days.value, 31)),
+      fetchReconciliation(days.value),
     ])
     data.value = usage
     reconciliation.value = custom
@@ -148,12 +149,7 @@ async function downloadExport(): Promise<void> {
   error.value = ''
   try {
     const blob = await exportUsage(days.value)
-    const url = URL.createObjectURL(blob)
-    const anchor = document.createElement('a')
-    anchor.href = url
-    anchor.download = `usage-${new Date().toISOString().slice(0, 10)}.csv`
-    anchor.click()
-    URL.revokeObjectURL(url)
+    downloadBlob(blob, `usage-${new Date().toISOString().slice(0, 10)}.csv`)
   } catch (failure) {
     error.value = failure instanceof Error ? failure.message : String(failure)
   }
@@ -415,7 +411,10 @@ onMounted(load)
         <header class="card-head">
           <div>
             <div class="card-title">客户端自定义模型上报对账</div>
-            <div class="card-sub">近 {{ reconciliation.days }} 天本地记录与已上报用量</div>
+            <div class="card-sub">
+              近 {{ reconciliation.days }} 天本地记录与已上报用量
+              <template v-if="reconciliation.days < days">（对账窗口最多 {{ reconciliation.days }} 天）</template>
+            </div>
           </div>
           <span class="badge" :class="reconciliation.mismatches > 0 ? 'badge-warn' : 'badge-ok'">
             <span class="dot"></span>{{ reconciliation.mismatches }} 条待处理
