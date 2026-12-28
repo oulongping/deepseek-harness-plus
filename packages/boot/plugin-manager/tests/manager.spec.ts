@@ -431,7 +431,8 @@ it('lists bundle versions and current-profile plugin targets', async () => {
   const plugins = await manager.listPlugins()
   expect(plugins.find(row => row.entryId === 'include:managed')).toMatchObject({ patchId: 'managed', enabled: true })
   expect(plugins.find(row => row.entryId === 'include:manager')?.readOnlyReason).toBe('management-required')
-  expect((await manager.listBundles()).filter(bundle => bundle.installTarget === undefined)).toEqual([
+  expect((await manager.listBundles()).filter(bundle => bundle.installTarget === undefined
+    && !BUILTIN_BUNDLES.some(name => name === bundle.name))).toEqual([
     {
       name: 'core', version: '1.0.0', enabled: true, installed: false, official: false, availability: 'profile', optional: false, removable: false, readOnlyReason: 'management-required',
       meta: { title: 'core' },
@@ -1054,10 +1055,12 @@ it('reports a selected plain dependency as a problem, omits an unselected one, a
   writeFileSync(join(dir, 'node_modules', 'core', 'package.json'), '{"name":"core","dsh":{"bundle":{"patch":"./cordis.patch.yml"}}}')
   expect((await manager.listBundles())[0]?.version).toBeUndefined()
   writeFileSync(join(dir, 'package.json'), '{}')
-  expect((await manager.listBundles()).filter(bundle => bundle.installTarget === undefined)).toEqual([])
+  expect((await manager.listBundles()).filter(bundle => bundle.installTarget === undefined
+    && !BUILTIN_BUNDLES.some(name => name === bundle.name))).toEqual([])
   expect(await manager.setBundleEnabled('unknown', false)).toMatchObject({ application: 'failed' })
   writeFileSync(profile.installAnchor, '{"dependencies":{"missing-builtin":"1"}}')
-  expect((await manager.listBundles()).filter(bundle => bundle.installTarget === undefined)).toEqual([])
+  expect((await manager.listBundles()).filter(bundle => bundle.installTarget === undefined
+    && !BUILTIN_BUNDLES.some(name => name === bundle.name))).toEqual([])
 })
 
 it('refuses management bundle disablement and permits repeated bundle selections', async () => {

@@ -700,6 +700,39 @@ export const GUARDED_PATCHES: readonly GuardedPatch[] = [
     specs: ['packages/preset/agent-preset-registry/tests/registry.spec.ts'],
   },
   {
+    package: 'packages/boot/plugin-manager/',
+    guards: 'product built-in bundles stay listed as Plugins entries',
+    specs: ['packages/boot/plugin-manager/tests/catalog.spec.ts'],
+  },
+  {
+    package: 'packages/experimental/client-ui-connectors/',
+    guards: 'MCP server purpose notes stay editable and length-bounded in the connector form',
+    specs: [
+      'packages/experimental/client-ui-connectors/tests/server-form.client.spec.ts',
+      'packages/experimental/client-ui-connectors/tests/browser-plugin.client.spec.ts',
+    ],
+  },
+  {
+    package: 'packages/mcp/mcp-client/',
+    guards: 'MCP server descriptions stay configured, bounded, and published before server instructions',
+    specs: ['packages/mcp/mcp-client/tests/apply.spec.ts'],
+  },
+  {
+    package: 'packages/mcp/mcp-manager/',
+    guards: 'managed MCP server entries keep the description field and pass it to clients',
+    specs: ['packages/mcp/mcp-manager/tests/manager.spec.ts'],
+  },
+  {
+    package: 'packages/skill/tool-skill/',
+    guards: 'skill catalog entries render and republish whenToUse hints',
+    specs: ['packages/skill/tool-skill/tests/tool-skill.spec.ts'],
+  },
+  {
+    package: 'packages/util/official-bundles/',
+    guards: 'product built-in bundles stay declared for the plugin manager catalog',
+    specs: ['packages/util/official-bundles/tests/official-bundles.spec.ts'],
+  },
+  {
     package: 'apps/desktop-publisher/',
     guards: 'desktop installers and update archives carry the Plus prefix and admin feed environment',
     specs: [

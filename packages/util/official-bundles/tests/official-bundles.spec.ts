@@ -2,9 +2,15 @@
 
 import { describe, expect, it } from 'vitest'
 import {
-  CONNECTOR_BUNDLES, EXPERIMENTAL_BUNDLES, HIDDEN_BUNDLES, MORE_BUNDLES, OFFICIAL_CONNECTOR_CATALOG,
+  BUILTIN_BUNDLES, CONNECTOR_BUNDLES, EXPERIMENTAL_BUNDLES, HIDDEN_BUNDLES, MORE_BUNDLES, OFFICIAL_CONNECTOR_CATALOG,
   OFFICIAL_ON_DEMAND_CATALOG, ON_DEMAND_BUNDLES, OPTIONAL_BUNDLES, PROFILE_TEMPLATES,
 } from '../src/index.ts'
+
+describe('Built-in bundles', () => {
+  it('names the product built-in bundles the plugin manager lists without a profile dependency', () => {
+    expect(BUILTIN_BUNDLES).toEqual(['@deepseek-ai/dsh-client-ui-skills-library', '@local/startup-animation'])
+  })
+})
 
 describe('Official catalogs', () => {
   it('offers exactly the two native subagent integrations on demand', () => {

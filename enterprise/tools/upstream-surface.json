@@ -1,7 +1,7 @@
 {
-  "base": "dsh-v0.4.0-alpha.1",
+  "base": "dsh-v0.4.0-alpha.2",
   "upstream": {
-    "ref": "dsh-v0.4.0-alpha.1"
+    "ref": "dsh-v0.4.0-alpha.2"
   },
   "entries": [
     ".agents/notes/proposed/process/2026-08-20-audience-first-documentation-quality.zh.md",
@@ -253,6 +253,7 @@
     "packages/util/official-bundles/README.zh.md",
     "packages/util/official-bundles/src/bundles.ts",
     "packages/util/official-bundles/src/index.ts",
+    "packages/util/official-bundles/tests/official-bundles.spec.ts",
     "scripts/build-web-docs.ts",
     "scripts/check-workspace-constraints.ts",
     "scripts/clean.ts",
@@ -309,6 +310,7 @@
     "packages/client/ui-plugin-manager/src/client/PluginManagerPage.tsx": "Shows product built-in bundles under the Built-in group instead of Installed and keeps Plugins in the main panel for this distribution.",
     "packages/util/official-bundles/src/bundles.ts": "Adds BUILTIN_BUNDLES naming the product built-in skills library and startup animation bundles.",
     "packages/util/official-bundles/src/index.ts": "Exports BUILTIN_BUNDLES from the official bundle lists.",
+    "packages/util/official-bundles/tests/official-bundles.spec.ts": "Guards the product built-in bundle list used by the plugin manager.",
     "packages/util/official-bundles/README.md": "Documents the BUILTIN_BUNDLES plugin manager list.",
     "packages/util/official-bundles/README.zh.md": "Chinese pair documenting the BUILTIN_BUNDLES plugin manager list.",
     "packages/boot/plugin-manager/src/catalog.ts": "Lists BUILTIN_BUNDLES in the Plugins inventory without requiring a profile installation.",

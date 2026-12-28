@@ -1,0 +1,31 @@
+{
+  "merge": "0096a6b8feccd4d0aea96c395ba85d6627acf229",
+  "upstream": "dsh-v0.4.0-alpha.2",
+  "upstreamCommit": "22f5e5ba5fe4990824a6d5101e75d752763d9ac0",
+  "protectedPaths": [
+    "snapshots/session/cordis-inspect-jsdoc/session.v4.jsonl",
+    "snapshots/web/lifecycle-chrome/hero.expected.md",
+    "snapshots/web/lifecycle-chrome/plan-active-zh.expected.md",
+    "snapshots/web/lifecycle-chrome/plan-active.expected.md"
+  ],
+  "protectedDigests": {
+    "snapshots/session/cordis-inspect-jsdoc/session.v4.jsonl": "381c6782b662bdc3d804d0683cfd69610fccc64a5d1670a805f7961030ad2e0d",
+    "snapshots/web/lifecycle-chrome/hero.expected.md": "fd44b900dd69e7bd56564d9e0f3f5964da64c2946de0aa683cd63f9584d99f82",
+    "snapshots/web/lifecycle-chrome/plan-active-zh.expected.md": "3d11632494c394c59f702f4f410e256c0f359d31ef9a20c8c8661cefa29e384c",
+    "snapshots/web/lifecycle-chrome/plan-active.expected.md": "c1f43c34384fe787cd10b50ba90d320acdab038ce209917d1b09eec2b847625d"
+  },
+  "protectedDispositions": {
+    "snapshots/session/cordis-inspect-jsdoc/session.v4.jsonl": {
+      "status": "regenerated"
+    },
+    "snapshots/web/lifecycle-chrome/hero.expected.md": {
+      "status": "regenerated"
+    },
+    "snapshots/web/lifecycle-chrome/plan-active-zh.expected.md": {
+      "status": "regenerated"
+    },
+    "snapshots/web/lifecycle-chrome/plan-active.expected.md": {
+      "status": "regenerated"
+    }
+  }
+}
