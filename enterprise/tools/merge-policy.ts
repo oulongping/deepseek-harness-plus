@@ -753,7 +753,7 @@ export const GUARDED_PATCHES: readonly GuardedPatch[] = [
     specs: [
       'scripts/check-workspace-constraints.spec.ts',
       'scripts/clean.spec.ts',
-      'scripts/client-build-environment.client.spec.ts',
+      'scripts/client-build-environment.host.spec.ts',
       'scripts/dev-web.spec.ts',
       'scripts/gen-cordis-catalog-partition.spec.ts',
       'scripts/gen-doc-graphs.spec.ts',

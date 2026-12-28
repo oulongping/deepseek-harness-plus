@@ -180,7 +180,7 @@ packages/client/ui-settings-models/tests/welcome-notice.client.spec.tsx merge=br
 packages/client/ui-sidebar-documentpreview/src/client/office/locales.ts merge=brand
 packages/client/ui-sidebar/tests/sidebar-root.client.spec.tsx merge=brand
 packages/client/ui-sidebar/tests/__snapshots__/sidebar-snapshot.client.spec.tsx.snap merge=brand
-scripts/client-build-environment.client.spec.ts merge=brand
+scripts/client-build-environment.host.spec.ts merge=brand
 scripts/client-build-environment.ts merge=brand
 scripts/dev-web.spec.ts merge=brand
 

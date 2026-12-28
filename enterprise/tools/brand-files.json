@@ -139,7 +139,7 @@
     "packages/client/ui-sidebar-documentpreview/src/client/office/locales.ts",
     "packages/client/ui-sidebar/tests/__snapshots__/sidebar-snapshot.client.spec.tsx.snap",
     "packages/client/ui-sidebar/tests/sidebar-root.client.spec.tsx",
-    "scripts/client-build-environment.client.spec.ts",
+    "scripts/client-build-environment.host.spec.ts",
     "scripts/client-build-environment.ts",
     "scripts/dev-web.spec.ts"
   ],
@@ -215,7 +215,7 @@
     "packages/client/ui-sidebar-documentpreview/src/client/office/locales.ts",
     "packages/client/ui-sidebar/tests/__snapshots__/sidebar-snapshot.client.spec.tsx.snap",
     "packages/client/ui-sidebar/tests/sidebar-root.client.spec.tsx",
-    "scripts/client-build-environment.client.spec.ts",
+    "scripts/client-build-environment.host.spec.ts",
     "scripts/client-build-environment.ts",
     "scripts/dev-web.spec.ts"
   ],
