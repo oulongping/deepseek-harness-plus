@@ -259,6 +259,7 @@ Factory: conversation.content [ConversationContent]
 │  ├─ conversation.input.chips
 │  ├─ conversation.input.add
 │  ├─ conversation.input.placeholder
+│  ├─ conversation.input.reference.icon
 │  ├─ conversation.input.permission
 │  ├─ conversation.input.plan
 │  ├─ conversation.input.model
