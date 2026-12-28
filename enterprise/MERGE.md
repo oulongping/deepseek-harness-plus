@@ -124,14 +124,14 @@ pnpm enterprise reconcile
 
 `pnpm enterprise post-merge` 会列出以下信息，需要逐项处理：
 
-- **受保护路径（人工复核）**：`PROTECTED_GROUPS` 中 `verification: 'review'` 的组（根 README、品牌图标、`snapshots/`、桌面/Web expected 等）在 `merge=ours` 静默保留本地副本时，会进入人工复核清单，并打印与上游父提交相比的增删行数以及该路径相对合并前副本的处置状态（`regenerated` 或 `kept`）；按组内命令重新生成并复核差异（快照、桌面期望和 Web 期望可运行 `pnpm enterprise protected:refresh`，可用 `--dry-run` 先看命令）。上游新增的受保护文件只有携带未加 Plus 的 `DeepSeek Harness` 时才进入人工复核清单，其余作为提示信息输出。该清单存在时检查保持失败，直到复核后运行 `pnpm enterprise post-merge --accept-protected`，把复核记录写入 `enterprise/merge-reviews/<merge-sha>.json` 并随对账产物一起提交；记录包含合并提交、上游 ref/commit、人工复核路径、每个路径合并后内容的 SHA-256 摘要，以及每条 held 路径的 `regenerated`/`kept` 处置。对于 `snapshots/`、桌面/Web expected 这类 `reviewMode: 'regenerate'` 的组，`kept` 路径必须通过 `--keep <path>=<reason>` 提供未重新生成的理由，否则 `--accept-protected` 拒绝落盘，CI 也会校验已有记录中的 kept 路径理由；后续文件内容变化或记录被改写都会让记录失效，CI 会对最近一次 first-parent 合并校验该记录。
+- **受保护路径（人工复核）**：`PROTECTED_GROUPS` 中 `verification: 'review'` 的组（根 README、品牌图标、`snapshots/`、桌面/Web expected 等）在 `merge=ours` 静默保留本地副本时，会进入人工复核清单，并打印与上游父提交相比的增删行数以及该路径相对合并前副本的处置状态（`regenerated` 或 `kept`）；按组内命令重新生成并复核差异（快照、桌面期望和 Web 期望可先运行 `pnpm enterprise protected:refresh`，可用 `--dry-run` 先看命令）。刷新录制快照前必须先运行 `pnpm run build:artifacts`，再运行 `pnpm run test:snapshot:refresh`（`DSH_SNAPSHOT=refresh`）；`pnpm run test:snapshot -u` 只是回放，不会写回期望，而且 SDK 快照会优先启动已构建的 `apps/cli/lib/bin.js`，旧 `lib/` 会把合并前的行为写进期望。`snapshots/web/` 下的 Web e2e 期望不属于 `test:snapshot` 的写回范围，需通过所属 Web 测试刷新（如 `DSH_SNAPSHOT=refresh pnpm exec vitest run --config vitest.web.config.ts apps/web/tests/lifecycle-chrome.e2e.ts`，或 `pnpm run test:web:refresh`）。上游新增的受保护文件只有携带未加 Plus 的 `DeepSeek Harness` 时才进入人工复核清单，其余作为提示信息输出。该清单存在时检查保持失败，直到复核后运行 `pnpm enterprise post-merge --accept-protected`，把复核记录写入 `enterprise/merge-reviews/<merge-sha>.json` 并随对账产物一起提交；记录包含合并提交、上游 ref/commit、人工复核路径、每个路径合并后内容的 SHA-256 摘要，以及每条 held 路径的 `regenerated`/`kept` 处置。对于 `snapshots/`、桌面/Web expected 这类 `reviewMode: 'regenerate'` 的组，`kept` 路径必须通过 `--keep <path>=<reason>` 提供未重新生成的理由，否则 `--accept-protected` 拒绝落盘，CI 也会校验已有记录中的 kept 路径理由；后续文件内容变化或记录被改写都会让记录失效，CI 会对最近一次 first-parent 合并校验该记录。
 - **受保护路径（门禁自动验证）**：`verification: 'gate'` 的组（根 lockfile、`*.i18n.yaml`、生成的 catalog、整页生成文档、生成的插件包参考、根 `tsconfig.base.json`）由 `pnpm install --frozen-lockfile`、配对校验和对应 `gen-* --check` 门禁证明新鲜度，报告只做汇总提示，不进入人工复核清单。
 - **本地裁决路径**：合并时主动保留本地版本的上游改动（已排除品牌驱动文件和受保护路径），确认这不是误丢上游能力。若上游改动只是更新了 `package.json` 的 `version` 且合并副本带有上游版本，报告会单独列为已自动验证，不进入人工复核清单。
 - **未守卫的生产包**：上游改动了某个包含分叉改动的生产包，或分叉当前存在任何没有守卫的生产包，而该包没有在 [merge-policy.ts](tools/merge-policy.ts) 的 `GUARDED_PATCHES` 中登记契约测试或 `GUARD_EXEMPT_PACKAGES` 豁免。必须补充守卫测试或说明豁免原因，再继续；`pnpm enterprise guards` 在 CI 中也会先做同样的全量静态检查。
 - **守卫补丁**：post-merge 会运行全部 `GUARDED_PATCHES` 契约测试（不再只筛选本次上游直接改动的包），避免共享依赖重构间接破坏私有补丁；失败表示私有行为在上游重构后丢失或改变，必须修复源码或测试后再提交。
-- **守卫快照**：`GUARDED_PATCHES` 条目的 `snapshots` 登记受私有 API 影响的录制快照场景（当前 `packages/core/tools/` 映射到 `cordis-inspect-jsdoc`），post-merge 会定向回放这些场景；期望过期时检查失败，需要刷新快照并复核差异。
+- **守卫快照**：`GUARDED_PATCHES` 条目的 `snapshots` 登记受私有 API 影响的录制快照场景（当前 `packages/core/tools/` 映射到 `cordis-inspect-jsdoc`），post-merge 会定向回放这些场景；期望过期时检查失败，需要先运行 `pnpm run build:artifacts`，再用 `pnpm run test:snapshot:refresh` 刷新并复核差异。
 - **新上游文件品牌名**：上游本次改动新增的行中如果引入未加 Plus 的 `DeepSeek Harness`，报告会列出对应路径并**使检查失败**；把需要品牌化的文件加入 `brand-files.json` 的规则，或在确认保留上游名时写入 `keepUpstreamName` 列表。受保护路径由受保护路径复核负责，不进入品牌清单。
-- **tsconfig 非生成区漂移**：上游若在 `tsconfig.base.json` 生成别名区域之外改动了 `compilerOptions` 等其他字段，合并保留本地副本后报告会失败并提示把上游改动并入分叉副本；分叉自有的手写别名行在比较时被排除，不影响这项检查。
+- **tsconfig 非生成区漂移**：上游若在 `tsconfig.base.json` 生成别名区域之外改动了 `compilerOptions` 等其他字段，合并保留本地副本后报告会失败并提示把上游改动并入分叉副本；分叉自有的手写别名行在比较时被排除，不影响这项检查。上游新增名称与目录不一致的手写别名（`gen-tsconfig-paths` 无法生成）时，也要把这些别名补进分叉副本；上游移除了包或文件时，同步删除失效别名。
 
 post-merge 同时把 merge 驱动配置、`pnpm enterprise policy` 清单一致性、`pnpm enterprise brand --check`（清单中文件被上游移动/删除时会失败）、生成物新鲜度（含 `verify-tsconfig-paths`）、双语配对、工作区约束、README 模型体验契约、[verify-repository-references.ts](../scripts/verify-repository-references.ts)（拒绝维护文件里的 commit hash 引用，`enterprise/merge-reviews/` 与 `enterprise/tools/upstream-surface.json` 机器记录除外）以及 `pnpm-lock.yaml --frozen-lockfile` 纳入检查。`auth-service/.env` 缺失时本地对账仍会失败；CI 通过 `--skip-deploy-check` 显式跳过该行。对账完成后若仍停在受保护路径确认，执行（存在 kept 的 refresh 路径时追加 `--keep <path>=<reason>`）：
 
@@ -153,7 +153,7 @@ pnpm run typecheck
 pnpm run test:docs
 ```
 
-企业分支推送或发起合并请求后，`.github/workflows/enterprise-merge-gates.yml` 会运行品牌、merge 策略、版本、上游改动面、生成物（含 tsconfig 包别名、插件包列表与包路径）、双语配对、工作区约束、README 契约、`pnpm run test:docs` 快速文档门禁、merge 工具单测、全部守卫补丁契约测试（含全量未守卫生产包静态检查）、最近一次合并是否通过本地上游流程（`pnpm enterprise merge-commit`）、typecheck、最近一次合并的 post-merge 报告与守卫测试，以及 keyless 快照回放；`pnpm enterprise deploy --check` 只有在仓库提供 `auth-service/.env` 时执行。私有改动的合并请求必须使用 squash 或 rebase 方式合入企业分支，避免在 first-parent 上产生非上游发布的 merge 提交；`merge-commit` 门禁与分支保护共同保证这一点。涉及运行时行为或打包路径时，再按 [dsh-pre-push-checks](../.agents/skills/dsh-pre-push-checks/SKILL.md) 运行对应的行为测试、快照测试或构建检查。最后单独提交对账产物（含 `enterprise/merge-reviews/` 记录）：
+企业分支推送或发起合并请求后，`.github/workflows/enterprise-merge-gates.yml` 会运行品牌、merge 策略、版本、上游改动面、生成物（含 tsconfig 包别名、插件包列表与包路径）、双语配对、工作区约束、README 契约、`pnpm run test:docs` 快速文档门禁、merge 工具单测、全部守卫补丁契约测试（含全量未守卫生产包静态检查）、最近一次合并是否通过本地上游流程（`pnpm enterprise merge-commit`）、typecheck、最近一次合并的 post-merge 报告与守卫测试，以及 keyless 快照回放；`pnpm enterprise deploy --check` 只有在仓库提供 `auth-service/.env` 时执行。私有改动的合并请求必须使用 squash 或 rebase 方式合入企业分支，避免在 first-parent 上产生非上游发布的 merge 提交；`merge-commit` 门禁与分支保护共同保证这一点。涉及运行时行为或打包路径时，再按 [dsh-pre-push-checks](../.agents/skills/dsh-pre-push-checks/SKILL.md) 运行对应的行为测试、快照测试或构建检查。刷新录制快照前先运行 `pnpm run build:artifacts`，避免 SDK 快照读取旧 `lib/` 产物。最后单独提交对账产物（含 `enterprise/merge-reviews/` 记录）：
 
 ```sh
 git add -A
@@ -187,13 +187,13 @@ git commit -m "build(enterprise): reconcile <上游tag> merge artifacts"
 | `pnpm enterprise policy` 或 `post-merge` 报驱动未配置 | 运行 `node enterprise/tools/setup-git.mjs`（或 `pnpm install` 触发 postinstall），再重新运行检查 |
 | `pnpm enterprise policy` 报清单不一致 | `.gitattributes` 的 `merge=ours` 必须与 `merge-policy.ts` 的 `PROTECTED_GROUPS` 一一对应，`merge=brand` 必须与 `brand-files.json` 的 `merge` 一一对应；修正清单后重新运行 |
 | `pnpm enterprise policy` 报 merge=ours pattern matches basenames at any depth | 该规则在 git 中会匹配任意层级的同名文件；给模式加前导 `/` 根锚定（例如 `/README.md`、`/pnpm-lock.yaml`），并同步 `PROTECTED_GROUPS` |
-| 品牌文件出现冲突而非自动合并 | 该文件在分叉侧增加了品牌以外的改动；按普通冲突手工解决，并确认 `brand-files.json` 与 `.gitattributes` 的分类 |
+| 品牌文件出现冲突而非自动合并 | 该文件在分叉侧增加了品牌以外的改动；按普通冲突手工解决，并确认 `brand-files.json` 与 `.gitattributes` 的分类。若冲突仅是上游更新文案而分叉侧只有品牌替换，取上游新文案后重新套用品牌规则；其他私有改动必须保留 |
 | `pnpm enterprise brand --check` 报 `drift:` | 分叉副本偏离“上游 base + 品牌规则”；复核是否混入非品牌改动，必要时迁入普通补丁并加入守卫 |
-| `pnpm enterprise brand --check` 报 `missing:` | 品牌清单中的上游文件被移动或删除；确认品牌名的新落点并更新 `brand-files.json` 与 `.gitattributes` |
+| `pnpm enterprise brand --check` 报 `missing:` | 品牌清单中的上游文件被移动或删除；确认品牌名的新落点并更新 `brand-files.json` 与 `.gitattributes`；如果该文件同时作为 `GUARDED_PATCHES` 的守卫 spec，一并更新 `merge-policy.ts` 中的路径 |
 | `pnpm enterprise policy` 报 `rebrand`/`review` entry is inside a protected merge=ours tree | 该文件已由受保护路径复核负责，从 `brand-files.json` 对应清单移除 |
 | `pnpm enterprise post-merge` 报 protected paths added upstream | 上游新增了受保护树内需要人工复核的文件；确认是否需要品牌处理或重新生成，然后随复核记录一起 `--accept-protected` |
 | `pnpm enterprise post-merge` 报 upstream changes introduce the upstream product name | 上游新增了未加 Plus 的产品名；把文件加入 `brand-files.json` 规则，或确认保留上游名后写入 `keepUpstreamName` |
-| `pnpm enterprise post-merge` 报 tsconfig.base.json changed outside the generated package aliases | 上游改动了生成别名区之外的 `tsconfig.base.json` 字段；把这些编辑并入分叉副本后重新对账 |
+| `pnpm enterprise post-merge` 报 tsconfig.base.json changed outside the generated package aliases | 上游改动了生成别名区之外的 `tsconfig.base.json` 字段；把这些编辑并入分叉副本后重新对账，同时同步新增或删除的手写包别名 |
 | `pnpm enterprise surface` 报 `unregistered private package root` | 分叉新增的 workspace 包目录没有登记到 `PRIVATE_ROOTS`；在 `enterprise/tools/merge-policy.ts` 登记后重跑 |
 | `pnpm enterprise surface` 报 `unregistered private tree` | 分叉新增了顶层目录但未登记到 `PRIVATE_TREES`；登记后重跑，或把文件迁入已登记私有树 |
 | `verify-upstream-surface --write` 报 `new surface entry has no reason` | 在 `upstream-surface.json` 的 `reasons` 中为新增条目写明原因后重新运行 |
@@ -202,13 +202,15 @@ git commit -m "build(enterprise): reconcile <上游tag> merge artifacts"
 | `pnpm enterprise merge` 报禁止合并 master | 改为合并上游 release tag 或对应的 release 分支 |
 | `pnpm enterprise post-merge` 报部署行过期 | 检查 `auth-service/.env` 是否存在且参数完整，运行 `pnpm enterprise deploy` 后重新对账；CI 可加 `--skip-deploy-check` |
 | `pnpm enterprise post-merge` 报受保护路径未复核 | 按报告重新生成并复核差异（报告附带与上游的增删行数），然后运行 `pnpm enterprise post-merge --accept-protected` 并提交 `enterprise/merge-reviews/` 记录 |
-| `post-merge --accept-protected` 报 protected refresh paths still equal the pre-merge copy | 运行 `pnpm enterprise protected:refresh` 并复核差异；若上游改动确实不影响分叉输出，追加 `--keep <path>=<reason>` 显式记录未重新生成的理由 |
+| `post-merge --accept-protected` 报 protected refresh paths still equal the pre-merge copy | 先运行 `pnpm run build:artifacts`，再运行 `pnpm enterprise protected:refresh` 并复核差异；`snapshots/web/` 下的 Web e2e 期望需用所属 Web 测试刷新；若上游改动确实不影响分叉输出，追加 `--keep <path>=<reason>` 显式记录未重新生成的理由 |
+| `pnpm run test:snapshot -u` 仍报告大量失败或没有写回期望 | 录制快照的写回模式是 `DSH_SNAPSHOT=refresh`；先运行 `pnpm run build:artifacts` 刷新构建产物，再运行 `pnpm run test:snapshot:refresh`，复核差异后用 `pnpm run test:snapshot` 回放确认 |
+| `pnpm enterprise post-merge` 报 `guarded spec is gone: <path>` | 上游重命名或删除了守卫测试文件；更新 `GUARDED_PATCHES` 的 `specs` 路径，确认新测试仍覆盖对应私有行为 |
 | `pnpm enterprise brand --check` 报 `mixed-brand-only:` | 该文件实际只含品牌改动，可被当前规则精确复现；把它从 `mixed` 移入 `merge` 清单并补充 `.gitattributes` 的 `merge=brand` |
 | `merge=generated-region` 冲突 | 分叉在生成标记之外改了正文；按普通冲突人工合并正文，不要整文件取上游，标记内区域由 `reconcile` 重新生成 |
 | `post-merge` 复核记录的摘要不匹配 | 合并结果或复核记录的受保护文件内容在确认后发生变化；重新复核文件并运行 `--accept-protected` 覆盖记录 |
 | `pnpm enterprise post-merge` 报未守卫的生产包 | 在 `enterprise/tools/merge-policy.ts` 中为该包添加 `GUARDED_PATCHES` 契约测试，或在 `GUARD_EXEMPT_PACKAGES` 写明生成物豁免原因；`pnpm enterprise guards` 也会在 CI 中静态检查 |
 | `pnpm enterprise post-merge` 报品牌名未恢复 | 运行 `pnpm enterprise brand` 并复核 `missing` / `drift` / `review` 输出 |
-| `verify-upstream-surface` 报未记录或过期路径 | 复核改动归属，为新增文件条目补充 `reasons` 后运行 `pnpm exec tsx enterprise/tools/verify-upstream-surface.ts --write` |
+| `verify-upstream-surface` 报未记录或过期路径 | 复核改动归属，为新增文件条目补充 `reasons` 后运行 `pnpm exec tsx enterprise/tools/verify-upstream-surface.ts --write`；也会为私有守卫而新增或修改上游测试文件，这类 `new upstream change: <file>` 同样需要先写 `reasons` |
 | `pnpm enterprise pairing` 报一侧翻译变化未记录 | 合并只改了英文或只改了中文；补齐另一侧语言后重新运行 `pnpm enterprise pairing --merge <merge-commit>` |
 | `pnpm enterprise merge-commit` 报最近一次合并不是上游发布合并 | 若合并来自 GitHub 网页或本地手工合并上游，回退该合并并按第 2–4 节通过 `pnpm enterprise merge` 重做；若来自私有 PR 的 merge commit，改用 squash/rebase 合并私有 PR |
 | `pnpm enterprise merge --dry-run` 报 ref 不被接受 | 合并对象只接受 `dsh-v*` release tag 或 `release/dsh-x.y.z` 分支；feature 分支和 `master` 不允许 |

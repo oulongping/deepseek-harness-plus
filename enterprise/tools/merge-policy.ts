@@ -112,7 +112,7 @@ export const PROTECTED_GROUPS: readonly ProtectedGroup[] = [
   },
   {
     patterns: ['snapshots/**'],
-    regenerate: 'pnpm run test:snapshot -u — then review the expectation diff',
+    regenerate: 'pnpm run build:artifacts && pnpm run test:snapshot:refresh — then review the expectation diff (Web e2e goldens use their owning Web test)',
     verification: 'review',
     reviewMode: 'regenerate',
   },

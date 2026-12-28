@@ -67,7 +67,7 @@ function resolveMergeRef(ref: string): string | undefined {
 const REFRESH_COMMANDS: readonly { readonly match: (group: ProtectedGroup) => boolean, readonly args: readonly string[] }[] = [
   {
     match: group => group.patterns.includes('snapshots/**'),
-    args: ['run', 'test:snapshot', '-u'],
+    args: ['run', 'test:snapshot:refresh'],
   },
   {
     match: group => group.patterns.includes('apps/desktop/tests/expected/**'),
