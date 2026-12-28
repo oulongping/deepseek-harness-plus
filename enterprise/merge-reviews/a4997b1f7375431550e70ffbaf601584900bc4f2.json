@@ -1,0 +1,16 @@
+{
+  "merge": "a4997b1f7375431550e70ffbaf601584900bc4f2",
+  "upstream": "dsh-v0.4.0-rc.1",
+  "upstreamCommit": "a27af8b2726eccfcbdbffc1c79b5100248bb81bc",
+  "protectedPaths": [
+    "apps/web/tests/expected/onboarding-deepseek-config/welcome.expected.md"
+  ],
+  "protectedDigests": {
+    "apps/web/tests/expected/onboarding-deepseek-config/welcome.expected.md": "f4e39bbc6c68627ba81d3be8748d64de18c6c442395c526fc9feb19b33229684"
+  },
+  "protectedDispositions": {
+    "apps/web/tests/expected/onboarding-deepseek-config/welcome.expected.md": {
+      "status": "regenerated"
+    }
+  }
+}
