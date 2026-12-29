@@ -36,6 +36,7 @@ import { DesktopHostFatalError, DesktopHostProcess, DesktopHostUncleanExitError 
 import { DesktopPlatformView, PLATFORM_IPC, platformBounds } from './platform-view.ts'
 import { installDesktopFileDrag } from './file-drag.ts'
 import { installDesktopDirectoryPicker } from './directory-picker.ts'
+import { installationDirectoryEnvironment } from './installation-directory.ts'
 import { installMicrophonePermissions } from './microphone-permissions.ts'
 import {
   readDesktopPrivateAuth, privateAuthCookieHeader, waitForPrivateAuthSession, desktopPrivateAuthBundlePatch,
@@ -614,6 +615,7 @@ async function main(): Promise<void> {
       environment: {
         ...hostEnvironment,
         DSH_CLIENT_VERSION: app.isPackaged ? app.getVersion() : desktopClientVersion(),
+        ...installationDirectoryEnvironment(process.platform, app.isPackaged, process.execPath),
         DSH_DESKTOP_SKILLS_SOURCES: process.env.DSH_DESKTOP_SKILLS_SOURCES?.trim() || '',
         DSH_DESKTOP_EXPERT_SOURCES: process.env.DSH_DESKTOP_EXPERT_SOURCES?.trim() || '',
         DSH_DESKTOP_MCP_SOURCES: process.env.DSH_DESKTOP_MCP_SOURCES?.trim() || '',

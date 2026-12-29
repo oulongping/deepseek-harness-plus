@@ -16,7 +16,7 @@ import { ComposerPresetNotice, type ComposerPresetNoticeProps } from './Composer
 import { seatMode, type AgentPresetSeatState } from './seat-store.ts'
 import type { AgentPresetOption } from './settings-store.ts'
 import { presetDisplayText } from './locales.ts'
-import { isExpertPresetId, requiresCodingTools } from './settings-store.ts'
+import { isExpertPresetId } from './settings-store.ts'
 import css from './PresetPicker.module.css'
 
 /** Duration of a selection-refusal banner, including a revision becoming unavailable during a pick. */
@@ -46,8 +46,8 @@ export interface PresetPickerClasses {
 export interface PresetPickerProps extends PropsLocale<'settings.agentPreset'> {
   /** Chip snapshot: options, the shown preset, pending work, and the last refusal. */
   readonly state: AgentPresetSeatState
-  /** Shared Developer tools preference; off hides the PTC and Minimal menu choices. */
-  readonly developerTools: boolean
+  /** The unbound picker has choices but the Host marks no default. */
+  readonly chooseMode?: boolean
   /** Select one preset; resolves to a refusal, or undefined. */
   readonly select: (id: string) => Promise<string | undefined>
   /** Acknowledge the refusal whose Toast finished. */
@@ -77,12 +77,21 @@ interface PresetRow {
 }
 
 /**
+ * A recorded mode can differ from the only mode offered for selection.
+ * @param state Current selection and available modes.
+ * @returns Whether the only choice is already selected.
+ */
+export function isCurrentPresetOnlyChoice({ current, options }: AgentPresetSeatState): boolean {
+  return options.length === 1 && options[0]?.id === current
+}
+
+/**
  * Render one preset chip.
  * @param props - chip state, callbacks, and trigger chrome.
- * @returns the trigger with its menu once the roster and the shown preset are known, and any pending refusal Toast.
+ * @returns The trigger unless the current preset is the only choice, and any pending refusal Toast.
  */
 export function PresetPicker({
-  state, developerTools, select, dismissRefusal, hint, triggerLabel, side, classes, label, notice, t,
+  state, chooseMode, select, dismissRefusal, hint, triggerLabel, side, classes, label, notice, t,
 }: PresetPickerProps) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -100,14 +109,14 @@ export function PresetPicker({
 
   // Modes only: experts have their own entry, so the two never mix in one roster.
   const options = useMemo(
-    () => state.options.filter(option => !isExpertPresetId(option.id) && (developerTools || !requiresCodingTools(option))),
-    [state.options, developerTools],
+    () => state.options.filter(option => !isExpertPresetId(option.id)),
+    [state.options],
   )
 
   useEffect(() => {
     setOpen(false)
     setQuery('')
-  }, [developerTools, options.length])
+  }, [options.length])
 
   const closeMenu = useCallback((): void => { setOpen(false); setQuery('') }, [])
   const selectPreset = useCallback((id: string): void => {
@@ -145,12 +154,14 @@ export function PresetPicker({
   }, [rows, searchIndex, query, t])
 
   const selected = seatMode(state)
-  const ready = state.options.length > 0 && selected !== ''
+  const ready = options.length > 0
+    ? state.current !== '' || chooseMode
+    : state.current !== '' && (state.unavailable !== undefined || state.error !== null)
   const menuOpen = open && options.length > 0
 
   return (
     <>
-      {ready && <Menu
+      {ready && !isCurrentPresetOnlyChoice(state) && <Menu
         open={menuOpen}
         onClose={closeMenu}
         items={items}
