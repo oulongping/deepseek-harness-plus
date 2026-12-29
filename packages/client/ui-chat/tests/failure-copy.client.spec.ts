@@ -50,8 +50,8 @@ describe('failure copy', () => {
 
   it.each([undefined, 'PLUGIN_EXPLODED', 'constructor'])('reads code %s as an internal error with its diagnostic', (code) => {
     expect(failureCopy(code, 'plugin exploded', inChinese)).toEqual({
-      cause: 'DeepSeek Harness 内部出错',
-      message: 'DeepSeek Harness 内部出错，请重新发送；多次出现时，请反馈并附上详情',
+      cause: 'DeepSeek Harness Plus 内部出错',
+      message: 'DeepSeek Harness Plus 内部出错，请重新发送；多次出现时，请反馈并附上详情',
       diagnostic: 'plugin exploded',
     })
   })

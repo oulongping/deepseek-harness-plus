@@ -241,9 +241,8 @@ describe('the new-session chip controller', () => {
         },
       },
     }
-    const ctx = partial as ClientContext
     return new AgentPresetSeatController(
-      ctx,
+      partial as never,
       typeof current === 'function' ? current : () => current,
     )
   }

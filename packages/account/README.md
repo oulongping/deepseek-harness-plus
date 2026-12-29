@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-The `account/` group signs the user in to DeepSeek through the system browser and keeps the account grant in the local credential store that [`credentials/`](../credentials/README.md) owns. For the model API, the account service registers the sign-in as a credential source with `ctx.deepseekAuth`, which chooses between it and the API key and hands each consumer request headers, an invalidation, and a signal that aborts when the sign-in is withdrawn. For the Harness API, account notifications and the chat import ask `ctx.deepseekAccount.authorize()` and send their own requests. Clients receive account state through the `account` Remote namespace without credentials. For private deployments, `enterprise-auth/` substitutes an organization-owned OIDC issuer.
+The `account/` group signs the user in to DeepSeek through the system browser and keeps the grant in the local credential store owned by [`credentials/`](../credentials/README.md). For model APIs, the account service registers sign-in with `ctx.deepseekAuth`, which chooses between it and the API key and supplies request headers, invalidation, and abort signals. For Harness APIs, account notifications and chat import call `ctx.deepseekAccount.authorize()` directly. Clients read account state through the `account` Remote namespace without credentials. For private deployments, `enterprise-auth/` substitutes an organization-owned OIDC issuer.
 
 ## Table of Contents
 

@@ -2975,7 +2975,7 @@ describe('ChatView', () => {
     const statuses = view.getAllByRole('status')
     expect(statuses.map(status => status.textContent)).toEqual([
       '本轮运行失败API 密钥无效或没有权限，请在「设置 → 模型」中检查密钥和 API 地址',
-      '本轮运行失败DeepSeek Harness 内部出错，请重新发送；多次出现时，请反馈并附上详情详情plugin exploded',
+      '本轮运行失败DeepSeek Harness Plus 内部出错，请重新发送；多次出现时，请反馈并附上详情详情plugin exploded',
       '本轮运行失败API 余额或额度已用完，请到模型服务商处充值，或改选其他模型',
       '本轮运行失败DeepSeek 账号没有可用余额，请充值后重新发送，或改选其他模型',
       '任务已停止DSH 进程在本轮完成前退出（例如被强制结束、崩溃或关闭超时），重新启动后本轮已中止。未完成的工具调用结果未知。',

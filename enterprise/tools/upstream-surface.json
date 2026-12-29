@@ -1,7 +1,7 @@
 {
-  "base": "dsh-v0.4.0-rc.2",
+  "base": "dsh-v0.4.1-alpha.1",
   "upstream": {
-    "ref": "dsh-v0.4.0-rc.2"
+    "ref": "dsh-v0.4.1-alpha.1"
   },
   "entries": [
     ".agents/notes/proposed/process/2026-08-20-audience-first-documentation-quality.zh.md",
@@ -155,7 +155,7 @@
     "packages/client/ui-agent-preset/tests/components.client.spec.tsx",
     "packages/client/ui-agent-preset/tests/section.client.spec.tsx",
     "packages/client/ui-agent-preset/tests/settings-store.client.spec.ts",
-    "packages/client/ui-agent-preset/tsconfig.json",
+    "packages/client/ui-agent-preset/tsconfig.client.json",
     "packages/client/ui-brand-official/tests/browser-plugin.client.spec.tsx",
     "packages/client/ui-chat/tests/apply-inject.client.spec.tsx",
     "packages/client/ui-conversation/README.md",
@@ -337,6 +337,7 @@
     "packages/client/ui-agent-preset/src/client/seat-store.ts": "Remembers the last non-expert mode while an expert preset is active.",
     "packages/client/ui-agent-preset/src/client/settings-store.ts": "Shares the expert preset prefix with the composer expert entry.",
     "packages/client/ui-agent-preset/tests/settings-store.client.spec.ts": "Covers remembered mode behavior beside an expert preset.",
+    "packages/client/ui-agent-preset/tsconfig.client.json": "Adds the @deepseek-ai/dsh-util-text-search project reference for the private picker search field.",
     "packages/client/ui-conversation/src/client/contract/composer-prompt.ts": "Defines the plugin-owned prompt suffix contribution for outbound composer messages.",
     "packages/client/ui-conversation/src/client/contract/slots.ts": "Declares the conversation.input.add and conversation.input.chips slots.",
     "packages/client/ui-conversation/src/client/conversation/assembly.ts": "Exposes the composerPrompt registry on UiConversation.",

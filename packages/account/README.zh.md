@@ -9,7 +9,7 @@ kind: "package-group"
 
 ## 概述
 
-`account/` 组通过系统浏览器让用户登录 DeepSeek，并把账号授权保存在 [`credentials/`](../credentials/README.zh.md) 拥有的本地凭据库中。对模型 API，账号服务把账号登录注册为 `ctx.deepseekAuth` 的凭据来源，后者在它和 API 密钥之间选择，并把请求头、失效操作以及登录被撤回时中止的信号交给每个消费方。对 Harness API，账号通知和会话导入向 `ctx.deepseekAccount.authorize()` 索取授权，并自己发送请求。客户端通过不携带凭据的 `account` Remote 命名空间获得账号状态。对于私有化部署，`enterprise-auth/` 用组织自有的 OIDC issuer 替代这些提供方。
+`account/` 组通过系统浏览器让用户登录 DeepSeek，并把账号授权保存在 [`credentials/`](../credentials/README.zh.md) 拥有的本地凭据库中。对模型 API，账号服务把账号登录注册为 `ctx.deepseekAuth` 的凭据来源，后者在它和 API 密钥之间选择，并提供请求头、失效操作和中止信号。对 Harness API，账号通知和会话导入直接调用 `ctx.deepseekAccount.authorize()`。客户端通过不携带凭据的 `account` Remote 命名空间读取账号状态。对于私有化部署，`enterprise-auth/` 用组织自有的 OIDC issuer 替代这些提供方。
 
 ## 目录
 

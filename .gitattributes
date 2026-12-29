@@ -181,6 +181,10 @@ packages/client/ui-sidebar/tests/__snapshots__/sidebar-snapshot.client.spec.tsx.
 scripts/client-build-environment.host.spec.ts merge=brand
 scripts/client-build-environment.ts merge=brand
 scripts/dev-web.spec.ts merge=brand
+packages/client/ui-chat/src/client/locale.ts merge=brand
+packages/client/ui-chat/tests/chat-view.client.spec.tsx merge=brand
+packages/client/ui-chat/tests/failure-copy.client.spec.ts merge=brand
+packages/experimental/auto-review/package.json merge=brand
 
 # Hybrid documentation whose fork change lives only inside the generator-owned
 # region between its markers: take upstream's copy when the fork copy matches

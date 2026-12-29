@@ -1,0 +1,161 @@
+{
+  "merge": "a816d37e128f09bc66aef8c9738f69a6c7fd1e95",
+  "upstream": "dsh-v0.4.1-alpha.1",
+  "upstreamCommit": "c66d0951286d8351e85186dc50d660ae2703ba4c",
+  "protectedPaths": [
+    "apps/web/tests/expected/agent-preset-authoring/section.expected.md",
+    "apps/web/tests/expected/deepseek-messages-settings/cards.expected.md",
+    "apps/web/tests/expected/deepseek-messages-settings/clear-key.expected.md",
+    "apps/web/tests/expected/desktop-locale/automatic.expected.md",
+    "apps/web/tests/expected/desktop-locale/selected.expected.md",
+    "apps/web/tests/expected/models-settings-recovery/stored-error.expected.md",
+    "apps/web/tests/expected/models-settings/catalog-inputs.expected.md",
+    "apps/web/tests/expected/models-settings/configured.expected.md",
+    "apps/web/tests/expected/models-settings/declared-edit.expected.md",
+    "apps/web/tests/expected/models-settings/declared.expected.md",
+    "apps/web/tests/expected/models-settings/empty.expected.md",
+    "apps/web/tests/expected/models-settings/image-only.expected.md",
+    "apps/web/tests/expected/models-settings/mobile-collapsed.expected.md",
+    "apps/web/tests/expected/models-settings/mobile-expanded.expected.md",
+    "apps/web/tests/expected/models-settings/native-keyless.expected.md",
+    "apps/web/tests/expected/models-settings/refreshing.expected.md",
+    "apps/web/tests/expected/onboarding-deepseek-config/default-models.expected.md",
+    "apps/web/tests/expected/onboarding-deepseek-config/models.expected.md",
+    "apps/web/tests/expected/onboarding-native/models-desktop.expected.md",
+    "apps/web/tests/expected/onboarding-native/models.expected.md",
+    "apps/web/tests/expected/onboarding-usable-provider/dismissed.expected.md",
+    "apps/web/tests/expected/settings-chrome/dialog-en.expected.md",
+    "apps/web/tests/expected/settings-chrome/dialog-no-browser.expected.md",
+    "apps/web/tests/expected/settings-chrome/dialog.expected.md",
+    "snapshots/session/cordis-inspect-jsdoc/session.v4.jsonl",
+    "snapshots/session/skill-load/session.v4.jsonl",
+    "snapshots/web/document-preview/document.expected.md",
+    "snapshots/web/lifecycle-chrome/hero.expected.md",
+    "snapshots/web/lifecycle-chrome/plan-active-zh.expected.md",
+    "snapshots/web/lifecycle-chrome/plan-active.expected.md"
+  ],
+  "protectedDigests": {
+    "apps/web/tests/expected/agent-preset-authoring/section.expected.md": "a1c9977342d4cbdc227ede727f99a0c33e416ac26ecf023f340326f402907276",
+    "apps/web/tests/expected/deepseek-messages-settings/cards.expected.md": "e4d8258ad8b9920c0dd2f8c326a8536d068441c07dcba89a68b16a4f9cdfd50f",
+    "apps/web/tests/expected/deepseek-messages-settings/clear-key.expected.md": "90fc36fffa7b8795226ec6167ba12cf4fe95d78653451691fc529975f7ff9ef9",
+    "apps/web/tests/expected/desktop-locale/automatic.expected.md": "6edf88128c35af15d3c45710ed464e3c8b0f26acbb7e0e48afc169358acf7dee",
+    "apps/web/tests/expected/desktop-locale/selected.expected.md": "dc5d5116cfbd1de609e1a4f1182bbb7c2b4ec80adbd2f102915d5511f3409b1e",
+    "apps/web/tests/expected/models-settings-recovery/stored-error.expected.md": "99ca48ea543989bf9438b7d5dce45017597b4b64b1ce68091585ff437fa2cf1a",
+    "apps/web/tests/expected/models-settings/catalog-inputs.expected.md": "1deccdd900f2e56586cb3e5df1284bc08dd78e0ec7e9d2783093ac574155851e",
+    "apps/web/tests/expected/models-settings/configured.expected.md": "8544acf5726136d8552c06de56ce882a6c7a19df7c564050a8baad852763e603",
+    "apps/web/tests/expected/models-settings/declared-edit.expected.md": "b31138faed8b9004a33a14d047b9b0c33ff0d88885aae2610b0135b52e44752f",
+    "apps/web/tests/expected/models-settings/declared.expected.md": "e889b6e96220447faad062ed112bd1b1166e89e8b35091435b536279c1606921",
+    "apps/web/tests/expected/models-settings/empty.expected.md": "fbfc5895e73b35d0e7a565aa71e305e673ce60371adcebd33ab078f5841eb4b1",
+    "apps/web/tests/expected/models-settings/image-only.expected.md": "9ebfb58d2614f273ffaf6034c1e7a9f9fdd6c6eadcd66c3e73db0155fa298088",
+    "apps/web/tests/expected/models-settings/mobile-collapsed.expected.md": "575e692734ad2b626412b40fc72b8f5b763123e64be0b392551ba8970700e9bb",
+    "apps/web/tests/expected/models-settings/mobile-expanded.expected.md": "679c46fd72ec2261a269efacc130969108d3243d6cdc3f3bf4c24fda5788918e",
+    "apps/web/tests/expected/models-settings/native-keyless.expected.md": "b5db5971d66cee44b4b6c426bf6733caa9aff8d3eb07dad4f74b878b3359a38a",
+    "apps/web/tests/expected/models-settings/refreshing.expected.md": "f107b158c820090708bc3cab1d6ab1a792b69851f0cd63fd2b9844b3221959cb",
+    "apps/web/tests/expected/onboarding-deepseek-config/default-models.expected.md": "58eff223a0307d971a02c4628c18375ae397627b908c7d4cf6b269b8fa462260",
+    "apps/web/tests/expected/onboarding-deepseek-config/models.expected.md": "7dc432a36651459e2a8cf322e3e253ff4bccd90b7b77b5ef43aef96ea1190e2c",
+    "apps/web/tests/expected/onboarding-native/models-desktop.expected.md": "6fb817f1203572180612c0adf8ebeefbb1837cc27771eb27c89140c0354b8be2",
+    "apps/web/tests/expected/onboarding-native/models.expected.md": "c21b8ffa41f426098de7c6ad2558018d48ad0a9e24f07f4a0ea8e1162bd99dd0",
+    "apps/web/tests/expected/onboarding-usable-provider/dismissed.expected.md": "f9bc7f43dc483ec8df1e2a7489fcd2dc3e01e2b2bf3033c04c3ff97d6fbb829e",
+    "apps/web/tests/expected/settings-chrome/dialog-en.expected.md": "c668a6e2d40262373beb5f85136e42a4ae97982f46b5e323445f5ca83f51f2d3",
+    "apps/web/tests/expected/settings-chrome/dialog-no-browser.expected.md": "c668a6e2d40262373beb5f85136e42a4ae97982f46b5e323445f5ca83f51f2d3",
+    "apps/web/tests/expected/settings-chrome/dialog.expected.md": "51c7aa4de2eafc1653411ffe67032627e727f69ba6be71e425294be0fc92537d",
+    "snapshots/session/cordis-inspect-jsdoc/session.v4.jsonl": "3433e05057db624aacf410ef26b2b8d2d6b7342a129911716d022e85bc3749a8",
+    "snapshots/session/skill-load/session.v4.jsonl": "cf579914c99b06fa113557047a292128451f60297570610a07a32fa964432f78",
+    "snapshots/web/document-preview/document.expected.md": "4b20d8111dcdccd1767f582d903a489d4a49d87e7601ac4f1bd4188c80990d15",
+    "snapshots/web/lifecycle-chrome/hero.expected.md": "200d6a2f4f2c0688a753e66db30984068747f43781a06d3b94bad6c964a9da1a",
+    "snapshots/web/lifecycle-chrome/plan-active-zh.expected.md": "b15f5b65e462402e8df386f623bb7e099ee807ce5f078f7fdb5f1b070ac93f62",
+    "snapshots/web/lifecycle-chrome/plan-active.expected.md": "cea46899e281e8d8acb9f9ed93781bc2f808a694730044ea48f5133277052cbe"
+  },
+  "protectedDispositions": {
+    "snapshots/session/cordis-inspect-jsdoc/session.v4.jsonl": {
+      "status": "regenerated"
+    },
+    "snapshots/session/skill-load/session.v4.jsonl": {
+      "status": "regenerated"
+    },
+    "snapshots/web/document-preview/document.expected.md": {
+      "status": "regenerated"
+    },
+    "snapshots/web/lifecycle-chrome/hero.expected.md": {
+      "status": "regenerated"
+    },
+    "snapshots/web/lifecycle-chrome/plan-active-zh.expected.md": {
+      "status": "regenerated"
+    },
+    "snapshots/web/lifecycle-chrome/plan-active.expected.md": {
+      "status": "regenerated"
+    },
+    "apps/web/tests/expected/agent-preset-authoring/section.expected.md": {
+      "status": "regenerated"
+    },
+    "apps/web/tests/expected/deepseek-messages-settings/cards.expected.md": {
+      "status": "regenerated"
+    },
+    "apps/web/tests/expected/deepseek-messages-settings/clear-key.expected.md": {
+      "status": "regenerated"
+    },
+    "apps/web/tests/expected/desktop-locale/automatic.expected.md": {
+      "status": "regenerated"
+    },
+    "apps/web/tests/expected/desktop-locale/selected.expected.md": {
+      "status": "regenerated"
+    },
+    "apps/web/tests/expected/models-settings-recovery/stored-error.expected.md": {
+      "status": "regenerated"
+    },
+    "apps/web/tests/expected/models-settings/catalog-inputs.expected.md": {
+      "status": "regenerated"
+    },
+    "apps/web/tests/expected/models-settings/configured.expected.md": {
+      "status": "regenerated"
+    },
+    "apps/web/tests/expected/models-settings/declared-edit.expected.md": {
+      "status": "regenerated"
+    },
+    "apps/web/tests/expected/models-settings/declared.expected.md": {
+      "status": "regenerated"
+    },
+    "apps/web/tests/expected/models-settings/empty.expected.md": {
+      "status": "regenerated"
+    },
+    "apps/web/tests/expected/models-settings/image-only.expected.md": {
+      "status": "regenerated"
+    },
+    "apps/web/tests/expected/models-settings/mobile-collapsed.expected.md": {
+      "status": "regenerated"
+    },
+    "apps/web/tests/expected/models-settings/mobile-expanded.expected.md": {
+      "status": "regenerated"
+    },
+    "apps/web/tests/expected/models-settings/native-keyless.expected.md": {
+      "status": "regenerated"
+    },
+    "apps/web/tests/expected/models-settings/refreshing.expected.md": {
+      "status": "regenerated"
+    },
+    "apps/web/tests/expected/onboarding-deepseek-config/default-models.expected.md": {
+      "status": "regenerated"
+    },
+    "apps/web/tests/expected/onboarding-deepseek-config/models.expected.md": {
+      "status": "regenerated"
+    },
+    "apps/web/tests/expected/onboarding-native/models-desktop.expected.md": {
+      "status": "regenerated"
+    },
+    "apps/web/tests/expected/onboarding-native/models.expected.md": {
+      "status": "regenerated"
+    },
+    "apps/web/tests/expected/onboarding-usable-provider/dismissed.expected.md": {
+      "status": "regenerated"
+    },
+    "apps/web/tests/expected/settings-chrome/dialog-en.expected.md": {
+      "status": "regenerated"
+    },
+    "apps/web/tests/expected/settings-chrome/dialog-no-browser.expected.md": {
+      "status": "regenerated"
+    },
+    "apps/web/tests/expected/settings-chrome/dialog.expected.md": {
+      "status": "regenerated"
+    }
+  }
+}
