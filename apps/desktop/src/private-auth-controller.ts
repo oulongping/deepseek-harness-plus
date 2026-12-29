@@ -51,6 +51,7 @@ export class DesktopPrivateAuthController {
   private readonly options: DesktopPrivateAuthControllerOptions
   private openingWelcome: Promise<void> | undefined
   private recovery: Promise<void> | undefined
+  private signingOut = false
 
   /**
    * @param options - shell state and callbacks the controller reads.
@@ -134,6 +135,7 @@ export class DesktopPrivateAuthController {
    * @returns completion of the recovery probe.
    */
   recover(): Promise<void> {
+    if (this.signingOut) return Promise.resolve()
     const desktopCookie = this.options.getDesktopCookie()
     const hostCookie = this.options.getHostCookie()
     if (desktopCookie === undefined || hostCookie === undefined
@@ -178,18 +180,30 @@ export class DesktopPrivateAuthController {
    * @returns completion of the logout requests and local cookie cleanup.
    */
   async signOut(): Promise<void> {
-    await signOutDesktopPrivateAuth({
-      auth: this.options.auth,
-      hostUrl: this.options.getHostUrl(),
-      hostCookie: this.options.getHostCookie(),
-      send: (input, init) => fetch(input, init),
-      sendInSession: (input, init) => session.defaultSession.fetch(input, init),
-      cookiesFor: origin => session.defaultSession.cookies.get({ url: origin }),
-      removeCookie: (origin, name) => session.defaultSession.cookies.remove(origin, name),
-      warn: (message, error) => { console.warn(message, error) },
-    })
+    if (this.signingOut) return
+    this.signingOut = true
+    const hostCookie = this.options.getHostCookie()
+    // The Host logout removes its own session before this call resolves. Move the
+    // rendered workspace onto the Desktop credential first so concurrent requests
+    // get an admitted response instead of a 401 that would recover and open a
+    // sign-in window while the issuer session is being invalidated.
     this.options.setHostCookie(this.options.getDesktopCookie())
-    this.notifySignedOut()
+    try {
+      await signOutDesktopPrivateAuth({
+        auth: this.options.auth,
+        hostUrl: this.options.getHostUrl(),
+        hostCookie,
+        send: (input, init) => fetch(input, init),
+        sendInSession: (input, init) => session.defaultSession.fetch(input, init),
+        cookiesFor: origin => session.defaultSession.cookies.get({ url: origin }),
+        removeCookie: (origin, name) => session.defaultSession.cookies.remove(origin, name),
+        warn: (message, error) => { console.warn(message, error) },
+      })
+    } finally {
+      this.signingOut = false
+      this.options.setHostCookie(this.options.getDesktopCookie())
+      this.notifySignedOut()
+    }
   }
 
   /** @returns whether the open workspace can still receive private-auth recovery. */
