@@ -440,6 +440,8 @@ ln -sfn "$REPO/packages/client/ui-settings-enterprise" \
   "$WEB/node_modules/@deepseek-ai/dsh-client-ui-settings-enterprise"
 ln -sfn "$REPO/packages/client/ui-skills-library" \
   "$WEB/node_modules/@deepseek-ai/dsh-client-ui-skills-library"
+ln -sfn "$REPO/enterprise/plugins/startup-animation" \
+  "$WEB/node_modules/@local/startup-animation"
 ln -sfn "$REPO/apps/web-private-bundle" \
   "$WEB/node_modules/@deepseek-ai/dsh-web-private-bundle"
 ```
@@ -453,6 +455,7 @@ New-Item -ItemType Directory -Force -Path (Join-Path $WEB 'node_modules\@deepsee
 New-Item -ItemType Junction -Path (Join-Path $WEB 'node_modules\@deepseek-ai\dsh-enterprise-auth') -Target (Join-Path $env:REPO 'packages\account\enterprise-auth')
 New-Item -ItemType Junction -Path (Join-Path $WEB 'node_modules\@deepseek-ai\dsh-client-ui-settings-enterprise') -Target (Join-Path $env:REPO 'packages\client\ui-settings-enterprise')
 New-Item -ItemType Junction -Path (Join-Path $WEB 'node_modules\@deepseek-ai\dsh-client-ui-skills-library') -Target (Join-Path $env:REPO 'packages\client\ui-skills-library')
+New-Item -ItemType Junction -Path (Join-Path $WEB 'node_modules\@local\startup-animation') -Target (Join-Path $env:REPO 'enterprise\plugins\startup-animation')
 New-Item -ItemType Junction -Path (Join-Path $WEB 'node_modules\@deepseek-ai\dsh-web-private-bundle') -Target (Join-Path $env:REPO 'apps\web-private-bundle')
 ```
 
@@ -464,6 +467,7 @@ New-Item -ItemType Junction -Path (Join-Path $WEB 'node_modules\@deepseek-ai\dsh
     "@deepseek-ai/dsh-enterprise-auth": "link:/path/to/deepseek-harness-plus/packages/account/enterprise-auth",
     "@deepseek-ai/dsh-client-ui-settings-enterprise": "link:/path/to/deepseek-harness-plus/packages/client/ui-settings-enterprise",
     "@deepseek-ai/dsh-client-ui-skills-library": "link:/path/to/deepseek-harness-plus/packages/client/ui-skills-library",
+    "@local/startup-animation": "link:/path/to/deepseek-harness-plus/enterprise/plugins/startup-animation",
     "@deepseek-ai/dsh-web-private-bundle": "link:/path/to/deepseek-harness-plus/apps/web-private-bundle"
   },
   "dsh": {
@@ -473,6 +477,7 @@ New-Item -ItemType Junction -Path (Join-Path $WEB 'node_modules\@deepseek-ai\dsh
         "@deepseek-ai/dsh-web-app",
         "@deepseek-ai/dsh-experimental-plugin-market-bundle",
         "@deepseek-ai/dsh-client-ui-skills-library",
+        "@local/startup-animation",
         "@deepseek-ai/dsh-web-private-bundle"
       ]
     }
@@ -480,7 +485,7 @@ New-Item -ItemType Junction -Path (Join-Path $WEB 'node_modules\@deepseek-ai\dsh
 }
 ```
 
-`apps/web-private-bundle/cordis.patch.yml` 有两类行：标记块之外的私有行（当前是离线产品文档页），和两个标记之间的部署行——关闭官方登录插件、插入 `enterprise-auth` 与 `enterprise-settings`、指向私有插件索引与企业网关。部署行由 `.env` 生成（见 4.5），不要手改。`@deepseek-ai/dsh-client-ui-skills-library` 由它自己的 bundle 层挂载，必须像上面一样加入 profile 的 `dsh.profile.bundles`，这样插件管理器的开关才能实际卸载技能库入口；它的默认发现源由 `DSH_DESKTOP_*_SOURCES` 环境变量提供，Web 未设置时默认为空。
+`apps/web-private-bundle/cordis.patch.yml` 有两类行：标记块之外的私有行（当前是离线产品文档页），和两个标记之间的部署行——关闭官方登录插件、插入 `enterprise-auth` 与 `enterprise-settings`、指向私有插件索引与企业网关。部署行由 `.env` 生成（见 4.5），不要手改。`@deepseek-ai/dsh-client-ui-skills-library` 与 `@local/startup-animation` 由各自的 bundle 层挂载：`dsh web` 首次自动创建 Web profile 时会默认选中它们，手动编写的 profile 必须像上面一样把两者加入 `dsh.profile.bundles`，这样插件管理器的开关才能实际卸载对应入口；技能库的默认发现源由 `DSH_DESKTOP_*_SOURCES` 环境变量提供，Web 未设置时默认为空。
 
 因此 profile 自己的 `cordis.patch.yml` 只保留个人偏好，不再出现任何部署值：
 
@@ -556,8 +561,8 @@ Desktop 登录配置以这份文件为准：
 
 1. `apps/desktop-private-auth` 依赖 `@deepseek-ai/dsh-enterprise-auth`；
 2. `apps/desktop-host` 依赖该 bundle，因此它进入 Desktop 运行时依赖闭包并随安装包分发；
-3. Desktop 首次创建 `~/.dsh/profiles/desktop` 时，默认 bundle 列表为 `dsh-base`、`dsh-web-app`、`dsh-desktop-host`、`dsh-client-ui-skills-library`、`dsh-desktop-private-auth`；技能库由自己的 bundle 层挂载，插件管理器关闭该 bundle 后会一并移除左侧入口；
-4. 已存在的 profile 会在下次启动时自动补上该 bundle；如果旧 profile 的 `cordis.patch.yml` 仍直接配置了 `enterprise-auth`，则保留旧配置、不重复插入，用户删除旧配置后由 bundle 接管。
+3. Desktop 首次创建 `~/.dsh/profiles/desktop` 时，默认 bundle 列表为 `dsh-base`、`dsh-web-app`、`dsh-desktop-host`、`dsh-client-ui-skills-library`、`@local/startup-animation`、`dsh-desktop-private-auth`；技能库和启动动画由各自的 bundle 层挂载，插件管理器关闭该 bundle 后会一并移除对应入口；
+4. 已存在的 profile 会在下次启动时自动补上技能库、启动动画与私有登录 bundle；如果旧 profile 的 `cordis.patch.yml` 仍直接配置了 `enterprise-auth`，则保留旧配置、不重复插入，用户删除旧配置后由 bundle 接管。
 
 Desktop 壳从 runtime 内的 bundle patch 读取 `redirectUri`，然后：
 

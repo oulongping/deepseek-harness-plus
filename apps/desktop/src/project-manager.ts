@@ -32,9 +32,11 @@ const CORE_BUILD_PACKAGE = '@deepseek-ai/dsh-subprocess-local'
 const WEB_PROFILE = PROFILE_TEMPLATES.web as ProfileTemplate
 /** Installation-owned bundle that lets the plugin manager toggle the enterprise skills library. */
 const SKILLS_LIBRARY_BUNDLE = '@deepseek-ai/dsh-client-ui-skills-library'
-/** Installation-owned Desktop composition: Web, Desktop Host, skills library, and private sign-in. */
+/** Installation-owned startup animation shown by every new and upgraded Desktop profile. */
+const STARTUP_ANIMATION_BUNDLE = '@local/startup-animation'
+/** Installation-owned Desktop composition: Web, Desktop Host, built-in plugins, and private sign-in. */
 const DESKTOP_BUNDLES = [
-  ...WEB_PROFILE.bundles, DESKTOP_HOST_PACKAGE, SKILLS_LIBRARY_BUNDLE, DESKTOP_PRIVATE_AUTH_BUNDLE,
+  ...WEB_PROFILE.bundles, DESKTOP_HOST_PACKAGE, SKILLS_LIBRARY_BUNDLE, STARTUP_ANIMATION_BUNDLE, DESKTOP_PRIVATE_AUTH_BUNDLE,
 ] as const
 const WORKSPACE_SETTINGS = 'nodeLinker: hoisted\nautoInstallPeers: false\n'
 function writeJson(path: string, value: unknown): void {
@@ -197,13 +199,13 @@ function updateProfileBundles(projectDir: string, update: (bundles: string[]) =>
   if (update(bundles)) writeJson(manifestPath, value)
 }
 
-/** Add the installation-owned skills library bundle to a profile created by an earlier release. */
-function ensureSkillsLibraryBundle(projectDir: string): void {
+/** Add one installation-owned bundle before private sign-in in a profile created by an earlier release. */
+function ensureInstallationBundle(projectDir: string, bundle: string): void {
   updateProfileBundles(projectDir, (bundles) => {
-    if (bundles.includes(SKILLS_LIBRARY_BUNDLE)) return false
+    if (bundles.includes(bundle)) return false
     const privateAuthIndex = bundles.indexOf(DESKTOP_PRIVATE_AUTH_BUNDLE)
-    if (privateAuthIndex === -1) bundles.push(SKILLS_LIBRARY_BUNDLE)
-    else bundles.splice(privateAuthIndex, 0, SKILLS_LIBRARY_BUNDLE)
+    if (privateAuthIndex === -1) bundles.push(bundle)
+    else bundles.splice(privateAuthIndex, 0, bundle)
     return true
   })
 }
@@ -241,7 +243,8 @@ export function createPluginProfile(projectDir: string, options: PluginProfileOp
     ])
   }
   if (options.privateAuth !== false) {
-    ensureSkillsLibraryBundle(projectDir)
+    ensureInstallationBundle(projectDir, SKILLS_LIBRARY_BUNDLE)
+    ensureInstallationBundle(projectDir, STARTUP_ANIMATION_BUNDLE)
     ensurePrivateAuthBundle(projectDir)
   }
 }

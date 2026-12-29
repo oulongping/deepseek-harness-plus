@@ -207,7 +207,8 @@ describe('desktop external plugin profile', () => {
     const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as { dsh: { profile: { bundles: string[] } } }
     expect(manifest.dsh.profile.bundles).toEqual([
       '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-desktop-host',
-      '@deepseek-ai/dsh-client-ui-skills-library', '@deepseek-ai/dsh-desktop-private-auth',
+      '@deepseek-ai/dsh-client-ui-skills-library', '@local/startup-animation',
+      '@deepseek-ai/dsh-desktop-private-auth',
     ])
   })
 
@@ -232,12 +233,14 @@ describe('desktop external plugin profile', () => {
       .dsh.profile.bundles
     expect(selected()).toEqual([
       '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-desktop-host',
-      '@deepseek-ai/dsh-client-ui-skills-library', '@deepseek-ai/dsh-desktop-private-auth', 'third-party',
+      '@deepseek-ai/dsh-client-ui-skills-library', '@local/startup-animation',
+      '@deepseek-ai/dsh-desktop-private-auth', 'third-party',
     ])
     await manager.applyRelease()
     expect(selected()).toEqual([
       '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-desktop-host',
-      '@deepseek-ai/dsh-client-ui-skills-library', '@deepseek-ai/dsh-desktop-private-auth', 'third-party',
+      '@deepseek-ai/dsh-client-ui-skills-library', '@local/startup-animation',
+      '@deepseek-ai/dsh-desktop-private-auth', 'third-party',
     ])
   })
 
@@ -415,4 +418,21 @@ it('selects the skills library bundle in a new Desktop profile so its plugin tog
   const root = temporaryRoot()
   createPluginProfile(root)
   expect(readProfileManifest('test', root).dsh?.profile?.bundles).toContain('@deepseek-ai/dsh-client-ui-skills-library')
+})
+
+it('selects the startup animation bundle in new and existing Desktop profiles', () => {
+  const root = temporaryRoot()
+  createPluginProfile(root)
+  expect(readProfileManifest('test', root).dsh?.profile?.bundles).toContain('@local/startup-animation')
+  const existing = temporaryRoot()
+  writeFileSync(join(existing, 'package.json'), JSON.stringify({
+    name: 'dsh-profile-desktop', private: true, dependencies: {},
+    dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-desktop-host'] } },
+  }))
+  createPluginProfile(existing)
+  expect(readProfileManifest('test', existing).dsh?.profile?.bundles).toEqual([
+    '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-desktop-host',
+    '@deepseek-ai/dsh-client-ui-skills-library', '@local/startup-animation',
+    '@deepseek-ai/dsh-desktop-private-auth',
+  ])
 })

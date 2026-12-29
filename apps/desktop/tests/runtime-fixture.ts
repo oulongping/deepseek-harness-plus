@@ -33,11 +33,12 @@ export function runtimeFixture(root: string, version = '1.0.0', nodeVersion = '2
   const names = [
     '@deepseek-ai/dsh', '@deepseek-ai/dsh-desktop-host', '@deepseek-ai/dsh-base',
     '@deepseek-ai/dsh-web-app', '@deepseek-ai/dsh-client-ui-skills-library',
-    '@deepseek-ai/dsh-desktop-private-auth', '@deepseek-ai/cordis',
+    '@local/startup-animation', '@deepseek-ai/dsh-desktop-private-auth', '@deepseek-ai/cordis',
   ]
   for (const name of names) {
     const bundle = name === '@deepseek-ai/dsh-base' || name === '@deepseek-ai/dsh-web-app'
       || name === '@deepseek-ai/dsh-client-ui-skills-library'
+      || name === '@local/startup-animation'
       || name === '@deepseek-ai/dsh-desktop-private-auth'
     const path = writePackage(join(root, 'node_modules'), name, {
       version,

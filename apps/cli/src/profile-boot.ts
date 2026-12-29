@@ -30,7 +30,7 @@ import {
   type Profile,
   type RuntimeResolution,
 } from '@deepseek-ai/dsh-app-boot'
-import { PROFILE_TEMPLATES } from '@deepseek-ai/dsh-official-bundles'
+import { BUILTIN_BUNDLES, PROFILE_TEMPLATES } from '@deepseek-ai/dsh-official-bundles'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import { installProxyFromEnvironment } from '@deepseek-ai/dsh-http-proxy'
 import { DSH_LAUNCH_ENVIRONMENT_KEY, type LaunchEnvironmentSnapshot } from '@deepseek-ai/dsh-launch-environment'
@@ -85,6 +85,16 @@ const PROFILE_ROOT_CONFIG = `# dsh profile root — an empty entry list. The tre
 
 /** Root config filename inside a profile directory. */
 export const PROFILE_ROOT_FILENAME = 'cordis.yml'
+
+/** Bundle layers a newly initialized Web profile starts with: the shipped Web composition and product built-ins. */
+const WEB_PROFILE_BUNDLES = [...PROFILE_TEMPLATES.web.bundles, ...BUILTIN_BUNDLES]
+
+/** Initialize a missing Web profile with the product built-in bundles selected; existing profiles stay untouched. */
+function initializeWebProfileBundles(): void {
+  const dir = resolveProfileDir('web', resolveDshHome())
+  if (existsSync(join(dir, 'package.json'))) return
+  initProfile(dir, WEB_PROFILE_BUNDLES)
+}
 
 /**
  * Replace the named custom profile with a fresh copy of one shipped template.
@@ -183,7 +193,8 @@ export function initializeProfileFromDefault(
  * every bundle insert on the next boot. The file exists on disk only because
  * the Loader needs a real include root to anchor `baseUrl` at the profile
  * directory (the config dump anchors on the same file, so both compose over
- * the identical base).
+ * the identical base). A missing `web` profile starts with the shipped Web
+ * layers plus the product built-in bundles selected.
  * @param name - the profile name.
  * @param userLayer - `false` skips parsing `cordis.patch.yml` (the default dump).
  * @param fromDefaultProfile - shipped template that replaces the profile before loading it.
@@ -192,6 +203,7 @@ export function initializeProfileFromDefault(
  */
 export function prepareProfile(name: string, userLayer = true, fromDefaultProfile?: string): Profile {
   if (fromDefaultProfile !== undefined) initializeProfileFromDefault(name, fromDefaultProfile)
+  else if (name === 'web') initializeWebProfileBundles()
   const profile = loadProfile(NAME, name, INSTALL_ANCHOR, undefined, { userLayer })
   reportSkippedBundles(NAME, profile)
   writeFileSync(join(profile.dir, PROFILE_ROOT_FILENAME), PROFILE_ROOT_CONFIG)
