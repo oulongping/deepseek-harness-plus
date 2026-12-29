@@ -160,7 +160,7 @@ git add -A
 git commit -m "build(enterprise): reconcile <上游tag> merge artifacts"
 ```
 
-推送前确认没有修改 `master` 镜像分支，也没有把私有提交推向上游仓库；推送企业分支后按内部流程发起合并请求。标签与发布流程沿用现有发布说明。
+推送前确认没有修改 `master` 镜像分支，也没有把私有提交推向上游仓库；推送企业分支后按内部流程发起合并请求。合并后还要把 `origin` 上的标签和标签更新说明与上游保持一致：把本次涉及的 `dsh-v*` 标签推送到 `origin`（例如 `git push origin refs/tags/dsh-v0.4.0-rc.2 refs/tags/dsh-v0.4.1-alpha.1`），用 `git ls-remote --tags upstream` 与 `git ls-remote --tags origin` 核对标签集合完全一致；再为每个新标签补上 GitHub Release，先读取上游同名 Release 正文（`gh release view <tag> -R deepseek-ai/deepseek-harness --json body -q .body > /tmp/release.md`），再在 `origin` 创建（`gh release create <tag> -R <origin> --title <上游标题> --notes-file /tmp/release.md --prerelease --verify-tag`），标题、预发布标记和正文与上游保持一致。其余标签与发布流程沿用现有发布说明。
 
 <a id="8-禁止操作"></a>
 
