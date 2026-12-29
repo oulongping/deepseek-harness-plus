@@ -8,6 +8,8 @@ packages:
   - native/system/packages/*
   # Product assemblies over the package tier; apps/cli owns the `dsh` bin.
   - apps/*
+  # Private plugins shipped with the Plus installation.
+  - enterprise/plugins/*
   # Private package owning repository-level benchmark dependencies.
   - benchmarks
   - scripts/review-workbench
