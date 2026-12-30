@@ -60,7 +60,7 @@ export function EnterpriseStatusNotice({ openSettings, usePolicy, ensure, t }: E
         {quota.overLimit
           ? <span className={css.statusUpdate}>{t('quotaExceeded')}</span>
           : showsUpdate && update !== null
-            ? <span className={css.statusUpdate}>{t('updateAvailable', { version: update.version })}</span>
+            ? <span className={css.statusUpdate}>{t(update.allowDowngrade ? 'rollbackAvailable' : 'updateAvailable', { version: update.version })}</span>
             : null}
         <span className={css.statusChevron} aria-hidden="true">
           {expanded ? <IconChevronUpOutlineRegular size={12} /> : <IconChevronDownOutlineRegular size={12} />}

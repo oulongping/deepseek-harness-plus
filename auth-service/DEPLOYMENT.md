@@ -711,7 +711,7 @@ macOS / Linux 宿主机与上述步骤相同（宿主机 TCP 转发 + Windows �
 | 目标平台 | 配置文件 | feed 地址示例 | 说明 |
 |---|---|---|---|
 | macOS arm64 / x64 | `.env.shared` / `.env.macos` | `http://localhost:8080/api/enterprise/updates/feed/mac-arm64/`（x64 用 `mac-x64`） | 本地 macOS `--unsigned` 只读取其中 `DSH_DESKTOP_UPDATE_CHANNEL` 与 `DSH_DESKTOP_UPDATE_FEED_URL`；未设置时不写入 `app-update.yml` |
-| Windows x64 | `.env.shared` / `.env.windows` | `http://localhost:8080/api/enterprise/updates/feed/win-x64/` | unsigned 构建读取 `.env.shared` 与 `.env.windows` 并校验 mandatory-update 配置；未设置 feed 时不写入 `app-update.yml` |
+| Windows x64 / arm64 | `.env.shared` / `.env.windows` | `http://localhost:8080/api/enterprise/updates/feed/win-x64/`（arm64 用 `win-arm64`） | unsigned 构建读取 `.env.shared` 与 `.env.windows` 并校验 mandatory-update 配置；未设置 feed 时不写入 `app-update.yml` |
 | Linux x64 | 打包预设或 `.env.linux` | 按 11.2 的测试预设与 `.env.linux` 配置 | Linux 发布范围仅测试 nightly 预设，详见 11.2 与 [`apps/desktop/packaging/README.md`](../apps/desktop/packaging/README.md) |
 
 macOS 示例（写入 `.env.shared` / `.env.macos`，或在打包命令前临时设置）：
@@ -726,7 +726,7 @@ DSH_DESKTOP_UPDATE_CHANNEL=stable \
 pnpm run package:desktop:mac:arm64:unsigned
 ```
 
-Windows x64 把相同的两个变量写入 `.env.windows` 或 `.env.shared`，feed 地址改为 `http://localhost:8080/api/enterprise/updates/feed/win-x64/`，然后按 10.2 重新打包。Linux 按 11.2 的预设配置。
+Windows x64 或 arm64 把相同的两个变量写入 `.env.windows` 或 `.env.shared`，feed 地址改为 `http://localhost:8080/api/enterprise/updates/feed/win-x64/`（arm64 用 `http://localhost:8080/api/enterprise/updates/feed/win-arm64/`），然后按 10.2 重新打包。Linux 按 11.2 的预设配置。
 
 3. 重新执行对应平台的打包命令（macOS 9.2、Windows 10.2、Linux 11.2）。设置 `DSH_DESKTOP_UPDATE_FEED_URL` 后，未签名包也会写入 `app-update.yml`（macOS 在 `.app/Contents/Resources/app-update.yml`，Windows 在安装目录或解包目录的 `resources/app-update.yml`）；不设置时保持无自动更新配置。管理端通道名必须与 `DSH_DESKTOP_UPDATE_CHANNEL` 一致，且 feed 中发布的版本号必须高于已安装客户端版本。打包后可检查 `app-update.yml` 确认更新源已写入，并上传新的平台安装包覆盖管理端同通道/版本/平台的条目。
 
@@ -889,7 +889,7 @@ DSH_DESKTOP_WINDOWS_COMPRESSION_LEVEL=3
 '@ | Set-Content -Encoding utf8 apps/desktop/.env.windows
 ```
 
-需要接入管理端更新源时，按 8.1 在 `.env.shared` 或 `.env.windows` 增加 `DSH_DESKTOP_UPDATE_FEED_URL=http://localhost:8080/api/enterprise/updates/feed/win-x64/` 与 `DSH_DESKTOP_UPDATE_CHANNEL=stable`；`DSH_DESKTOP_WINDOWS_COMPRESSION_LEVEL` 可取 0–9，默认 3。
+需要接入管理端更新源时，按 8.1 在 `.env.shared` 或 `.env.windows` 增加 `DSH_DESKTOP_UPDATE_FEED_URL=http://localhost:8080/api/enterprise/updates/feed/win-x64/`（ARM64 构建改为 `.../feed/win-arm64/`）与 `DSH_DESKTOP_UPDATE_CHANNEL=stable`；`DSH_DESKTOP_WINDOWS_COMPRESSION_LEVEL` 可取 0–9，默认 3。
 
 在仓库根目录的 PowerShell 中执行：
 

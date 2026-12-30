@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>登录 · DeepSeek Harness</title>
+  <title>登录 · DeepSeek Harness Plus</title>
   <style>
     :root {
       color-scheme: light;
@@ -290,12 +290,12 @@
   <aside class="story">
     <div class="brand">
       <span class="mark">DS</span>
-      <span>DeepSeek Harness</span>
+      <span>DeepSeek Harness Plus</span>
     </div>
     <div class="story-copy">
       <span class="kicker">私有化部署统一认证</span>
       <h2>统一身份，<br>连接企业 AI 工作空间。</h2>
-      <p>面向私有化部署的 DeepSeek Harness，集中管理组织成员、客户端分发、模型接入与额度。</p>
+      <p>面向私有化部署的 DeepSeek Harness Plus，集中管理组织成员、客户端分发、模型接入与额度。</p>
       <ul class="points">
         <li>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
@@ -316,7 +316,7 @@
 
   <section class="panel">
     <div class="panel-inner">
-      <h1 th:text="${admin ? '管理员登录' : '登录 DeepSeek Harness'}">登录 DeepSeek Harness</h1>
+      <h1 th:text="${admin ? '管理员登录' : '登录 DeepSeek Harness Plus'}">登录 DeepSeek Harness Plus</h1>
       <p class="subtitle" th:text="${admin ? '管理端使用独立会话，不会影响普通工作区登录。' : '使用组织分配的账号登录，继续访问你的工作空间。'}">使用组织分配的账号登录，继续访问你的工作空间。</p>
 
       <div th:if="${param.error}" class="alert alert-error" role="alert">

@@ -64,6 +64,10 @@ export type DesktopUpdatePreparationFailureKind = 'stop-failed' | 'tasks-unavail
 export interface DesktopUpdateState {
   readonly phase: 'idle' | 'checking' | 'available' | 'downloading' | 'verifying' | 'installing' | 'ready' | 'error'
   readonly version?: string
+  /** Whether the candidate is an administrator rollback marked by the signed feed. */
+  readonly rollback?: boolean
+  /** Signed feed release or rollback notes for the candidate. */
+  readonly notes?: string
   readonly message?: string
   /** Main-owned diagnostics without subprocess output or credentials; hidden until expanded. */
   readonly technicalDetails?: string
@@ -95,6 +99,7 @@ export type DesktopUpdateFailureKind =
 export interface DesktopUpdatePresentation {
   readonly phase: DesktopUpdateState['phase']
   readonly version?: string
+  readonly rollback?: boolean
   readonly percent?: number
   readonly failure?: DesktopUpdateFailureKind
   readonly configurationError?: DesktopChannelState['error']

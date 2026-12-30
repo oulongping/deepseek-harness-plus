@@ -46,7 +46,7 @@ import { DesktopBackendController } from './backend-controller.ts'
 import { DESKTOP_IPC, SCHEME, assertDesktopSender, type DesktopUpdateState } from './ipc.ts'
 import { readDeviceInfo } from './device-info.ts'
 import {
-  desktopUpdateReadyConfirmation, desktopUpdateWarning, formatDesktopMessage, resolveDesktopLocale,
+  desktopUpdateReadyConfirmation, desktopUpdateRelease, desktopUpdateWarning, formatDesktopMessage, resolveDesktopLocale,
   resolveDesktopStartupLocale,
 } from './locale.ts'
 import { CLIENT_PRODUCT_TITLES, PRODUCT_NAME } from './product.ts'
@@ -834,15 +834,22 @@ async function main(): Promise<void> {
       await startup?.catch(() => undefined)
       const host = backend.host
       if (host === undefined) throw new DesktopUpdatePreparationError('tasks-unavailable', locale.messages.updateTasksUnavailable)
-      const warning = desktopUpdateWarning(locale.messages, await host.updateTasks('inspect'))
+      const rollback = updates.state.rollback === true
+      const warning = desktopUpdateWarning(locale.messages, await host.updateTasks('inspect'), rollback)
       const parent = currentDialogWindow()
       if (parent === undefined || !await prepareDesktopUpdateWindow(parent, locale.messages.updateFullscreenTimeout)) return false
-      const ready = desktopUpdateReadyConfirmation(locale.messages, updates.state.version ?? '', process.platform)
-      const confirmation: Electron.MessageBoxOptions = {
+      const ready = desktopUpdateReadyConfirmation(locale.messages, updates.state.version ?? '', process.platform, {
+        rollback,
+        ...(updates.state.notes === undefined ? {} : { notes: updates.state.notes }),
+      })
+      const confirmation: UpdateDialogOptions = {
         type: warning ? 'warning' : 'info', title: locale.messages.updateTitle,
         message: warning?.message ?? ready.message,
         detail: warning?.detail ?? ready.detail,
-        buttons: warning ? [warning.primary, locale.messages.updateLater] : [locale.messages.installAndRestart],
+        release: warning === undefined ? ready.release : { ...ready.release, title: warning.message, guidance: warning.detail },
+        buttons: warning
+          ? [warning.primary, rollback ? locale.messages.rollbackLater : locale.messages.updateLater]
+          : [rollback ? locale.messages.rollbackAndRestart : locale.messages.installAndRestart],
         defaultId: 1, cancelId: 1,
       }
       if (isMandatory()) {
@@ -1220,9 +1227,15 @@ async function main(): Promise<void> {
         updateDialog.focus()
         return Promise.resolve()
       }
+      const rollback = updates.state.rollback === true
       const options = { type: 'info' as const, title: locale.messages.updateCheckTitle,
-        message: updates.state.phase === 'downloading' ? locale.messages.updateDownloadInProgress : locale.messages.updateVerifying,
-        detail: updates.state.phase === 'downloading' ? locale.messages.updateDownloadDetail : '', buttons: [locale.messages.updateClose], cancelId: 0,
+        message: updates.state.phase === 'downloading'
+          ? (rollback ? locale.messages.updateRollbackInProgress : locale.messages.updateDownloadInProgress)
+          : locale.messages.updateVerifying,
+        detail: updates.state.phase === 'downloading'
+          ? (rollback ? locale.messages.updateRollbackDownloadDetail : locale.messages.updateDownloadDetail)
+          : '',
+        buttons: [locale.messages.updateClose], cancelId: 0,
       }
       return ordinaryMessageBox(options).then(() => {}).catch(async (error: unknown) => {
         console.error(error)
@@ -1273,11 +1286,27 @@ async function main(): Promise<void> {
           return
         }
         if (state.phase !== 'available' && !(state.phase === 'error' && state.failedOperation === 'download')) return
-        if (manual) {
+        const rollback = state.rollback === true
+        const baseDetail = rollback ? locale.messages.updateRollbackDetail : locale.messages.updateDetail
+        const release = desktopUpdateRelease(locale.messages, {
+          kind: rollback ? 'rollback' : 'update',
+          title: rollback ? locale.messages.rollbackPromptTitle : locale.messages.updatePromptTitle,
+          version: state.version ?? '',
+          ...(state.notes === undefined ? {} : { notes: state.notes }),
+          guidance: baseDetail,
+        })
+        const prompt = {
+          message: formatDesktopMessage(
+            rollback ? locale.messages.updateRollbackAvailable : locale.messages.updateAvailable,
+            { version: state.version ?? '' }),
+          detail: baseDetail,
+          action: rollback ? locale.messages.updateRollbackAction : locale.messages.updateDownload,
+          release,
+        }
+        if (manual || rollback || release.notes.length > 0) {
           const result = await ordinaryMessageBox({ title: locale.messages.updateCheckTitle,
-            message: formatDesktopMessage(locale.messages.updateAvailable, { version: state.version ?? '' }),
-            detail: locale.messages.updateDetail,
-            buttons: [locale.messages.updateDownload], cancelId: 1 })
+            message: prompt.message, detail: prompt.detail, release: prompt.release,
+            buttons: [prompt.action, locale.messages.later], cancelId: 1 })
           if (result.response !== 0) return
         }
         if (!isMandatory() && state.version !== undefined) {

@@ -32,7 +32,7 @@ function retry(): void {
     :description="
       unavailable
         ? t('暂时无法连接认证服务或读取账号权限，请稍后重试。')
-        : t('该账号可以正常使用 DeepSeek Harness 客户端，但不能访问企业管理控制台。如需管理权限，请联系组织管理员。')
+        : t('该账号可以正常使用 DeepSeek Harness Plus 客户端，但不能访问企业管理控制台。如需管理权限，请联系组织管理员。')
     "
   >
     <div class="auth-flow">

@@ -11,8 +11,24 @@
   <body class="update-dialog">
     <script src="shell-theme.js"></script>
     <main id="dialog" role="dialog" tabindex="-1" aria-modal="true" aria-labelledby="title" aria-describedby="detail" hidden>
-      <header><h1 id="title"></h1><button id="close" class="close" type="button"></button></header>
+      <header>
+        <div class="header-main">
+          <div id="release-icon" class="release-icon" aria-hidden="true" hidden></div>
+          <div class="heading">
+            <h1 id="title"></h1>
+            <div id="version-pill" class="version-pill" hidden></div>
+          </div>
+        </div>
+        <button id="close" class="close" type="button"></button>
+      </header>
       <p id="detail"></p>
+      <section id="release" hidden>
+        <div id="release-notes" class="release-notes">
+          <h2 id="release-notes-title" class="release-notes-title"></h2>
+          <ul id="release-notes-list" class="release-notes-list"></ul>
+        </div>
+        <p id="release-guidance" class="release-guidance"></p>
+      </section>
       <details id="technical-details" hidden>
         <summary id="technical-details-label"></summary>
         <pre id="technical-details-content" tabindex="0"></pre>

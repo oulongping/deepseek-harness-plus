@@ -23,6 +23,8 @@ const UPDATE: EnterpriseUpdate = {
   notes: '',
   releaseNotes: [],
   eligible: true,
+  allowDowngrade: false,
+  rollbackReason: '',
 }
 
 const DEADLINE_PASSED = Date.UTC(2026, 11, 9, 12)
@@ -86,5 +88,12 @@ describe('evaluateClientCompliance', () => {
     expect(evaluateClientCompliance(POLICY, old, { ...UPDATE, eligible: false }, DEADLINE_PASSED).compliant).toBe(true)
     expect(evaluateClientCompliance(POLICY, old, { ...UPDATE, paused: true }, DEADLINE_PASSED).compliant).toBe(true)
     expect(evaluateClientCompliance(POLICY, old, { ...UPDATE, mandatory: false }, DEADLINE_PASSED).compliant).toBe(true)
+  })
+
+  it('requires a newer client to install a mandatory rollback when downgrades are allowed', () => {
+    const newer = { deviceName: 'studio', platform: 'macOS', arch: 'arm64', appVersion: '0.2.5' }
+    expect(evaluateClientCompliance(POLICY, newer, UPDATE, DEADLINE_PASSED).compliant).toBe(true)
+    expect(evaluateClientCompliance(POLICY, newer, { ...UPDATE, allowDowngrade: true }, DEADLINE_PASSED).issues)
+      .toEqual(['update'])
   })
 })

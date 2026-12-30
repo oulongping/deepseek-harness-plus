@@ -45,6 +45,9 @@ public class UpdateRelease {
   @Column(name = "release_notes")
   private String releaseNotes;
 
+  @Column(name = "rollback_reason", length = 1000)
+  private String rollbackReason;
+
   @Column(name = "supported_systems")
   private String supportedSystems;
 
@@ -271,6 +274,24 @@ public class UpdateRelease {
    */
   public void setReleaseNotes(String releaseNotes) {
     this.releaseNotes = releaseNotes;
+  }
+
+  /**
+   * Returns the administrator rollback reason.
+   *
+   * @return rollback reason, or null for an ordinary release
+   */
+  public String getRollbackReason() {
+    return rollbackReason;
+  }
+
+  /**
+   * Sets the administrator rollback reason.
+   *
+   * @param rollbackReason rollback reason
+   */
+  public void setRollbackReason(String rollbackReason) {
+    this.rollbackReason = rollbackReason;
   }
 
   /**

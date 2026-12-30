@@ -154,7 +154,7 @@ public class EnterpriseService {
   private static final long MAX_DESKTOP_INSTALLER_BYTES = 512L * 1024 * 1024;
   /** Desktop platform targets supported by the packaged updater feed. */
   private static final Set<String> DESKTOP_UPDATE_TARGETS =
-      Set.of("win-x64", "mac-arm64", "mac-x64", "linux-x64");
+      Set.of("win-x64", "win-arm64", "mac-arm64", "mac-x64", "linux-x64");
   /** npm package-name grammar accepted for client submissions. */
   private static final Pattern PLUGIN_NAME_PATTERN =
       Pattern.compile("^(?:@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*$");
@@ -1058,6 +1058,7 @@ public class EnterpriseService {
     release.setDeadline(update.deadline());
     release.setNotes(update.notes());
     release.setReleaseNotes(String.join("\n", update.releaseNotes()));
+    release.setRollbackReason(update.allowDowngrade() ? update.rollbackReason() : "");
     release.setSupportedSystems(String.join("\n", update.supportedSystems()));
     release.setCreatedBy(actor);
     releases.save(release);
@@ -1108,10 +1109,15 @@ public class EnterpriseService {
    *
    * @param actor administrator performing the rollback
    * @param releaseId recorded release UUID
+   * @param reason administrator-supplied rollback note
    * @return the release recorded for the rollback
    */
   @Transactional
-  public UpdateReleaseRow rollbackUpdate(String actor, UUID releaseId) {
+  public UpdateReleaseRow rollbackUpdate(String actor, UUID releaseId, String reason) {
+    String normalizedReason = reason == null ? "" : reason.trim();
+    if (normalizedReason.isEmpty()) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_ROLLBACK_REASON", "回滚说明不能为空");
+    }
     UpdateRelease release =
         releases
             .findById(releaseId)
@@ -1119,14 +1125,7 @@ public class EnterpriseService {
                 () ->
                     new ApiException(
                         HttpStatus.NOT_FOUND, "UPDATE_RELEASE_NOT_FOUND", "更新记录不存在"));
-    List<String> notes =
-        release.getReleaseNotes() == null || release.getReleaseNotes().isBlank()
-            ? List.of()
-            : List.of(release.getReleaseNotes().split("\n"));
-    String detail =
-        release.getNotes() == null || release.getNotes().isBlank()
-            ? "回滚到 " + release.getVersion()
-            : "回滚到 " + release.getVersion() + " · " + release.getNotes();
+    List<String> notes = splitLines(release.getReleaseNotes());
     return publishUpdate(
         actor,
         new UpdateChannel(
@@ -1137,10 +1136,12 @@ public class EnterpriseService {
             false,
             LocalDate.now(zone),
             release.getDeadline(),
-            detail,
+            releaseNotesSummary(release),
             notes,
             release.getTarget() == null ? "" : release.getTarget(),
-            splitLines(release.getSupportedSystems())));
+            splitLines(release.getSupportedSystems()),
+            true,
+            normalizedReason));
   }
 
   /**
@@ -1455,9 +1456,12 @@ public class EnterpriseService {
       }
     }
     String notes = "";
+    String rollbackReason = "";
     if (notesUpdate != null) {
-      if (notesUpdate.notes() != null && !notesUpdate.notes().isBlank()) {
-        notes = notesUpdate.notes();
+      rollbackReason = channelRollbackReason(notesUpdate);
+      String summary = channelNotesSummary(notesUpdate);
+      if (!summary.isBlank()) {
+        notes = summary;
       } else if (notesUpdate.releaseNotes() != null && !notesUpdate.releaseNotes().isEmpty()) {
         notes = String.join("\n", notesUpdate.releaseNotes());
       }
@@ -1474,6 +1478,12 @@ public class EnterpriseService {
     yaml.append("releaseDate: ").append(yamlString(pkg.getUploadedAt().toString())).append('\n');
     if (!notes.isBlank()) {
       yaml.append("releaseNotes: ").append(yamlString(notes)).append('\n');
+    }
+    if (notesUpdate != null && notesUpdate.allowDowngrade()) {
+      if (!rollbackReason.isBlank()) {
+        yaml.append("dshRollbackReason: ").append(yamlString(rollbackReason)).append('\n');
+      }
+      yaml.append("dshAllowDowngrade: true\n");
     }
     String body = yaml.toString();
     String signature = distributionSigner.signBase64(body.getBytes(java.nio.charset.StandardCharsets.UTF_8));
@@ -1653,14 +1663,13 @@ public class EnterpriseService {
         request.notes() == null ? "" : request.notes(),
         request.releaseNotes() == null ? List.of() : request.releaseNotes(),
         target,
-        request.supportedSystems() == null ? List.of() : request.supportedSystems());
+        request.supportedSystems() == null ? List.of() : request.supportedSystems(),
+        request.allowDowngrade(),
+        request.allowDowngrade() ? request.rollbackReason() : "");
   }
 
   private static UpdateReleaseRow releaseRow(UpdateRelease release) {
-    List<String> notes =
-        release.getReleaseNotes() == null || release.getReleaseNotes().isBlank()
-            ? List.of()
-            : List.of(release.getReleaseNotes().split("\n"));
+    List<String> notes = splitLines(release.getReleaseNotes());
     return new UpdateReleaseRow(
         release.getId(),
         release.getChannel(),
@@ -1672,8 +1681,9 @@ public class EnterpriseService {
         release.isPaused(),
         release.getPublishedAt(),
         release.getDeadline(),
-        release.getNotes(),
+        releaseNotesSummary(release),
         notes,
+        releaseRollbackReason(release),
         release.getCreatedBy(),
         release.getCreatedAt());
   }
@@ -2765,7 +2775,7 @@ public class EnterpriseService {
         if (row.target() == null || row.target().isBlank()) return row;
       }
       return new UpdateChannel(
-          channelName, "", 100, false, false, null, null, "", List.of(), normalizedTarget);
+          channelName, "", 100, false, false, null, null, "", List.of(), normalizedTarget, List.of(), false, "");
     }
     return channelRows.stream()
         .findFirst()
@@ -2773,7 +2783,7 @@ public class EnterpriseService {
         .orElseGet(
             () ->
                 new UpdateChannel(
-                    channelName, "", 100, false, false, null, null, "", List.of(), ""));
+                    channelName, "", 100, false, false, null, null, "", List.of(), "", List.of(), false, ""));
   }
 
   /**
@@ -2786,7 +2796,11 @@ public class EnterpriseService {
   private static String targetForDevice(String platform, String arch) {
     String normalizedPlatform = platform == null ? "" : platform.trim().toLowerCase(Locale.ROOT);
     String normalizedArch = arch == null ? "" : arch.trim().toLowerCase(Locale.ROOT);
-    if (normalizedPlatform.contains("win")) return "win-x64";
+    if (normalizedPlatform.contains("win")) {
+      return normalizedArch.contains("arm") || normalizedArch.contains("aarch")
+          ? "win-arm64"
+          : "win-x64";
+    }
     if (normalizedPlatform.contains("mac") || normalizedPlatform.contains("darwin")) {
       return normalizedArch.contains("arm") || normalizedArch.contains("aarch")
           ? "mac-arm64"
@@ -2837,7 +2851,8 @@ public class EnterpriseService {
     if (version == null || version.isBlank() || update.version() == null || update.version().isBlank()) {
       return null;
     }
-    if (compareVersions(version, update.version()) >= 0) {
+    int comparison = compareVersions(version, update.version());
+    if (comparison == 0 || (comparison > 0 && !update.allowDowngrade())) {
       return "CURRENT";
     }
     return update.paused() ? "PAUSED" : "PENDING";
@@ -4587,9 +4602,11 @@ public class EnterpriseService {
             channel.paused(),
             channel.publishedAt(),
             channel.deadline(),
-            channel.notes(),
+            channelNotesSummary(channel),
             channel.releaseNotes() == null ? List.of() : channel.releaseNotes(),
-            updateEligible(deviceId, channel)),
+            updateEligible(deviceId, channel),
+            channel.allowDowngrade(),
+            channelRollbackReason(channel)),
         quota.monthlyTokens(),
         quota.monthlyCost(),
         quota.usedTokens(),
@@ -4938,16 +4955,53 @@ public class EnterpriseService {
 
   /** @param release - recorded release @return its client-facing history row */
   private static ClientRelease clientRelease(UpdateRelease release) {
-    List<String> notes =
-        release.getReleaseNotes() == null || release.getReleaseNotes().isBlank()
-            ? List.of()
-            : List.of(release.getReleaseNotes().split("\n"));
     return new ClientRelease(
         release.getChannel(),
         release.getVersion(),
         release.getPublishedAt(),
-        release.getNotes() == null ? "" : release.getNotes(),
-        notes);
+        releaseNotesSummary(release),
+        splitLines(release.getReleaseNotes()),
+        releaseRollbackReason(release));
+  }
+
+  /** @param version - release version @param notes - stored short note @return reason from legacy prefixed notes */
+  private static String legacyRollbackReason(String version, String notes) {
+    if (notes == null || version == null) return "";
+    String prefix = "回滚到 " + version + " · ";
+    return notes.startsWith(prefix) ? notes.substring(prefix.length()).trim() : "";
+  }
+
+  /** @param release - recorded release @return explicit rollback reason, or the legacy prefixed reason */
+  private static String releaseRollbackReason(UpdateRelease release) {
+    if (release.getRollbackReason() != null && !release.getRollbackReason().isBlank()) {
+      return release.getRollbackReason().trim();
+    }
+    return legacyRollbackReason(release.getVersion(), release.getNotes());
+  }
+
+  /** @param release - recorded release @return original short release note without legacy rollback detail */
+  private static String releaseNotesSummary(UpdateRelease release) {
+    String notes = release.getNotes() == null ? "" : release.getNotes().trim();
+    if (release.getRollbackReason() != null && !release.getRollbackReason().isBlank()) return notes;
+    return legacyRollbackReason(release.getVersion(), release.getNotes()).isEmpty() ? notes : "";
+  }
+
+  /** @param update - channel release @return explicit rollback reason, or the legacy prefixed reason */
+  private static String channelRollbackReason(UpdateChannel update) {
+    if (!update.allowDowngrade()) return "";
+    if (update.rollbackReason() != null && !update.rollbackReason().isBlank()) {
+      return update.rollbackReason().trim();
+    }
+    return legacyRollbackReason(update.version(), update.notes());
+  }
+
+  /** @param update - channel release @return original short release note without legacy rollback detail */
+  private static String channelNotesSummary(UpdateChannel update) {
+    String notes = update.notes() == null ? "" : update.notes().trim();
+    if (update.rollbackReason() != null && !update.rollbackReason().isBlank()) return notes;
+    return update.allowDowngrade() && !legacyRollbackReason(update.version(), update.notes()).isEmpty()
+        ? ""
+        : notes;
   }
 
   /**

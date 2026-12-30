@@ -480,7 +480,6 @@ export const InputBar = memo(function InputBar({
             },
           })}
         </div>
-        {sessionId === undefined ? null : renderSlot('conversation.input.chips', {})}
         {/* One scrollport, one text surface: the contenteditable grows with
             its content and .scroll — capped at 14 lines in CSS — is the only
             thing that scrolls. Chips are decorator portals inside the same
@@ -542,6 +541,7 @@ export const InputBar = memo(function InputBar({
               {sessionId === undefined ? null : renderSlot('conversation.input.permission', { locked })}
               {sessionId === undefined ? null : renderSlot('conversation.input.plan', { locked })}
             </div>
+            {sessionId === undefined ? null : renderSlot('conversation.input.chips', {})}
             {input === undefined || sessionId === undefined
               ? null
               : renderSlot('conversation.input.left', {})}

@@ -436,7 +436,7 @@ onBeforeUnmount(() => {
       <div class="side-brand">
         <div class="side-brand-mark">DS</div>
         <div class="side-brand-text">
-          <div class="side-brand-name">DeepSeek Harness</div>
+          <div class="side-brand-name">DeepSeek Harness Plus</div>
           <div class="side-brand-sub">{{ t('管理控制台') }}</div>
         </div>
       </div>

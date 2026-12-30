@@ -125,6 +125,8 @@ export interface EnterpriseRelease {
   readonly notes: string
   /** Detailed release items in display order. */
   readonly releaseNotes: readonly string[]
+  /** Administrator rollback reason, empty for an ordinary release. */
+  readonly rollbackReason: string
 }
 
 /** One client-policy requirement an installation does not meet. */
@@ -166,6 +168,10 @@ export interface EnterpriseUpdate {
   readonly releaseNotes: readonly string[]
   /** Whether this installation falls inside the published rollout. */
   readonly eligible: boolean
+  /** Whether an installation on a newer version may install this release (an administrator rollback). */
+  readonly allowDowngrade: boolean
+  /** Administrator rollback reason, empty for an ordinary release. */
+  readonly rollbackReason: string
 }
 
 /** Monthly allowance and this month's usage. */

@@ -59,6 +59,8 @@ const update: EnterpriseUpdate = {
   notes: '',
   releaseNotes: [],
   eligible: true,
+  allowDowngrade: false,
+  rollbackReason: '',
 }
 
 /** Rendered launcher props over one ready policy state. */
@@ -214,6 +216,17 @@ it('shows a direct update button beside the account when an update is available'
   render(<EnterpriseAccountMenu {...globals} {...props} />)
   const button = screen.getByRole('button', { name: en.updateButtonDetail.replace('{version}', update.version) })
   expect(button.textContent).toBe(en.updateButton)
+  fireEvent.click(button)
+  expect(openUpdate).toHaveBeenCalledOnce()
+})
+
+it('offers a rollback release to an installation on a newer version', () => {
+  const openUpdate = vi.fn()
+  const rollback = { ...update, version: '0.3.0', allowDowngrade: true }
+  const { props } = fixture({ update: rollback, installedVersion: '0.3.1', openUpdate })
+  render(<EnterpriseAccountMenu {...globals} {...props} />)
+  const button = screen.getByRole('button', { name: en.rollbackButtonDetail.replace('{version}', rollback.version) })
+  expect(button.textContent).toBe(en.rollbackButton)
   fireEvent.click(button)
   expect(openUpdate).toHaveBeenCalledOnce()
 })

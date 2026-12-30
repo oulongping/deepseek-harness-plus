@@ -75,6 +75,46 @@ it.each(['en', 'zh-CN'])('keeps ordinary diagnostics folded, text-only, and keyb
   expect(backdrop.classList.contains('visible')).toBe(false)
 })
 
+it.each(['update', 'rollback'] as const)('renders structured %s release details without interpreting note markup', async (kind) => {
+  const p = page('update-dialog')
+  const locale = resolveDesktopLocale('zh-CN')
+  const release = {
+    kind,
+    title: kind === 'rollback' ? locale.messages.rollbackPromptTitle : locale.messages.updatePromptTitle,
+    version: '0.9.0',
+    versionLabel: locale.messages.updateTargetVersionLabel,
+    notesTitle: kind === 'rollback' ? locale.messages.updateRollbackNotesLabel : locale.messages.updateNotesLabel,
+    notes: ['<img src=x onerror="window.compromised=true">', '1. 已编号条目', '0.9.0 版本说明'],
+    guidance: locale.messages.updateDetail,
+  }
+  const state: UpdateDialogView = { revision: 1, locale: locale.id, title: locale.messages.updateCheckTitle,
+    message: 'ignored', detail: 'ignored', release,
+    buttons: [locale.messages.updateDownload, locale.messages.later], cancelId: 1,
+    closeLabel: locale.messages.updateClose, technicalDetailsLabel: locale.messages.updateTechnicalDetails,
+    technicalDetails: '' }
+  const respond = vi.fn(async () => {})
+  const api: UpdateDialogApi = { status: async () => state, respond, subscribe: () => () => {} }
+  Object.defineProperty(p.dom.window, 'dshUpdateDialog', { value: api })
+  p.run()
+  await expect.poll(() => p.element('dialog').hidden).toBe(false)
+  const dialog = p.element('dialog')
+  expect(dialog.classList.contains('release-dialog')).toBe(true)
+  expect(dialog.dataset.kind).toBe(kind)
+  expect(dialog.getAttribute('aria-describedby')).toBe('release')
+  expect(p.element('title').textContent).toBe(release.title)
+  expect(p.element('version-pill').textContent).toBe(`${release.versionLabel} ${release.version}`)
+  expect(p.element('version-pill').hidden).toBe(false)
+  expect(p.element('detail').hidden).toBe(true)
+  expect(p.element('release').hidden).toBe(false)
+  expect(p.element('release-notes-title').textContent).toBe(release.notesTitle)
+  const items = [...p.document.querySelectorAll('#release-notes-list li')]
+  expect(items.map(item => item.textContent)).toEqual(release.notes)
+  expect(items.map(item => item.className)).toEqual(['', 'plain', ''])
+  expect(p.element('release-guidance').textContent).toBe(release.guidance)
+  expect(p.document.querySelector('#release-notes-list img')).toBeNull()
+  expect(p.element('release-icon').querySelectorAll('svg path')).toHaveLength(kind === 'update' ? 3 : 2)
+})
+
 it('keeps mandatory diagnostics expandable without clearing the block or authorizing installation', async () => {
   const p = page('mandatory-update')
   const locale = resolveDesktopLocale('zh-CN')

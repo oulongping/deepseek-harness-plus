@@ -69,6 +69,23 @@ function setup(locale: DesktopLocale | (() => DesktopLocale) = resolveDesktopLoc
   return { parent, owner, show, invoke, overlays }
 }
 
+it('forwards structured release details to the isolated dialog view', async () => {
+  const f = setup()
+  const release = {
+    kind: 'rollback' as const,
+    title: '可回滚版本',
+    version: '0.9.0',
+    versionLabel: '目标版本',
+    notesTitle: '回滚说明',
+    notes: ['修复严重问题', '恢复稳定版本'],
+    guidance: '下载完成后，可回滚并重启应用。',
+  }
+  const pending = f.show(undefined, { release })
+  expect(f.invoke(UPDATE_DIALOG_IPC.status)).toMatchObject({ release })
+  f.invoke(UPDATE_DIALOG_IPC.respond, 1)
+  await pending
+})
+
 it('accepts only a displayed choice from its isolated shell frame', async () => {
   const f = setup()
   const pending = f.show()

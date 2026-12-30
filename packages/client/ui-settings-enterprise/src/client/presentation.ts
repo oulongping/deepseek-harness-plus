@@ -8,15 +8,16 @@ import type { EnterpriseCompliance, EnterpriseQuota, EnterpriseUpdate } from '..
 import type { EnterpriseLocaleKey } from './locales.ts'
 
 /**
- * Whether the running client already carries the published release or a newer
- * one. Publication data describes the channel, so an installation newer than
- * the published version needs no update until the administrator publishes another.
+ * Whether the running client already carries the published release. An ordinary
+ * publication treats a newer installation as current, while a rollback release
+ * that allows downgrades remains pending until the exact published version is installed.
  * @param update - release published for this installation's channel, when any.
  * @param installed - running client version, empty when the launcher provides none.
- * @returns whether the installation runs the published release or a newer one.
+ * @returns whether the installation runs the published release.
  */
 export function updateInstalled(update: EnterpriseUpdate | null, installed: string): boolean {
   if (update === null || installed === '') return false
+  if (update.allowDowngrade) return compareVersions(installed, update.version) === 0
   return compareVersions(installed, update.version) >= 0
 }
 

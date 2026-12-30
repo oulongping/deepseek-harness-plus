@@ -2622,6 +2622,61 @@ describe('desktop main startup', () => {
     expect(testAuth.login).not.toHaveBeenCalled()
   })
 
+  it('shows rollback notes before downloading a feed-marked rollback', async () => {
+    await readyForUpdate()
+    harness.updateState = { phase: 'available', version: '0.9.0', rollback: true, notes: '原因说明' }
+    const shown = Promise.withResolvers<{ response: number }>()
+    harness.dialog.showMessageBox.mockImplementationOnce(() => shown.promise)
+    const action = invoke(DESKTOP_IPC.updatesOpen, 'app')
+    await vi.waitFor(() => {
+      expect(harness.dialog.showMessageBox).toHaveBeenCalledWith(expect.objectContaining({
+        message: en.updateRollbackAvailable.replace('{version}', '0.9.0'),
+        detail: en.updateRollbackDetail,
+        release: {
+          kind: 'rollback',
+          title: en.rollbackPromptTitle,
+          version: '0.9.0',
+          versionLabel: en.updateTargetVersionLabel,
+          notesTitle: en.updateRollbackNotesLabel,
+          notes: ['原因说明'],
+          guidance: en.updateRollbackDetail,
+        },
+        buttons: [en.updateRollbackAction, en.later], cancelId: 1,
+      }))
+    })
+    expect(harness.updateDownload).not.toHaveBeenCalled()
+    shown.resolve({ response: 0 })
+    await vi.waitFor(() => { expect(harness.updateDownload).toHaveBeenCalledWith('0.9.0', 0) })
+    await action
+  })
+
+  it('renders rollback notes in the ready-to-install confirmation', async () => {
+    const host = await readyForUpdate()
+    harness.updateState = { phase: 'ready', version: '0.9.0', rollback: true, notes: '原因说明\n第二行' }
+    harness.dialog.showMessageBox.mockResolvedValueOnce({ response: 1 })
+    await expect(harness.prepareUpdate()).resolves.toBe(false)
+    expect(harness.dialog.showMessageBox).toHaveBeenCalledWith(expect.objectContaining({
+      message: en.updateRollbackDownloadedTitle.replace('{version}', '0.9.0'),
+      release: {
+        kind: 'rollback',
+        title: en.rollbackReadyPromptTitle,
+        version: '0.9.0',
+        versionLabel: en.updateTargetVersionLabel,
+        notesTitle: en.updateRollbackNotesLabel,
+        notes: ['原因说明', '第二行'],
+        guidance: en.updateRollbackDownloadedDetail,
+      },
+      buttons: [en.rollbackAndRestart],
+    }))
+    host.updateTasks.mockResolvedValueOnce('session')
+    harness.dialog.showMessageBox.mockResolvedValueOnce({ response: 1 })
+    await expect(harness.prepareUpdate()).resolves.toBe(false)
+    const warningOptions = harness.dialog.showMessageBox.mock.lastCall![0] as import('../src/update-dialog.ts').UpdateDialogOptions
+    expect(warningOptions.message).toBe(en.updateActiveTasks)
+    expect(warningOptions.release).toMatchObject({ title: en.updateActiveTasks, guidance: en.rollbackActiveTasksDetail })
+    expect(warningOptions.buttons).toEqual([en.rollbackStopTasks, en.rollbackLater])
+  })
+
   it('downloads on the first click and opens installation confirmation only after readiness', async () => {
     await readyForUpdate()
     harness.updateState = { phase: 'available', version: '1.0.1-nightly.1' }
@@ -2775,6 +2830,11 @@ describe('desktop main startup', () => {
     expect(harness.dialog.showMessageBox).toHaveBeenCalledWith(expect.objectContaining({
       message, buttons: [primary, 'Update later'],
     }))
+    const options = harness.dialog.showMessageBox.mock.lastCall![0] as import('../src/update-dialog.ts').UpdateDialogOptions
+    expect(options.release).toMatchObject({
+      title: message,
+      guidance: work === 'session' ? en.updateActiveTasksDetail : en.updateBackgroundTasksDetail,
+    })
     expect(host.stop).toHaveBeenCalledWith(true)
     host.exited.resolve()
     await expect(preparing).resolves.toBe(true)

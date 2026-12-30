@@ -78,6 +78,13 @@ async function main() {
       server.select('healthy', '0.9.0')
       assert.equal((await f.coordinator.check(true)).phase, 'idle')
     })
+    await scenario('older-version-rollback-downgrade', async () => {
+      const f = await fixture()
+      server.select('healthy', '0.9.0', true)
+      const state = await f.coordinator.check(true)
+      assert.equal(state.phase, 'available')
+      assert.equal(state.version, '0.9.0')
+    })
     for (const mode of ['feed-404', 'feed-408', 'invalid-yaml']) {
       await scenario(`${mode}-silent-auto-visible-manual-recovery`, async () => {
         const f = await fixture(mode)

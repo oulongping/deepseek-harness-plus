@@ -324,14 +324,14 @@ function UpdateView({ t, state, policy }: ViewProps) {
         <Row label={t('platforms')}>{formatPlatforms(policy.clientPolicy.allowedPlatforms)}</Row>
         <Row label={t('lastChecked')}>{formatTimestamp(policy.fetchedAt)}</Row>
       </Group>
-      <Group title={t('update')}>
+      <Group title={update?.allowDowngrade === true ? t('rollbackBadge') : t('update')}>
         {update === null
           ? <Row label={t('update')}>{t('noUpdate')}</Row>
           : <>
             <div className={css.updateLine}>
               <span className={css.updateVersion}>{update.version}</span>
               <span className={css.badge}>
-                {installedPublished ? t('upToDate') : update.mandatory ? t('mandatory') : t('optional')}
+                {installedPublished ? t('upToDate') : update.allowDowngrade ? t('rollbackBadge') : update.mandatory ? t('mandatory') : t('optional')}
               </span>
               {!installedPublished && update.paused && <span className={css.badge}>{t('updatePaused')}</span>}
               {!installedPublished && !update.paused && !update.eligible
@@ -341,6 +341,12 @@ function UpdateView({ t, state, policy }: ViewProps) {
             <Row label={t('rollout')}>{`${String(update.rolloutPercent)}%`}</Row>
             {update.publishedAt !== null && <Row label={t('publishedAt')}>{update.publishedAt}</Row>}
             {update.deadline !== null && <Row label={t('updateDeadline')}>{update.deadline}</Row>}
+            {update.rollbackReason !== '' && (
+              <div className={css.rollbackNotes}>
+                <span className={css.label}>{t('rollbackNotes')}</span>
+                <p className={css.rollbackReason}>{update.rollbackReason}</p>
+              </div>
+            )}
             {update.notes !== '' && <Row label={t('notes')}>{update.notes}</Row>}
             {update.releaseNotes.length > 0 && (
               <div className={css.releaseNotes}>
@@ -352,7 +358,9 @@ function UpdateView({ t, state, policy }: ViewProps) {
             )}
             {openDesktopUpdate !== undefined && updateAvailable(update, installed) && (
               <div className={css.actions}>
-                <Button size="sm" onClick={updateNow}>{t('updateNow')}</Button>
+                <Button size="sm" onClick={updateNow}>
+                  {t(update.allowDowngrade ? 'rollbackNow' : 'updateNow')}
+                </Button>
               </div>
             )}
           </>}
@@ -368,6 +376,12 @@ function UpdateView({ t, state, policy }: ViewProps) {
                   <span className={css.badge}>{release.channel}</span>
                   {release.publishedAt !== null && <span className={css.modelProvider}>{release.publishedAt}</span>}
                 </div>
+                {release.rollbackReason !== '' && (
+                  <div className={css.historyRollback}>
+                    <span className={css.label}>{t('rollbackNotes')}</span>
+                    <p className={css.rollbackReason}>{release.rollbackReason}</p>
+                  </div>
+                )}
                 {release.notes !== '' && <p className={css.pluginDescription}>{release.notes}</p>}
               </div>
             ))}

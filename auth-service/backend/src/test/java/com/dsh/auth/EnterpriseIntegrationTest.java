@@ -2,6 +2,7 @@ package com.dsh.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -1533,6 +1534,15 @@ class EnterpriseIntegrationTest {
         .perform(get("/api/admin/enterprise/clients").with(admin()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.items[0].primary.updateStatus").value("PAUSED"));
+
+    Map<String, Object> rollback = new java.util.HashMap<>(updateRow(100, false));
+    rollback.put("allowDowngrade", true);
+    saveUpdates(rollback);
+    heartbeat("device-pending", "0.2.5");
+    mockMvc
+        .perform(get("/api/admin/enterprise/clients").with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.items[0].primary.updateStatus").value("PENDING"));
   }
 
   /** Applies organization-scoped model visibility to the signed-in client. */
@@ -1922,7 +1932,8 @@ class EnterpriseIntegrationTest {
         .perform(get("/api/enterprise/config").with(admin()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.updateChannel.version").value("0.2.4"))
-        .andExpect(jsonPath("$.updateChannel.rolloutPercent").value(35));
+        .andExpect(jsonPath("$.updateChannel.rolloutPercent").value(35))
+        .andExpect(jsonPath("$.updateChannel.allowDowngrade").value(false));
 
     mockMvc
         .perform(get("/api/admin/enterprise/updates/history").with(admin()))
@@ -1933,11 +1944,30 @@ class EnterpriseIntegrationTest {
     mockMvc
         .perform(
             post("/api/admin/enterprise/updates/" + releaseId + "/rollback")
-                .with(admin()))
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("reason", " "))))
+        .andExpect(status().isBadRequest());
+    mockMvc
+        .perform(
+            post("/api/admin/enterprise/updates/" + releaseId + "/rollback")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("reason", "修复严重问题"))))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.version").value("0.2.4"))
         .andExpect(jsonPath("$.rolloutPercent").value(100))
-        .andExpect(jsonPath("$.notes").value(org.hamcrest.Matchers.containsString("回滚")));
+        .andExpect(jsonPath("$.notes").value("灰度"))
+        .andExpect(jsonPath("$.rollbackReason").value("修复严重问题"))
+        .andExpect(jsonPath("$.releaseNotes[0]").value("修复内存增长"));
+
+    mockMvc
+        .perform(get("/api/enterprise/config").with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.updateChannel.version").value("0.2.4"))
+        .andExpect(jsonPath("$.updateChannel.allowDowngrade").value(true))
+        .andExpect(jsonPath("$.updateChannel.notes").value("灰度"))
+        .andExpect(jsonPath("$.updateChannel.rollbackReason").value("修复严重问题"));
 
     mockMvc
         .perform(get("/api/admin/enterprise/updates/history").with(admin()))
@@ -2005,13 +2035,39 @@ class EnterpriseIntegrationTest {
         .andExpect(status().isCreated())
         .andExpect(jsonPath("$.target").value("mac-arm64"));
 
+    mockMvc
+        .perform(
+            post("/api/admin/enterprise/updates/publish")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    objectMapper.writeValueAsString(
+                        Map.of(
+                            "channel", "stable",
+                            "version", "0.2.7",
+                            "target", "win-arm64",
+                            "supportedSystems", List.of("Windows 11 及以上"),
+                            "rolloutPercent", 100,
+                            "mandatory", false,
+                            "paused", false,
+                            "publishedAt", "2026-12-08",
+                            "notes", "Windows ARM64 版本",
+                            "releaseNotes", List.of("Windows ARM64 修复")))))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.target").value("win-arm64"));
+
     registerClient("client-win", "Windows", "x64", "0.2.4");
+    registerClient("client-win-arm", "Windows", "arm64", "0.2.4");
     registerClient("client-mac", "macOS", "arm64", "0.2.4");
 
     assertThat(readClientConfig("client-win").get("updateChannel").get("version").asText())
         .isEqualTo("0.2.5");
     assertThat(readClientConfig("client-win").get("updateChannel").get("target").asText())
         .isEqualTo("win-x64");
+    assertThat(readClientConfig("client-win-arm").get("updateChannel").get("version").asText())
+        .isEqualTo("0.2.7");
+    assertThat(readClientConfig("client-win-arm").get("updateChannel").get("target").asText())
+        .isEqualTo("win-arm64");
     assertThat(readClientConfig("client-mac").get("updateChannel").get("version").asText())
         .isEqualTo("0.2.6");
     assertThat(readClientConfig("client-mac").get("updateChannel").get("target").asText())
@@ -2024,6 +2080,12 @@ class EnterpriseIntegrationTest {
         .andExpect(jsonPath("$.update.target").value("win-x64"))
         .andExpect(jsonPath("$.update.supportedSystems[0]").value("Windows 10"));
     mockMvc
+        .perform(get("/api/admin/enterprise/updates/rollout").param("target", "win-arm64").with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.update.version").value("0.2.7"))
+        .andExpect(jsonPath("$.update.target").value("win-arm64"))
+        .andExpect(jsonPath("$.update.supportedSystems[0]").value("Windows 11 及以上"));
+    mockMvc
         .perform(get("/api/admin/enterprise/updates/rollout").param("target", "mac-arm64").with(admin()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.update.version").value("0.2.6"))
@@ -2032,8 +2094,143 @@ class EnterpriseIntegrationTest {
     mockMvc
         .perform(post("/api/admin/enterprise/updates/publish").with(admin())
             .contentType(MediaType.APPLICATION_JSON)
-            .content(objectMapper.writeValueAsString(Map.of("channel", "stable", "version", "0.2.7", "target", "tvos"))))
+            .content(objectMapper.writeValueAsString(Map.of("channel", "stable", "version", "0.2.8", "target", "tvos"))))
         .andExpect(status().isBadRequest());
+  }
+
+  /** Serves the Windows ARM64 update feed from its uploaded installer. */
+  @Test
+  void servesWindowsArm64UpdateFeed() throws Exception {
+    mockMvc
+        .perform(
+            post("/api/admin/enterprise/updates/publish")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    objectMapper.writeValueAsString(
+                        Map.of(
+                            "channel", "stable",
+                            "version", "0.3.2",
+                            "target", "win-arm64",
+                            "rolloutPercent", 100,
+                            "mandatory", false,
+                            "paused", false,
+                            "publishedAt", "2026-12-08",
+                            "notes", "Windows ARM64 版本",
+                            "releaseNotes", List.of("Windows ARM64 修复")))))
+        .andExpect(status().isCreated());
+    mockMvc
+        .perform(
+            multipart("/api/admin/enterprise/updates/packages")
+                .file(
+                    new MockMultipartFile(
+                        "file",
+                        "deepseek-harness-plus-0.3.2-win-arm64.exe",
+                        "application/octet-stream",
+                        "arm64-installer".getBytes(StandardCharsets.UTF_8)))
+                .param("channel", "stable")
+                .param("version", "0.3.2")
+                .param("target", "win-arm64")
+                .with(admin()))
+        .andExpect(status().isCreated());
+    mockMvc
+        .perform(get("/api/enterprise/updates/feed/win-arm64/stable.yml"))
+        .andExpect(status().isOk())
+        .andExpect(content().string(containsString("version: \"0.3.2\"")))
+        .andExpect(content().string(containsString("dshSignature:")))
+        .andExpect(content().string(not(containsString("dshAllowDowngrade"))));
+  }
+
+  /** Marks a rolled-back feed as allowing downgrade and clears the marker on the next publish. */
+  @Test
+  void rollbackUpdateFeedAllowsClientDowngrade() throws Exception {
+    publishAndUpload("0.3.2");
+    publishAndUpload("0.3.3");
+    String history =
+        mockMvc
+            .perform(get("/api/admin/enterprise/updates/history").with(admin()))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    String releaseId = null;
+    for (JsonNode entry : objectMapper.readTree(history)) {
+      if ("0.3.2".equals(entry.get("version").asText())) {
+        releaseId = entry.get("id").asText();
+      }
+    }
+    assertThat(releaseId).isNotNull();
+    mockMvc
+        .perform(
+            post("/api/admin/enterprise/updates/" + releaseId + "/rollback")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("reason", "回滚验证"))))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.version").value("0.3.2"))
+        .andExpect(jsonPath("$.notes").value("版本 0.3.2"))
+        .andExpect(jsonPath("$.rollbackReason").value("回滚验证"))
+        .andExpect(jsonPath("$.releaseNotes[0]").value("修复 0.3.2"));
+    mockMvc
+        .perform(get("/api/admin/enterprise/updates/history").with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].version").value("0.3.2"))
+        .andExpect(jsonPath("$[0].notes").value("版本 0.3.2"))
+        .andExpect(jsonPath("$[0].rollbackReason").value("回滚验证"));
+    mockMvc
+        .perform(get("/api/enterprise/updates/feed/win-arm64/stable.yml"))
+        .andExpect(status().isOk())
+        .andExpect(content().string(containsString("version: \"0.3.2\"")))
+        .andExpect(content().string(containsString("releaseNotes: \"版本 0.3.2\"")))
+        .andExpect(content().string(containsString("dshRollbackReason: \"回滚验证\"")))
+        .andExpect(content().string(containsString("dshAllowDowngrade: true")));
+
+    publishAndUpload("0.3.4");
+    mockMvc
+        .perform(get("/api/enterprise/config").with(admin()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.updateChannel.version").value("0.3.4"))
+        .andExpect(jsonPath("$.updateChannel.allowDowngrade").value(false));
+    mockMvc
+        .perform(get("/api/enterprise/updates/feed/win-arm64/stable.yml"))
+        .andExpect(status().isOk())
+        .andExpect(content().string(containsString("version: \"0.3.4\"")))
+        .andExpect(content().string(not(containsString("dshAllowDowngrade"))));
+  }
+
+  private void publishAndUpload(String version) throws Exception {
+    mockMvc
+        .perform(
+            post("/api/admin/enterprise/updates/publish")
+                .with(admin())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    objectMapper.writeValueAsString(
+                        Map.of(
+                            "channel", "stable",
+                            "version", version,
+                            "target", "win-arm64",
+                            "rolloutPercent", 100,
+                            "mandatory", false,
+                            "paused", false,
+                            "publishedAt", "2026-12-08",
+                            "notes", "版本 " + version,
+                            "releaseNotes", List.of("修复 " + version)))))
+        .andExpect(status().isCreated());
+    mockMvc
+        .perform(
+            multipart("/api/admin/enterprise/updates/packages")
+                .file(
+                    new MockMultipartFile(
+                        "file",
+                        "deepseek-harness-plus-" + version + "-win-arm64.exe",
+                        "application/octet-stream",
+                        version.getBytes(StandardCharsets.UTF_8)))
+                .param("channel", "stable")
+                .param("version", version)
+                .param("target", "win-arm64")
+                .with(admin()))
+        .andExpect(status().isCreated());
   }
 
   private void registerClient(String deviceId, String platform, String arch, String version)

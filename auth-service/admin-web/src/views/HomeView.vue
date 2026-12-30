@@ -143,6 +143,9 @@ const currentTarget = computed<string>(() => {
   if (platform === 'mac') {
     return (matches.find((group) => group.target === 'mac-arm64') ?? matches[0]!).target
   }
+  if (platform === 'win') {
+    return (matches.find((group) => group.target === 'win-x64') ?? matches[0]!).target
+  }
   return matches[0]!.target
 })
 
@@ -350,10 +353,10 @@ function pluginTone(plugin: PublicPluginRow): number {
 
     <header class="home-header">
       <div class="home-shell header-inner">
-        <RouterLink to="/" class="home-brand" aria-label="DeepSeek Harness 首页">
+        <RouterLink to="/" class="home-brand" aria-label="DeepSeek Harness Plus 首页">
           <span class="brand-logo">DS</span>
           <span class="brand-copy">
-            <strong>DeepSeek Harness</strong>
+            <strong>DeepSeek Harness Plus</strong>
             <small>企业管理控制台</small>
           </span>
         </RouterLink>
@@ -394,7 +397,7 @@ function pluginTone(plugin: PublicPluginRow): number {
               <span class="eyebrow-dot" aria-hidden="true"></span>
               企业管理控制台 · 私有化部署
             </span>
-            <h1>让 DeepSeek Harness<br /><span>在企业内安心运转。</span></h1>
+            <h1>让 DeepSeek Harness Plus<br /><span>在企业内安心运转。</span></h1>
             <p class="hero-lead">
               统一管理组织成员、身份认证、客户端分发与模型额度，让企业 AI 工作空间可控、可审计、可持续。
             </p>
@@ -510,9 +513,9 @@ function pluginTone(plugin: PublicPluginRow): number {
         <div class="home-shell">
           <div class="section-head">
             <span class="section-kicker">产品演示</span>
-            <h2>六个场景，六段独立演示</h2>
+            <h2>六个场景，一段连续演示</h2>
             <p>
-              智能会话、专家与技能、企业插件、自动化任务、代码评审与企业策略，每个使用场景各有一段独立的桌面端演示视频，滚动到可视区域自动循环播放。
+              智能会话、专家与技能、企业插件、自动化任务、代码评审与企业策略，六段桌面端演示首尾相接、滚动到可视区域自动循环播放，也可点击场景随时切换。
             </p>
           </div>
           <DesktopDemo />
@@ -814,10 +817,10 @@ function pluginTone(plugin: PublicPluginRow): number {
       <div class="home-shell footer-inner">
         <span class="footer-brand">
           <span class="footer-mark">DS</span>
-          DeepSeek Harness 企业管理控制台
+          DeepSeek Harness Plus 企业管理控制台
         </span>
         <span>私有化部署 · 统一身份 · 可审计</span>
-        <span>© {{ year }} DeepSeek Harness</span>
+        <span>© {{ year }} DeepSeek Harness Plus</span>
       </div>
     </footer>
   </div>

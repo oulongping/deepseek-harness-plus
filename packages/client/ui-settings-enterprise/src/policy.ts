@@ -140,6 +140,19 @@ function clientPolicy(value: unknown): EnterpriseClientPolicy {
   }
 }
 
+/**
+ * Split a legacy rollback summary written as `回滚到 <version> · <reason>`.
+ * @param version - release version the note belongs to.
+ * @param notes - stored short release note.
+ * @returns display notes and the extracted rollback reason.
+ */
+function splitLegacyRollback(version: string, notes: string): { notes: string; rollbackReason: string } {
+  const prefix = `回滚到 ${version} · `
+  return notes.startsWith(prefix)
+    ? { notes: '', rollbackReason: notes.slice(prefix.length).trim() }
+    : { notes, rollbackReason: '' }
+}
+
 /** Validate the published release history, dropping entries no client can render. */
 function updateHistory(value: unknown): EnterpriseRelease[] {
   if (!Array.isArray(value)) return []
@@ -147,12 +160,16 @@ function updateHistory(value: unknown): EnterpriseRelease[] {
     if (!isRecord(entry)) return []
     const version = text(entry.version)
     if (version === undefined || version.length === 0) return []
+    const rawNotes = text(entry.notes) ?? ''
+    const explicitReason = text(entry.rollbackReason)?.trim() ?? ''
+    const legacy = explicitReason === '' ? splitLegacyRollback(version, rawNotes) : { notes: rawNotes, rollbackReason: '' }
     return [{
       channel: text(entry.channel) ?? '',
       version,
       publishedAt: date(entry.publishedAt),
-      notes: text(entry.notes) ?? '',
+      notes: legacy.notes,
       releaseNotes: strings(entry.releaseNotes).filter(note => note.trim() !== ''),
+      rollbackReason: explicitReason === '' ? legacy.rollbackReason : explicitReason,
     }]
   })
 }
@@ -176,6 +193,12 @@ function toolPolicy(value: unknown): EnterpriseToolPolicy {
 /** Validate the published update, absent when the deployment publishes none. */
 function update(value: unknown): EnterpriseUpdate | null {
   if (!isRecord(value) || typeof value.version !== 'string' || value.version.length === 0) return null
+  const rawNotes = text(value.notes) ?? ''
+  const allowDowngrade = value.allowDowngrade === true
+  const explicitReason = text(value.rollbackReason)?.trim() ?? ''
+  const legacy = allowDowngrade && explicitReason === ''
+    ? splitLegacyRollback(value.version, rawNotes)
+    : { notes: rawNotes, rollbackReason: '' }
   return {
     channel: text(value.channel) ?? '',
     version: value.version,
@@ -184,9 +207,11 @@ function update(value: unknown): EnterpriseUpdate | null {
     paused: value.paused === true,
     publishedAt: date(value.publishedAt),
     deadline: date(value.deadline),
-    notes: text(value.notes) ?? '',
+    notes: legacy.notes,
     releaseNotes: strings(value.releaseNotes).filter(entry => entry.trim() !== ''),
     eligible: value.eligible === true,
+    allowDowngrade,
+    rollbackReason: explicitReason === '' ? legacy.rollbackReason : explicitReason,
   }
 }
 

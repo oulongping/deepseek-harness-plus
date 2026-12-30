@@ -1,5 +1,16 @@
 /** Typed shell copy for every shipped language owned by the Electron shell. */
 
+/** Structured release details rendered as a dedicated update or rollback card. */
+export interface UpdateDialogRelease {
+  readonly kind: 'update' | 'rollback'
+  readonly title: string
+  readonly version: string
+  readonly versionLabel: string
+  readonly notesTitle: string
+  readonly notes: readonly string[]
+  readonly guidance: string
+}
+
 export const en = {
   cliCommandMenu: 'Manage dsh-plus Command…',
   cliCommandTitle: 'Manage dsh-plus Command',
@@ -185,6 +196,26 @@ export const en = {
   updateTechnicalDetails: 'View technical details',
   updateTitle: 'DeepSeek Harness Plus Update',
   updateAvailable: 'New version available: {version}',
+  updateRollbackAvailable: 'Rollback available: {version}',
+  updateNotesLabel: 'Update notes',
+  updateRollbackNotesLabel: 'Rollback notes',
+  updatePromptTitle: 'Update available',
+  rollbackPromptTitle: 'Rollback available',
+  updateReadyPromptTitle: 'Update ready',
+  rollbackReadyPromptTitle: 'Rollback ready',
+  rollbackAndRestart: 'Roll back and restart',
+  rollbackLater: 'Roll back later',
+  updateTargetVersionLabel: 'Target version',
+  updateRollbackDetail: 'Once the download is complete, you can roll back and restart the app.',
+  updateRollbackAction: 'Roll back',
+  rollbackStopTasks: 'Interrupt sessions and roll back',
+  rollbackContinue: 'Continue rollback',
+  rollbackActiveTasksDetail: 'Rolling back will interrupt ongoing sessions and restart the app. Continue?',
+  rollbackBackgroundTasksDetail: 'Rolling back will stop background tasks and restart the app. Continue?',
+  updateRollbackDownloadedTitle: 'Version {version} is ready to roll back',
+  updateRollbackDownloadedDetail: 'The app will close during the rollback and reopen automatically when it is complete.',
+  updateRollbackInProgress: 'Downloading rollback',
+  updateRollbackDownloadDetail: 'The rollback is downloading in the background. You can continue using the app.',
   updateDetail: 'Once the download is complete, you can install the update and restart the app.',
   installAndRestart: 'Install and Restart',
   later: 'Later',
@@ -411,6 +442,26 @@ export const zh = {
   updateTechnicalDetails: '查看技术详情',
   updateTitle: 'DeepSeek Harness Plus 更新',
   updateAvailable: '发现新版本 {version}',
+  updateRollbackAvailable: '可回滚到 {version}',
+  updateNotesLabel: '更新说明',
+  updateRollbackNotesLabel: '回滚说明',
+  updatePromptTitle: '发现新版本',
+  rollbackPromptTitle: '可回滚版本',
+  updateReadyPromptTitle: '更新已准备就绪',
+  rollbackReadyPromptTitle: '回滚已准备就绪',
+  rollbackAndRestart: '回滚并重启',
+  rollbackLater: '稍后回滚',
+  updateTargetVersionLabel: '目标版本',
+  updateRollbackDetail: '下载完成后，可回滚并重启应用。',
+  updateRollbackAction: '回滚',
+  rollbackStopTasks: '中断会话并回滚',
+  rollbackContinue: '继续回滚',
+  rollbackActiveTasksDetail: '回滚将中断进行中的会话并重启应用，是否继续？',
+  rollbackBackgroundTasksDetail: '回滚将停止后台任务并重启应用，是否继续？',
+  updateRollbackDownloadedTitle: '版本 {version} 已准备就绪，可回滚',
+  updateRollbackDownloadedDetail: '回滚期间应用将暂时关闭，完成后会自动打开。',
+  updateRollbackInProgress: '正在下载回滚版本',
+  updateRollbackDownloadDetail: '回滚版本正在后台下载，你可以继续使用应用。',
   updateDetail: '下载完成后，可安装并重启应用。',
   installAndRestart: '安装并重启',
   later: '稍后',
@@ -635,6 +686,26 @@ export const ja = {
   updateTechnicalDetails: '技術的な詳細を表示',
   updateTitle: 'DeepSeek Harness Plus アップデート',
   updateAvailable: '新しいバージョンがあります: {version}',
+  updateRollbackAvailable: 'ロールバックできます: {version}',
+  updateNotesLabel: '更新内容',
+  updateRollbackNotesLabel: 'ロールバック内容',
+  updatePromptTitle: '新しいバージョンがあります',
+  rollbackPromptTitle: 'ロールバック可能',
+  updateReadyPromptTitle: 'アップデートの準備ができました',
+  rollbackReadyPromptTitle: 'ロールバックの準備ができました',
+  rollbackAndRestart: 'ロールバックして再起動',
+  rollbackLater: '後でロールバック',
+  updateTargetVersionLabel: '対象バージョン',
+  updateRollbackDetail: 'ダウンロードが完了したら、ロールバックしてアプリを再起動できます。',
+  updateRollbackAction: 'ロールバック',
+  rollbackStopTasks: 'セッションを中断してロールバック',
+  rollbackContinue: 'ロールバックを続行',
+  rollbackActiveTasksDetail: 'ロールバックすると進行中のセッションが中断され、アプリが再起動します。続行しますか？',
+  rollbackBackgroundTasksDetail: 'ロールバックするとバックグラウンドタスクが停止され、アプリが再起動します。続行しますか？',
+  updateRollbackDownloadedTitle: 'バージョン {version} をロールバックする準備ができました',
+  updateRollbackDownloadedDetail: 'ロールバック中はアプリが一時的に終了し、完了後に自動的に再起動します。',
+  updateRollbackInProgress: 'ロールバックをダウンロード中',
+  updateRollbackDownloadDetail: 'ロールバックをバックグラウンドでダウンロードしています。アプリは引き続き使用できます。',
   updateDetail: 'ダウンロードが完了したら、アップデートをインストールしてアプリを再起動できます。',
   installAndRestart: 'インストールして再起動',
   later: '後で',
@@ -859,6 +930,26 @@ export const es = {
   updateTechnicalDetails: 'Ver detalles técnicos',
   updateTitle: 'Actualización DeepSeek Harness Plus',
   updateAvailable: 'Nueva versión disponible: {version}',
+  updateRollbackAvailable: 'Reversión disponible: {version}',
+  updateNotesLabel: 'Notas de la actualización',
+  updateRollbackNotesLabel: 'Notas de la reversión',
+  updatePromptTitle: 'Actualización disponible',
+  rollbackPromptTitle: 'Reversión disponible',
+  updateReadyPromptTitle: 'Actualización lista',
+  rollbackReadyPromptTitle: 'Reversión lista',
+  rollbackAndRestart: 'Revertir y reiniciar',
+  rollbackLater: 'Revertir más tarde',
+  updateTargetVersionLabel: 'Versión de destino',
+  updateRollbackDetail: 'Una vez completada la descarga, puede revertir y reiniciar la aplicación.',
+  updateRollbackAction: 'Revertir',
+  rollbackStopTasks: 'Interrumpir sesiones y revertir',
+  rollbackContinue: 'Continuar reversión',
+  rollbackActiveTasksDetail: 'La reversión interrumpirá las sesiones en curso y reiniciará la aplicación. ¿Continuar?',
+  rollbackBackgroundTasksDetail: 'La reversión detendrá las tareas en segundo plano y reiniciará la aplicación. ¿Continuar?',
+  updateRollbackDownloadedTitle: 'La versión {version} está lista para revertir.',
+  updateRollbackDownloadedDetail: 'La aplicación se cerrará durante la reversión y se volverá a abrir automáticamente al completarse.',
+  updateRollbackInProgress: 'Descargando reversión',
+  updateRollbackDownloadDetail: 'La reversión se está descargando en segundo plano. Puede seguir usando la aplicación.',
   updateDetail: 'Una vez que se completa la descarga, puede instalar la actualización y reiniciar la aplicación.',
   installAndRestart: 'Instalar y reiniciar',
   later: 'Más tarde',
@@ -1083,6 +1174,26 @@ export const fr = {
   updateTechnicalDetails: 'Voir les détails techniques',
   updateTitle: 'Mise à jour DeepSeek Harness Plus',
   updateAvailable: 'Nouvelle version disponible : {version}',
+  updateRollbackAvailable: 'Retour arrière disponible : {version}',
+  updateNotesLabel: 'Notes de mise à jour',
+  updateRollbackNotesLabel: 'Notes de retour arrière',
+  updatePromptTitle: 'Mise à jour disponible',
+  rollbackPromptTitle: 'Retour arrière disponible',
+  updateReadyPromptTitle: 'Mise à jour prête',
+  rollbackReadyPromptTitle: 'Retour arrière prêt',
+  rollbackAndRestart: 'Rétablir et redémarrer',
+  rollbackLater: 'Rétablir plus tard',
+  updateTargetVersionLabel: 'Version cible',
+  updateRollbackDetail: "Une fois le téléchargement terminé, vous pouvez rétablir cette version et redémarrer l'application.",
+  updateRollbackAction: 'Rétablir',
+  rollbackStopTasks: 'Interrompre les sessions et rétablir',
+  rollbackContinue: 'Continuer le retour arrière',
+  rollbackActiveTasksDetail: "Le retour arrière interrompra les sessions en cours et redémarrera l'application. Continuer ?",
+  rollbackBackgroundTasksDetail: "Le retour arrière arrêtera les tâches en arrière-plan et redémarrera l'application. Continuer ?",
+  updateRollbackDownloadedTitle: 'La version {version} est prête à être rétablie',
+  updateRollbackDownloadedDetail: "L'application se fermera pendant le retour arrière et rouvrira automatiquement une fois celui-ci terminé.",
+  updateRollbackInProgress: 'Téléchargement du retour arrière',
+  updateRollbackDownloadDetail: "Le retour arrière se télécharge en arrière-plan. Vous pouvez continuer à utiliser l'application.",
   updateDetail: "Une fois le téléchargement terminé, vous pouvez installer la mise à jour et redémarrer l'application.",
   installAndRestart: 'Installer et redémarrer',
   later: 'Plus tard',
@@ -1307,6 +1418,26 @@ export const de = {
   updateTechnicalDetails: 'Technische Details anzeigen',
   updateTitle: 'DeepSeek Harness Plus-Update',
   updateAvailable: 'Neue Version verfügbar: {version}',
+  updateRollbackAvailable: 'Rollback verfügbar: {version}',
+  updateNotesLabel: 'Update-Hinweise',
+  updateRollbackNotesLabel: 'Rollback-Hinweise',
+  updatePromptTitle: 'Update verfügbar',
+  rollbackPromptTitle: 'Rollback verfügbar',
+  updateReadyPromptTitle: 'Update bereit',
+  rollbackReadyPromptTitle: 'Rollback bereit',
+  rollbackAndRestart: 'Zurückrollen und neu starten',
+  rollbackLater: 'Später zurückrollen',
+  updateTargetVersionLabel: 'Zielversion',
+  updateRollbackDetail: 'Sobald der Download abgeschlossen ist, können Sie zurückrollen und die App neu starten.',
+  updateRollbackAction: 'Zurückrollen',
+  rollbackStopTasks: 'Sitzungen unterbrechen und zurückrollen',
+  rollbackContinue: 'Rollback fortsetzen',
+  rollbackActiveTasksDetail: 'Beim Zurückrollen werden laufende Sitzungen unterbrochen und die App neu gestartet. Fortfahren?',
+  rollbackBackgroundTasksDetail: 'Beim Zurückrollen werden Hintergrundaufgaben gestoppt und die App neu gestartet. Fortfahren?',
+  updateRollbackDownloadedTitle: 'Die Version {version} ist zum Zurückrollen bereit',
+  updateRollbackDownloadedDetail: 'Die App wird während des Rollbacks vorübergehend geschlossen und nach Abschluss automatisch wieder geöffnet.',
+  updateRollbackInProgress: 'Rollback wird heruntergeladen',
+  updateRollbackDownloadDetail: 'Das Rollback wird im Hintergrund heruntergeladen. Sie können die App weiter verwenden.',
   updateDetail: 'Sobald der Download abgeschlossen ist, können Sie das Update installieren und die App neu starten.',
   installAndRestart: 'Installieren und neu starten',
   later: 'Später',
@@ -1531,6 +1662,26 @@ export const ru = {
   updateTechnicalDetails: 'Посмотреть технические подробности',
   updateTitle: 'Обновление DeepSeek Harness Plus',
   updateAvailable: 'Доступна новая версия: {version}',
+  updateRollbackAvailable: 'Доступен откат: {version}',
+  updateNotesLabel: 'Примечания к обновлению',
+  updateRollbackNotesLabel: 'Примечания к откату',
+  updatePromptTitle: 'Доступно обновление',
+  rollbackPromptTitle: 'Доступен откат',
+  updateReadyPromptTitle: 'Обновление готово',
+  rollbackReadyPromptTitle: 'Откат готов',
+  rollbackAndRestart: 'Откатить и перезапустить',
+  rollbackLater: 'Откатить позже',
+  updateTargetVersionLabel: 'Целевая версия',
+  updateRollbackDetail: 'После завершения загрузки вы можете откатиться и перезапустить приложение.',
+  updateRollbackAction: 'Откатить',
+  rollbackStopTasks: 'Прервать сеансы и откатить',
+  rollbackContinue: 'Продолжить откат',
+  rollbackActiveTasksDetail: 'Откат прервёт текущие сеансы и перезапустит приложение. Продолжить?',
+  rollbackBackgroundTasksDetail: 'Откат остановит фоновые задачи и перезапустит приложение. Продолжить?',
+  updateRollbackDownloadedTitle: 'Версия {version} готова к откату',
+  updateRollbackDownloadedDetail: 'Во время отката приложение будет временно закрыто и автоматически откроется после завершения.',
+  updateRollbackInProgress: 'Загрузка отката',
+  updateRollbackDownloadDetail: 'Откат загружается в фоновом режиме. Вы можете продолжать пользоваться приложением.',
   updateDetail: 'После завершения загрузки вы можете установить обновление и перезапустить приложение.',
   installAndRestart: 'Установить и перезапустить',
   later: 'Позже',
@@ -1755,6 +1906,26 @@ export const pt = {
   updateTechnicalDetails: 'Ver detalhes técnicos',
   updateTitle: 'DeepSeek Harness Plus Atualização',
   updateAvailable: 'Nova versão disponível: {version}',
+  updateRollbackAvailable: 'Reversão disponível: {version}',
+  updateNotesLabel: 'Notas da atualização',
+  updateRollbackNotesLabel: 'Notas da reversão',
+  updatePromptTitle: 'Atualização disponível',
+  rollbackPromptTitle: 'Reversão disponível',
+  updateReadyPromptTitle: 'Atualização pronta',
+  rollbackReadyPromptTitle: 'Reversão pronta',
+  rollbackAndRestart: 'Reverter e reiniciar',
+  rollbackLater: 'Reverter mais tarde',
+  updateTargetVersionLabel: 'Versão de destino',
+  updateRollbackDetail: 'Assim que o download for concluído, você pode reverter e reiniciar o aplicativo.',
+  updateRollbackAction: 'Reverter',
+  rollbackStopTasks: 'Interromper sessões e reverter',
+  rollbackContinue: 'Continuar reversão',
+  rollbackActiveTasksDetail: 'A reversão interromperá as sessões em andamento e reiniciará o aplicativo. Continuar?',
+  rollbackBackgroundTasksDetail: 'A reversão interromperá as tarefas em segundo plano e reiniciará o aplicativo. Continuar?',
+  updateRollbackDownloadedTitle: 'A versão {version} está pronta para reversão',
+  updateRollbackDownloadedDetail: 'O aplicativo será fechado durante a reversão e reaberto automaticamente quando concluída.',
+  updateRollbackInProgress: 'Baixando reversão',
+  updateRollbackDownloadDetail: 'A reversão está sendo baixada em segundo plano. Você pode continuar usando o aplicativo.',
   updateDetail: 'Assim que o download for concluído, você pode instalar a atualização e reiniciar o aplicativo.',
   installAndRestart: 'Instalar e reiniciar',
   later: 'Mais tarde',
@@ -1836,32 +2007,84 @@ export function formatDesktopMessage(
 }
 
 /**
+ * Build structured release details rendered by the dedicated update or rollback card.
+ * @param messages - Selected Desktop dictionary.
+ * @param options - Release kind, heading, target version, signed notes, and post-download guidance.
+ * @returns Structured card content with notes split into non-empty lines.
+ */
+export function desktopUpdateRelease(
+  messages: DesktopMessages,
+  options: {
+    readonly kind: 'update' | 'rollback'
+    readonly title: string
+    readonly version: string
+    readonly notes?: string
+    readonly guidance: string
+  },
+): UpdateDialogRelease {
+  const notes = options.notes?.trim() ?? ''
+  return {
+    kind: options.kind,
+    title: options.title,
+    version: options.version,
+    versionLabel: messages.updateTargetVersionLabel,
+    notesTitle: options.kind === 'rollback' ? messages.updateRollbackNotesLabel : messages.updateNotesLabel,
+    notes: notes === '' ? [] : notes.split(/\r?\n/).map(line => line.trim()).filter(line => line !== ''),
+    guidance: options.guidance,
+  }
+}
+
+/**
  * Select localized copy for an ordinary downloaded-update confirmation.
  * @param messages - Selected Desktop dictionary.
  * @param version - Prepared update version, including any prerelease suffix.
  * @param platform - Operating system presenting the confirmation.
- * @returns The versioned title and installation guidance.
+ * @param options - Rollback wording and signed feed notes, when the candidate is a rollback.
+ * @returns The versioned title, installation guidance, and structured release card content.
  */
 export function desktopUpdateReadyConfirmation(
   messages: DesktopMessages,
   version: string,
   platform: string,
-): { message: string; detail: string } {
+  options: { readonly rollback?: boolean; readonly notes?: string } = {},
+): { message: string; detail: string; release: UpdateDialogRelease } {
+  const rollback = options.rollback === true
+  const baseDetail = rollback
+    ? messages.updateRollbackDownloadedDetail
+    : platform === 'win32' ? messages.updateDownloadedDetailWindows : messages.updateDownloadedDetail
+  const notes = options.notes?.trim() ?? ''
+  const notesLabel = rollback ? messages.updateRollbackNotesLabel : messages.updateNotesLabel
   return {
-    message: formatDesktopMessage(messages.updateDownloadedTitle, { version }),
-    detail: platform === 'win32' ? messages.updateDownloadedDetailWindows : messages.updateDownloadedDetail,
+    message: formatDesktopMessage(rollback ? messages.updateRollbackDownloadedTitle : messages.updateDownloadedTitle, { version }),
+    detail: notes === '' ? baseDetail : `${notesLabel}\n${notes}\n\n${baseDetail}`,
+    release: desktopUpdateRelease(messages, {
+      kind: rollback ? 'rollback' : 'update',
+      title: rollback ? messages.rollbackReadyPromptTitle : messages.updateReadyPromptTitle,
+      version,
+      ...(options.notes === undefined ? {} : { notes: options.notes }),
+      guidance: baseDetail,
+    }),
   }
 }
 
 /**
  * @param messages - Shell translations shared by both update prompts.
  * @param work - Host inspection result, with sessions taking precedence.
+ * @param rollback - Whether the pending installation is a rollback.
  * @returns The interruption warning, or undefined for the normal restart prompt.
  */
-export function desktopUpdateWarning(messages: DesktopMessages, work: 'session' | 'background' | null) {
+export function desktopUpdateWarning(messages: DesktopMessages, work: 'session' | 'background' | null, rollback = false) {
   if (work === null) return undefined
   if (work === 'background') {
-    return { message: messages.updateBackgroundTasks, detail: messages.updateBackgroundTasksDetail, primary: messages.updateContinue }
+    return {
+      message: messages.updateBackgroundTasks,
+      detail: rollback ? messages.rollbackBackgroundTasksDetail : messages.updateBackgroundTasksDetail,
+      primary: rollback ? messages.rollbackContinue : messages.updateContinue,
+    }
   }
-  return { message: messages.updateActiveTasks, detail: messages.updateActiveTasksDetail, primary: messages.updateStopTasks }
+  return {
+    message: messages.updateActiveTasks,
+    detail: rollback ? messages.rollbackActiveTasksDetail : messages.updateActiveTasksDetail,
+    primary: rollback ? messages.rollbackStopTasks : messages.updateStopTasks,
+  }
 }

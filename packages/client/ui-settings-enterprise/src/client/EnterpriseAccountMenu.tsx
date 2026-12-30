@@ -68,6 +68,7 @@ export function EnterpriseAccountMenu({
   const initial = Array.from(name)[0]
   const update = policy?.update ?? null
   const installed = state.compliance?.version ?? ''
+  const rollback = update?.allowDowngrade === true
   const showsUpdate = wide && openUpdate !== undefined && !shellUpdateActive && updateAvailable(update, installed)
   const [open, setOpen] = useState(false)
   const [signOutFailed, setSignOutFailed] = useState(false)
@@ -119,11 +120,11 @@ export function EnterpriseAccountMenu({
         onClose={closeMenu}
         onSelect={select} />
       {showsUpdate && update !== null && (
-        <Tooltip label={t('updateButtonDetail', { version: update.version })} side="top">
-          <button type="button" className={css.updateButton} aria-label={t('updateButtonDetail', { version: update.version })}
+        <Tooltip label={t(rollback ? 'rollbackButtonDetail' : 'updateButtonDetail', { version: update.version })} side="top">
+          <button type="button" className={css.updateButton} aria-label={t(rollback ? 'rollbackButtonDetail' : 'updateButtonDetail', { version: update.version })}
             onClick={openUpdate}>
             <IconDownloadOutlineRegular size={14} />
-            <span>{t('updateButton')}</span>
+            <span>{t(rollback ? 'rollbackButton' : 'updateButton')}</span>
           </button>
         </Tooltip>
       )}

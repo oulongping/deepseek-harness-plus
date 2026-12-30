@@ -102,6 +102,8 @@ public record EnterpriseConfig(
    * @param releaseNotes detailed release items in display order
    * @param target platform target such as {@code win-x64}; empty for a legacy shared release
    * @param supportedSystems operating-system versions this release supports, such as Windows 10 or Windows 11
+   * @param allowDowngrade whether installations on a newer version may install this release
+   * @param rollbackReason administrator rollback reason; empty for ordinary releases
    */
   public record UpdateChannel(
       String channel,
@@ -114,7 +116,9 @@ public record EnterpriseConfig(
       String notes,
       List<String> releaseNotes,
       String target,
-      List<String> supportedSystems) {
+      List<String> supportedSystems,
+      boolean allowDowngrade,
+      String rollbackReason) {
 
     public UpdateChannel {
       target = target == null ? "" : target.trim().toLowerCase(Locale.ROOT);
@@ -126,6 +130,7 @@ public record EnterpriseConfig(
                   .map(String::trim)
                   .distinct()
                   .toList();
+      rollbackReason = rollbackReason == null ? "" : rollbackReason.trim();
     }
 
     /**
@@ -164,7 +169,9 @@ public record EnterpriseConfig(
           notes,
           releaseNotes,
           target,
-          List.of());
+          List.of(),
+          false,
+          "");
     }
 
     /**
@@ -201,7 +208,9 @@ public record EnterpriseConfig(
           notes,
           releaseNotes,
           "",
-          List.of());
+          List.of(),
+          false,
+          "");
     }
   }
 
@@ -623,7 +632,9 @@ public record EnterpriseConfig(
         update.notes() == null ? "" : update.notes(),
         update.releaseNotes() == null ? List.of() : update.releaseNotes(),
         update.target() == null ? "" : update.target().trim().toLowerCase(Locale.ROOT),
-        update.supportedSystems() == null ? List.of() : update.supportedSystems());
+        update.supportedSystems() == null ? List.of() : update.supportedSystems(),
+        update.allowDowngrade(),
+        update.rollbackReason());
   }
 
   private static String overLimitAction(String value) {

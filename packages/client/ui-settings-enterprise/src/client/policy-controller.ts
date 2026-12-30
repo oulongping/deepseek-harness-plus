@@ -76,6 +76,7 @@ function isRelease(value: unknown): boolean {
     && (value.publishedAt === null || typeof value.publishedAt === 'string')
     && typeof value.notes === 'string'
     && Array.isArray(value.releaseNotes) && value.releaseNotes.every(note => typeof note === 'string')
+    && (value.rollbackReason === undefined || typeof value.rollbackReason === 'string')
 }
 
 /** @param value - candidate plugin state. @returns whether the record carries the fields the page renders. */
@@ -136,7 +137,9 @@ function isSnapshot(value: unknown): value is EnterprisePolicySnapshot {
       && (update.deadline === null || typeof update.deadline === 'string')
       && typeof update.notes === 'string'
       && Array.isArray(update.releaseNotes) && update.releaseNotes.every(note => typeof note === 'string')
-      && typeof update.eligible === 'boolean'))
+      && typeof update.eligible === 'boolean'
+      && typeof update.allowDowngrade === 'boolean'
+      && (update.rollbackReason === undefined || typeof update.rollbackReason === 'string')))
     && isRecord(quota)
     && typeof quota.monthlyTokens === 'number'
     && typeof quota.monthlyCost === 'number'

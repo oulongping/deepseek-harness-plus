@@ -195,7 +195,12 @@ public final class EnterpriseDtos {
       LocalDate deadline,
       String notes,
       List<String> releaseNotes,
-      boolean eligible) {}
+      boolean eligible,
+      boolean allowDowngrade,
+      String rollbackReason) {}
+
+  /** Administrator-supplied reason recorded with a channel rollback. */
+  public record RollbackRequest(String reason) {}
 
   /** One recorded update release. */
   public record UpdateReleaseRow(
@@ -211,6 +216,7 @@ public final class EnterpriseDtos {
       LocalDate deadline,
       String notes,
       List<String> releaseNotes,
+      String rollbackReason,
       String createdBy,
       Instant createdAt) {}
 
@@ -520,7 +526,8 @@ public final class EnterpriseDtos {
       String version,
       LocalDate publishedAt,
       String notes,
-      List<String> releaseNotes) {}
+      List<String> releaseNotes,
+      String rollbackReason) {}
 
   /** Signed-in client's effective configuration. */
   public record ClientConfigResponse(

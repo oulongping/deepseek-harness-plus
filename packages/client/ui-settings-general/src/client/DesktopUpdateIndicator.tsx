@@ -13,14 +13,15 @@ const BUSY_PHASES: ReadonlySet<DesktopUpdatePresentation['phase']> = new Set([
 
 function updateCopy(state: DesktopUpdatePresentation, t: SettingsTranslate): { label: string; detail: string } {
   if (state.configurationError !== undefined) return { label: t('desktop.channel.unavailable'), detail: t(`desktop.update.configuration.${state.configurationError}`) }
+  const rollback = state.rollback === true
   const labels: Readonly<Record<DesktopUpdatePresentation['phase'], string>> = {
     idle: '',
     checking: t('desktop.update.checking'),
-    available: t('desktop.update.available'),
+    available: t(rollback ? 'desktop.update.rollback' : 'desktop.update.available'),
     downloading: t('desktop.update.progress', { percent: state.percent ?? 0 }),
     verifying: t('desktop.update.verifying'),
     installing: t('desktop.update.installing'),
-    ready: t('desktop.update.ready'),
+    ready: t(rollback ? 'desktop.update.rollbackReady' : 'desktop.update.ready'),
     error: t('desktop.update.retry'),
   }
   const label = labels[state.phase]
@@ -46,7 +47,13 @@ function updateCopy(state: DesktopUpdatePresentation, t: SettingsTranslate): { l
     return { label, detail: failures[state.failure ?? 'install'] }
   }
   if (state.phase === 'downloading' && state.version !== undefined) {
-    return { label, detail: t('desktop.update.downloadDetail', { percent: state.percent ?? 0, version: state.version }) }
+    return {
+      label,
+      detail: t(
+        rollback ? 'desktop.update.rollbackDownloadDetail' : 'desktop.update.downloadDetail',
+        { percent: state.percent ?? 0, version: state.version },
+      ),
+    }
   }
   return { label, detail: state.version === undefined
     ? label

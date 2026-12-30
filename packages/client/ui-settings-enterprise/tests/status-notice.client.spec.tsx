@@ -29,7 +29,8 @@ const policy: EnterprisePolicySnapshot = {
   },
   update: {
     channel: 'stable', version: '0.2.4', rolloutPercent: 50, mandatory: true, paused: false,
-    publishedAt: '2026-12-05', deadline: '2026-12-08', notes: '', releaseNotes: [], eligible: true,
+    publishedAt: '2026-12-05', deadline: '2026-12-08', notes: '', releaseNotes: [], eligible: true, allowDowngrade: false,
+    rollbackReason: '',
   },
   quota: {
     monthlyTokens: 1000, monthlyCost: 10, usedTokens: 250, usedCost: 1.5,

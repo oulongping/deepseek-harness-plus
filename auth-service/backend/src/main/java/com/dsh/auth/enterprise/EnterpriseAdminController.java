@@ -847,8 +847,11 @@ public class EnterpriseAdminController {
    */
   @PostMapping("/updates/{id}/rollback")
   public UpdateReleaseRow rollbackUpdate(
-      JwtAuthenticationToken authentication, @PathVariable UUID id) {
-    return enterprise.rollbackUpdate(Actor.from(authentication).name(), id);
+      JwtAuthenticationToken authentication,
+      @PathVariable UUID id,
+      @RequestBody(required = false) EnterpriseDtos.RollbackRequest request) {
+    return enterprise.rollbackUpdate(
+        Actor.from(authentication).name(), id, request == null ? null : request.reason());
   }
 
   /**

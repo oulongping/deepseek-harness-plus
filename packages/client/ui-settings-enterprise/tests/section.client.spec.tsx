@@ -36,7 +36,7 @@ const policy: EnterprisePolicySnapshot = {
   update: {
     channel: 'stable', version: '0.2.4', rolloutPercent: 50, mandatory: true, paused: false,
     publishedAt: '2026-12-05', deadline: '2026-12-08', notes: 'Fixes',
-    releaseNotes: ['Fix memory growth'], eligible: true,
+    releaseNotes: ['Fix memory growth'], eligible: true, allowDowngrade: false, rollbackReason: '',
   },
   quota: {
     monthlyTokens: 1000, monthlyCost: 10, usedTokens: 250, usedCost: 1.5,
@@ -48,7 +48,7 @@ const policy: EnterprisePolicySnapshot = {
   lastSeenAt: Date.UTC(2026, 11, 6, 8),
   updateHistory: [{
     channel: 'stable', version: '0.2.3', publishedAt: '2026-12-04',
-    notes: '常规更新', releaseNotes: ['Plugin market fix'],
+    notes: '常规更新', releaseNotes: ['Plugin market fix'], rollbackReason: '',
   }],
   toolPolicy: { allowed: [], denied: [] },
   deviceRevoked: false,
@@ -296,6 +296,29 @@ it('shows the configured over-limit action and fallback model', () => {
   expect(screen.getByRole('alert').textContent).toContain('qwen2.5-72b')
   expect(screen.getByText(en.usageNoModels)).toBeTruthy()
   expect(screen.getAllByText(en.usageNeverReported).length).toBeGreaterThan(0)
+})
+
+it('renders the rollback reason separately from the target version release notes', () => {
+  const rollback: EnterprisePolicySnapshot = {
+    ...policy,
+    update: {
+      ...policy.update!,
+      version: '0.2.3',
+      allowDowngrade: true,
+      rollbackReason: '0.2.4 导致任务列表无法滚动',
+    },
+    updateHistory: [{
+      channel: 'stable', version: '0.2.3', publishedAt: '2026-12-06',
+      notes: '常规更新', releaseNotes: ['Plugin market fix'], rollbackReason: '0.2.4 导致任务列表无法滚动',
+    }],
+  }
+  const { props } = fixture({
+    status: 'ready', policy: rollback, compliance: { ...compliance, version: '0.2.3' }, failed: false, refreshing: false,
+  }, 'update')
+  render(<EnterpriseSection {...props} />)
+  expect(screen.getAllByText(en.rollbackNotes)).toHaveLength(2)
+  expect(screen.getAllByText('0.2.4 导致任务列表无法滚动')).toHaveLength(2)
+  expect(screen.getByText('常规更新')).toBeTruthy()
 })
 
 it('renders the current version, published update, history, and the Desktop updater action', () => {

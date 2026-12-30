@@ -1,6 +1,6 @@
 /** Main-owned update confirmations; closing or replacing a dialog never grants installation permission. */
 import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent, type MessageBoxOptions, type MessageBoxReturnValue } from 'electron'
-import type { DesktopLocale } from './locale.ts'
+import type { DesktopLocale, UpdateDialogRelease } from './locale.ts'
 import type { DesktopUpdateOverlays, DesktopUpdateOverlay } from './update-overlay.ts'
 
 /** Channels available only to the isolated update-dialog document. */
@@ -16,6 +16,7 @@ export interface UpdateDialogView {
   readonly title: string
   readonly message: string
   readonly detail: string
+  readonly release?: UpdateDialogRelease
   readonly buttons: readonly string[]
   readonly cancelId: number
   readonly closeLabel: string
@@ -26,6 +27,8 @@ export interface UpdateDialogView {
 /** Electron message options with separately expandable, main-owned diagnostics. */
 export interface UpdateDialogOptions extends MessageBoxOptions {
   readonly technicalDetails?: string
+  /** Structured release details; when set the dialog renders the dedicated update or rollback card. */
+  readonly release?: UpdateDialogRelease
   /** Synchronous auxiliary action that leaves the current prompt and choices open. */
   readonly keepOpenAction?: { index: number; run: () => void }
   /** Main-owned action kept in this dialog; false keeps the prompt open for correction. */
@@ -107,7 +110,8 @@ export class DesktopUpdateDialog {
     this.view = surface
     this.parent = parent
     let view: UpdateDialogView = { revision: ++this.revision, locale: locale.id, title: options.title ?? '', message: options.message,
-      detail: options.detail ?? '', buttons, cancelId, closeLabel: locale.messages.updateClose,
+      detail: options.detail ?? '', ...(options.release === undefined ? {} : { release: options.release }),
+      buttons, cancelId, closeLabel: locale.messages.updateClose,
       technicalDetails: options.technicalDetails ?? '', technicalDetailsLabel: locale.messages.updateTechnicalDetails }
     return new Promise((resolve) => {
       const abort = (): void => { finish(cancelId) }

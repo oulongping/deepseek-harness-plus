@@ -37,7 +37,7 @@ function deployment(pluginIndexUrl: string | null = INDEX): Record<string, unkno
     updateChannel: {
       channel: 'stable', version: '0.2.4', rolloutPercent: 50, mandatory: true, paused: false,
       publishedAt: '2026-12-05', deadline: '2026-12-08', notes: 'Fixes',
-      releaseNotes: ['Fix memory growth', 'Offline plugin import'], eligible: true,
+      releaseNotes: ['Fix memory growth', 'Offline plugin import'], eligible: true, allowDowngrade: false,
     },
     monthlyTokens: 1000,
     monthlyCost: 10,
@@ -118,6 +118,30 @@ describe('parseClientConfig', () => {
     expect(snapshot.deviceRevoked).toBe(true)
   })
 
+  it('keeps explicit and legacy rollback reasons separate from release notes', () => {
+    const body = deployment()
+    body.updateChannel = {
+      ...(body.updateChannel as Record<string, unknown>),
+      version: '0.2.3', notes: '旧版本说明', allowDowngrade: true, rollbackReason: '回滚原因',
+    }
+    body.updateHistory = [
+      { channel: 'stable', version: '0.2.3', publishedAt: '2026-12-04', notes: '旧版本说明', releaseNotes: ['Fix'], rollbackReason: '回滚原因' },
+      { channel: 'stable', version: '0.2.2', publishedAt: '2026-12-03', notes: '回滚到 0.2.2 · 历史原因', releaseNotes: ['Old fix'] },
+    ]
+    const snapshot = parseClientConfig(body, SESSION, 1)
+    expect(snapshot.update).toMatchObject({ notes: '旧版本说明', rollbackReason: '回滚原因', allowDowngrade: true })
+    expect(snapshot.updateHistory).toEqual([
+      { channel: 'stable', version: '0.2.3', publishedAt: '2026-12-04', notes: '旧版本说明', releaseNotes: ['Fix'], rollbackReason: '回滚原因' },
+      { channel: 'stable', version: '0.2.2', publishedAt: '2026-12-03', notes: '', releaseNotes: ['Old fix'], rollbackReason: '历史原因' },
+    ])
+    body.updateChannel = {
+      ...(body.updateChannel as Record<string, unknown>),
+      notes: '回滚到 0.2.3 · 旧原因', rollbackReason: undefined,
+    }
+    const legacy = parseClientConfig(body, SESSION, 1)
+    expect(legacy.update).toMatchObject({ notes: '', rollbackReason: '旧原因', allowDowngrade: true })
+  })
+
   it('defaults absent tool policy and revocation fields', () => {
     const snapshot = parseClientConfig(deployment(), { subject: 'user-1', name: 'Alice', email: undefined }, 42)
     expect(snapshot.toolPolicy).toEqual({ allowed: [], denied: [] })
@@ -142,7 +166,7 @@ describe('parseClientConfig', () => {
       },
       update: {
         version: '0.2.4', rolloutPercent: 50, mandatory: true, paused: false,
-        publishedAt: '2026-12-05', deadline: '2026-12-08', eligible: true,
+        publishedAt: '2026-12-05', deadline: '2026-12-08', eligible: true, allowDowngrade: false,
         releaseNotes: ['Fix memory growth', 'Offline plugin import'],
       },
       quota: { monthlyTokens: 1000, usedTokens: 250, usedCost: 1.5, overLimit: false, overLimitAction: 'WARN' },

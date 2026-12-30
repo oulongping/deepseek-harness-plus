@@ -1976,8 +1976,8 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     key: 'conversation.input.chips',
     kind: 'list',
     scope: 'session',
-    summary: 'Selected composer references rendered inside the card above the editor; fixed overlays must portal to the document body because the docked composer contains them.',
-    doc: 'Selected composer references rendered inside the card above the editor; fixed overlays must\nportal to the document body because the docked composer contains them.',
+    summary: 'Selected composer references rendered in the tool row after the permission and plan controls; fixed overlays must portal to the document body because the docked composer contains them.',
+    doc: 'Selected composer references rendered in the tool row after the permission and plan controls;\nfixed overlays must portal to the document body because the docked composer contains them.',
     registerOptions: [
       {
         name: 'id',

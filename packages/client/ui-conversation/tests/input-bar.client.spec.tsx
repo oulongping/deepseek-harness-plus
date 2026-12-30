@@ -2291,6 +2291,27 @@ describe('strips and variants', () => {
     expect(view.getByTestId('ri')).toBeTruthy()
     expect(view.getByTestId('foot')).toBeTruthy()
   })
+
+  it('renders chip entries in the tool row after the mode controls', () => {
+    const { view } = bench({
+      chipsEntry: <i data-testid="chips-entry" />,
+      permissionEntry: <i data-testid="permission-entry" />,
+      planEntry: <i data-testid="plan-entry" />,
+      leftItems: <i data-testid="left-entry" />,
+    })
+    const order = [
+      view.getByLabelText('添加文件或调用指令'),
+      view.getByTestId('permission-entry'),
+      view.getByTestId('plan-entry'),
+      view.getByTestId('chips-entry'),
+      view.getByTestId('left-entry'),
+    ]
+    for (let index = 1; index < order.length; index++) {
+      expect(
+        order[index - 1]!.compareDocumentPosition(order[index]!) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
+    }
+  })
 })
 
 describe('command launcher chrome and control seats', () => {
@@ -2302,8 +2323,9 @@ describe('command launcher chrome and control seats', () => {
     // Every seat dispatched, nothing rendered (render passes may repeat; the
     // seat set is the contract).
     expect([...new Set(slotCalls.map(c => c.key))]).toEqual([
-      'conversation.input.overlay', 'conversation.input.attachments', 'conversation.input.chips',
-      'conversation.input.add', 'conversation.input.permission', 'conversation.input.plan', 'conversation.input.left',
+      'conversation.input.overlay', 'conversation.input.attachments',
+      'conversation.input.add', 'conversation.input.permission', 'conversation.input.plan',
+      'conversation.input.chips', 'conversation.input.left',
       'conversation.input.right', 'conversation.input.model', 'conversation.input.activity',
       'conversation.composer.dock',
     ])

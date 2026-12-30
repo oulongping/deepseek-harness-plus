@@ -434,6 +434,8 @@ export interface UpdateChannel {
   releaseNotes: string[]
   target: string
   supportedSystems: string[]
+  allowDowngrade: boolean
+  rollbackReason: string
 }
 
 export interface UpdateReleaseRow {
@@ -449,6 +451,7 @@ export interface UpdateReleaseRow {
   deadline: string | null
   notes: string | null
   releaseNotes: string[]
+  rollbackReason: string
   createdBy: string | null
   createdAt: string
 }
@@ -1502,9 +1505,10 @@ export function publishUpdate(input: UpdateChannel): Promise<UpdateReleaseRow> {
   })
 }
 
-export function rollbackUpdate(id: string): Promise<UpdateReleaseRow> {
+export function rollbackUpdate(id: string, reason: string): Promise<UpdateReleaseRow> {
   return request<UpdateReleaseRow>(`/api/admin/enterprise/updates/${id}/rollback`, {
     method: 'POST',
+    body: JSON.stringify({ reason }),
   })
 }
 

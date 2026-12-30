@@ -126,7 +126,7 @@ Run the repository script `apps/desktop/scripts/rollback-desktop-channel.ts` thr
 
 Without `--execute`, the script reads remote objects and prints the exact YAML change without writing. Preview requires COS read credentials. With `--execute`, it verifies historical files, preserves before/after YAML in a new audit record, checks the current channel again, and restores only YAML. It neither uploads binaries nor changes tags. A channel already matching the target bytes is skipped; other channels must match the expected current version. This permits recovery after one feed was restored before an interruption. A different current version aborts the operation. Restoration is not a multi-object transaction; inspect the audit after any partial failure before continuing.
 
-The Desktop client disables automatic downgrade. Restoring an old feed can stop additional clients receiving a bad release; clients already on a newer version do not downgrade. A higher-version corrective release is a separate recovery path.
+The Desktop client rejects automatic downgrades. Restoring an old feed through this script leaves it without the `dshAllowDowngrade` marker, so it can stop additional clients receiving a bad release; clients already on a newer version do not downgrade. Only the account console's rollback release marks its signed feed with `dshAllowDowngrade: true`, allowing clients on a newer version to install that rollback. A higher-version corrective release remains the separate recovery path for installations that cannot be downgraded.
 
 ## Dev Note
 

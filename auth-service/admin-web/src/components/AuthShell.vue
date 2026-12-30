@@ -12,14 +12,14 @@ defineProps<{
   <main class="auth-page">
     <div class="auth-shell">
       <section class="auth-story">
-        <RouterLink to="/" class="auth-story-brand" :aria-label="t('返回 DeepSeek Harness 首页')">
+        <RouterLink to="/" class="auth-story-brand" :aria-label="t('返回 DeepSeek Harness Plus 首页')">
           <span class="auth-mark">DS</span>
-          <span>DeepSeek Harness</span>
+          <span>DeepSeek Harness Plus</span>
         </RouterLink>
         <div class="auth-story-copy">
           <span class="auth-kicker">{{ t('企业管理控制台') }}</span>
           <h2>{{ t('统一身份，连接企业 AI 工作空间。') }}</h2>
-          <p>{{ t('面向私有化部署的 DeepSeek Harness，集中管理组织成员、客户端分发、模型接入与额度。') }}</p>
+          <p>{{ t('面向私有化部署的 DeepSeek Harness Plus，集中管理组织成员、客户端分发、模型接入与额度。') }}</p>
           <ul class="auth-points">
             <li>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>

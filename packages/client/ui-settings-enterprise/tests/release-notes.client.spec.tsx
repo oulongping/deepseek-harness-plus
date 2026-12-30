@@ -19,7 +19,7 @@ afterEach(() => {
 const published: EnterpriseUpdate = {
   channel: 'stable', version: '0.2.4', rolloutPercent: 100, mandatory: false, paused: false,
   publishedAt: '2026-12-05', deadline: null, notes: 'Fixes',
-  releaseNotes: ['## Fixes', 'Fix memory growth'], eligible: true,
+  releaseNotes: ['## Fixes', 'Fix memory growth'], eligible: true, allowDowngrade: false, rollbackReason: '',
 }
 
 const policy: EnterprisePolicySnapshot = {
@@ -106,12 +106,45 @@ it('shows history notes for a freshly updated version when a newer release is al
     update: { ...published, version: '0.2.5' },
     updateHistory: [{
       channel: 'stable', version: '0.2.4', publishedAt: '2026-12-05',
-      notes: '常规更新', releaseNotes: ['Plugin market fix'],
+      notes: '常规更新', releaseNotes: ['Plugin market fix'], rollbackReason: '',
     }],
   }
   render(<UpdateReleaseNotes {...fixture({ policy: newer, installed: '0.2.4' }).props} />)
   expect(screen.getByRole('region', { name: "What's new in 0.2.4" })).toBeTruthy()
   expect(screen.getByText('Plugin market fix')).toBeTruthy()
+})
+
+it('separates the rollback reason from the target version release notes', () => {
+  const rollback: EnterprisePolicySnapshot = {
+    ...policy,
+    update: {
+      ...published, version: '0.2.3', notes: '旧版本说明', releaseNotes: ['Fix memory growth'],
+      allowDowngrade: true, rollbackReason: '0.2.4 导致任务列表无法滚动',
+    },
+  }
+  render(<UpdateReleaseNotes {...fixture({ policy: rollback, installed: '0.2.3' }).props} />)
+  expect(screen.getByRole('region', { name: 'Rolled back to 0.2.3' })).toBeTruthy()
+  expect(screen.getByText(en.rollbackBadge)).toBeTruthy()
+  expect(screen.getByText(en.rollbackNotes)).toBeTruthy()
+  expect(screen.getByText('0.2.4 导致任务列表无法滚动')).toBeTruthy()
+  expect(screen.getByText(en.releaseNotes)).toBeTruthy()
+  expect(screen.getByText('Fix memory growth')).toBeTruthy()
+  expect(screen.getByText('旧版本说明')).toBeTruthy()
+  expect(screen.queryByText(/回滚到 0\.2\.3/)).toBeNull()
+})
+
+it('shows a rollback reason even when the target version has no release notes', () => {
+  const rollback: EnterprisePolicySnapshot = {
+    ...policy,
+    update: {
+      ...published, version: '0.2.3', notes: '', releaseNotes: [],
+      allowDowngrade: true, rollbackReason: '回退到稳定版本',
+    },
+  }
+  render(<UpdateReleaseNotes {...fixture({ policy: rollback, installed: '0.2.3' }).props} />)
+  expect(screen.getByRole('region', { name: 'Rolled back to 0.2.3' })).toBeTruthy()
+  expect(screen.getByText('回退到稳定版本')).toBeTruthy()
+  expect(screen.queryByText(en.releaseNotes)).toBeNull()
 })
 
 it('does not show old history notes on a first install or outside Desktop', () => {
@@ -120,7 +153,7 @@ it('does not show old history notes on a first install or outside Desktop', () =
     update: { ...published, version: '0.2.5' },
     updateHistory: [{
       channel: 'stable', version: '0.2.4', publishedAt: '2026-12-05',
-      notes: '', releaseNotes: ['Old fix'],
+      notes: '', releaseNotes: ['Old fix'], rollbackReason: '',
     }],
   }
   const first = fixture({ policy: newer, installed: '0.2.4' })

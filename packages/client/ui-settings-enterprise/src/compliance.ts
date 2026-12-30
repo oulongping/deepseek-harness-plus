@@ -25,7 +25,9 @@ function mandatoryUpdateOverdue(update: EnterpriseUpdate | null, version: string
   }
   const today = new Date(now).toISOString().slice(0, 10)
   if (update.deadline >= today) return false
-  return version.length === 0 || compareVersions(version, update.version) < 0
+  if (version.length === 0) return true
+  const comparison = compareVersions(version, update.version)
+  return update.allowDowngrade ? comparison !== 0 : comparison < 0
 }
 
 /**

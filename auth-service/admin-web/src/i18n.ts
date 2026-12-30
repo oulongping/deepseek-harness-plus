@@ -67,8 +67,8 @@ export const english: Record<string, string> = {
   '暂时无法连接认证服务或读取账号权限，请稍后重试。':
     'Unable to reach the authentication service or read account permissions. Try again shortly.',
   '重试': 'Retry',
-  '该账号可以正常使用 DeepSeek Harness 客户端，但不能访问企业管理控制台。如需管理权限，请联系组织管理员。':
-    'This account can use the DeepSeek Harness client, but it cannot access the enterprise admin console. Contact your organization administrator for admin access.',
+  '该账号可以正常使用 DeepSeek Harness Plus 客户端，但不能访问企业管理控制台。如需管理权限，请联系组织管理员。':
+    'This account can use the DeepSeek Harness Plus client, but it cannot access the enterprise admin console. Contact your organization administrator for admin access.',
   '当前登录账号：': 'Signed in as: ',
   '修改后所有会话将失效，需要使用新密码重新登录。':
     'All sessions will be invalidated and you must sign in again with the new password.',
@@ -98,11 +98,11 @@ export const english: Record<string, string> = {
   '正在确认登录状态…': 'Checking sign-in status…',
   '验证通过后会自动进入管理控制台':
     'You will enter the admin console automatically after verification.',
-  '返回 DeepSeek Harness 首页': 'Back to DeepSeek Harness home',
+  '返回 DeepSeek Harness Plus 首页': 'Back to DeepSeek Harness Plus home',
   '企业管理控制台': 'Enterprise admin console',
   '统一身份，连接企业 AI 工作空间。': 'One identity for your enterprise AI workspace.',
-  '面向私有化部署的 DeepSeek Harness，集中管理组织成员、客户端分发、模型接入与额度。':
-    'Private DeepSeek Harness deployment for managing members, client distribution, model access, and quotas.',
+  '面向私有化部署的 DeepSeek Harness Plus，集中管理组织成员、客户端分发、模型接入与额度。':
+    'Private DeepSeek Harness Plus deployment for managing members, client distribution, model access, and quotas.',
   'OIDC + PKCE 统一认证': 'OIDC + PKCE single sign-on',
   '角色权限与部门数据范围': 'Role permissions and department data scopes',
   '客户端、模型与额度集中管理': 'Centralized client, model, and quota management',

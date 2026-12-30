@@ -71,26 +71,39 @@ export function releaseNotesMarkdown(notes: string, releaseNotes: readonly strin
   return parts.join('\n\n')
 }
 
+interface ReleaseContent {
+  readonly notes: string
+  readonly releaseNotes: readonly string[]
+  readonly rollbackReason: string
+}
+
 /**
- * Pick the release notes that belong to the installed version, preferring the
+ * Pick the release content that belongs to the installed version, preferring the
  * published channel update over the history entry.
  * @param policy - current deployment policy snapshot.
  * @param installed - running client version.
- * @returns Markdown source, or undefined when the version has no notes.
+ * @returns release fields, or undefined when the version has no recorded release.
  */
-function releaseMarkdown(policy: EnterprisePolicySnapshot, installed: string): string | undefined {
+function installedRelease(policy: EnterprisePolicySnapshot, installed: string): ReleaseContent | undefined {
   if (policy.update !== null && policy.update.version === installed) {
-    const markdown = releaseNotesMarkdown(policy.update.notes, policy.update.releaseNotes)
-    return markdown === '' ? undefined : markdown
+    return {
+      notes: policy.update.notes,
+      releaseNotes: policy.update.releaseNotes,
+      rollbackReason: policy.update.rollbackReason,
+    }
   }
   const release = policy.updateHistory.find(entry => entry.version === installed)
   if (release === undefined) return undefined
-  const markdown = releaseNotesMarkdown(release.notes, release.releaseNotes)
-  return markdown === '' ? undefined : markdown
+  return {
+    notes: release.notes,
+    releaseNotes: release.releaseNotes,
+    rollbackReason: release.rollbackReason,
+  }
 }
 
 interface ShownRelease {
   readonly version: string
+  readonly rollbackReason: string
   readonly markdown: string
 }
 
@@ -114,11 +127,15 @@ export function UpdateReleaseNotes({ t, usePolicy, desktop, ensure }: UpdateRele
     if (seen !== installed) writeStored(SEEN_VERSION_KEY, installed)
     if (!justUpdated && !currentRelease) return
     if (readStored(DISMISSED_VERSION_KEY) === installed) return
-    const markdown = releaseMarkdown(policy, installed)
-    if (markdown === undefined) return
-    setShown(previous => previous !== null && previous.version === installed && previous.markdown === markdown
+    const release = installedRelease(policy, installed)
+    if (release === undefined) return
+    const markdown = releaseNotesMarkdown(release.notes, release.releaseNotes)
+    const rollbackReason = release.rollbackReason.trim()
+    if (rollbackReason === '' && markdown === '') return
+    setShown(previous => previous !== null && previous.version === installed
+      && previous.rollbackReason === rollbackReason && previous.markdown === markdown
       ? previous
-      : { version: installed, markdown })
+      : { version: installed, rollbackReason, markdown })
   }, [desktop, installed, policy])
   const close = useCallback((): void => {
     if (shown !== null) writeStored(DISMISSED_VERSION_KEY, shown.version)
@@ -145,19 +162,35 @@ export function UpdateReleaseNotes({ t, usePolicy, desktop, ensure }: UpdateRele
     footnotes: t('markdownFootnotes'),
   }), [t])
   if (shown === null) return null
-  const title = t('releaseNotesScreenTitle', { version: shown.version })
+  const rollback = shown.rollbackReason !== ''
+  const title = rollback
+    ? t('rollbackNotesScreenTitle', { version: shown.version })
+    : t('releaseNotesScreenTitle', { version: shown.version })
   return (
     <section className={css.screen} role="region" aria-label={title} data-window-drag-exclude>
       <div className={css.sheet}>
         <header className={css.header}>
           <div>
-            <span className={css.eyebrow}>{t('releaseNotes')}</span>
+            <span className={css.eyebrow}>{rollback ? t('rollbackBadge') : t('releaseNotes')}</span>
             <h1 className={css.title}>{title}</h1>
           </div>
           <Button size="sm" onClick={close}>{t('releaseNotesClose')}</Button>
         </header>
         <div className={css.body}>
-          <MarkdownText text={shown.markdown} labels={labels} />
+          {rollback && (
+            <section className={css.rollbackCard} aria-label={t('rollbackNotes')}>
+              <span className={css.rollbackLabel}>{t('rollbackNotes')}</span>
+              <p className={css.rollbackReason}>{shown.rollbackReason}</p>
+            </section>
+          )}
+          {shown.markdown !== '' && (rollback
+            ? (
+              <section className={css.releaseSection} aria-label={t('releaseNotes')}>
+                <span className={css.releaseSectionLabel}>{t('releaseNotes')}</span>
+                <MarkdownText text={shown.markdown} labels={labels} />
+              </section>
+            )
+            : <MarkdownText text={shown.markdown} labels={labels} />)}
         </div>
       </div>
     </section>

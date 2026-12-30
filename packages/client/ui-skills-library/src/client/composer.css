@@ -38,8 +38,10 @@
 .skl-composer-chips {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
-  padding: 10px 12px 0;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .skl-composer-chip {

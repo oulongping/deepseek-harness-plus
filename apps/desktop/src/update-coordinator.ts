@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { app } from 'electron'
 import electronUpdater, { type AppUpdater, type ProgressInfo, type UpdateInfo, type UpdateCheckResult } from 'electron-updater'
-import { gt, valid } from 'semver'
+import { gt, lt, valid } from 'semver'
 import type { DesktopUpdateState } from './ipc.ts'
 import { DesktopUpdateHttpExecutor } from './updates/electron-updater/http-executor.ts'
 import { installDesktopUpdateProvider } from './updates/electron-updater/provider.ts'
@@ -16,10 +16,33 @@ import { discardDesktopUpdate } from './updates/electron-updater/discard.ts'
 
 const { autoUpdater } = electronUpdater
 
+type CheckedRelease = {
+  readonly kind: 'checked' | 'downloaded' | 'handed-off'
+  readonly version: string
+  readonly rollback: boolean
+  readonly notes?: string
+}
+
+function feedReleaseNotes(value: unknown): string | undefined {
+  if (typeof value === 'string') {
+    const text = value.trim()
+    return text === '' ? undefined : text
+  }
+  if (Array.isArray(value)) {
+    const lines = value.flatMap((entry) => {
+      if (typeof entry !== 'object' || entry === null) return []
+      const note = (entry as { readonly note?: unknown }).note
+      return typeof note === 'string' && note.trim() !== '' ? [note.trim()] : []
+    })
+    return lines.length === 0 ? undefined : lines.join('\n')
+  }
+  return undefined
+}
+
 /** Owns one updater target until its download and installation settle. */
 export class DesktopUpdateCoordinator {
   private current: DesktopUpdateState = { phase: 'idle' }
-  private release: { kind: 'none' } | { kind: 'checked' | 'downloaded' | 'handed-off'; version: string } = { kind: 'none' }
+  private release: { kind: 'none' } | CheckedRelease = { kind: 'none' }
   private disposed = false
   private generation = 0
   private switching = 0
@@ -39,7 +62,7 @@ export class DesktopUpdateCoordinator {
 
   private readonly onDownloaded = (info: UpdateInfo): void => {
     if (this.downloadGeneration !== this.generation || this.downloadOperation === undefined || info.version !== this.candidate) return
-    this.release = { kind: 'downloaded', version: info.version }
+    this.release = this.releaseFor('downloaded', info.version)
   }
 
   private readonly onError = (error: Error): void => {
@@ -98,6 +121,8 @@ export class DesktopUpdateCoordinator {
     this.updater.autoDownload = false
     this.updater.autoInstallOnAppQuit = false
     selectUpdateChannel(this.updater, channel)
+    // The library must report older feed versions so doCheck can admit signed rollbacks.
+    this.updater.allowDowngrade = true
     this.updater.on('download-progress', this.onProgress)
     this.updater.on('update-downloaded', this.onDownloaded)
     this.updater.on('error', this.onError)
@@ -159,6 +184,7 @@ export class DesktopUpdateCoordinator {
       }
       this.channel = channel
       selectUpdateChannel(this.updater, channel)
+      this.updater.allowDowngrade = true
       this.configurationError = undefined
       this.setState({ phase: 'checking' })
       const result = await this.doCheck()
@@ -203,16 +229,16 @@ export class DesktopUpdateCoordinator {
       this.assertLive()
       if (this.candidate === undefined) throw new Error('desktop update: no checked update is available')
       if (version !== this.candidate) throw new Error('desktop update: download confirmation is stale')
-      this.setState({ phase: 'downloading', version, percent: 0 })
+      this.setState({ phase: 'downloading', ...this.target(), percent: 0 })
       try {
         await this.updater.downloadUpdate(this.cancellation)
         if (generation !== this.generation || this.disposed) return this.current
         if (!this.downloaded) throw new Error('desktop update: platform preparation did not report readiness')
         this.downloadResult?.(true)
-        return this.setState({ phase: 'ready', version })
+        return this.setState({ phase: 'ready', ...this.target() })
       } catch (error) {
         if (generation !== this.generation || this.disposed) return this.current
-        this.release = { kind: 'checked', version }
+        this.release = this.releaseFor('checked', version)
         this.downloadResult?.(false, error instanceof DesktopUpdatePreparationError ? error.kind : 'download_failed')
         return this.setState(this.failure(error, 'download'))
       }
@@ -232,11 +258,11 @@ export class DesktopUpdateCoordinator {
     if (this.configurationError !== undefined || this.switching > 0) throw new Error('desktop update: channel selection is not ready')
     if (!this.downloaded || this.downloadOperation !== undefined || version !== this.candidate) throw new Error('desktop update: confirmed target is not ready')
     this.installOperation ??= Promise.resolve().then(async () => {
-      this.setState({ phase: 'installing', version })
+      this.setState({ phase: 'installing', ...this.target() })
       try {
-        if (!await this.beforeRestart()) return this.setState({ phase: 'ready', version })
+        if (!await this.beforeRestart()) return this.setState({ phase: 'ready', ...this.target() })
         this.assertLive()
-        this.release = { kind: 'handed-off', version }
+        this.release = this.releaseFor('handed-off', version)
         this.updater.quitAndInstall(true, true)
         return this.current
       } catch (error) {
@@ -283,8 +309,19 @@ export class DesktopUpdateCoordinator {
       } : {}) }
   }
 
-  private target(): { version?: string } {
-    return this.candidate === undefined ? {} : { version: this.candidate }
+  private releaseFor(kind: CheckedRelease['kind'], version: string): CheckedRelease {
+    const rollback = this.release.kind === 'none' ? false : this.release.rollback
+    const notes = this.release.kind === 'none' ? undefined : this.release.notes
+    return { kind, version, rollback, ...(notes === undefined ? {} : { notes }) }
+  }
+
+  private target(): { version?: string; rollback?: boolean; notes?: string } {
+    if (this.release.kind === 'none') return {}
+    return {
+      version: this.release.version,
+      ...(this.release.rollback ? { rollback: true } : {}),
+      ...(this.release.notes === undefined ? {} : { notes: this.release.notes }),
+    }
   }
 
   private async doCheck(): Promise<DesktopUpdateState> {
@@ -298,9 +335,20 @@ export class DesktopUpdateCoordinator {
       this.cancellation = result.cancellationToken
       const version = result.updateInfo.version
       if (valid(version) === null) throw new Error('desktop update: feed version is invalid')
-      this.release = result.isUpdateAvailable && gt(version, this.currentVersion())
-        ? { kind: 'checked', version } : { kind: 'none' }
-      return this.setState(this.candidate === undefined ? { phase: 'idle' } : { phase: 'available', version })
+      const current = this.currentVersion()
+      const feedInfo = result.updateInfo as UpdateInfo & {
+        readonly dshAllowDowngrade?: unknown
+        readonly dshRollbackReason?: unknown
+        readonly releaseNotes?: unknown
+      }
+      const rollback = lt(version, current) && feedInfo.dshAllowDowngrade === true
+      const allowed = gt(version, current) || rollback
+      const notes = (rollback ? feedReleaseNotes(feedInfo.dshRollbackReason) : undefined)
+        ?? feedReleaseNotes(feedInfo.releaseNotes)
+      this.release = result.isUpdateAvailable && allowed
+        ? { kind: 'checked', version, rollback, ...(notes === undefined ? {} : { notes }) }
+        : { kind: 'none' }
+      return this.setState(this.candidate === undefined ? { phase: 'idle' } : { phase: 'available', ...this.target() })
     } catch (error) {
       if (generation !== this.generation || this.disposed) return this.current
       return this.failure(error, 'check')

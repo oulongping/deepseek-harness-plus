@@ -9,6 +9,7 @@ import type { PublicDesktopUpdatePackageRow } from './api'
  */
 export function targetLabel(target: string): string {
   if (target === 'win-x64') return 'Windows · x64'
+  if (target === 'win-arm64') return 'Windows · arm64'
   if (target === 'mac-arm64') return 'macOS · arm64'
   if (target === 'mac-x64') return 'macOS · x64'
   if (target === 'linux-x64') return 'Linux · x64'
@@ -37,6 +38,7 @@ export function targetPlatformName(target: string): string {
 export function targetArchLabel(target: string): string {
   if (target === 'mac-arm64') return 'Apple 芯片 · arm64'
   if (target === 'mac-x64') return 'Intel 芯片 · x64'
+  if (target === 'win-arm64') return 'arm64'
   if (target === 'win-x64' || target === 'linux-x64') return 'x64'
   return target
 }

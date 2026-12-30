@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { CSSProperties } from 'vue'
 import fishLogoUrl from '../assets/fish-logo.svg'
 import {
@@ -12,7 +12,11 @@ import {
 } from './desktop-demo-scenarios'
 
 const props = defineProps<{
-  scenario: DemoScenario
+  scenarios: DemoScenario[]
+}>()
+
+const emit = defineEmits<{
+  (event: 'change', index: number): void
 }>()
 
 interface CursorState {
@@ -22,7 +26,23 @@ interface CursorState {
   pressed: boolean
 }
 
-const elapsed = ref(props.scenario.previewAt)
+const starts = computed<number[]>(() => {
+  const result: number[] = []
+  let total = 0
+  for (const scenario of props.scenarios) {
+    result.push(total)
+    total += scenario.duration
+  }
+  return result
+})
+
+const totalDuration = computed<number>(() => {
+  const list = props.scenarios
+  if (list.length === 0) return 0
+  return starts.value[list.length - 1]! + list[list.length - 1]!.duration
+})
+
+const elapsed = ref(props.scenarios[0]?.previewAt ?? 0)
 const playing = ref(false)
 const started = ref(false)
 const userPaused = ref(false)
@@ -35,37 +55,48 @@ let lastFrame = 0
 let resizeObserver: ResizeObserver | null = null
 let intersectionObserver: IntersectionObserver | null = null
 
-const duration = computed(() => props.scenario.duration)
-const t = computed(() => elapsed.value)
-const stepIndex = computed(() => {
-  const steps = props.scenario.steps
+const scenarioIndex = computed(() => {
   let index = 0
-  for (let i = 0; i < steps.length; i++) {
-    if (elapsed.value >= steps[i]!.at) index = i
+  for (let i = 0; i < starts.value.length; i++) {
+    if (elapsed.value >= starts.value[i]!) index = i
   }
   return index
 })
-const activeStep = computed(() => props.scenario.steps[stepIndex.value]!)
-const progressPercent = computed(() => (elapsed.value / duration.value) * 100)
-const ended = computed(() => elapsed.value >= duration.value)
+const scenario = computed<DemoScenario>(
+  () => props.scenarios[scenarioIndex.value] ?? props.scenarios[0]!,
+)
+const t = computed(() => elapsed.value - starts.value[scenarioIndex.value]!)
+const stepIndex = computed(() => {
+  const steps = scenario.value.steps
+  let index = 0
+  for (let i = 0; i < steps.length; i++) {
+    if (t.value >= steps[i]!.at) index = i
+  }
+  return index
+})
+const activeStep = computed(() => scenario.value.steps[stepIndex.value]!)
+const progressPercent = computed(() => (elapsed.value / totalDuration.value) * 100)
+const ended = computed(() => elapsed.value >= totalDuration.value)
 const overlayLabel = computed(() =>
   ended.value ? '重新播放' : !started.value ? '播放演示' : '继续播放',
 )
 
+watch(scenarioIndex, (index) => emit('change', index))
+
 const activeNav = computed(() => {
-  if (props.scenario.id === 'session' || props.scenario.id === 'policy') return ''
-  return props.scenario.id
+  if (scenario.value.id === 'session' || scenario.value.id === 'policy') return ''
+  return scenario.value.id
 })
 
 const chatHeaderTitle = computed(() => {
-  if (props.scenario.id === 'session') return '企业认证流程梳理'
-  if (props.scenario.id === 'experts') return '周报教练'
+  if (scenario.value.id === 'session') return '企业认证流程梳理'
+  if (scenario.value.id === 'experts') return '周报教练'
   return ''
 })
 const showChatHeader = computed(
   () =>
-    (props.scenario.id === 'session' && t.value >= 7) ||
-    (props.scenario.id === 'experts' && t.value >= 5),
+    (scenario.value.id === 'session' && t.value >= 7) ||
+    (scenario.value.id === 'experts' && t.value >= 5),
 )
 
 const addMenuOpen = computed(() => t.value >= 4.6 && t.value < 6.3)
@@ -134,9 +165,9 @@ function cursorPoint(stop: CursorStop): { x: number; y: number } {
 }
 
 const cursorState = computed<CursorState>(() => {
-  const keys = props.scenario.cursor
+  const keys = scenario.value.cursor
   if (keys.length === 0) return { visible: false, x: 0, y: 0, pressed: false }
-  const time = elapsed.value
+  const time = t.value
   const first = keys[0]!
   const last = keys[keys.length - 1]!
   if (time < first.t - 0.25 || time > last.t + 0.7) {
@@ -179,13 +210,27 @@ const cursorStyle = computed<CSSProperties>(() => ({
 
 function startPlayback(): void {
   if (playing.value) return
-  if (!started.value || elapsed.value >= duration.value) elapsed.value = 0
+  if (!started.value || elapsed.value >= totalDuration.value) elapsed.value = 0
   started.value = true
   userPaused.value = false
   playing.value = true
   lastFrame = 0
   cancelAnimationFrame(frameId)
   frameId = requestAnimationFrame(frame)
+}
+
+function jumpToScenario(index: number): void {
+  const list = props.scenarios
+  if (list.length === 0) return
+  const target = clamp(index, 0, list.length - 1)
+  elapsed.value = starts.value[target] ?? 0
+  started.value = true
+  userPaused.value = false
+  if (playing.value) {
+    lastFrame = 0
+    return
+  }
+  startPlayback()
 }
 
 function pausePlayback(): void {
@@ -200,7 +245,8 @@ function frame(now: number): void {
   if (lastFrame === 0) lastFrame = now
   const delta = Math.min((now - lastFrame) / 1000, 0.12)
   lastFrame = now
-  elapsed.value = (elapsed.value + delta) % duration.value
+  const total = totalDuration.value
+  if (total > 0) elapsed.value = (elapsed.value + delta) % total
   frameId = requestAnimationFrame(frame)
 }
 
@@ -215,8 +261,8 @@ function togglePlayback(): void {
 
 function seek(seconds: number): void {
   started.value = true
-  elapsed.value = clamp(seconds, 0, duration.value)
-  if (elapsed.value >= duration.value) pausePlayback()
+  elapsed.value = clamp(seconds, 0, totalDuration.value)
+  if (elapsed.value >= totalDuration.value) pausePlayback()
 }
 
 function onScrub(event: Event): void {
@@ -255,6 +301,8 @@ onBeforeUnmount(() => {
   resizeObserver?.disconnect()
   intersectionObserver?.disconnect()
 })
+
+defineExpose({ jumpToScenario })
 </script>
 
 <template>
@@ -419,14 +467,14 @@ onBeforeUnmount(() => {
                         <span class="composer-add" :class="{ active: addMenuOpen }" data-cursor="session-add">
                           <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>
                         </span>
-                        <span v-if="expertPicked" class="composer-chip expert">
-                          <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3" /><path d="M6 20c.6-3 2.6-4.5 6-4.5s5.4 1.5 6 4.5" /></svg>
-                          周报教练
-                        </span>
-                        <span v-else class="composer-chip">
+                        <span class="composer-chip">
                           <svg viewBox="0 0 24 24"><path d="M6 4h9l3 3v13H6z" /></svg>
                           工作区内修改
                           <svg viewBox="0 0 24 24"><path d="M8 10l4 4 4-4" /></svg>
+                        </span>
+                        <span v-if="expertPicked" class="composer-chip expert">
+                          <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3" /><path d="M6 20c.6-3 2.6-4.5 6-4.5s5.4 1.5 6 4.5" /></svg>
+                          周报教练
                         </span>
                         <span class="composer-model">
                           DeepSeek-V4.1-Flash <em>High</em>
@@ -1122,12 +1170,12 @@ onBeforeUnmount(() => {
             <svg v-if="playing" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" /></svg>
             <svg v-else viewBox="0 0 24 24" class="play-triangle"><path d="M8 5.5l11 6.5-11 6.5z" /></svg>
           </button>
-          <span class="demo-time">{{ formatTime(elapsed) }} / {{ formatTime(duration) }}</span>
+          <span class="demo-time">{{ formatTime(elapsed) }} / {{ formatTime(totalDuration) }}</span>
           <input
             class="demo-scrub"
             type="range"
             min="0"
-            :max="duration"
+            :max="totalDuration"
             step="0.1"
             :value="elapsed"
             :style="{ '--progress': `${progressPercent}%` }"
@@ -1140,7 +1188,9 @@ onBeforeUnmount(() => {
       <div class="demo-caption-bar">
         <span class="demo-caption-index">{{ String(stepIndex + 1).padStart(2, '0') }}</span>
         <span class="demo-caption-text">{{ activeStep.caption }}</span>
-        <span class="demo-caption-badge">自动循环 · {{ scenario.title }}</span>
+        <span class="demo-caption-badge">
+          自动循环 · {{ String(scenarioIndex + 1).padStart(2, '0') }}/{{ String(scenarios.length).padStart(2, '0') }} {{ scenario.title }}
+        </span>
       </div>
     </div>
 </template>

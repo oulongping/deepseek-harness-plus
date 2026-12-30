@@ -49,7 +49,15 @@ afterEach(() => { for (const item of coordinators.splice(0)) item.dispose() })
 
 function fixture(channel: 'nightly' | 'stable' | 'develop' = 'nightly', version = '1.1.0-alpha.1', discard?: (updater: AppUpdater) => Promise<void>) {
   const events = new EventEmitter()
-  const checkForUpdates = vi.fn(async () => ({
+  const checkForUpdates = vi.fn(async (): Promise<{
+    isUpdateAvailable: boolean
+    updateInfo: {
+      version: string
+      dshAllowDowngrade?: boolean
+      dshRollbackReason?: string
+      releaseNotes?: string
+    }
+  }> => ({
     isUpdateAvailable: true,
     updateInfo: { version: '1.1.0-rc.2' },
   }))
@@ -146,7 +154,7 @@ describe('desktop update coordinator', () => {
     ])
     expect(f.updater).toMatchObject({
       autoDownload: false, autoInstallOnAppQuit: false, channel: 'nightly',
-      allowPrerelease: true, allowDowngrade: false,
+      allowPrerelease: true, allowDowngrade: true,
     })
   })
 
@@ -248,12 +256,38 @@ it.each(['nightly', 'stable', 'develop'] as const)('accepts newer prereleases on
   const f = fixture(channel, '1.0.0')
   expect(f.updater.channel).toBe(channel)
   expect(f.updater.allowPrerelease).toBe(true)
-  expect(f.updater.allowDowngrade).toBe(false)
+  expect(f.updater.allowDowngrade).toBe(true)
   for (const version of ['1.1.0-alpha.1', '1.1.0-rc.2', '1.1.0']) {
     f.checkForUpdates.mockResolvedValueOnce({ isUpdateAvailable: true, updateInfo: { version } })
     expect(await f.coordinator.check()).toMatchObject({ phase: 'available', version })
     expect(f.updater.channel).toBe(channel)
   }
+})
+
+it.each(['nightly', 'stable', 'develop'] as const)('accepts a feed-marked rollback on %s', async (channel) => {
+  const f = fixture(channel, '1.0.0')
+  f.checkForUpdates.mockResolvedValueOnce({
+    isUpdateAvailable: true,
+    updateInfo: {
+      version: '0.9.0',
+      dshAllowDowngrade: true,
+      releaseNotes: '回滚到 0.9.0 · 回滚说明',
+      dshRollbackReason: '回滚说明',
+    },
+  })
+  expect(await f.coordinator.check()).toMatchObject({
+    phase: 'available', version: '0.9.0', rollback: true, notes: '回滚说明',
+  })
+  f.downloadUpdate.mockImplementationOnce(async () => {
+    f.events.emit('update-downloaded', { version: '0.9.0' })
+    return ['verified-package']
+  })
+  await f.coordinator.download('0.9.0')
+  expect(f.coordinator.state).toEqual({
+    phase: 'ready', version: '0.9.0', rollback: true, notes: '回滚说明',
+  })
+  await f.coordinator.install('0.9.0')
+  expect(f.quitAndInstall).toHaveBeenCalledWith(true, true)
 })
 
 it.each(['nightly', 'stable', 'develop'] as const)('rejects older, equal and malformed versions on %s', async (channel) => {
@@ -279,7 +313,7 @@ it('retires a downloaded target and rejects its old confirmation after switching
   await f.coordinator.switchChannel('stable', save)
   expect(save).toHaveBeenCalledOnce()
   expect(f.coordinator.selectedChannel).toBe('stable')
-  expect(f.updater.allowDowngrade).toBe(false)
+  expect(f.updater.allowDowngrade).toBe(true)
   expect(f.coordinator.state).toMatchObject({ phase: 'available', version: '1.2.0' })
   await f.coordinator.install('1.1.0-rc.2', revision)
   expect(f.quitAndInstall).not.toHaveBeenCalled()
@@ -350,7 +384,7 @@ it('waits for a cancelled download before checking the new channel and ignores l
   await Promise.all([downloading, switching])
   expect(f.coordinator.state).toEqual({ phase: 'available', version: '1.2.0' })
   expect(f.downloadResult).not.toHaveBeenCalled()
-  expect(f.updater.allowDowngrade).toBe(false)
+  expect(f.updater.allowDowngrade).toBe(true)
 })
 
 it('rejects a channel switch during installation preparation without persisting it', async () => {

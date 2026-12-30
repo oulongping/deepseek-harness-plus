@@ -63,10 +63,10 @@ onMounted(() => {
   <div class="versions-page">
     <header class="versions-header">
       <div class="page-shell header-inner">
-        <RouterLink to="/" class="page-brand" aria-label="DeepSeek Harness 首页">
+        <RouterLink to="/" class="page-brand" aria-label="DeepSeek Harness Plus 首页">
           <span class="brand-logo">DS</span>
           <span class="brand-copy">
-            <strong>DeepSeek Harness</strong>
+            <strong>DeepSeek Harness Plus</strong>
             <small>企业管理控制台</small>
           </span>
         </RouterLink>
@@ -181,7 +181,7 @@ onMounted(() => {
       <div class="page-shell footer-inner">
         <span class="footer-brand">
           <span class="footer-mark">DS</span>
-          DeepSeek Harness 企业管理控制台
+          DeepSeek Harness Plus 企业管理控制台
         </span>
         <span>私有化部署 · 统一身份 · 可审计</span>
       </div>

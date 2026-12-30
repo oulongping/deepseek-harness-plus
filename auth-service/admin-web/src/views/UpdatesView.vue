@@ -41,6 +41,9 @@ const activeTab = ref<'channels' | 'installers' | 'history'>('channels')
 const saving = ref(false)
 const publishing = ref('')
 const rollingBack = ref('')
+const rollbackEntry = ref<UpdateReleaseRow | null>(null)
+const rollbackReason = ref('')
+const rollbackError = ref('')
 const deleting = ref('')
 const pausing = ref(false)
 const error = ref('')
@@ -139,6 +142,7 @@ function openInstallerUpload(): void {
 
 function targetLabel(target: string): string {
   if (target === 'win-x64') return 'Windows · x64'
+  if (target === 'win-arm64') return 'Windows · arm64'
   if (target === 'mac-arm64') return 'macOS · arm64'
   if (target === 'mac-x64') return 'macOS · x64'
   if (target === 'linux-x64') return 'Linux · x64'
@@ -151,14 +155,23 @@ function channelBadgeTone(channel: string): string {
   return 'badge-outline'
 }
 
+const currentReleaseIds = computed(() => {
+  const ids = new Set<string>()
+  for (const [index, row] of updates.value.entries()) {
+    if (currentTargetsForIndex(index).length === 0) continue
+    const entry = history.value.find(
+      (item) =>
+        item.channel === row.channel &&
+        item.version === row.version &&
+        (item.target ?? '') === (row.target ?? ''),
+    )
+    if (entry !== undefined) ids.add(entry.id)
+  }
+  return ids
+})
+
 function isCurrentRelease(entry: UpdateReleaseRow): boolean {
-  const index = updates.value.findIndex(
-    (row) =>
-      row.channel === entry.channel &&
-      row.version === entry.version &&
-      (row.target ?? '') === (entry.target ?? ''),
-  )
-  return index >= 0 && currentTargetsForIndex(index).length > 0
+  return currentReleaseIds.value.has(entry.id)
 }
 
 function historyState(entry: UpdateReleaseRow): { label: string; tone: string } {
@@ -185,6 +198,7 @@ function releaseSummary(entry: UpdateReleaseRow): string {
 
 function entryProgress(entry: UpdateReleaseRow): string {
   if (
+    isCurrentRelease(entry) &&
     rollout.value &&
     rollout.value.update.channel === entry.channel &&
     rollout.value.update.version === entry.version &&
@@ -222,7 +236,8 @@ const rolloutPlatform = computed(() => {
 
 function platformSummary(targets: string[]): string {
   if (targets.length === 0) return ''
-  if (PACKAGE_TARGETS.every((target) => targets.includes(target))) {
+  const families = new Set(targets.map((target) => target.split('-')[0]))
+  if (families.has('win') && families.has('mac') && families.has('linux')) {
     return 'Windows、macOS、Linux'
   }
   return targets.map((target) => targetLabel(target)).join(' · ')
@@ -273,7 +288,7 @@ function shortPublished(value: string): string {
   return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} 发布`
 }
 
-const PACKAGE_TARGETS = ['win-x64', 'mac-arm64', 'mac-x64', 'linux-x64']
+const PACKAGE_TARGETS = ['win-x64', 'win-arm64', 'mac-arm64', 'mac-x64', 'linux-x64']
 const PACKAGE_ACCEPT = '.exe,.msi,.dmg,.zip,.pkg,.AppImage,.deb,.rpm'
 
 let dragDepth = 0
@@ -422,6 +437,7 @@ const filteredHistory = computed(() => {
       entry.version,
       rowPlatformText(entry),
       entry.notes ?? '',
+      entry.rollbackReason ?? '',
       entry.createdBy ?? '',
       ...entry.releaseNotes,
     ]
@@ -603,6 +619,8 @@ function editable(row: UpdateChannel): EditableUpdate {
   return {
     ...row,
     supportedSystems: row.supportedSystems ?? [],
+    allowDowngrade: row.allowDowngrade ?? false,
+    rollbackReason: row.rollbackReason ?? '',
     releaseNotesText: mergedReleaseNotes(row),
   }
 }
@@ -668,7 +686,9 @@ function onDraftTargetChange(): void {
 
 function inferTargetFromFilename(filename: string, fallback: string): string {
   const name = filename.trim().toLowerCase()
-  if (name.endsWith('.exe') || name.endsWith('.msi')) return 'win-x64'
+  if (name.endsWith('.exe') || name.endsWith('.msi')) {
+    return name.includes('arm64') || name.includes('aarch64') ? 'win-arm64' : 'win-x64'
+  }
   if (name.endsWith('.dmg') || name.endsWith('.pkg')) {
     return name.includes('x64') || name.includes('intel') ? 'mac-x64' : 'mac-arm64'
   }
@@ -824,6 +844,7 @@ function startChannelEdit(index: number): void {
 
 const SYSTEM_REQUIREMENT_OPTIONS: Record<string, string[]> = {
   'win-x64': ['Windows 10 及以上', 'Windows 11 及以上'],
+  'win-arm64': ['Windows 10 及以上', 'Windows 11 及以上'],
   'mac-arm64': ['macOS 13 及以上', 'macOS 14 及以上', 'macOS 15 及以上'],
   'mac-x64': ['macOS 13 及以上', 'macOS 14 及以上', 'macOS 15 及以上'],
   'linux-x64': ['Ubuntu 20.04 及以上', 'Ubuntu 22.04 及以上', 'Ubuntu 24.04 及以上'],
@@ -901,6 +922,8 @@ function startAddChannel(): void {
     releaseNotes: [],
     releaseNotesText: '',
     supportedSystems: [defaultSystemRequirement(uploadTarget.value)],
+    allowDowngrade: false,
+    rollbackReason: '',
   })
   const index = updates.value.length - 1
   const row = updates.value[index]
@@ -1009,7 +1032,7 @@ async function publishDraft(): Promise<void> {
   let uploaded = 0
   try {
     uploaded = await uploadDraftInstallers()
-    await publishUpdate(payload(draft))
+    await publishUpdate(publishPayload(draft))
     notice.value = uploaded > 0
       ? `${channel} ${version}（${platform}）已发布，已上传 ${uploaded} 个安装包`
       : `${channel} ${version}（${platform}）已发布`
@@ -1025,22 +1048,86 @@ async function publishDraft(): Promise<void> {
   }
 }
 
+function updateRowMatchesPackage(
+  row: { channel: string; version: string; target: string },
+  entry: DesktopUpdatePackageRow,
+): boolean {
+  const channel = row.channel.trim().toLowerCase()
+  const version = row.version.trim().toLowerCase()
+  if (channel === '' || version === '') return false
+  if (
+    entry.channel.trim().toLowerCase() !== channel ||
+    entry.version.trim().toLowerCase() !== version
+  ) {
+    return false
+  }
+  const target = row.target.trim().toLowerCase()
+  return target === '' || entry.target.trim().toLowerCase() === target
+}
+
+function packagesForUpdate(
+  row: EditableUpdate,
+  remaining: EditableUpdate[],
+): DesktopUpdatePackageRow[] {
+  return packages.value.filter(
+    (entry) =>
+      updateRowMatchesPackage(row, entry) &&
+      !remaining.some((other) => updateRowMatchesPackage(other, entry)),
+  )
+}
+
 async function removeChannel(index: number): Promise<void> {
   const row = updates.value[index]
   if (!row) return
+  const previous = updates.value
+  const remaining = previous.filter((_, position) => position !== index)
+  const matchingPackages = packagesForUpdate(row, remaining)
+  const packageNotice =
+    matchingPackages.length > 0
+      ? `，并同时删除对应的 ${matchingPackages.length} 个安装包`
+      : ''
   if (
     !(await confirmAction({
       title: '删除版本卡片',
-      message: `确认删除 ${row.channel || '未命名通道'} ${row.version}（${rowPlatformText(row)}）的版本卡片？`,
+      message: `确认删除 ${row.channel || '未命名通道'} ${row.version}（${rowPlatformText(row)}）的版本卡片${packageNotice}？`,
       confirmText: '删除',
       danger: true,
     }))
   ) {
     return
   }
-  updates.value.splice(index, 1)
+  updates.value = remaining
+  const saved = await save('版本卡片已删除')
+  if (!saved) {
+    updates.value = previous
+    return
+  }
   closeChannelDrawer()
-  await save('版本卡片已删除')
+  if (matchingPackages.length === 0) return
+  saving.value = true
+  let failed = 0
+  let firstError = ''
+  try {
+    for (const entry of matchingPackages) {
+      try {
+        await deleteDesktopUpdatePackage(entry.id)
+      } catch (failure) {
+        failed += 1
+        if (firstError === '') {
+          firstError = failure instanceof Error ? failure.message : String(failure)
+        }
+      }
+    }
+  } finally {
+    saving.value = false
+  }
+  await load()
+  if (failed > 0) {
+    error.value = `版本卡片已删除，但有 ${failed} 个安装包删除失败：${firstError}`
+    notice.value = ''
+  } else {
+    notice.value = `版本卡片已删除，并删除了 ${matchingPackages.length} 个安装包`
+  }
 }
 
 function payload(row: EditableUpdate): UpdateChannel {
@@ -1059,11 +1146,17 @@ function payload(row: EditableUpdate): UpdateChannel {
       .map((line) => line.trim())
       .filter((line) => line !== ''),
     supportedSystems: row.supportedSystems,
+    allowDowngrade: row.allowDowngrade,
+    rollbackReason: row.rollbackReason ?? '',
   }
 }
 
-async function save(successNotice = '更新通道已保存'): Promise<void> {
-  if (!config.value) return
+function publishPayload(row: EditableUpdate): UpdateChannel {
+  return { ...payload(row), allowDowngrade: false, rollbackReason: '' }
+}
+
+async function save(successNotice = '更新通道已保存'): Promise<boolean> {
+  if (!config.value) return false
   saving.value = true
   error.value = ''
   notice.value = ''
@@ -1074,8 +1167,10 @@ async function save(successNotice = '更新通道已保存'): Promise<void> {
     })
     updates.value = config.value.updates.map(editable)
     notice.value = successNotice
+    return true
   } catch (failure) {
     error.value = failure instanceof Error ? failure.message : String(failure)
+    return false
   } finally {
     saving.value = false
   }
@@ -1096,7 +1191,7 @@ async function publish(row: EditableUpdate): Promise<void> {
   error.value = ''
   notice.value = ''
   try {
-    await publishUpdate(payload(row))
+    await publishUpdate(publishPayload(row))
     notice.value = `${row.channel} ${row.version}（${platform}）已发布`
     await load()
   } catch (failure) {
@@ -1106,26 +1201,43 @@ async function publish(row: EditableUpdate): Promise<void> {
   }
 }
 
-async function rollback(entry: UpdateReleaseRow): Promise<void> {
-  if (
-    !(await confirmAction({
-      title: '回滚版本',
-      message: `确认将 ${entry.channel}（${rowPlatformText(entry)}）回滚到 ${entry.version}？`,
-      confirmText: '回滚',
-      danger: true,
-    }))
-  ) {
+function rollback(entry: UpdateReleaseRow): void {
+  error.value = ''
+  notice.value = ''
+  rollbackEntry.value = entry
+  rollbackReason.value = ''
+  rollbackError.value = ''
+}
+
+function cancelRollback(): void {
+  if (rollingBack.value !== '') return
+  rollbackEntry.value = null
+  rollbackReason.value = ''
+  rollbackError.value = ''
+}
+
+async function confirmRollback(): Promise<void> {
+  const entry = rollbackEntry.value
+  if (!entry) return
+  const reason = rollbackReason.value.trim()
+  if (reason === '') {
+    rollbackError.value = '请填写回滚说明'
     return
   }
   rollingBack.value = entry.id
+  rollbackError.value = ''
   error.value = ''
   notice.value = ''
   try {
-    await rollbackUpdate(entry.id)
+    await rollbackUpdate(entry.id, reason)
     notice.value = `${entry.channel} 已回滚到 ${entry.version}`
+    rollbackEntry.value = null
+    rollbackReason.value = ''
     await load()
   } catch (failure) {
-    error.value = failure instanceof Error ? failure.message : String(failure)
+    const message = failure instanceof Error ? failure.message : String(failure)
+    rollbackError.value = message
+    error.value = message
   } finally {
     rollingBack.value = ''
   }
@@ -1325,8 +1437,10 @@ onUnmounted(() => {
                 <span v-for="target in card.releasePlatforms" :key="target" class="tag">
                   {{ targetLabel(target) }}
                 </span>
+                <span v-if="card.allowDowngrade" class="tag">回滚版本</span>
                 <span v-if="!card.hasPackage" class="tiny muted">未上传安装包</span>
               </div>
+              <div v-if="card.rollbackReason" class="tiny muted">回滚说明：{{ card.rollbackReason }}</div>
               <div v-if="card.supportedSystems.length > 0" class="channel-platforms">
                 <span class="tiny muted">支持系统</span>
                 <span v-for="system in card.supportedSystems" :key="system" class="tag">
@@ -1604,7 +1718,15 @@ onUnmounted(() => {
               <td class="nowrap">{{ rowPlatformText(entry) }}</td>
               <td>
                 <div class="cell-stack">
-                  <span class="mono">{{ entry.version }}</span>
+                  <span class="mono">
+                    {{ entry.version }}
+                    <span v-if="entry.rollbackReason" class="tag" style="margin-left: 4px">回滚</span>
+                  </span>
+                  <span
+                    v-if="entry.rollbackReason"
+                    class="cell-sub"
+                    :title="entry.rollbackReason"
+                  >回滚说明：{{ entry.rollbackReason }}</span>
                   <span
                     v-if="releaseSummary(entry)"
                     class="cell-sub truncate"
@@ -1785,6 +1907,63 @@ onUnmounted(() => {
           </button>
         </footer>
       </aside>
+    </template>
+
+    <template v-if="rollbackEntry !== null">
+      <div class="modal-backdrop confirm-backdrop" @click.self="cancelRollback">
+        <div
+          class="modal modal-sm confirm-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="rollback-dialog-title"
+        >
+          <header class="modal-header">
+            <div class="confirm-heading">
+              <h2 id="rollback-dialog-title">回滚版本</h2>
+            </div>
+            <button
+              type="button"
+              class="modal-close"
+              aria-label="关闭"
+              :disabled="rollingBack !== ''"
+              @click="cancelRollback"
+            >×</button>
+          </header>
+          <div class="modal-body">
+            <p class="confirm-message">
+              确认将 {{ rollbackEntry.channel }}（{{ rowPlatformText(rollbackEntry) }}）回滚到 {{ rollbackEntry.version }}？
+            </p>
+            <label class="field" style="margin-top: 12px">
+              <span class="field-label">回滚说明 <span class="req">*</span></span>
+              <textarea
+                v-model="rollbackReason"
+                class="textarea"
+                rows="4"
+                aria-label="回滚说明"
+                placeholder="说明回滚原因，将展示在客户端回滚弹窗和发布历史中"
+                :disabled="rollingBack !== ''"
+              />
+            </label>
+            <div v-if="rollbackError" class="alert alert-error" role="alert" style="margin-top: 10px">
+              {{ rollbackError }}
+            </div>
+          </div>
+          <footer class="modal-footer">
+            <button
+              type="button"
+              class="btn"
+              :disabled="rollingBack !== ''"
+              @click="cancelRollback"
+            >取消</button>
+            <button
+              type="button"
+              class="btn btn-danger-solid"
+              :disabled="rollingBack !== ''"
+              @click="confirmRollback"
+            >{{ rollingBack !== '' ? '回滚中…' : '回滚' }}</button>
+          </footer>
+        </div>
+      </div>
     </template>
 
     <template v-if="channelDraft && editingChannel !== null">

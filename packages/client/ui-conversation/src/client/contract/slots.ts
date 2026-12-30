@@ -383,8 +383,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
      */
     'conversation.input.left': { kind: 'list'; scope: 'session' }
     /**
-     * Selected composer references rendered inside the card above the editor; fixed overlays must
-     * portal to the document body because the docked composer contains them.
+     * Selected composer references rendered in the tool row after the permission and plan controls;
+     * fixed overlays must portal to the document body because the docked composer contains them.
      */
     'conversation.input.chips': { kind: 'list'; scope: 'session' }
     /**

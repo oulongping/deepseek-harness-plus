@@ -43,10 +43,14 @@ export async function qualifyUpdateDialogs(root, fixture) {
     assert.equal(f.installations.length, 0)
     for (const active of [false, true]) {
       const ready = desktopUpdateReadyConfirmation(messages, available.version, process.platform)
+      const release = active
+        ? { ...ready.release, title: messages.updateActiveTasks, guidance: messages.updateActiveTasksDetail }
+        : ready.release
       const options = {
         title: messages.updateTitle,
         message: active ? messages.updateActiveTasks : ready.message,
         detail: active ? messages.updateActiveTasksDetail : ready.detail,
+        release,
         buttons: active ? [messages.updateStopTasks, messages.updateLater] : [messages.installAndRestart], cancelId: 1,
       }
       f.restart(async () => (await dialogs.show(parent, options)).response === 0)
@@ -59,14 +63,26 @@ export async function qualifyUpdateDialogs(root, fixture) {
       const view = await window.webContents.executeJavaScript(`({
         title: document.getElementById('title').textContent,
         detail: document.getElementById('detail').textContent,
+        version: document.getElementById('version-pill').textContent,
+        notesTitle: document.getElementById('release-notes-title').textContent,
+        notes: [...document.querySelectorAll('#release-notes-list li')].map(item => item.textContent),
+        guidance: document.getElementById('release-guidance').textContent,
         buttons: [...document.querySelectorAll('#actions button')].map(button => button.textContent),
         width: document.querySelector('main').getBoundingClientRect().width,
         radius: getComputedStyle(document.querySelector('main')).borderRadius,
         primary: getComputedStyle(document.querySelector('.primary')).backgroundColor,
         focused: document.activeElement.id, isolated: typeof window.require === 'undefined',
       })`)
-      assert.deepEqual(view, { title: options.message, detail: options.detail, buttons: options.buttons,
-        width: 380, radius: '24px', primary: 'rgb(15, 17, 21)', focused: 'dialog', isolated: true })
+      assert.deepEqual(view, {
+        title: release.title,
+        detail: '',
+        version: `${messages.updateTargetVersionLabel} ${available.version}`,
+        notesTitle: messages.updateNotesLabel,
+        notes: [],
+        guidance: release.guidance,
+        buttons: options.buttons,
+        width: 440, radius: '24px', primary: 'rgb(15, 17, 21)', focused: 'dialog', isolated: true,
+      })
       assert.equal(await parent.webContents.executeJavaScript('getComputedStyle(document.body).filter'), 'none')
       assert.equal(f.installations.length, 0)
       assert.equal(await window.webContents.executeJavaScript(`
