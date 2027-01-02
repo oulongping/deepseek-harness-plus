@@ -350,6 +350,8 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
     event.preventDefault()
     window.setTitle(`${title.slice(0, -productTitle.length)}${PRODUCT_NAME}`)
   })
+  // Electron shows no dialog for `beforeunload`: a page that asks to confirm would silently keep the app from quitting.
+  window.webContents.on('will-prevent-unload', (event) => { event.preventDefault() })
   if (process.platform === 'darwin' || process.platform === 'win32' || primary) {
     // Fullscreen hides native window controls; overlays drop their caption clearance.
     const sendFullscreen = (): void => {
