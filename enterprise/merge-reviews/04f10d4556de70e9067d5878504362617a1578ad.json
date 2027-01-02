@@ -1,0 +1,43 @@
+{
+  "merge": "04f10d4556de70e9067d5878504362617a1578ad",
+  "upstream": "dsh-v0.4.1-alpha.2",
+  "upstreamCommit": "361c7c02f1cdfd9afb63042cbbdf7f909d127754",
+  "protectedPaths": [
+    "apps/web/tests/expected/desktop-locale/automatic.expected.md",
+    "apps/web/tests/expected/desktop-locale/selected.expected.md",
+    "apps/web/tests/expected/settings-chrome/dialog-en.expected.md",
+    "apps/web/tests/expected/settings-chrome/dialog-no-browser.expected.md",
+    "apps/web/tests/expected/settings-chrome/dialog.expected.md",
+    "snapshots/session/cordis-inspect-jsdoc/session.v4.jsonl",
+    "snapshots/session/mcp-instructions-cut/system-prompt.expected.md"
+  ],
+  "protectedDigests": {
+    "apps/web/tests/expected/desktop-locale/automatic.expected.md": "6238cfd542565414957b2256a1c300c795ae2b72737a15e64d2dcb422bdb7943",
+    "apps/web/tests/expected/desktop-locale/selected.expected.md": "bffa17867392a126b8d0b2bb48476a8f9ab8f6193ad5c93e6bcb28492fce9f55",
+    "apps/web/tests/expected/settings-chrome/dialog-en.expected.md": "48db255203f275298f98e351f7181e6f83481f0f3f455767bb8a1b441f598caf",
+    "apps/web/tests/expected/settings-chrome/dialog-no-browser.expected.md": "48db255203f275298f98e351f7181e6f83481f0f3f455767bb8a1b441f598caf",
+    "apps/web/tests/expected/settings-chrome/dialog.expected.md": "68f7f05030f78bd048608e4ee500fe14f09137e8575c9223f674f3c8cad397aa",
+    "snapshots/session/cordis-inspect-jsdoc/session.v4.jsonl": "e34e2424fe68a5e32d10e98e4992329602177a0ca0a4164e918dad1d585a2b5f",
+    "snapshots/session/mcp-instructions-cut/system-prompt.expected.md": "c2474c7b8a772001947de3e02ffb645d9110bca435f9db7054a42a19f9a3c401"
+  },
+  "protectedDispositions": {
+    "snapshots/session/cordis-inspect-jsdoc/session.v4.jsonl": {
+      "status": "regenerated"
+    },
+    "apps/web/tests/expected/desktop-locale/automatic.expected.md": {
+      "status": "regenerated"
+    },
+    "apps/web/tests/expected/desktop-locale/selected.expected.md": {
+      "status": "regenerated"
+    },
+    "apps/web/tests/expected/settings-chrome/dialog-en.expected.md": {
+      "status": "regenerated"
+    },
+    "apps/web/tests/expected/settings-chrome/dialog-no-browser.expected.md": {
+      "status": "regenerated"
+    },
+    "apps/web/tests/expected/settings-chrome/dialog.expected.md": {
+      "status": "regenerated"
+    }
+  }
+}

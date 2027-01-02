@@ -1,7 +1,7 @@
 {
-  "base": "dsh-v0.4.1-alpha.1",
+  "base": "dsh-v0.4.1-alpha.2",
   "upstream": {
-    "ref": "dsh-v0.4.1-alpha.1"
+    "ref": "dsh-v0.4.1-alpha.2"
   },
   "entries": [
     ".agents/notes/proposed/process/2026-08-20-audience-first-documentation-quality.zh.md",

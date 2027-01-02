@@ -663,6 +663,11 @@ export const GUARDED_PATCHES: readonly GuardedPatch[] = [
     specs: ['apps/desktop-host/tests/private-auth.spec.ts'],
   },
   {
+    package: 'apps/cli/src/',
+    guards: 'a missing Web profile starts with the shipped Web layers plus the product built-in bundles selected',
+    specs: ['enterprise/tools/tests/web-profile-defaults.spec.ts'],
+  },
+  {
     package: 'packages/client/ui-plugin-manager/',
     guards: 'the plugin manager omits its own settings section from the config ledger and opens contributed tabs from cross-plugin navigation',
     specs: [

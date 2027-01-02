@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-client-ui-settings-docs",
   "description": "Product documentation settings page: the bundled official documentation site, readable offline in the Web and Desktop clients",
-  "version": "0.4.1-alpha.1",
+  "version": "0.4.1-alpha.2",
   "publishConfig": {
     "access": "public"
   },

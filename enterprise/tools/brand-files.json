@@ -164,7 +164,6 @@
     "apps/desktop/scripts/prepare-cli.ts",
     "apps/desktop/scripts/verify-retained-desktop.ts",
     "apps/desktop/src/linux-command.ts",
-    "apps/desktop/src/locale.ts",
     "apps/desktop/tests/background-notice.spec.ts",
     "apps/desktop/tests/desktop-build-paths.spec.ts",
     "apps/desktop/tests/quit-confirmation.spec.ts",
@@ -225,6 +224,7 @@
   ],
   "mixed": [
     "apps/desktop-publisher/src/desktop-rollout.ts",
+    "apps/desktop/src/locale.ts",
     "apps/desktop/README.md",
     "apps/desktop/README.zh.md",
     "apps/desktop/tests/command-management.spec.ts",
